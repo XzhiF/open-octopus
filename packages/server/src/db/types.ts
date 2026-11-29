@@ -255,7 +255,33 @@ export interface OrgRow {
   id: number
   name: string
   path: string
+  prefix: string
+  description: string
+  platform: string
+  groups_json: string
+  clone_base: string | null
   created_at: string
+  updated_at: string
+}
+
+// ── Repo Registry ───────────────────────────────────────────────────
+
+/** One org repo row (replaces repos/manifest.json + repos/index.json). */
+export interface RepoRow {
+  id: number
+  org: string
+  name: string
+  group_name: string
+  git_url: string
+  branch: string
+  manual_tags: string
+  description: string
+  desc_source: string
+  tag_source: string
+  knowledge_line: string
+  local_path: string | null
+  created_at: string
+  updated_at: string
 }
 
 // ── Schedule Tables ─────────────────────────────────────────────────

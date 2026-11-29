@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import Database from "better-sqlite3"
 import { applySchema } from "../db/schema"
+import { initDb, closeDb } from "../db/connection"
 import { WorkspaceService } from "../services/workspace"
 import { WorkspaceDAO } from '../db/dao'
 import os from "os"
@@ -18,10 +19,13 @@ beforeEach(() => {
   db = new Database(dbPath)
   db.pragma("foreign_keys = ON")
   applySchema(db)
+  // Repo resolution reads the DB registry (2026-11-29).
+  initDb(":memory:")
   service = new WorkspaceService(new WorkspaceDAO(db))
 })
 
 afterEach(() => {
+  closeDb()
   db.close()
   for (const f of tmpfiles) { if (fs.existsSync(f)) fs.unlinkSync(f) }
   tmpfiles = []
@@ -215,7 +219,7 @@ describe("WorkspaceService", () => {
           source_schedule_id: "sched-2",
           workflow_chain: [{ workflow_ref: "wf.yaml", input_values: {} }],
         }),
-      ).toThrow(/index\.md not found/)
+      ).toThrow(/registry is empty/)
     })
   })
 })

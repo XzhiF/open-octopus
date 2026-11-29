@@ -117,54 +117,21 @@ export function validateSkill(
     `5. Self-contained — ${oldPathRefs.length > 0 || projectOctopusRefs.length > 0 ? "issues found" : "OK"}`
   )
 
-  const mcpRefSection = body.split("\n").filter(
+  // 2026-11-29: `~/.octopus/{org}/env/` and `~/.octopus/{org}/mcp/` are retired —
+  // environment and project knowledge live in the knowledge center (wiki) now.
+  const retiredRefs = body.split("\n").filter(
     (line) =>
-      line.trim().startsWith("## MCP") || line.trim() === "## MCP 参考"
+      /~\/\.octopus\/[^/]+\/(?:env|mcp)\//.test(line) ||
+      line.includes("octopus-mcp-cli")
   )
-  if (mcpRefSection.length > 0) {
-    const yamlRefs = body.split("\n").filter(
-      (line) =>
-        line.includes("~/.octopus/") &&
-        line.includes("mcp") &&
-        line.includes(".yaml")
+  if (retiredRefs.length > 0) {
+    issues.push(
+      "SKILL.md references retired env/mcp paths — use the knowledge center (wiki) instead"
     )
-    if (yamlRefs.length === 0) {
-      issues.push(
-        "## MCP reference section present but no ~/.octopus/{org}/mcp/*.yaml path reference found"
-      )
-    } else {
-      const validMcpPaths = yamlRefs.filter((line) =>
-        /~\/.octopus\/\w+\/mcp\/mcp_\w+\.yaml/.test(line)
-      )
-      const invalidMcpPaths = yamlRefs.filter(
-        (line) => !validMcpPaths.includes(line)
-      )
-      if (invalidMcpPaths.length > 0) {
-        issues.push(
-          `MCP reference has invalid path format: ${invalidMcpPaths[0].trim()}`
-        )
-      }
-    }
-
-    const hasOrgInCall = body
-      .split("\n")
-      .some((line) => line.includes("--org"))
-    const hasCallExample = body
-      .split("\n")
-      .some((line) => line.includes("octopus-mcp-cli"))
-    if (hasCallExample && !hasOrgInCall) {
-      issues.push("MCP reference octopus-mcp-cli call missing --org parameter")
-    } else if (!hasCallExample) {
-      issues.push(
-        "## MCP reference section present but no octopus-mcp-cli call example found"
-      )
-    }
-    details.push(
-      `6. MCP reference — ${issues.some((i) => i.includes("MCP")) ? "issues found" : "valid"}`
-    )
-  } else {
-    details.push("6. MCP reference — not present (OK for non-MCP Skills)")
   }
+  details.push(
+    `6. Retired env/mcp references — ${retiredRefs.length > 0 ? "issues found" : "OK"}`
+  )
 
   const score = 6 - issues.length
   const passed = issues.length === 0

@@ -2,55 +2,18 @@ import { Hono } from 'hono'
 import * as fs from 'fs'
 import * as path from 'path'
 import { z } from 'zod'
-import { parseManifest, parseManifestJson, writeManifestJson, parseIndexJson, writeIndexJson, buildProjectInfos, findLocalRepo, cloneProject, pullProject, type ManifestEntry, type IndexEntry } from '@octopus/shared'
-
-function getManifestPath(org: string): { jsonPath: string; mdPath: string } {
-  const globalDir = process.env.OCTOPUS_HOME ?? path.join(process.env.HOME ?? '~', '.octopus')
-  const reposDir = path.join(globalDir, 'orgs', org, 'repos')
-  return {
-    jsonPath: path.join(reposDir, 'manifest.json'),
-    mdPath: path.join(reposDir, 'manifest.md'),
-  }
-}
-
-function readGroups(org: string): { groups: Record<string, ManifestEntry[]>; source: 'json' | 'md' | 'none' } {
-  const { jsonPath, mdPath } = getManifestPath(org)
-
-  if (fs.existsSync(jsonPath)) {
-    const content = fs.readFileSync(jsonPath, 'utf-8')
-    return { groups: parseManifestJson(content), source: 'json' }
-  }
-  if (fs.existsSync(mdPath)) {
-    const content = fs.readFileSync(mdPath, 'utf-8')
-    return { groups: parseManifest(content), source: 'md' }
-  }
-  return { groups: {}, source: 'none' }
-}
-
-function writeGroups(org: string, groups: Record<string, ManifestEntry[]>): void {
-  const { jsonPath } = getManifestPath(org)
-  const dir = path.dirname(jsonPath)
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-  // ponytail: atomic write via tmp+rename
-  const tmpPath = jsonPath + '.tmp'
-  fs.writeFileSync(tmpPath, writeManifestJson(groups), 'utf-8')
-  fs.renameSync(tmpPath, jsonPath)
-}
-
-function getCloneBase(org: string): string {
-  const globalDir = process.env.OCTOPUS_HOME ?? path.join(process.env.HOME ?? '~', '.octopus')
-  return path.join(globalDir, 'orgs', org, 'repos', 'projects')
-}
-
-function findEntry(groups: Record<string, ManifestEntry[]>, name: string): { entry: ManifestEntry; group: string } | null {
-  for (const [group, entries] of Object.entries(groups)) {
-    const found = entries.find(e => e.name === name)
-    if (found) return { entry: found, group }
-  }
-  return null
-}
+import { cloneProject, findLocalRepo, pullProject } from '@octopus/shared'
+import {
+  findRepo,
+  findRepoEntry,
+  insertRepo,
+  listRepoGroups,
+  listRepoRows,
+  refreshOrgRepoMetadata,
+  removeRepo,
+  repoCloneBase,
+  updateRepo,
+} from '../services/repos/repo-registry'
 
 const createRepoSchema = z.object({
   name: z.string().min(1, 'name required'),
@@ -72,7 +35,7 @@ const updateRepoSchema = z.object({
 export function createReposRoutes(): Hono {
   const router = new Hono()
 
-  // GET / — read org's manifest and return groups
+  // GET / — org repo registry grouped by repo group
   router.get('/', (c) => {
     const org = c.req.query('org')
     if (!org) {
@@ -80,15 +43,14 @@ export function createReposRoutes(): Hono {
     }
 
     try {
-      const { groups } = readGroups(org)
-      return c.json({ groups, org })
+      return c.json({ groups: listRepoGroups(org), org })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       return c.json({ error: { code: 'PARSE_ERROR', message: `Failed to parse manifest: ${msg}` } }, 500)
     }
   })
 
-  // POST / — create new repo entry
+  // POST / — register a new repo
   router.post('/', async (c) => {
     let body: unknown
     try {
@@ -105,27 +67,31 @@ export function createReposRoutes(): Hono {
     }
 
     const { name, git_url, branch, group, manual_tags, org } = parsed.data
-
-    const { groups } = readGroups(org)
-
-    // Check duplicate across all groups
-    if (findEntry(groups, name)) {
+    if (findRepo(org, name)) {
       return c.json({ error: { code: 'DUPLICATE_NAME', message: `Repo '${name}' already exists` } }, 409)
     }
 
-    const entry: ManifestEntry = { name, git_url, branch, manual_tags, group }
+    insertRepo({
+      org,
+      name,
+      group_name: group,
+      git_url,
+      branch,
+      manual_tags,
+      description: '',
+      desc_source: 'none',
+      tag_source: manual_tags.length > 0 ? 'manual' : 'auto',
+      knowledge_line: 'index-only',
+      local_path: null,
+    })
 
-    if (!groups[group]) {
-      groups[group] = []
-    }
-    groups[group].push(entry)
-
-    writeGroups(org, groups)
-
-    return c.json({ success: true, entry })
+    return c.json({
+      success: true,
+      entry: { name, git_url, branch, manual_tags, group },
+    })
   })
 
-  // PUT /:name — update existing repo entry
+  // PUT /:name — update an existing repo
   router.put('/:name', async (c) => {
     const name = c.req.param('name')
 
@@ -144,44 +110,25 @@ export function createReposRoutes(): Hono {
     }
 
     const { org, ...updates } = parsed.data
-
-    const { groups } = readGroups(org)
-    const found = findEntry(groups, name)
-    if (!found) {
+    if (!findRepo(org, name)) {
       return c.json({ error: { code: 'NOT_FOUND', message: `Repo '${name}' not found` } }, 404)
     }
 
-    // Handle group change: remove from old group, add to new
-    const oldGroup = found.group
-    const newGroup = updates.group ?? oldGroup
-
-    // Apply updates to entry
-    const updatedEntry: ManifestEntry = {
-      ...found.entry,
+    updateRepo(org, name, {
       ...(updates.git_url !== undefined && { git_url: updates.git_url }),
       ...(updates.branch !== undefined && { branch: updates.branch }),
-      ...(updates.manual_tags !== undefined && { manual_tags: updates.manual_tags }),
-      group: newGroup,
-    }
+      ...(updates.group !== undefined && { group_name: updates.group }),
+      ...(updates.manual_tags !== undefined && {
+        manual_tags: updates.manual_tags,
+        tag_source: updates.manual_tags.length > 0 ? 'manual' : 'auto',
+      }),
+    })
 
-    // Remove from old group
-    groups[oldGroup] = groups[oldGroup].filter(e => e.name !== name)
-    if (groups[oldGroup].length === 0) {
-      delete groups[oldGroup]
-    }
-
-    // Add to new group
-    if (!groups[newGroup]) {
-      groups[newGroup] = []
-    }
-    groups[newGroup].push(updatedEntry)
-
-    writeGroups(org, groups)
-
-    return c.json({ success: true, entry: updatedEntry })
+    const updated = findRepoEntry(org, name)!.entry
+    return c.json({ success: true, entry: updated })
   })
 
-  // DELETE /:name — delete repo entry
+  // DELETE /:name — remove the registration (clone on disk is left alone)
   router.delete('/:name', (c) => {
     const name = c.req.param('name')
     const org = c.req.query('org')
@@ -189,24 +136,15 @@ export function createReposRoutes(): Hono {
       return c.json({ error: { code: 'MISSING_ORG', message: 'org query parameter required' } }, 400)
     }
 
-    const { groups } = readGroups(org)
-    const found = findEntry(groups, name)
-    if (!found) {
+    if (!findRepo(org, name)) {
       return c.json({ error: { code: 'NOT_FOUND', message: `Repo '${name}' not found` } }, 404)
     }
 
-    // Remove from group
-    groups[found.group] = groups[found.group].filter(e => e.name !== name)
-    if (groups[found.group].length === 0) {
-      delete groups[found.group]
-    }
-
-    writeGroups(org, groups)
-
+    removeRepo(org, name)
     return c.json({ success: true })
   })
 
-  // POST /:name/clone — clone single repo
+  // POST /:name/clone — clone a single repo
   router.post('/:name/clone', (c) => {
     const name = c.req.param('name')
     const org = c.req.query('org')
@@ -214,23 +152,24 @@ export function createReposRoutes(): Hono {
       return c.json({ error: { code: 'MISSING_ORG', message: 'org query parameter required' } }, 400)
     }
 
-    const { groups } = readGroups(org)
-    const found = findEntry(groups, name)
+    const found = findRepoEntry(org, name)
     if (!found) {
       return c.json({ error: { code: 'NOT_FOUND', message: `Repo '${name}' not found` } }, 404)
     }
-
     if (!found.entry.git_url) {
       return c.json({ error: { code: 'INVALID_URL', message: `Repo '${name}' has no git_url` } }, 400)
     }
 
-    const cloneBase = getCloneBase(org)
-    const result = cloneProject(found.entry.git_url, found.entry.group, found.entry.name, found.entry.branch, cloneBase)
-
+    const cloneBase = repoCloneBase(org)
+    const result = cloneProject(found.entry.git_url, found.group, found.entry.name, found.entry.branch, cloneBase)
+    const localPath = path.join(cloneBase, found.group, found.entry.name)
+    if (result.success && fs.existsSync(localPath)) {
+      updateRepo(org, name, { local_path: localPath, knowledge_line: 'repowiki:no' })
+    }
     return c.json(result)
   })
 
-  // POST /:name/pull — pull single repo
+  // POST /:name/pull — pull a single repo
   router.post('/:name/pull', (c) => {
     const name = c.req.param('name')
     const org = c.req.query('org')
@@ -238,94 +177,86 @@ export function createReposRoutes(): Hono {
       return c.json({ error: { code: 'MISSING_ORG', message: 'org query parameter required' } }, 400)
     }
 
-    const { groups } = readGroups(org)
-    const found = findEntry(groups, name)
+    const found = findRepoEntry(org, name)
     if (!found) {
       return c.json({ error: { code: 'NOT_FOUND', message: `Repo '${name}' not found` } }, 404)
     }
 
-    const cloneBase = getCloneBase(org)
-    const localPath = findLocalRepo(found.entry.group, found.entry.name, cloneBase)
+    const cloneBase = repoCloneBase(org)
+    const localPath = findLocalRepo(found.group, found.entry.name, cloneBase)
     if (!localPath) {
       return c.json({ success: false, message: `Repo '${name}' not cloned yet` })
     }
 
-    const result = pullProject(localPath, found.entry.branch)
-    return c.json(result)
+    return c.json(pullProject(localPath, found.entry.branch))
   })
 
-  // POST /pull-all — pull all cloned repos
+  // POST /pull-all — pull every cloned repo
   router.post('/pull-all', (c) => {
     const org = c.req.query('org')
     if (!org) {
       return c.json({ error: { code: 'MISSING_ORG', message: 'org query parameter required' } }, 400)
     }
 
-    const { groups } = readGroups(org)
-    const cloneBase = getCloneBase(org)
-
+    const cloneBase = repoCloneBase(org)
     let success = 0
     let failed = 0
     const details: Array<{ name: string; success: boolean; message: string }> = []
 
-    for (const [group, entries] of Object.entries(groups)) {
-      for (const entry of entries) {
-        const localPath = findLocalRepo(group, entry.name, cloneBase)
-        if (!localPath) {
-          continue
-        }
-        const result = pullProject(localPath, entry.branch)
-        if (result.success) {
-          success++
-        } else {
-          failed++
-        }
-        details.push({ name: entry.name, success: result.success, message: result.message })
-      }
+    for (const row of listRepoRows(org)) {
+      const localPath = row.local_path && fs.existsSync(row.local_path)
+        ? row.local_path
+        : findLocalRepo(row.group_name, row.name, cloneBase)
+      if (!localPath) continue
+
+      const result = pullProject(localPath, row.branch)
+      if (result.success) success++
+      else failed++
+      details.push({ name: row.name, success: result.success, message: result.message })
     }
 
     return c.json({ success, failed, details })
   })
 
-  // POST /clone-missing — clone all uncloned repos
+  // POST /clone-missing — clone every uncloned repo
   router.post('/clone-missing', (c) => {
     const org = c.req.query('org')
     if (!org) {
       return c.json({ error: { code: 'MISSING_ORG', message: 'org query parameter required' } }, 400)
     }
 
-    const { groups } = readGroups(org)
-    const cloneBase = getCloneBase(org)
-
+    const cloneBase = repoCloneBase(org)
     let cloned = 0
     let failed = 0
     const details: Array<{ name: string; success: boolean; message: string }> = []
 
-    for (const [group, entries] of Object.entries(groups)) {
-      for (const entry of entries) {
-        const localPath = findLocalRepo(group, entry.name, cloneBase)
-        if (localPath) continue
+    for (const row of listRepoRows(org)) {
+      const existing = row.local_path && fs.existsSync(row.local_path)
+        ? row.local_path
+        : findLocalRepo(row.group_name, row.name, cloneBase)
+      if (existing) continue
 
-        if (!entry.git_url) {
-          failed++
-          details.push({ name: entry.name, success: false, message: 'no git_url' })
-          continue
-        }
-
-        const result = cloneProject(entry.git_url, group, entry.name, entry.branch, cloneBase)
-        if (result.success) {
-          cloned++
-        } else {
-          failed++
-        }
-        details.push({ name: entry.name, success: result.success, message: result.message })
+      if (!row.git_url) {
+        failed++
+        details.push({ name: row.name, success: false, message: 'no git_url' })
+        continue
       }
+
+      const result = cloneProject(row.git_url, row.group_name, row.name, row.branch, cloneBase)
+      if (result.success) {
+        cloned++
+        const localPath = path.join(cloneBase, row.group_name, row.name)
+        if (fs.existsSync(localPath)) updateRepo(org, row.name, { local_path: localPath, knowledge_line: 'repowiki:no' })
+      } else {
+        failed++
+      }
+      details.push({ name: row.name, success: result.success, message: result.message })
     }
 
     return c.json({ cloned, failed, details })
   })
 
-  // POST /rebuild-index — rebuild index.json
+  // POST /rebuild-index — recompute tags / description / knowledge / local path in DB
   router.post('/rebuild-index', (c) => {
     const org = c.req.query('org')
     if (!org) {
@@ -333,50 +264,7 @@ export function createReposRoutes(): Hono {
     }
 
     try {
-      const { groups } = readGroups(org)
-      const cloneBase = getCloneBase(org)
-
-      // Read existing paths from index for fallback
-      const { jsonPath: manifestJsonPath } = getManifestPath(org)
-      const reposDir = path.dirname(manifestJsonPath)
-      const indexPath = path.join(reposDir, 'index.json')
-
-      let existingPaths: Record<string, string> = {}
-      if (fs.existsSync(indexPath)) {
-        const content = fs.readFileSync(indexPath, 'utf-8')
-        const entries = parseIndexJson(content)
-        for (const entry of entries) {
-          if (entry.local_path) {
-            existingPaths[entry.name] = entry.local_path
-          }
-        }
-      }
-
-      const projectInfos = buildProjectInfos(groups, cloneBase, undefined, true, existingPaths)
-
-      // Convert to IndexEntry[]
-      const indexEntries: IndexEntry[] = []
-      for (const projects of Object.values(projectInfos)) {
-        for (const p of projects) {
-          indexEntries.push({
-            name: p.name,
-            git_url: p.git_url,
-            branch: p.branch,
-            tags: p.tags,
-            tag_source: p.tag_source,
-            description: p.description,
-            desc_source: p.desc_source,
-            local_path: p.local_path,
-            knowledge_line: p.knowledge.formatLine(),
-          })
-        }
-      }
-
-      // Write index.json (atomic write)
-      const tmpPath = indexPath + '.tmp'
-      fs.writeFileSync(tmpPath, writeIndexJson(indexEntries), 'utf-8')
-      fs.renameSync(tmpPath, indexPath)
-
+      refreshOrgRepoMetadata(org)
       return c.json({ success: true })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)

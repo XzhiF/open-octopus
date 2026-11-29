@@ -40,6 +40,19 @@ shared ← web-app
 core-pack ← server
 ```
 
+## Org 与仓库注册表（DB）
+
+- **org** 是 `orgs` 表的一行（name / path / prefix / description / platform / groups_json /
+  clone_base）；`~/.octopus/orgs/{org}/config.yaml` 只在启动时做一次性 seed，
+  之后 DB 为唯一真相。API：`GET/POST /api/orgs`、`PUT /api/orgs/:name`。
+- **仓库注册表** 是 `repos` 表（org / name / group_name / git_url / branch / manual_tags /
+  local_path / description / knowledge_line）。旧的 `repos/manifest.{json,md}` +
+  `repos/index.{json,md}` 只在首次读某个 org 时导入一次，之后不再写文件。
+  Git 克隆仍在 `~/.octopus/orgs/{org}/repos/projects/<group>/<name>`。
+  API：`/api/repos`；任务/工作区分辨「项目名 → 本地路径」一律走 DB（`repo-registry`）。
+- **env / mcp 目录已退役**：环境与项目知识统一进知识中心 `~/.octopus/knowledge/wiki`。
+  技能里不得再引用 `~/.octopus/{org}/{env,mcp}/` 或 `octopus-mcp-cli`（validator 会报）。
+
 ## Web 桌面前端
 
 - 对话是桌面底层；9 个应用（今日 / 任务看板 / Agent / 分身 / 知识中心 / 资源 / 系统调度 /

@@ -120,7 +120,9 @@ describe("WorkspaceScheduleService CRUD", () => {
   })
 
   it("recalculates next_trigger_at on cron change", () => {
-    const created = service.create("ws-1", makeScheduleInput())
+    // Use a yearly cron so the old and new next-run can never coincide
+    // (a daily 09:00 cron equals */5 at exactly 08:55–09:00 local).
+    const created = service.create("ws-1", makeScheduleInput({ cron_expression: "0 0 1 1 *" }))
     const original = created.next_trigger_at
     const updated = service.update("ws-1", created.id, {
       cron_expression: "*/5 * * * *",

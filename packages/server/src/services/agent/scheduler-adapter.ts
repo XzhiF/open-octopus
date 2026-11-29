@@ -4,6 +4,7 @@ import { SystemPromptAssembler } from './system-prompt-assembler'
 import { getMemoryService } from './memory-service'
 import { getNotificationService } from './notification-service'
 import { getAgentDir, getReportsDir, getOctopusHome } from './paths'
+import { syncReportsFromFiles, latestReportForTaskName, readReportContent } from '../reports/report-registry'
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -193,26 +194,12 @@ export class SchedulerAdapter {
 
   /**
    * Read the last report for deduplication context.
+   * 2026-11-29: the index is the DB; the report body still lives on disk.
    */
   private readLastReport(reportPathTemplate: string): string | null {
-    const reportsDir = getReportsDir()
-    if (!fs.existsSync(reportsDir)) return null
-
     try {
-      // Find the most recent report matching the template pattern
-      const dirName = path.dirname(reportPathTemplate)
-      const targetDir = path.join(reportsDir, dirName)
-      if (!fs.existsSync(targetDir)) return null
-
-      const files = fs.readdirSync(targetDir)
-        .filter(f => f.endsWith('.md'))
-        .sort()
-        .reverse()
-
-      if (files.length === 0) return null
-
-      const lastFile = path.join(targetDir, files[0])
-      return fs.readFileSync(lastFile, 'utf-8')
+      const taskName = path.dirname(reportPathTemplate)
+      return readReportContent(latestReportForTaskName(taskName))
     } catch {
       return null
     }
@@ -257,6 +244,8 @@ ${config.prompt}
     const dir = path.dirname(fullPath)
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(fullPath, content, 'utf-8')
+    // Keep the DB report index in step with the file we just wrote.
+    try { syncReportsFromFiles() } catch { /* index refresh is non-fatal */ }
   }
 
   /**

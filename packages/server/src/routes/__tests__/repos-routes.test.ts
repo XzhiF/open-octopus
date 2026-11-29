@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest"
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, readFileSync, statSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
 import app from "../../index"
+import { initDb, closeDb } from "../../db/connection"
+
+// Repo registry is DB-backed now (2026-11-29) — fresh in-memory DB per test.
+beforeEach(() => { initDb(":memory:") })
+afterEach(() => { closeDb() })
 
 describe("GET /api/repos", () => {
   let tmpDir: string
@@ -174,13 +179,12 @@ describe("POST /api/repos", () => {
     expect(body.entry.name).toBe("my-repo")
     expect(body.entry.group).toBe("Core")
 
-    // Verify file was written
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    expect(existsSync(manifestPath)).toBe(true)
-    const content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Core).toHaveLength(1)
-    expect(content.groups.Core[0].name).toBe("my-repo")
-    expect(content.groups.Core[0].git_url).toBe("git@github.com:xzf/my-repo.git")
+    // DB is the source of truth: a follow-up GET returns the row
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.Core).toHaveLength(1)
+    expect(getBody.groups.Core[0].name).toBe("my-repo")
+    expect(getBody.groups.Core[0].git_url).toBe("git@github.com:xzf/my-repo.git")
   })
 
   it("returns 409 for duplicate name", async () => {
@@ -305,10 +309,10 @@ describe("PUT /api/repos/:name", () => {
     expect(body.entry.branch).toBe("develop")
     expect(body.entry.git_url).toBe("git@github.com:xzf/old.git") // unchanged
 
-    // Verify file
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    const content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Core[0].branch).toBe("develop")
+    // DB is the source of truth: a follow-up GET shows the update
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.Core[0].branch).toBe("develop")
   })
 
   it("returns 404 for nonexistent repo", async () => {
@@ -352,12 +356,12 @@ describe("PUT /api/repos/:name", () => {
     const body = await res.json()
     expect(body.entry.group).toBe("NewGroup")
 
-    // Verify file: OldGroup should be gone (empty), NewGroup has the entry
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    const content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.OldGroup).toBeUndefined()
-    expect(content.groups.NewGroup).toHaveLength(1)
-    expect(content.groups.NewGroup[0].name).toBe("move-me")
+    // DB is the source of truth: old group gone, new group has the entry
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.OldGroup).toBeUndefined()
+    expect(getBody.groups.NewGroup).toHaveLength(1)
+    expect(getBody.groups.NewGroup[0].name).toBe("move-me")
   })
 
   it("returns 400 for missing org", async () => {
@@ -416,10 +420,10 @@ describe("DELETE /api/repos/:name", () => {
     const body = await res.json()
     expect(body.success).toBe(true)
 
-    // Verify file: group should be removed (was only entry)
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    const content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Core).toBeUndefined()
+    // DB is the source of truth: the now-empty group disappears
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.Core).toBeUndefined()
   })
 
   it("returns 404 for nonexistent repo", async () => {
@@ -463,11 +467,11 @@ describe("DELETE /api/repos/:name", () => {
     const res = await app.request(`/api/repos/delete-me?org=${org}`, { method: "DELETE" })
     expect(res.status).toBe(200)
 
-    // Verify: Shared group still exists with keep-me
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    const content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Shared).toHaveLength(1)
-    expect(content.groups.Shared[0].name).toBe("keep-me")
+    // DB is the source of truth: Shared group still exists with keep-me
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.Shared).toHaveLength(1)
+    expect(getBody.groups.Shared[0].name).toBe("keep-me")
   })
 
   it("POST then DELETE roundtrip: file reflects removal", async () => {
@@ -488,22 +492,18 @@ describe("DELETE /api/repos/:name", () => {
     })
     expect(postRes.status).toBe(200)
 
-    // Verify POST wrote to file
-    const manifestPath = join(tmpDir, "orgs", org, "repos", "manifest.json")
-    let content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Test).toHaveLength(1)
+    // DB is the source of truth: POST registered it
+    let getRes = await app.request(`/api/repos?org=${org}`)
+    let getBody = await getRes.json()
+    expect(getBody.groups.Test).toHaveLength(1)
 
     // DELETE
     const delRes = await app.request(`/api/repos/roundtrip?org=${org}`, { method: "DELETE" })
     expect(delRes.status).toBe(200)
 
-    // Verify DELETE removed from file
-    content = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(content.groups.Test).toBeUndefined()
-
     // GET confirms empty
-    const getRes = await app.request(`/api/repos?org=${org}`)
-    const getBody = await getRes.json()
+    getRes = await app.request(`/api/repos?org=${org}`)
+    getBody = await getRes.json()
     expect(getBody.groups).toEqual({})
   })
 })
@@ -872,23 +872,14 @@ describe("POST /api/repos/rebuild-index", () => {
     const body = await res.json()
     expect(body.success).toBe(true)
 
-    // Verify index.json was updated
-    const indexMtimeAfter = statSync(indexPath).mtimeMs
-    expect(indexMtimeAfter).toBeGreaterThan(indexMtimeBefore)
+    // Registry is DB-backed: both entries are visible through the API.
+    const getRes = await app.request(`/api/repos?org=${org}`)
+    const getBody = await getRes.json()
+    expect(getBody.groups.core).toHaveLength(2)
+    expect(getBody.groups.core.map((e: { name: string }) => e.name).sort()).toEqual(["proj-a", "proj-b"])
 
-    // Verify manifest.json mtime unchanged
-    const manifestMtimeAfter = statSync(manifestPath).mtimeMs
-    expect(manifestMtimeAfter).toBe(manifestMtimeBefore)
-
-    const indexContent = JSON.parse(readFileSync(indexPath, "utf-8"))
-    expect(Array.isArray(indexContent)).toBe(true)
-    expect(indexContent.length).toBe(2)
-    const names = indexContent.map((e: { name: string }) => e.name).sort()
-    expect(names).toEqual(["proj-a", "proj-b"])
-
-    // Verify manifest.json was NOT modified
-    const manifestContent = JSON.parse(readFileSync(manifestPath, "utf-8"))
-    expect(manifestContent.groups.core).toHaveLength(2)
-    expect(manifestContent.groups.core[0].name).toBe("proj-a")
+    // Legacy files are import-only — rebuild never writes them back.
+    expect(statSync(manifestPath).mtimeMs).toBe(manifestMtimeBefore)
+    expect(statSync(indexPath).mtimeMs).toBe(indexMtimeBefore)
   })
 })

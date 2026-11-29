@@ -50,7 +50,7 @@ version: 3.5.3
   - GLOSSARY-MAP.md —  GLOSSARY.md —  docs/adr —  .scratch/index.md —
 ```
 
-被 `@@context_updated` 通知时**重读**（project 集合变了）。文件缺或某 project 无路径 → 用 `~/.octopus/orgs/{org}/repos/index.md` 的 `- local:` 行自查，仍缺才问用户。
+被 `@@context_updated` 通知时**重读**（project 集合变了）。文件缺或某 project 无路径 → 用项目注册表（`GET /api/repos?org={org}` 的 `local_path`）自查，仍缺才问用户。
 
 **Step 2 — 按需深读 project 惯例（读全放行，写严禁）**，拿绝对路径直接 Read/Glob/Grep：
 

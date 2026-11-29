@@ -155,9 +155,9 @@ describe("票14 S3 装配断言 — octo-wiki 新形态经预置链进 workspace
     expect(text).toContain('{"vars_update":{"wiki_refs":["prj-octopus#oct-007"]}}')
     expect(text).toContain("stale:")
 
-    // 边界钉死：repos 索引属多仓域（非知识域），org 根措辞必须原样保留 ——
-    // 证明「grep orgs/ 清零」口径只圈知识面，不误伤无辜。
-    expect(text).toContain("orgs/{org}/repos/index.md")
+    // 边界钉死：repos 注册表已迁 DB（API 读取）；旧 index.md 措辞必须清零。
+    expect(text).toContain("GET /api/repos?org={org}")
+    expect(text).not.toContain("repos/index.md")
   })
 
   it("repo 镜像一致：.claude/skills 与 core-pack 逐字节相同（开发副本漂移闸）", () => {

@@ -9,6 +9,7 @@ import { SchedulerService } from '../services/scheduler/scheduler-service'
 import { SchedulerEngine } from '../services/scheduler/scheduler-engine'
 import { createSchedulerRoutes, resetSchedulerRateLimitersForTests } from '../routes/scheduler'
 import { ScheduleConfigDAO, ScheduleRunDAO } from '../db/dao'
+import { getConfigManager } from '../services/agent/config-manager'
 import type { Executor, ExecutionResult } from '../services/scheduler/executors/executor-interface'
 import type { SchedulerJob } from '@octopus/shared'
 
@@ -98,6 +99,9 @@ beforeEach(() => {
   realUserProfile = process.env.USERPROFILE
   process.env.HOME = tmpHome
   process.env.USERPROFILE = tmpHome
+  // The config singleton is process-wide; another file in this worker may have
+  // cached safe_mode=enabled, which would make triggerSchedule a silent no-op.
+  getConfigManager().clearCache()
   resetSchedulerRateLimitersForTests()
 })
 
@@ -126,9 +130,10 @@ describe('T-3: 到点触发 → 执行', () => {
     await (engine as unknown as { triggerSchedule: (id: string) => void }).triggerSchedule('t3-cron-1')
     await new Promise((r) => setTimeout(r, 50))
 
-    // 执行行真的落库，且带的是「定时」来源（不是 manual）
+    // 执行行真的落库，且带的是「定时」来源（不是 manual）。
+    // 只看 triggered 行：启动期的 24h 补账（missed）与本次触发是两本账。
     const exec = db.prepare(
-      'SELECT status, trigger_type, triggered_by FROM schedule_executions WHERE schedule_id = ?',
+      "SELECT status, trigger_type, triggered_by FROM schedule_executions WHERE schedule_id = ? AND status = 'triggered'",
     ).get('t3-cron-1') as { status: string; trigger_type: string; triggered_by: string | null }
     expect(exec.status).toBe('triggered')
     expect(exec.trigger_type).toBe('scheduled')
@@ -196,7 +201,7 @@ describe('T-3: 到点触发 → 执行', () => {
         name: 't3-manual',
         job_type: 'workflow',
         cron_expression: '0 9 * * *',
-        timezone: 'Asia/Shanghai',
+        timezone: 'Asia/Shanghai',
         config: JSON.parse(WORKFLOW_CONFIG),
       }),
     })

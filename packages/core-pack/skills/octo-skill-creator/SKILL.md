@@ -64,22 +64,17 @@ priority: high
 | 查询 | 触发词 | Agent | 关键参数 |
 |------|--------|-------|---------|
 | 🔍 查相似 Skill | "查相似 Skill"/"有没有类似的"/"帮我搜一下" | skill-searcher | 需求+关键词 |
-| 🔌 查可用 MCP | "查可用 MCP"/"需要什么 MCP"/"帮我查 MCP" | mcp-discoverer | 需求+技术关键词 |
 | 📚 查项目知识 | "查项目知识"/"查项目"/"查接口"/"查 repo wiki"/"相关代码库" | repo-knowledge | 需求+业务关键词 |
-| 🌍 查环境信息 | "查环境信息"/"查环境配置"/"查域名"/"查中间件"/"查连接信息" | env-discoverer | 需求+中间件关键词+环境偏好 |
 
 Agent 执行规范:
-- YAML 注册表不存在/搜索失败 → 如实告知，不做推断替代 (mcp-discoverer/env-discoverer)
-- index.md/repowiki/env 不存在 → 如实告知缺失状态，让用户决定下一步
+- index.md/repowiki 不存在 → 如实告知缺失状态，让用户决定下一步（项目/环境知识统一走知识中心 `~/.octopus/knowledge/wiki`）
 
-**重要**: 智能提示只是建议，不是确认。 只有用户主动触发关键字查询并得到结果后，才在方案中写入对应内容。对于MCP严格禁止用户未声明下进行agent查询以及调用； 没查 MCP → 方案不写 MCP；没查项目知识 → 方案不写知识参考。
+**重要**: 智能提示只是建议，不是确认。 只有用户主动触发关键字查询并得到结果后，才在方案中写入对应内容。没查项目知识 → 方案不写知识参考。
 
 引用优先规则 (仅用户实际查到的资源):
 - 相似 Skill ≥90% → 强烈建议复用
 - 相似 Skill ≥70% → 参考结构改编
-- MCP → 写入 `## MCP 参考` section + octopus-mcp-cli 调用命令
-- 项目知识 → 写入 `## 知识参考` section
-- 环境信息 → 写入 `## 环境参考` section，引用路径而非内嵌值
+- 项目知识 → 写入 `## 知识参考` section（引用知识中心页面）
 
 ## Step 3: 迭代方案确认
 
@@ -144,44 +139,17 @@ Agent 执行规范:
 | business | Overview, Process Steps, Exception Handling |
 | other | Overview, Main Content |
 
-### MCP 调用 (仅用户实际查到 MCP 时)
-
-调用方式: `octopus-mcp-cli {server名} {tool名} '{params}' --env {env}`
-
-必附 `## MCP 参考` section:
-```markdown
-## MCP 参考
-
-注册表: ~/.octopus/{org}/mcp/ (glob *.yaml 获取可用环境)
-默认环境: prod (mcp_prod.yaml)
-覆盖环境:
-  - prod (生产) — {查到的 tool 名}
-
-调用: octopus-mcp-cli {server} {tool} '{params}' --env {env} --org {org}
-```
-
 ### 知识引用 (仅用户实际查到项目知识时)
 
 ```markdown
 ## 知识参考
 - {project} ({group}/{name}) — {引用了什么}
 
-源码定位: ~/.octopus/{org}/repos/index.md
+源码定位: `~/.octopus/knowledge/wiki`（知识中心）/ `GET /api/repos?org={org}`
 不可达 → 在桌面端项目面板克隆该仓库（org: {org}）
 ```
 
-### 环境引用 (仅用户实际查到环境信息时)
-
-```markdown
-## 环境参考
-引用: ~/.octopus/{org}/env/
-覆盖环境:
-  - {env-name} ({env-label}) — {引用的 section 名}
-
-不可达 → 检查 `~/.octopus/{org}/env/` 是否存在（由桌面端初始化生成）
-```
-
-格式: `引用:` 写目录路径；`覆盖环境:` 每行 `- {env-name} ({env-label}) — {sections}`；支持 "全部" 列全部 env。
+格式: `引用:` 写知识页面路径；项目路径来自 DB 项目注册表。
 
 ### YAML Frontmatter
 
@@ -222,10 +190,7 @@ tags: [{tags}]      # 1-10
 用户选"记录" → 触发 octo-skill-evolution record-fast 模式 (3步: 回顾→总结→直接存储，无需再确认)
 用户选"跳过" → 结束
 
-## MCP 注册表
+## 知识中心
 
-MCP 注册表位于 ~/.octopus/{org}/mcp/，glob *.yaml 获取可用环境文件。
-文件名格式: mcp_{env}.yaml，{env} 为环境名 (如 prod, uat01, local)。
-默认使用 mcp_prod.yaml (如存在)。
-
-调用: octopus-mcp-cli {server} {tool} '{params}' --env {env} --org {org}
+项目知识、环境信息与术语统一在 `~/.octopus/knowledge/wiki`（编译型 wiki）。
+查阅走 octo-wiki 的导航协议；不再维护 `env/` 与 `mcp/` 目录。

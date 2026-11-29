@@ -121,7 +121,7 @@ import { PluginMaterializer } from "./plugin-materializer"
 export { ArtifactAccessError } from "./task-home-service"
 import { getResourceRegistry } from "../resource-registry"
 import { WorkspaceGit } from "../workspace-git"
-// design 23 §3.2：舱项目（本地 / 外部）不在 org repos/index.md 里 —— 任务
+// design 23 §3.2：舱项目（本地 / 外部）不在 org repo registry (DB) 里 —— 任务
 // 解析项目路径时先试 org 注册表，失败再回落到舱 config.json.repos[]。
 import {
   cabinHasProjects,
@@ -1227,7 +1227,7 @@ export class TasksService {
   }
 
   /** Resolve project names to ProjectRef[] with filesystem paths: org
-   *  repos/index.md first, then (design 23 §3.2) the cabin's
+   *  repo registry (DB) first, then (design 23 §3.2) the cabin's
    *  config.json.repos[] for local/external projects. Unresolvable names get
    *  `{ name }` so they still appear in context.md. */
   private resolveProjectRefs(
@@ -3029,7 +3029,7 @@ export class TasksService {
     if (taskSpec.format === "v4") {
       const { missing, phases } = this.gateV4Phases(id, taskSpec)
       // B1 项目仓库预检（入列前确定, 2026-09-08）：每个选中项目必须能经
-      // repos/index.md 解析到本地 clone —— 这是 trigger 预建 worktree 的
+      // repo registry (DB) 解析到本地 clone —— 这是 trigger 预建 worktree 的
       // 前置条件；解析不动的项目在入队时就以 `project:<name>` 挡住（清单
       // 第 5 行 ✗），而不是等触发执行/runner claim 才炸。project_ids 为空
       // → vacuous 通过。

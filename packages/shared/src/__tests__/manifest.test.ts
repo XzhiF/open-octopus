@@ -373,7 +373,7 @@ Just some text without headers
     ).toBe(true)
   })
 
-  it("detects MCP reference without YAML path", () => {
+  it("flags retired env/mcp references", () => {
     testDir = makeTmpDir()
     createSkillMd(
       testDir,
@@ -383,18 +383,16 @@ category: coding-assistant
 description: Test
 tags: [test]
 ---
-## MCP 参考
-Some MCP info without yaml path
-octopus-mcp-cli order-service query_order '{}' --org xzf
+## 环境参考
+引用: ~/.octopus/xzf/env/prod.md
+调用: octopus-mcp-cli order-service query_order '{}' --org xzf
 `
     )
     const result = validateSkill(testDir, "my-", false)
-    expect(
-      result.issues.some((i) => i.includes("no ~/.octopus/{org}/mcp/*.yaml"))
-    ).toBe(true)
+    expect(result.issues.some((i) => i.includes("retired env/mcp"))).toBe(true)
   })
 
-  it("detects MCP reference with invalid YAML path", () => {
+  it("passes knowledge-center references", () => {
     testDir = makeTmpDir()
     createSkillMd(
       testDir,
@@ -404,91 +402,12 @@ category: coding-assistant
 description: Test
 tags: [test]
 ---
-## MCP 参考
-注册表: ~/.octopus/mcp.yaml
-octopus-mcp-cli order-service query_order '{}' --org xzf
-`
-    )
-    const result = validateSkill(testDir, "my-", false)
-    expect(result.issues.some((i) => i.includes("invalid path format"))).toBe(true)
-  })
-
-  it("detects MCP reference without --org parameter", () => {
-    testDir = makeTmpDir()
-    createSkillMd(
-      testDir,
-      `---
-name: my-skill
-category: coding-assistant
-description: Test
-tags: [test]
----
-## MCP 参考
-注册表: ~/.octopus/xzf/mcp/mcp_prod.yaml
-octopus-mcp-cli order-service query_order '{}'
-`
-    )
-    const result = validateSkill(testDir, "my-", false)
-    expect(
-      result.issues.some((i) => i.includes("missing --org"))
-    ).toBe(true)
-  })
-
-  it("detects MCP reference without octopus-mcp-cli call", () => {
-    testDir = makeTmpDir()
-    createSkillMd(
-      testDir,
-      `---
-name: my-skill
-category: coding-assistant
-description: Test
-tags: [test]
----
-## MCP 参考
-注册表: ~/.octopus/xzf/mcp/mcp_prod.yaml
-No call example here
-`
-    )
-    const result = validateSkill(testDir, "my-", false)
-    expect(
-      result.issues.some((i) => i.includes("no octopus-mcp-cli"))
-    ).toBe(true)
-  })
-
-  it("passes valid MCP reference section", () => {
-    testDir = makeTmpDir()
-    createSkillMd(
-      testDir,
-      `---
-name: my-skill
-category: coding-assistant
-description: Test
-tags: [test]
----
-## MCP 参考
-注册表: ~/.octopus/xzf/mcp/mcp_prod.yaml
-调用: octopus-mcp-cli order-service query_order '{"order_id": "12345"}' --org xzf
+## 知识参考
+查阅: ~/.octopus/knowledge/wiki
 `
     )
     const result = validateSkill(testDir, "my-", false)
     expect(result.passed).toBe(true)
-  })
-
-  it("skips MCP validation when no MCP section", () => {
-    testDir = makeTmpDir()
-    createSkillMd(
-      testDir,
-      `---
-name: my-skill
-category: coding-assistant
-description: Test
-tags: [test]
----
-## Steps
-No MCP here
-`
-    )
-    const result = validateSkill(testDir, "my-", false)
-    expect(result.details[5]).toContain("not present (OK")
+    expect(result.details[5]).toContain("OK")
   })
 })

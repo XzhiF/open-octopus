@@ -23,6 +23,7 @@ import { getSessionService } from './session-service'
 import { getMemoryService } from './memory-service'
 import { getEvolutionService } from './evolution-service'
 import { getSubsystemAdapter } from './subsystem-adapter'
+import { listReportsFromRegistry, findReportRow } from '../reports/report-registry'
 import { getConfigManager } from './config-manager'
 import { AgentSessionDAO, SafetyDAO, SessionCacheContextDAO } from '../../db/dao'
 import { SchedulerService } from '../scheduler/scheduler-service'
@@ -607,133 +608,63 @@ export class AgentService {
   }
 
   async getReports(org: string, query?: { task?: string; date?: string; q?: string; limit?: number; cursor?: string }): Promise<AgentPaginatedResponse<ReportInfo>> {
-    const reportsDir = getReportsDir()
-    const items: ReportInfo[] = []
-
-    if (fs.existsSync(reportsDir)) {
-      // Scan task subdirectories: reports/{task_name}/{date}.md
-      const taskDirs = fs.readdirSync(reportsDir, { withFileTypes: true })
-        .filter(d => d.isDirectory())
-        .map(d => d.name)
-
-      for (const taskName of taskDirs) {
-        const taskDir = path.join(reportsDir, taskName)
-        const files = fs.readdirSync(taskDir).filter(f => f.endsWith('.md'))
-        for (const file of files) {
-          const dateStr = file.replace('.md', '')
-          const filePath = path.join(taskDir, file)
-
-          // Apply filters
-          if (query?.task && taskName !== query.task) continue
-          if (query?.date && dateStr !== query.date) continue
-
-          let status: 'ok' | 'missing' | 'rebuilt' = 'ok'
-          let createdAt = ''
-          try {
-            const stat = fs.statSync(filePath)
-            createdAt = stat.mtime.toISOString()
-          } catch {
-            status = 'missing'
-            createdAt = new Date().toISOString()
-          }
-
-          // Content search filter
-          if (query?.q) {
-            try {
-              const content = fs.readFileSync(filePath, 'utf-8')
-              if (!content.toLowerCase().includes(query.q.toLowerCase())) continue
-            } catch { continue }
-          }
-
-          items.push({
-            id: `${taskName}/${dateStr}`,
-            task_name: taskName,
-            date: dateStr,
-            file_path: filePath,
-            status,
-            created_at: createdAt,
-          })
-        }
-      }
-
-      // Also scan root-level reports (flat structure fallback)
-      const rootFiles = fs.readdirSync(reportsDir)
-        .filter(f => f.endsWith('.md'))
-      for (const file of rootFiles) {
-        const dateStr = file.replace('.md', '')
-        const filePath = path.join(reportsDir, file)
-        if (query?.date && dateStr !== query.date) continue
-        if (query?.task) continue // root files have no task_name
-
-        let createdAt = ''
-        try {
-          const stat = fs.statSync(filePath)
-          createdAt = stat.mtime.toISOString()
-        } catch { createdAt = new Date().toISOString() }
-
-        if (query?.q) {
-          try {
-            const content = fs.readFileSync(filePath, 'utf-8')
-            if (!content.toLowerCase().includes(query.q.toLowerCase())) continue
-          } catch { continue }
-        }
-
-        items.push({
-          id: dateStr,
-          task_name: 'general',
-          date: dateStr,
-          file_path: filePath,
-          status: 'ok',
-          created_at: createdAt,
-        })
-      }
-    }
-
-    // Sort by date descending
-    items.sort((a, b) => b.date.localeCompare(a.date))
+    const rows = listReportsFromRegistry({ task: query?.task, date: query?.date, q: query?.q })
+    const items: ReportInfo[] = rows.map((row) => ({
+      id: row.id,
+      task_name: row.task_name,
+      date: row.date,
+      file_path: row.file_path,
+      status: row.status as ReportInfo['status'],
+      created_at: row.created_at,
+    }))
 
     const limit = query?.limit ?? 50
     const total = items.length
     const paged = items.slice(0, limit)
-
-    return { items: paged, total, has_more: total > limit, next_cursor: total > limit ? paged[paged.length - 1].date : null }
+    return {
+      items: paged,
+      total,
+      has_more: total > limit,
+      next_cursor: total > limit ? paged[paged.length - 1].date : null,
+    }
   }
 
   async getReport(org: string, id: string): Promise<{ report: ReportInfo; content: string | null; rebuilt: boolean }> {
-    const reportsDir = getReportsDir()
-    // id format: "{task_name}/{date}" or "{date}"
-    const filePath = path.join(reportsDir, id.endsWith('.md') ? id : `${id}.md`)
+    const row = findReportRow(id)
+    const filePath = row?.file_path ?? path.join(getReportsDir(), id.endsWith('.md') ? id : `${id}.md`)
 
-    if (!fs.existsSync(filePath)) {
-      // Attempt rebuild from work memory (PRD E4: missing → degraded rebuild)
-      const memService = getMemoryService()
-      const workMemory = memService.readRecentWorkMemory(org, 7)
-      if (workMemory) {
-        const rebuiltContent = `# Report (Rebuilt from work memory)\n\n> Original report file missing. Rebuilt from recent work memory.\n\n${workMemory}`
-        const report: ReportInfo = {
-          id,
-          task_name: id.split('/')[0] || 'general',
-          date: id.split('/').pop() || new Date().toISOString().split('T')[0],
-          file_path: filePath,
-          status: 'rebuilt',
-          created_at: new Date().toISOString(),
-        }
-        return { report, content: rebuiltContent, rebuilt: true }
+    if (row && fs.existsSync(filePath)) {
+      const content = fs.readFileSync(filePath, 'utf-8')
+      return {
+        report: {
+          id: row.id,
+          task_name: row.task_name,
+          date: row.date,
+          file_path: row.file_path,
+          status: row.status as ReportInfo['status'],
+          created_at: row.created_at,
+        },
+        content,
+        rebuilt: false,
       }
-      throw Object.assign(new Error(`Report ${id} not found`), { code: 'NOT_FOUND' })
     }
 
-    const content = fs.readFileSync(filePath, 'utf-8')
-    const stat = fs.statSync(filePath)
-    const report: ReportInfo = {
-      id,
-      task_name: id.split('/')[0] || 'general',
-      date: id.split('/').pop()?.replace('.md', '') || '',
-      file_path: filePath,
-      status: 'ok',
-      created_at: stat.mtime.toISOString(),
+    // Attempt rebuild from work memory (PRD E4: missing → degraded rebuild)
+    const memService = getMemoryService()
+    const workMemory = memService.readRecentWorkMemory(org, 7)
+    if (workMemory) {
+      const rebuiltContent = `# Report (Rebuilt from work memory)\n\n> Original report file missing. Rebuilt from recent work memory.\n\n${workMemory}`
+      const report: ReportInfo = {
+        id,
+        task_name: row?.task_name ?? (id.split('/')[0] || 'general'),
+        date: row?.date ?? (id.split('/').pop() || new Date().toISOString().split('T')[0]),
+        file_path: filePath,
+        status: 'rebuilt',
+        created_at: new Date().toISOString(),
+      }
+      return { report, content: rebuiltContent, rebuilt: true }
     }
-    return { report, content, rebuilt: false }
+    throw Object.assign(new Error(`Report ${id} not found`), { code: 'NOT_FOUND' })
   }
 
   // ── Config ────────────────────────────────────────────────────
