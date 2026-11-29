@@ -877,9 +877,9 @@ function classifyCommand(tokens: string[]): string | null {
  *  `node -e`, `cd /elsewhere && …`) — same residual holes the write guard
  *  documents, and the same posture: defense in depth, not isolation.
  *
- *  Allowed on purpose: `octopus workflow validate|simulate` (required for an
- *  author to land a self-built flow through its two hard gates), read-only
- *  `git` (`status`/`diff`/`log`/`show`/`branch`), `curl`, and every read tool. */
+ *  Allowed on purpose: `curl` to the local API (validate/simulate a self-built
+ *  flow through its two hard gates), read-only `git` (`status`/`diff`/`log`/
+ *  `show`/`branch`), and every read tool. */
 function checkBashCommandGuard(input: unknown): { allow: boolean; reason?: string } | undefined {
   const inp = input as Record<string, unknown> | null
   const command = inp?.command
@@ -903,8 +903,8 @@ function checkBashCommandGuard(input: unknown): { allow: boolean; reason?: strin
       `- Hand the task back and let the user enqueue it; the bound workflow`,
       `  executes it, phase by phase, with a human acceptance gate.`,
       ``,
-      `Still allowed: \`octopus workflow validate|simulate\` (for a self-built`,
-      `flow), read-only \`git status|diff|log\`, \`curl\`, and all read tools.`,
+      `Still allowed: \`curl\` against the local API (validate/simulate a`,
+      `self-built flow), read-only \`git status|diff|log\`, and all read tools.`,
     ].join('\n'),
   }
 }

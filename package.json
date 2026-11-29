@@ -25,7 +25,6 @@
     "build:shared": "pnpm --filter @octopus/shared build",
     "build:engine": "pnpm --filter @octopus/engine build",
     "build:server": "pnpm --filter @octopus/server build",
-    "build:cli": "pnpm --filter octopus build",
     "build:web": "pnpm --filter @octopus/web-app build",
     "dev": "node scripts/dev.mjs",
     "prod": "node scripts/prod.mjs",
@@ -53,8 +52,5 @@
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.6"
-  },
-  "dependencies": {
-    "octopus": "link:packages/cli"
   }
 }

@@ -534,7 +534,7 @@ function workspaceGuide(): string[] {
     "│   └── pipeline.yaml     ← Pipeline 配置",
     "├── .claude/skills/     ← 已安装的 Claude Code Skills（从 core-pack 复制）",
     "├── projects/           ← 项目代码（每个子目录是一个 git worktree）",
-    "├── workflows/          ← 工作流 YAML 定义（octopus workflow run 的执行目标）",
+    "├── workflows/          ← 工作流 YAML 定义（任务 phase 的执行目标）",
     "├── state/              ← 执行状态记录",
     "│   ├── executions.json   ← 执行索引（所有执行的注册表）",
     "│   ├── {uuid}.json       ← 单次执行结果快照（含每个节点的 status/duration/outputs）",

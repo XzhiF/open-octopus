@@ -17,8 +17,7 @@ import { topologicalSort, computeExecutionLevels, detectCycles, buildConditionTa
 import { ExecutorFactory } from "./executor-factory"
 import { JsonlLogger, sanitizeId } from "./logger"
 import { join } from "path"
-import { mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, unlinkSync, readdirSync } from "fs"
-import { tmpdir } from "os"
+import { mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, readdirSync } from "fs"
 import type { CrossExecResolver } from "@octopus/shared"
 import { loadModelAliasConfig } from "@octopus/shared"
 import type { ModelAliasConfig } from "@octopus/shared"
@@ -862,83 +861,78 @@ export class WorkflowEngine {
     pool: VarPool,
     signal?: AbortSignal,
   ): Promise<NodeExecutionResult> {
-    this.writeNotifyContextFile()
-    try {
-      const executor = this.createExecutor(node, pool, signal)
+    const executor = this.createExecutor(node, pool, signal)
 
-      this.logger?.log(node.id, "start", { type: node.type })
-      this.callbacks?.onNodeStart?.(node.id, node.type)
+    this.logger?.log(node.id, "start", { type: node.type })
+    this.callbacks?.onNodeStart?.(node.id, node.type)
 
-      // ★ Harness: onBeforeNode hook — allows harness to skip or override node execution
-      if (this.callbacks?.onBeforeNode) {
-        const decision = await this.callbacks.onBeforeNode(node.id, node.type, node)
-        if (decision.action === "skip") {
-          const skippedResult: NodeExecutionResult = {
-            outputs: {}, status: "skipped", durationMs: 0,
-            logLines: ["Skipped by harness"],
-          }
-          this.logger?.log(node.id, "end", { status: "skipped", durationMs: 0 })
-          this.callbacks?.onNodeEnd?.(node.id, "skipped", 0, skippedResult, node.type)
-          return skippedResult
+    // ★ Harness: onBeforeNode hook — allows harness to skip or override node execution
+    if (this.callbacks?.onBeforeNode) {
+      const decision = await this.callbacks.onBeforeNode(node.id, node.type, node)
+      if (decision.action === "skip") {
+        const skippedResult: NodeExecutionResult = {
+          outputs: {}, status: "skipped", durationMs: 0,
+          logLines: ["Skipped by harness"],
         }
-        if (decision.action === "override" && decision.overrideResult) {
-          this.logger?.log(node.id, "end", { status: decision.overrideResult.status, durationMs: decision.overrideResult.durationMs })
-          this.callbacks?.onNodeEnd?.(node.id, decision.overrideResult.status, decision.overrideResult.durationMs, decision.overrideResult, node.type)
-          return decision.overrideResult
-        }
+        this.logger?.log(node.id, "end", { status: "skipped", durationMs: 0 })
+        this.callbacks?.onNodeEnd?.(node.id, "skipped", 0, skippedResult, node.type)
+        return skippedResult
       }
-
-      const nodeResult = await executor.execute()
-
-      // Log approval metadata as a separate event so frontend can display prompt/options/decision
-      if (node.type === "approval" && (nodeResult.approvalMetadata || nodeResult.decision)) {
-        this.logger?.log(node.id, "approval_metadata", {
-          prompt: nodeResult.approvalMetadata?.prompt ?? "",
-          options: nodeResult.approvalMetadata?.options ?? [],
-          decision: nodeResult.decision ?? "",
-          comment: nodeResult.comment ?? "",
-        })
+      if (decision.action === "override" && decision.overrideResult) {
+        this.logger?.log(node.id, "end", { status: decision.overrideResult.status, durationMs: decision.overrideResult.durationMs })
+        this.callbacks?.onNodeEnd?.(node.id, decision.overrideResult.status, decision.overrideResult.durationMs, decision.overrideResult, node.type)
+        return decision.overrideResult
       }
-
-      // Only log "end" for terminal states — pending_approval/pending_interaction/paused are pauses, not endings
-      if (nodeResult.status !== "pending_approval" && nodeResult.status !== "pending_interaction" && nodeResult.status !== "paused") {
-        this.logger?.log(node.id, "end", {
-          status: nodeResult.status,
-          durationMs: nodeResult.durationMs,
-          exitCode: nodeResult.exitCode,
-        })
-      }
-
-      const _et = process.env.OCTOPUS_EXEC_TIMING === "1"
-        ? { nodeEnd0: Date.now(), nodeEnd1: 0, compact1: 0, persist1: 0 }
-        : null
-      this.callbacks?.onNodeEnd?.(node.id, nodeResult.status, nodeResult.durationMs, nodeResult, node.type)
-      if (_et) _et.nodeEnd1 = Date.now()
-
-      // Compact JSONL after node completes
-      try {
-        const mergedEvents = this.logger?.compactFile(node.id)
-        if (_et) _et.compact1 = Date.now()
-        if (mergedEvents && mergedEvents.length > 0) {
-          this.callbacks?.onNodeCompacted?.(node.id, mergedEvents)
-        }
-        if (_et) _et.persist1 = Date.now()
-      } catch (err) {
-        // compact failure is non-fatal
-      }
-      if (_et) {
-        console.log(`[exec-timing] node-tail ${JSON.stringify({
-          nodeId: node.id,
-          onNodeEnd_ms: _et.nodeEnd1 - _et.nodeEnd0,
-          compact_ms: (_et.compact1 ?? 0) - (_et.nodeEnd1 ?? 0),
-          persistMerged_ms: (_et.persist1 ?? 0) - (_et.compact1 ?? 0),
-        })}`)
-      }
-
-      return nodeResult
-    } finally {
-      this.deleteNotifyContextFile()
     }
+
+    const nodeResult = await executor.execute()
+
+    // Log approval metadata as a separate event so frontend can display prompt/options/decision
+    if (node.type === "approval" && (nodeResult.approvalMetadata || nodeResult.decision)) {
+      this.logger?.log(node.id, "approval_metadata", {
+        prompt: nodeResult.approvalMetadata?.prompt ?? "",
+        options: nodeResult.approvalMetadata?.options ?? [],
+        decision: nodeResult.decision ?? "",
+        comment: nodeResult.comment ?? "",
+      })
+    }
+
+    // Only log "end" for terminal states — pending_approval/pending_interaction/paused are pauses, not endings
+    if (nodeResult.status !== "pending_approval" && nodeResult.status !== "pending_interaction" && nodeResult.status !== "paused") {
+      this.logger?.log(node.id, "end", {
+        status: nodeResult.status,
+        durationMs: nodeResult.durationMs,
+        exitCode: nodeResult.exitCode,
+      })
+    }
+
+    const _et = process.env.OCTOPUS_EXEC_TIMING === "1"
+      ? { nodeEnd0: Date.now(), nodeEnd1: 0, compact1: 0, persist1: 0 }
+      : null
+    this.callbacks?.onNodeEnd?.(node.id, nodeResult.status, nodeResult.durationMs, nodeResult, node.type)
+    if (_et) _et.nodeEnd1 = Date.now()
+
+    // Compact JSONL after node completes
+    try {
+      const mergedEvents = this.logger?.compactFile(node.id)
+      if (_et) _et.compact1 = Date.now()
+      if (mergedEvents && mergedEvents.length > 0) {
+        this.callbacks?.onNodeCompacted?.(node.id, mergedEvents)
+      }
+      if (_et) _et.persist1 = Date.now()
+    } catch (err) {
+      // compact failure is non-fatal
+    }
+    if (_et) {
+      console.log(`[exec-timing] node-tail ${JSON.stringify({
+        nodeId: node.id,
+        onNodeEnd_ms: _et.nodeEnd1 - _et.nodeEnd0,
+        compact_ms: (_et.compact1 ?? 0) - (_et.nodeEnd1 ?? 0),
+        persistMerged_ms: (_et.persist1 ?? 0) - (_et.compact1 ?? 0),
+      })}`)
+    }
+
+    return nodeResult
   }
 
   /** Execute a single node with automatic retry based on pipeline config. */
@@ -1889,13 +1883,11 @@ export class WorkflowEngine {
     const hooks = this.workflow.hooks?.[event]
     if (!hooks || hooks.length === 0) return
 
-    this.writeNotifyContextFile()
     this.isExecutingHook = true
     try {
       await this.runHooks(hooks, event, context)
     } finally {
       this.isExecutingHook = false
-      this.deleteNotifyContextFile()
     }
   }
 
@@ -1914,53 +1906,12 @@ export class WorkflowEngine {
     const notifyHooks = hooks.filter(h => h.type === "notify")
     if (notifyHooks.length === 0) return
 
-    this.writeNotifyContextFile()
     this.isExecutingHook = true
     try {
       await this.runHooks(notifyHooks, event, context)
     } finally {
       this.isExecutingHook = false
-      this.deleteNotifyContextFile()
     }
-  }
-
-  // ── Notify context file management ──
-  // octopus notify CLI reads {providers, channels, variables} from this file
-  // via OCTOPUS_NOTIFY_CONTEXT_PATH env var.
-
-  private getNotifyContextPath(): string {
-    return join(tmpdir(), `octopus-notify-${this.executionId ?? "default"}.json`)
-  }
-
-  private writeNotifyContextFile(): void {
-    const providers = this.workflow.providers ?? this.pipelineConfig?.providers ?? {}
-    const channels = this.workflow.channels ?? this.pipelineConfig?.channels ?? {}
-
-    try {
-      const ctx = {
-        providers,
-        channels,
-        variables: this.pool.snapshot(),
-      }
-      writeFileSync(this.getNotifyContextPath(), JSON.stringify(ctx))
-      process.env.OCTOPUS_NOTIFY_CONTEXT_PATH = this.getNotifyContextPath()
-    } catch (err) {
-      // Non-fatal: octopus notify simply won't work from within bash/agent nodes.
-      // Log the error for debugging — silent failures here lead to confusing
-      // "OCTOPUS_NOTIFY_CONTEXT_PATH not set" errors in child processes.
-      const msg = err instanceof Error ? err.message : String(err)
-      this.logger?.log("notify", "warn", { msg: `Failed to write notify context file: ${msg}` })
-    }
-  }
-
-  private deleteNotifyContextFile(): void {
-    try {
-      const p = this.getNotifyContextPath()
-      if (existsSync(p)) unlinkSync(p)
-    } catch {
-      // Ignore cleanup errors
-    }
-    delete process.env.OCTOPUS_NOTIFY_CONTEXT_PATH
   }
 
   private async runHooks(

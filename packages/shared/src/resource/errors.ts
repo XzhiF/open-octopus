@@ -79,7 +79,7 @@ const STATUS_MAP: Record<ResourceErrorCode, number> = {
 }
 
 const DEFAULT_SUGGESTIONS: Record<ResourceErrorCode, string> = {
-  RESOURCE_NOT_FOUND: "Check resource name and type. Use 'octopus resource list' to see available resources.",
+  RESOURCE_NOT_FOUND: "Check the resource name and type; list them in the desktop resource panel (GET /api/resources).",
   RESOURCE_ALREADY_EXISTS: "Resource is already installed. Uninstall first or use a different name.",
   INVALID_REF: "Use format: builtin:{name} or local:{path}",
   INVALID_NAME: "Name must match: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$",
@@ -98,7 +98,7 @@ const DEFAULT_SUGGESTIONS: Record<ResourceErrorCode, string> = {
   DEPENDENCY_BLOCKED: "Uninstall blocked by dependent resources. Remove dependents first.",
   VERIFY_FAILED: "Post-install verification failed. Resource may not be usable.",
   VERIFY_WARN: "Verification completed with warnings. Resource installed but may need attention.",
-  BUILTIN_NOT_FOUND: "Builtin resource not found. Use 'octopus resource list --builtin' to see available.",
+  BUILTIN_NOT_FOUND: "Builtin resource not found. List available built-ins in the desktop resource panel.",
   LOCAL_PATH_INVALID: "Local path is invalid or not accessible.",
   SOURCE_DIR_INVALID: "Explicit sourceDir (grant chain) is not an existing directory.",
   UNSUPPORTED_MEDIA_TYPE: "Set Content-Type: application/json",
@@ -108,9 +108,9 @@ const DEFAULT_SUGGESTIONS: Record<ResourceErrorCode, string> = {
   GIT_CLONE_FAILED: "Git clone failed. Check network connectivity and repository access.",
   GIT_PULL_FAILED: "Git pull failed. The repository may have been deleted or moved.",
   GIT_URL_INVALID: "URL must be https://github.com/{owner}/{repo}",
-  SOURCE_NOT_FOUND: "Source not found. Use 'octopus resource source list' to see available.",
-  SOURCE_ALREADY_EXISTS: "Source already added. Use 'octopus resource source update' to refresh.",
-  SOURCE_NOT_TRUSTED: "Source not in allowlist. Use 'octopus resource source add' to trust.",
+  SOURCE_NOT_FOUND: "Source not found. Check the source list in the desktop resource panel.",
+  SOURCE_ALREADY_EXISTS: "Source already added. Refresh it from the desktop resource panel.",
+  SOURCE_NOT_TRUSTED: "Source not in allowlist. Add it as a trusted source in the desktop resource panel.",
   SOURCE_SYNC_FAILED: "Failed to sync source. Check network connectivity and repository status.",
   ACTIVATION_BLOCKED: "Resource cannot be activated. It may already be activated or not properly installed.",
   DEACTIVATION_BLOCKED: "Resource cannot be deactivated. It may not be currently activated.",

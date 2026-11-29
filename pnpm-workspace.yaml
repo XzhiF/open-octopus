@@ -1,6 +1,5 @@
 packages:
   - packages/shared
-  - packages/cli
   - packages/engine
   - packages/server
   - packages/web-app
@@ -16,5 +15,3 @@ allowBuilds:
   protobufjs: true
   sharp: true
   unrs-resolver: true
-overrides:
-  octopus: link:packages/cli

@@ -189,7 +189,8 @@ export class ResourceManager extends EventEmitter {
 
     // NOTE: resource lifecycle deliberately does NOT write CLAUDE.md / any doc —
     // updateClaudeMd() was removed (unbounded inventory dumps wasted ~48KB/session;
-    // see 2026-09 "可用资源" incident). Discover via `octopus resource list`.
+    // see 2026-09 "可用资源" incident). Discover via the desktop resource panel
+    // (`GET /api/resources`).
 
     // Emit event (预埋 — Phase 4+ consumers)
     this.emit("install", entry)
@@ -208,7 +209,7 @@ export class ResourceManager extends EventEmitter {
 
   /**
    * Install a resource if not present, or upgrade if already installed.
-   * Used by `octopus setup` to ensure core-pack resources are up-to-date.
+   * Used by the desktop bootstrap to ensure core-pack resources are up-to-date.
    * Always replaces files, updates sourceHash, and sets installedAt to now.
    *
    * P3 票05（skill 授予链）: optional `sourceDir` — an explicit on-disk source
@@ -457,7 +458,8 @@ export class ResourceManager extends EventEmitter {
 
     // NOTE: resource lifecycle deliberately does NOT write CLAUDE.md / any doc —
     // updateClaudeMd() was removed (unbounded inventory dumps wasted ~48KB/session;
-    // see 2026-09 "可用资源" incident). Discover via `octopus resource list`.
+    // see 2026-09 "可用资源" incident). Discover via the desktop resource panel
+    // (`GET /api/resources`).
 
     this.emit("uninstall", { name, type, verified: verifyResult.passed })
 

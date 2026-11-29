@@ -159,8 +159,7 @@ Auto-fix loop: errors → fix → re-validate → 0 errors → address warnings.
 Fixture convention: a sibling `<name>.test.yaml` next to the workflow.
 
 - Task tool: `simulate_workflow { scenario?, strict?, real_execution? }`.
-- REST: `POST /api/tasks/<TASK_ID>/workflow-dev/simulate` with `{ scenario?, strict?, real_execution? }`.
-- CLI: `octopus workflow simulate <workflow.yaml> [--test <fixture>] [--scenario name] [--no-strict] [--real node-ids]`.
+- REST: `POST /api/tasks/<TASK_ID>/workflow-dev/simulate` with `{ scenario?, strict?, realExecution? }`.
 
 Rules:
 - `strict` defaults to true — every side-effecting node must have a mock.

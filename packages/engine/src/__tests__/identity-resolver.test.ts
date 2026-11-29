@@ -160,8 +160,8 @@ describe("IdentityResolver — filesystem-only mode (no versionResolver injected
       "config.json": JSON.stringify({ name: "workflow-operator" }),
       "skills/octo-wiki/SKILL.md": "---\nname: octo-wiki\n---\nbody",
     })
-    // CLI path: WorkflowEngine is constructed WITHOUT setVersionResolver
-    // (cli/commands/workflow.ts) — the resolver must still work, fs-only.
+    // bare engine: WorkflowEngine is constructed WITHOUT setVersionResolver
+    // — the resolver must still work, fs-only.
     const resolver = new IdentityResolver({ homeDir: fakeHome })
 
     const identity = resolver.resolve("workflow-operator")

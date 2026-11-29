@@ -319,7 +319,7 @@ curl -s "http://localhost:$PORT/api/workflows/built-in/built-in%2Fmatt-spec-dev"
 3. `input_values` 以条目骨架为初值（matt-spec-dev 的 `batch_dir` 骨架恒 `${phase.batch_rel}`，别改字面量 —— 它解析的是 seed 后 ws 同构位），再对该流 YAML 每个 `required: true` 输入逐条核对非空（含占位符），否则 gate 报 `phase:<i>:input:<name>`。管理键由 server 注入，**不要手填**。
 4. 写回 = §2 的 `field=phases`（整数组，含新 workflowRef/inputValues），可多次往返，SpecPanel 实时刷新。
 
-**自建流**（目录无合适项）：写 `{home}/workflows/my-flow.yaml` → `octopus workflow validate|simulate workflows/my-flow.yaml`（双硬门槛，simulate 自动发现同名 `.test.yaml`，无 fixture 就写一个最小场景）→ `workflowRef = "my-flow.yaml"` → **登记进绑定目录**（`workflow-presets.yaml` 加一行 name/desc/workflow/inputs 骨架），看板与你此后都看得见。含真实外部副作用（删数据/改 git/调外部 API）的自建流：副作用声明 + 理由写进 `decisions`。
+**自建流**（目录无合适项）：写 `{home}/workflows/my-flow.yaml` → `POST /api/tasks/<TASK_ID>/workflow-dev/validate` + `/simulate`（双硬门槛，simulate 自动发现同名 `.test.yaml`，无 fixture 就写一个最小场景）→ `workflowRef = "my-flow.yaml"` → **登记进绑定目录**（`workflow-presets.yaml` 加一行 name/desc/workflow/inputs 骨架），看板与你此后都看得见。含真实外部副作用（删数据/改 git/调外部 API）的自建流：副作用声明 + 理由写进 `decisions`。
 
 **打回不需要你预先绑任何修复流**（2026-11-23 #11：task-fix 修复轮已删除）：验收打回后由 task doer 在当前工作区原地修，不新开轮、不重跑绑定流。你起草期把 phase 绑到它的开发流（如 matt-spec-dev）即可；向用户解释回路：打回 → doer 按 `fix-feedback-rN.md` 原地修 → 回报后仍停在待验收；规格级反馈由 doer 经计划回写通道直接改 spec 并留痕（ADR-0026）。
 

@@ -11,13 +11,6 @@ priority: medium
 
 Debug agent behavior: inspect assembled system prompts, view token budget allocation, and analyze decision logs.
 
-## CLI Commands
-
-```bash
-# View debug log
-octopus agent tasks --org <org>
-```
-
 ## API Endpoints
 
 | Method | Path | Description |

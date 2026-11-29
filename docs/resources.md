@@ -1,7 +1,7 @@
 # Octopus 资源库 — 完整清单
 
 > 📌 静态快照（2026-09-18，open-spec 588 条伪 agent 卸载后）。ResourceManager 已移除自动改写本文件/CLAUDE.md 的机制。
-> 查询 CLI：`octopus resource list`
+> 查询方式：桌面端资源面板（`GET /api/resources`）
 
 ## Skills (86)
 

@@ -1,19 +1,19 @@
 ---
 name: octo-guide
-description: Octopus 平台指南 — 概念介绍与 CLI 命令参考，当用户提及 Octopus 相关操作或需要了解平台能力时加载
+description: Octopus 平台指南 — 概念介绍与操作入口，当用户提及 Octopus 相关操作或需要了解平台能力时加载
 category: knowledge
-tags: [cli, guide, repos, init, setup, upgrade, octopus, concepts, mcp, env]
-version: 5.0.1
+tags: [guide, repos, org, mcp, env, octopus, concepts]
+version: 5.1.0
 priority: medium
 ---
 
 # Octo Guide
 
-Octopus 平台概念介绍与 CLI 命令参考。当用户自然语言提及 Octopus 相关操作（如"帮我 pull 项目"、"初始化配置"、"查看版本"）时，Agent 加载此 Skill 理解平台能力并执行正确的 CLI 命令。
+Octopus 平台概念介绍与操作入口。当用户自然语言提及 Octopus 相关操作（如"帮我 pull 项目"、"查看项目索引"）时，Agent 加载此 Skill 理解平台能力并选择正确入口（桌面端 / REST API）。
 
 ## 概念
 
-1. **org 组织隔离** — 每个 org 有独立目录结构（env/mcp/repos/evolution/config），所有操作基于 org。CLI 命令通过 `--org` 参数指定，不指定时从 `~/.octopus/config.yaml` 读 `default_org`
+1. **org 组织隔离** — 每个 org 有独立目录结构（env/mcp/repos/evolution/config），所有操作基于 org。REST 与脚本通过 org 定位目录，不指定时从 `~/.octopus/config.yaml` 读 `default_org`
 
 2. **核心范式** — 5步创建流程（需求推断→按需查询→迭代确认→生成→询问验证）、4项按需查询（相似Skill/可用MCP/项目知识/环境信息）、经验进化（双层次偏好：全局 `~/.octopus/evolution/user_preference.md` + org 级 `~/.octopus/{org}/evolution/{org}_user_preference.md`）
 
@@ -34,38 +34,21 @@ Octopus 平台概念介绍与 CLI 命令参考。当用户自然语言提及 Oct
 
 8. **验证体系** — 6点验证替代旧9点：YAML frontmatter / 结构完整性 / 生产安全 / 内容覆盖 / 自包含完整性 / MCP 参考 validity
 
-## CLI 命令参考
+## 操作入口
 
-### 1. 基础命令
+`octopus` CLI 已下线。平台操作走桌面端与本机 REST API（`http://localhost:3001`），Agent 不要假设存在 `octopus` 命令。
 
-| 命令 | 签名 | 用途 | 自然语言映射 |
-|------|------|------|-------------|
-| init | `octopus init [dir] --org <org> [--force]` | 初始化工作空间：安装 Skills + Agents + org 配置 | "初始化项目"、"设置 octopus" |
-| setup | `octopus setup [--org] [--dry-run] [--force]` | 初始化/更新 ~/.octopus/{org}/ 目录 | "更新 org 配置"、"运行 setup" |
-| upgrade | `octopus upgrade` | 升级（版本不同时触发 setup） | "升级 octopus"、"更新版本" |
-| version | `octopus version` | 显示版本号 | "查看版本"、"octopus 什么版本" |
-
-### 2. repos 命令
-
-| 命令 | 签名 | 用途 | 自然语言映射 |
-|------|------|------|-------------|
-| repos update | `octopus repos update [--org] [--scan-dirs] [--clone-missing] [--ai-desc]` | 更新项目索引 + 可选克隆 | "更新 repos"、"扫描项目"、"同步项目列表" |
-| repos pull | `octopus repos pull [PROJECTS...] [--org] [--branch]` | 拉取指定或全部项目更新 | "帮我 pull 项目"、"拉取 git 项目"、"更新代码" |
-| repos clone | `octopus repos clone PROJECT [--org] [--branch]` | 克隆指定项目 | "clone xyz 项目"、"下载项目" |
-| repos rebuild-index | `octopus repos rebuild-index [--org] [--ai-desc] [--scan-dirs]` | 重建 index.md | "重建索引"、"刷新项目索引" |
-
-### 3. MCP/环境相关
-
+- 查看 / 修改 org 配置 → 桌面端「设置」，或 `GET /api/orgs`
+- 项目索引 → 读取 `~/.octopus/{org}/repos/index.md`；新增项目后在桌面端项目面板刷新索引
 - 查 MCP 注册表 → 读取 `~/.octopus/{org}/mcp/*.yaml`（glob 动态发现所有 mcp_{env}.yaml）
-- 调用 MCP → `octopus-mcp-cli {server} {tool} '{params}' --env {env} --org {org}`
+- 调用 MCP → `octopus-mcp-cli {server} {tool} '{params}' --env {env} --org {org}`（core-pack 自带的 Python 脚本，与已下线的 octopus CLI 无关）
 - 查环境信息 → 读取 `~/.octopus/{org}/env/*.md`
 
 ## org 参数规则
 
-- 所有命令支持 `--org` 参数，不指定时从 `~/.octopus/config.yaml` 读 `default_org`
+- REST 与脚本按 org 定位目录，不指定时从 `~/.octopus/config.yaml` 读 `default_org`
 - 项目级 octopus 配置也记录 org 值
-- Agent 执行 CLI 命令时应自动读取 org 值，不要求用户每次手动指定
-- 读取方式：`cat ~/.octopus/config.yaml` 获取 `default_org`，或从项目配置获取项目级 org
+- Agent 直接读 `cat ~/.octopus/config.yaml` 获取 `default_org`，不要求用户每次手动指定
 
 ## 路径参考
 

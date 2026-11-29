@@ -133,10 +133,10 @@ describe("票08 S3：agent prompt 零注入（物理删除后的引擎 = 纯编�
   })
 })
 
-describe("票08 S3：CLI/Server 双入口装配一致", () => {
-  it("CLI 形态（9 参）与 server 形态（agentResolver 第 11 位）prompt 逐字一致", async () => {
+describe("票08 S3：裸引擎/Server 双入口装配一致", () => {
+  it("裸引擎形态（9 参）与 server 形态（agentResolver 第 11 位）prompt 逐字一致", async () => {
     const cliCalls: CapturedCall[] = []
-    // CLI 先例：packages/cli/src/commands/workflow.ts —— 传满 9 参为止
+    // 裸引擎形态：9 参为止
     const cliEngine = buildEngine({ claude: makeCapturingProvider(cliCalls) })
     const cliResult = await cliEngine.run()
     expect(cliResult.status).toBe("completed")

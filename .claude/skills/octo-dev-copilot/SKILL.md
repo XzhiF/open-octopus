@@ -28,7 +28,6 @@ octopus/
 ├── packages/
 │   ├── shared/          ← @octopus/shared (Zod schemas + VarPool + config + manifest + repo-ops)
 │   ├── providers/       ← @octopus/providers (AI Provider 抽象层，Claude SDK 集成)
-│   ├── cli/             ← octopus (Commander.js CLI — init/setup/upgrade/repos/workflow)
 │   ├── engine/          ← @octopus/engine (6 executors + harness + WorkflowEngine + SQLite + JSONL)
 │   ├── server/          ← @octopus/server (Hono REST API + SSE + WebSocket)
 │   ├── web-app/         ← @octopus/web-app (Next.js 前端 + API client)
@@ -139,7 +138,7 @@ octopus-mcp-cli {server名} {tool名} '{params}' --env {env} --org {org}
 ## 知识参考
 
 Repos 索引: `~/.octopus/{org}/repos/index.md` (org 级)
-不可达 → `octopus repos clone {group}/{name} --org {org}`
+不可达 → 在桌面端项目面板克隆该仓库（org: {org}）
 
 ## Constraints
 

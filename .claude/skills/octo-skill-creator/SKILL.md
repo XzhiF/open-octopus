@@ -167,7 +167,7 @@ Agent 执行规范:
 - {project} ({group}/{name}) — {引用了什么}
 
 源码定位: ~/.octopus/{org}/repos/index.md
-不可达 → octopus repos clone {group}/{name} --org {org}
+不可达 → 在桌面端项目面板克隆该仓库（org: {org}）
 ```
 
 ### 环境引用 (仅用户实际查到环境信息时)
@@ -178,7 +178,7 @@ Agent 执行规范:
 覆盖环境:
   - {env-name} ({env-label}) — {引用的 section 名}
 
-不可达 → octopus setup --org {org} 重新生成
+不可达 → 检查 `~/.octopus/{org}/env/` 是否存在（由桌面端初始化生成）
 ```
 
 格式: `引用:` 写目录路径；`覆盖环境:` 每行 `- {env-name} ({env-label}) — {sections}`；支持 "全部" 列全部 env。

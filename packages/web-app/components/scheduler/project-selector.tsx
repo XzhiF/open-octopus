@@ -252,7 +252,7 @@ export function ProjectSelector({
 
         {!loading && !error && repos.length === 0 && org && (
           <p className="py-4 text-center text-xs text-muted-foreground">
-            未找到项目。请确保已运行 <code className="text-xs">octopus setup --org {org}</code>
+            未找到项目。请在舱内项目面板确认已为 org <code className="text-xs">{org}</code> 配置仓库。
           </p>
         )}
 

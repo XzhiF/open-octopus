@@ -46,8 +46,7 @@ export function createWorkflowRoutes(
 
   // POST /validate — structural + semantic check of a draft workflow YAML.
   // Called by the web authoring panels (MOA config save). Shares the exact
-  // parse+validate pipeline with `octopus workflow validate` (cli) so the
-  // three entry points can never disagree.
+  // parse+validate pipeline with the task-scoped workflow-dev validate route.
   router.post("/validate", async (c) => {
     const workspaceId = c.req.param("id")
     const ws = getWorkspace(workspaceId)

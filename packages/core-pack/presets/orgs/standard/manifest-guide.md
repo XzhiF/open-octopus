@@ -67,4 +67,4 @@
 - git_url 支持 HTTPS (`https://...`) 和 SSH (`git@host:path`) 两种格式
 - SSH 格式需要本地已配置好密钥（`~/.ssh/id_*` + `ssh-add`）
 - `## {org}` 这一行会在 setup 时自动生成，不要删除
-- 添加新项目后运行 `octopus repos update --org {org}` 更新索引
+- 添加新项目后在桌面端项目面板刷新索引

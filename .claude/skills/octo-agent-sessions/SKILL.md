@@ -1,6 +1,6 @@
 ---
 name: octo-agent-sessions
-description: Agent session management — list, create, chat, stop sessions via CLI or API. Use when managing agent conversations or querying session history.
+description: Agent session management — list, create, chat, stop sessions via API or the desktop app. Use when managing agent conversations or querying session history.
 category: devops
 tags: [agent, sessions, chat, conversation, octopus]
 version: 1.0.0
@@ -10,16 +10,6 @@ priority: medium
 # Octo Agent Sessions
 
 Manage agent sessions: list active sessions, view session details, search session history, and stop running sessions.
-
-## CLI Commands
-
-```bash
-# List sessions
-octopus agent sessions --org <org> --limit 20
-
-# Check agent health (includes session count)
-octopus agent health
-```
 
 ## API Endpoints
 

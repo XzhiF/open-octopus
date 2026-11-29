@@ -26,7 +26,7 @@ octopus/
 │   ├── server/     ← @octopus/server (Hono REST + SSE/WS · 任务/舱/知识/调度服务)
 │   ├── web-app/    ← @octopus/web-app (Vite SPA · 对话桌面 + 作战舱 + 指挥舱)
 │   ├── desktop/    ← @octopus/desktop (Electron 宿主 · Node sidecar)
-│   ├── cli/        ← octopus (Commander.js，内部工具)
+│   ├── mobile/     ← Flutter 手机端（Android · 设备 / 舱 / chat）
 │   └── core-pack/  ← skills / agents / clones / workflows / presets
 ├── scripts/        ← dev.mjs · prod.mjs · branch-port.mjs
 └── docs/           ← 设计稿 · 原型 · 研究报告
@@ -36,7 +36,7 @@ octopus/
 
 ```
 shared ← providers ← engine ← server
-shared ← cli / web-app
+shared ← web-app
 core-pack ← server
 ```
 
