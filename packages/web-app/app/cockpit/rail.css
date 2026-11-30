@@ -284,9 +284,14 @@
   position: absolute;
   inset: 4px;
   clip-path: var(--ck12-hex);
-  display: grid;
-  place-items: center;
-  font-size: 16px;
+  /* 2026-11-30 用户：六边形里只有抽象字形，分不清任务 / 会话 / 工作流 ——
+     改为直接写类型文字（任务 / 会话 / 工作流 / 分身），字形撤掉。 */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 1px;
+  font-size: 10px;
   font-weight: 800;
   color: #fff;
   background: linear-gradient(
@@ -296,6 +301,18 @@
   );
   text-shadow: 0 1px 5px rgba(16, 13, 40, 0.7);
 }
+.ck12-flhk {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 800;
+  font-family: var(--font-ui);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0.96;
+}
+/* 四字（流程开发）在 36px 内宽里放到 7.5px 才装得下。 */
+.ck12-flhk.is-long { font-size: 7.5px; }
 .ck12-flrow:hover .ck12-flhw::before,
 .ck12-flrow.is-on .ck12-flhw::before { filter: brightness(1.25); }
 
@@ -314,9 +331,51 @@
   white-space: nowrap;
 }
 .ck12-fl-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 800;
+}
+/* 2026-11-30 用户：会话行「改」入口（显式按钮，不做双击）。常驻但低调，
+   悬停才提亮，不抢标题宽度。 */
+.ck12-flpen {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 8.5px;
+  font-weight: 800;
+  font-family: var(--font-ui);
+  color: var(--ck12-ink2);
+  background: transparent;
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  border-radius: 4px;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: 0.13s;
+}
+.ck12-flrow:hover .ck12-flpen,
+.ck12-flpen:focus-visible { opacity: 1; }
+.ck12-flpen:hover {
+  color: #fff;
+  border-color: var(--accent, var(--ck12-sky));
+}
+/* 编队行就地改名输入框（窗口没开时编辑落在这里）。 */
+.ck12-flren {
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  font-family: var(--font-ui);
+  color: #fff;
+  background: rgba(10, 8, 24, 0.85);
+  border: 1px solid var(--accent, var(--ck12-sky));
+  border-radius: 4px;
+  outline: none;
 }
 .ck12-flpct {
   margin-left: auto;

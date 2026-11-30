@@ -150,7 +150,18 @@ export class CabinDelegationService {
       if (existing.cabin_id !== cabinId) throw new Error("会话已登记在另一个舱")
       return existing
     }
-    const title = (input.title ?? "").trim() || "会话"
+    // 标题：会话若已被 chat 路由自动起过标题（≠ 占位「新会话」），以它为准；
+    // 否则先用客户端给的派生抬头（编队行立刻可读），定稿后由 chat 路由同步。
+    let sessionTitle = ""
+    try {
+      const row = this.deps.cabin.getDb()
+        .prepare("SELECT title FROM sessions WHERE id = ?")
+        .get(input.sessionId) as { title?: string | null } | undefined
+      sessionTitle = (row?.title ?? "").trim()
+    } catch { /* best effort */ }
+    const title = sessionTitle && sessionTitle !== "新会话"
+      ? sessionTitle
+      : ((input.title ?? "").trim() || "会话")
     const ts = now()
     const row: CabinDelegationRow = {
       id: randomUUID(),
@@ -172,13 +183,12 @@ export class CabinDelegationService {
     }
     this.deps.delegations.insert(row)
     try {
-      // 归属舱 + 占位标题换成可读标题；真人 / 自动起好的标题不覆盖。
+      // 只认归属舱 —— 会话标题归 chat 路由自动起（autoGenerateTitle 以
+      // 「新会话」为触发条件）。这里照客户端占位串写 sessions.title 会提前
+      // 顶掉那个条件，自动标题永远不跑（2026-11-30 用户：新会话只剩截断串）。
       this.deps.cabin.getDb().prepare(
-        `UPDATE sessions SET cabin_id = ?,
-           title = CASE WHEN title IS NULL OR title = '' OR title = '新会话' THEN ? ELSE title END,
-           updated_at = ?
-         WHERE id = ?`,
-      ).run(cabinId, title, ts, input.sessionId)
+        `UPDATE sessions SET cabin_id = ?, updated_at = ? WHERE id = ?`,
+      ).run(cabinId, ts, input.sessionId)
     } catch { /* session columns best effort */ }
     this.appendAudit(cabinId, row, "register", { origin: "user" })
     try { this.deps.service.notifyViewChanged(cabinId) } catch { /* view hook optional */ }

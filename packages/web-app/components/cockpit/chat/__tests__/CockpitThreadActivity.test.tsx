@@ -105,7 +105,7 @@ function threadOf(row: Extract<CockpitRow, { kind: 'delegation' }>): CockpitThre
     sessionId: row.delegation.doer_session_id,
     taskId: null,
     title: row.delegation.title,
-    short: row.delegation.handle ?? row.delegation.title,
+    short: row.delegation.title,
     state: 'queue',
     identity: '本人 · 直接对话',
     ref: { kind: 'delegation', cabinId: row.cabinId, id: row.delegation.id },

@@ -8,6 +8,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -110,6 +111,8 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [receipts, setReceipts] = useState<Record<string, CockpitReceipt[]>>({})
   const [windows, setWindows] = useState<CockpitPopWin[]>([])
+  // 2026-11-30 用户：全舱同时只改名一条会话 —— 窗口开着输入框落窗头，没开落编队行。
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [panel, setPanel] = useState<CockpitPanelKind | null>(null)
   const [panelArg, setPanelArg] = useState<string | null>(null)
   const [flash, setFlash] = useState<CockpitFlash>({ key: null, at: 0, nonce: 0 })
@@ -267,6 +270,12 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, rect } : w)))
   }, [])
 
+  const beginRename = useCallback((sessionId: string) => {
+    if (!sessionId) return
+    setRenaming(sessionId)
+  }, [])
+  const cancelRename = useCallback(() => setRenaming(null), [])
+
   const wins = useMemo<CockpitWindowsApi>(
     () => ({
       windows,
@@ -274,12 +283,16 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       openDraftWindow,
       bindSession,
       renameWindow,
+      renaming,
+      beginRename,
+      cancelRename,
       closeWindow,
       setWindowMin,
       patchWindowRect,
     }),
     [
       windows, openWindow, openDraftWindow, bindSession, renameWindow,
+      renaming, beginRename, cancelRename,
       closeWindow, setWindowMin, patchWindowRect,
     ],
   )
@@ -448,6 +461,14 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   }, [])
 
   const layer = useMemo<CockpitLayerApi>(() => ({ register, closeTop }), [register, closeTop])
+
+  // 2026-11-30 用户：改名输入框在窗头 / 编队行都可能出现。Esc 在这一栈里是
+  // capture 阶段唯一的监听 —— 不压过窗的关闭层，Esc 会顺手把窗关掉。编队
+  // （71）/ 浮窗（62）之上挂一层：编辑期间 Esc 只取消改名。
+  useEffect(() => {
+    if (!renaming) return
+    return layer.register('cockpit-session-rename', 80, () => setRenaming(null))
+  }, [renaming, layer])
 
   const value = useMemo<CockpitState>(
     () => ({

@@ -141,8 +141,12 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
         包住右栏与详情窗 —— 按钮徽标 / 列表 / 详情共用同一次轮询。 */}
     <CockpitActivityProvider>
     <CockpitAskDeepLink />
-    <CockpitTaskWindows>
     <div className="ck12-app" data-testid="cockpit-shell">
+      {/* 2026-11-30 用户：任务模块窗（计划 / 运行 / 验收）必须与聊天浮窗在**同一个
+          层叠上下文**里比 z —— .ck12-app 是 isolation:isolate 的独立上下文，挂在
+          它外面就永远压在会话窗上面、点谁都不下来。放进 app 内、共用 shared z 栈，
+          「新窗口 / 新点击的窗口在最上层」才成立。 */}
+      <CockpitTaskWindows>
       <div className="ck12-bg" aria-hidden="true">
         <CockpitScene />
         <div className="ck12-nebula ck12-n1" />
@@ -236,8 +240,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitSim />
 
       <div className="ck12-vignette" aria-hidden="true" />
+      </CockpitTaskWindows>
     </div>
-    </CockpitTaskWindows>
     </CockpitActivityProvider>
     {/* 问答窗 portal 到 body；Esc 走 CockpitLayerStack（priority 75）。 */}
     <AskWindowLayer mode="cockpit" escLayer={layer} />

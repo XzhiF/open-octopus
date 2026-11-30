@@ -297,12 +297,26 @@ describe("用户自开会话（origin=user）：同一种会话，只差谁开�
     const session = db.prepare("SELECT cabin_id, title FROM sessions WHERE id = 's-user'")
       .get() as { cabin_id: string; title: string }
     expect(session.cabin_id).toBe(CABIN)
-    expect(session.title).toBe("整理限流阈值")
+    // 会话标题归 chat 路由自动起（登记只认归属舱，不写 sessions.title）；
+    // 编队行先用客户端派生抬头，定稿后由 publishSessionTitle 同步。
+    expect(session.title).toBe("新会话")
+    expect(row.title).toBe("整理限流阈值")
 
     // 同一会话重复登记 = 同一行，不重复落账。
     const again = delegations.registerUserSession(CABIN, { sessionId: "s-user", title: "再来一次" })
     expect(again.id).toBe(row.id)
     expect(delegations.list(CABIN).filter((d) => d.origin === "user")).toHaveLength(1)
+  })
+
+  it("登记：会话已有真标题时以会话标题为准（客户端占位串不能覆盖）", () => {
+    insertSession("s-titled", "重构登录流程")
+    const row = delegations.registerUserSession(CABIN, {
+      sessionId: "s-titled", title: "帮我改一下", intent: "帮我改一下",
+    })
+    expect(row.title).toBe("重构登录流程")
+    const session = db.prepare("SELECT title FROM sessions WHERE id = 's-titled'")
+      .get() as { title: string }
+    expect(session.title).toBe("重构登录流程")
   })
 
   it("回合开始/结束：running ↔ done（待命）；不落 waiting_input", () => {

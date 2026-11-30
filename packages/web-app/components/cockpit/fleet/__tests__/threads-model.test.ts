@@ -140,6 +140,16 @@ describe('threadKeyOfAttention / threadKeyOfSession', () => {
   })
 })
 
+describe('chip 名 — 用标题，不用委派 handle（2026-11-30 用户）', () => {
+  it('delegation 线程的 title / short 都是会话标题，不是 D1/D3', () => {
+    const threads = threadsFromRows([delegationRow('3')], 'main-s')
+    const delegation = threads.find((thread) => thread.key === 'delegation:3')!
+    expect(delegation.title).toBe('委派 3')
+    expect(delegation.short).toBe('委派 3')
+    expect(delegation.short).not.toContain('D3')
+  })
+})
+
 describe('isThreadVisible — v22 #5 主通讯台固定主对话', () => {
   it('只有主线程算台内可见；作战线程只靠非最小化弹出窗', () => {
     const base = {

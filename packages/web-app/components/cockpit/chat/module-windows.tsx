@@ -36,6 +36,7 @@ import {
 } from './geometry'
 import type { CockpitRect } from '../state/cockpit-state'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { nextZ } from '@/components/cabin/z-order'
 import { cn } from '@/lib/utils'
 
 const WIN_LAYER_PRIORITY = 68
@@ -315,13 +316,15 @@ const TwinApiContext = createContext<{ open: (spec: TaskModuleOpenSpec) => void 
 
 export function CockpitTaskWindows({ children }: { children: ReactNode }) {
   const [wins, setWins] = useState<TwinWin[]>([])
-  const topZ = useRef(80)
 
   const open = useCallback((spec: TaskModuleOpenSpec) => {
     const id = idOf(spec)
+    // 2026-11-30 用户：与聊天浮窗共用同一条 z 栈（cabin/z-order）—— 新开的窗
+    // 压过已开的，点谁谁抬层。私有计数器从 80 起，会永远落在会话窗（101+）下面，
+    // 点开「计划 / 运行 / 验收」却被会话窗盖着。
+    const z = nextZ()
     setWins((prev) => {
       const existing = prev.find((w) => w.id === id)
-      const z = ++topZ.current
       if (existing) {
         return prev.map((w) => (w.id === id
           ? {
@@ -354,11 +357,12 @@ export function CockpitTaskWindows({ children }: { children: ReactNode }) {
     setWins((prev) => prev.filter((w) => w.id !== id))
   }, [])
   const focus = useCallback((id: string) => {
+    // 已是最顶层就只返回原状态（共享栈号照常推进，不影响窗口之间的相对顺序）。
+    const z = nextZ()
     setWins((prev) => {
       const top = prev.reduce((max, w) => Math.max(max, w.z), 0)
       const hit = prev.find((w) => w.id === id)
       if (!hit || hit.z === top) return prev
-      const z = ++topZ.current
       return prev.map((w) => (w.id === id ? { ...w, z } : w))
     })
   }, [])

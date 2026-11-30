@@ -219,6 +219,13 @@ export interface CockpitWindowsApi {
   bindSession(winId: string, sessionId: string, title: string): void
   /** 会话自动起标题后同步窗头。 */
   renameWindow(winId: string, title: string): void
+  /** 正在改名的会话 id（2026-11-30 用户）：全舱只渲染一个输入框 —— 窗口开着就在
+   *  窗头改，没开就在编队行改；提交 / 取消后清空。 */
+  renaming: string | null
+  /** 开始就地改名：编队行 / 窗头的 ✎ 统一走这里。 */
+  beginRename(sessionId: string): void
+  /** 提交或取消后退出编辑态。 */
+  cancelRename(): void
   closeWindow(id: string): void
   setWindowMin(id: string, min: boolean): void
   patchWindowRect(id: string, rect: CockpitRect): void
