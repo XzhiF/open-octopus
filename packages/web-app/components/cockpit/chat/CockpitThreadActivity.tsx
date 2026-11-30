@@ -17,6 +17,7 @@ import { useEffect, useRef } from 'react'
 import { useChatSessions } from '@/components/providers/chat-sessions'
 import { isThreadVisible, MAIN_THREAD_KEY } from '../fleet/threads-model'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useCockpitFleet } from '../fleet/CockpitFleetProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
 
 const POLL_MS = 10_000
@@ -25,6 +26,7 @@ export function CockpitThreadActivity() {
   const { sessions } = useChatSessions()
   const { threads: api, chatWindow, wins, fx, markArrival } = useCockpitState()
   const { threads, byKey } = useCockpitThreads()
+  const { rows, counts } = useCockpitFleet()
   const seenRef = useRef<Record<string, string>>({})
   const prevKeysRef = useRef<Set<string> | null>(null)
 
@@ -81,8 +83,19 @@ export function CockpitThreadActivity() {
   }, [api, chatWindow, wins.windows])
 
   // ── 新委派线程 = 汐音真 relay → 报信 + flash ─────────────────────────
+  // 2026-11-30 用户：重开桌面端后每条会话都带一枚红 1。两个前提被写混了：
+  //   · 基线必须落在**第一份真实编队**之后 —— 编队首帧 rows=[]，此时记下空基线，
+  //     等数据到达就会把全部已存在的委派误判成「刚派单」，逐条 bumpUnread；
+  //   · 人自开会话（origin=user）也进同一本委派账，但它不是汐音 relay 的，
+  //     不报信、不累未读。
+  // counts === null = 还没成功接过真值 —— 保持 prev=null，等第一拍成功再记基线。
   useEffect(() => {
-    const keys = new Set(threads.filter((t) => t.kind === 'delegation').map((t) => t.key))
+    if (counts === null) return
+    const keys = new Set(
+      rows
+        .filter((row) => row.kind === 'delegation' && row.delegation.origin !== 'user')
+        .map((row) => row.key),
+    )
     const prev = prevKeysRef.current
     prevKeysRef.current = keys
     if (!prev) return
@@ -97,7 +110,7 @@ export function CockpitThreadActivity() {
       window.dispatchEvent(new CustomEvent('octopus:crew-pose', { detail: { pose: 'command', ms: 2600 } }))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads, byKey, markArrival, fx, api])
+  }, [rows, counts, byKey, markArrival, fx, api])
 
   return null
 }
