@@ -393,6 +393,12 @@ export class AgentService {
     }
     const entries = [...sessionStreams.values()]
     for (const entry of entries) {
+      // 停止 = 这一轮不再接受注入（2026-11-30）。provider 的 push 在输入流
+      // 真正关闭前都返回 true —— 收尾窗口里还能把消息塞进一条正在拆的查询：
+      // 消息落库了，却没人应答（客户端表现为「发出去了但没有回复」）。
+      // 摘掉通道后 /chat/inject 走 409，客户端改走「可见排队 + 收口补发」，
+      // 与显式停止的语义一致。
+      entry.inject = null
       entry.abort()
     }
     // We do NOT delete the registry here: the owning route's `finally` is the

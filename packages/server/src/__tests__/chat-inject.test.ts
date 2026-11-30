@@ -33,7 +33,7 @@ const AGENT_DIR = path.join(HOME, "agent")
 
 let db: Database.Database
 let sessionDAO: AgentSessionDAO
-let behaviors: Array<"park" | "hang">
+let behaviors: Array<"park" | "hang" | "park-slow-abort">
 
 function installProvider() {
   vi.spyOn(providers, "getProvider").mockImplementation((() => ({
@@ -53,6 +53,25 @@ function installProvider() {
         while (!options?.abortSignal?.aborted) {
           await new Promise((r) => setTimeout(r, 15))
         }
+        return
+      }
+
+      // 'park-slow-abort'：与 park 一样先进后台等待，但 abort 之后故意拖 3.5s
+      // 才退出（> 服务端 STOP_SETTLE_MS=3s）—— 模拟「停止接口已返回、路由还没
+      // finalize」的收尾窗口，用来验证这期间不允许再注入。
+      if (mode === "park-slow-abort") {
+        const pendingInput: string[] = []
+        options?.onInputChannel?.((text) => {
+          pendingInput.push(text)
+          return true
+        })
+        yield { type: "background_tasks", tasks: [{ id: "bg-1", description: "dev server" }] }
+        yield { type: "message_start", messageId: "m-1" }
+        yield { type: "text_delta", content: "STARTED", messageId: "m-1" }
+        yield { type: "result", content: "STARTED", sessionId: "sdk-inj-1" }
+        // 不管 abort 何时到，都拖满 3.5s 才退出 —— 模拟路由 finalize 慢于
+        // 停止接口的收尾窗口（测试里读端持续 drain，路由才能走到这里）。
+        await new Promise<void>((resolve) => setTimeout(resolve, 3_500))
         return
       }
 
@@ -246,5 +265,40 @@ describe("main chat — 后台等待期注入（#8）", () => {
     const rejected = await inject("插一句")
     expect(rejected.status).toBe(409)
     expect(userRows()).toEqual([])
+  })
+
+  // 2026-11-30 用户：点停止后的收尾窗口（路由还没 finalize、流仍注册着）里
+  // 不能再注入 —— provider 的 push 在输入流真正关闭前都收得下，注进去的消息
+  // 会落库却没人应答。停止即摘注入通道，客户端改走「可见排队 + 收口补发」。
+  it("停止后的收尾窗口内 inject 409，消息不落库", { timeout: 15000 }, async () => {
+    behaviors.push("park-slow-abort")
+    const first = await chat("起个服务")
+    const { reader } = await readUntil(first, '"phase":"background-wait"')
+
+    // stop 在 3s 超时返回时路由还没 finalize（3.5s 才退出）—— 正是危险窗口。
+    // 读端持续 drain，路由才不会被 SSE 背压卡住、能走到 3.5s 的收尾等待。
+    void (async () => { try { for (;;) { const { done } = await reader.read(); if (done) break } } catch { /* closed */ } })()
+    const stopping = stop()
+    await new Promise((r) => setTimeout(r, 200))
+    const probe = (await (await running()).json()) as { running: boolean }
+    expect(probe.running).toBe(true)
+
+    const rejected = await inject("停止后再插一句")
+    expect(rejected.status).toBe(409)
+    expect(((await rejected.json()) as { error: { code: string } }).error.code).toBe("STREAM_IN_PROGRESS")
+    expect(userRows().map((u) => u.content)).toEqual(["起个服务"])
+
+    try { await reader.cancel() } catch { /* already closed */ }
+    await stopping
+
+    // 路由收尾、注册摘除（不把这个「运行中」留给下一个用例）。
+    const deadline = Date.now() + 6000
+    let idle = false
+    while (Date.now() < deadline) {
+      const body = (await (await running()).json()) as { running: boolean }
+      if (!body.running) { idle = true; break }
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    expect(idle).toBe(true)
   })
 })

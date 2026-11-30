@@ -252,7 +252,9 @@ export function useAgentChat(sessionId: string | null, options?: {
   // 先撤掉它再走正常发送，避免出现两条一样的消息。
   const pendingSendRef = useRef<{ message: string; opts?: ChatSendOptions; rowId?: string } | null>(null)
   // 后台等待期追加发送（#8）：定义在 sendMessage 之后，409 分支经 ref 调用。
-  const interjectRef = useRef<((message: string) => Promise<boolean>) | null>(null)
+  // optimisticId：调用方已经有一条乐观行（409 弹回的那条）时复用它，不再加一行。
+  type InterjectFn = (message: string, opts?: { optimisticId?: string }) => Promise<boolean>
+  const interjectRef = useRef<InterjectFn | null>(null)
   // sendMessage 定义在 resume 轮询之后 —— 轮询退出分支经 ref 补发，避免 TDZ。
   const sendMessageRef = useRef<((message: string, opts?: ChatSendOptions) => Promise<void>) | null>(null)
   // ── Resume-polling state (clone chat stream-resume, "关闭不丢失") ──
@@ -889,13 +891,19 @@ export function useAgentChat(sessionId: string | null, options?: {
           // 本地状态可能过期（刚好错过 turn_phase），服务端 409 的 phase 是权威。
           const details = data.details as { phase?: string } | undefined
           if (details?.phase === 'background-wait' && !steeringRef.current) {
-            // 先撤掉本次普通发送的乐观行；interject 自己维护乐观行并在失败时回退。
-            setMessages((prev) => prev.filter((m) => !m.id.startsWith('temp-')))
+            // 这条乐观行不能先撤：注入失败时它要留在转录里标「排队中」，
+            // 等本轮收口后补发（2026-11-30 用户 —— 与上面 generating 分支同口径）。
+            // interject 复用这条行，注入成功也不会多出一份。
+            const requestedSessionId = sessionId
             void (async () => {
-              const injected = await interjectRef.current?.(message)
+              const injected = await interjectRef.current?.(message, { optimisticId: userMsg.id })
               if (injected) return
+              if (sessionIdRef.current !== requestedSessionId) return
               // 注入没成（回合正好开始生成等）：退回「尾随 + 收口补发」。
-              pendingSendRef.current = { message, opts }
+              pendingSendRef.current = { message, opts, rowId: userMsg.id }
+              setMessages((prev) => prev
+                .filter((m) => m.id === userMsg.id || !m.id.startsWith('temp-'))
+                .map((m) => (m.id === userMsg.id ? { ...m, pendingSend: true } : m)))
               startResumePolling(sessionId)
             })()
             return
@@ -947,27 +955,34 @@ export function useAgentChat(sessionId: string | null, options?: {
   /** 后台等待期追加发送（2026-11-23 用户 #8）：模型空闲等后台唤醒时，用户的
    *  新指令注进服务端**同一条** provider 查询 —— 不开新回合、不打断后台。
    *  成功 = true（乐观行留在转录里，回答经现有 SSE 继续流）；失败 = false
-   *  （乐观行撤掉，调用方回退普通发送 / 排队）。 */
-  const interject = useCallback(async (message: string): Promise<boolean> => {
+   *  （自建的那条乐观行撤掉，调用方回退普通发送 / 排队；调用方自带行时不动它）。 */
+  const interject = useCallback(async (
+    message: string,
+    opts?: { optimisticId?: string },
+  ): Promise<boolean> => {
     if (!sessionId || !message.trim()) return false
     const injectFn = apiOverrideRef.current?.injectChat ?? api.injectChat
-    const optimisticId = nextTempId()
-    setMessages((prev) => [...prev, {
-      id: optimisticId,
-      session_id: sessionId,
-      role: 'user',
-      content: message,
-      created_at: new Date().toISOString(),
-      is_summary: false,
-      is_compressed: false,
-      is_edited: false,
-    }])
+    // 调用方已有乐观行（409 弹回的那条）时复用它 —— 不再加第二行；失败也
+    // 不替调用方撤行（由调用方标「排队中」等收口补发，2026-11-30）。
+    const ownRowId = opts?.optimisticId ? null : nextTempId()
+    if (ownRowId) {
+      setMessages((prev) => [...prev, {
+        id: ownRowId,
+        session_id: sessionId,
+        role: 'user',
+        content: message,
+        created_at: new Date().toISOString(),
+        is_summary: false,
+        is_compressed: false,
+        is_edited: false,
+      }])
+    }
     try {
       const res = await injectFn(sessionId, message)
       if (!res?.injected) throw new Error('not injected')
       return true
     } catch {
-      setMessages((prev) => prev.filter((m) => m.id !== optimisticId))
+      if (ownRowId) setMessages((prev) => prev.filter((m) => m.id !== ownRowId))
       return false
     }
   }, [sessionId])

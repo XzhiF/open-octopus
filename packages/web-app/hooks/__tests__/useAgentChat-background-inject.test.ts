@@ -29,16 +29,17 @@ function makeSse() {
 
 function makeHarness() {
   const sse = makeSse()
+  const state = { running: false }
   const getSession = vi.fn(async () => ({
     session: { id: SESSION_ID } as unknown as AgentSession,
     messages: { items: [] as AgentMessage[], total: 0, has_more: false, next_cursor: null },
   }))
   const chatStream = vi.fn(() => sse.conn)
   const stopChat = vi.fn(async () => ({ success: true }))
-  const checkRunning = vi.fn(async () => ({ running: false, partial: false }))
+  const checkRunning = vi.fn(async () => ({ running: state.running, partial: state.running }))
   const injectChat = vi.fn(async () => ({ injected: true, session_id: SESSION_ID }))
   const api: UseAgentChatApiOverride = { getSession, chatStream, stopChat, checkRunning, injectChat }
-  return { api, sse, getSession, chatStream, injectChat }
+  return { api, sse, state, getSession, chatStream, injectChat }
 }
 
 describe("useAgentChat — 后台等待期注入（#8）", () => {
@@ -85,5 +86,43 @@ describe("useAgentChat — 后台等待期注入（#8）", () => {
     await act(async () => { injected = await result.current.interject("插一句") })
     expect(injected).toBe(false)
     expect(result.current.messages.some((m) => m.content === "插一句")).toBe(false)
+  })
+
+  // 2026-11-30 用户：停止后队列里的消息立即发出，撞上仍在收尾的 background-wait
+  // 回合（409 带 phase），注入又没成功 —— 这条消息必须留在转录里标「排队中」，
+  // 而不是像以前一样先撤行、补发前什么都看不见。
+  it("409 background-wait + 注入失败 → 乐观行留在转录里标 pendingSend，收口后补发一次", { timeout: 15000 }, async () => {
+    const { api, state, chatStream, injectChat } = makeHarness()
+    // 第一次发送被并发闸弹回（带 phase）；补发时正常入流（never-resolving reader）。
+    chatStream.mockImplementationOnce(() => ({
+      reader: {
+        read: () => Promise.reject(Object.assign(
+          new Error("该会话上一轮回复仍在生成中"),
+          { code: "STREAM_IN_PROGRESS", details: { phase: "background-wait" } },
+        )),
+      } as unknown as ReadableStreamDefaultReader<Uint8Array>,
+      abort: vi.fn(),
+    } as unknown as AgentSSEConnection))
+    // 注入通道也关了（回合正好开始收尾）—— 客户端应退回尾随 + 补发。
+    injectChat.mockImplementation(async () => { throw new Error("busy") })
+
+    const { result } = renderHook(() => useAgentChat(SESSION_ID, { api }))
+    await new Promise((r) => setTimeout(r, 50)) // mount probe settles (running=false)
+
+    state.running = true // 上一轮还在服务端收尾
+    act(() => { void result.current.sendMessage("补发") })
+
+    await waitFor(() =>
+      expect(result.current.messages.some((m) => m.content === "补发" && m.pendingSend)).toBe(true))
+    await new Promise((r) => setTimeout(r, 1800)) // ≥1 个补拉周期：行不能被冲掉
+    expect(result.current.messages.filter((m) => m.content === "补发")).toHaveLength(1)
+
+    state.running = false
+    await waitFor(() => expect(chatStream).toHaveBeenCalledTimes(2), { timeout: 5000 })
+    expect(chatStream.mock.calls[1]).toEqual([SESSION_ID, "补发", expect.anything()])
+    // 补发时先撤「排队中」那行再正常发送 —— 转录里只能有一条。
+    const rows = result.current.messages.filter((m) => m.content === "补发")
+    expect(rows).toHaveLength(1)
+    expect(rows[0].pendingSend).toBeFalsy()
   })
 })
