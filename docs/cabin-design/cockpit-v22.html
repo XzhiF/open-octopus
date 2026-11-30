@@ -192,6 +192,8 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 .fr-h .lh{font-size:9.5px;font-weight:800;letter-spacing:.14em;color:var(--teal);font-family:var(--font-mono);display:flex;align-items:center;gap:5px;white-space:nowrap}
 .fr-h .lh b{font-size:11px;color:#fff}
 .fr-h .live{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 7px var(--green);animation:np 1.6s infinite}
+/* 2026-11-30：有独立窗时 WINDOWS 条在左下，编队列表上收一截，别压住「更多 / 收起」。 */
+.has-wins .fleetrail{max-height:calc(100vh - 132px)}
 .fr-h .sp{flex:1}
 .fr-all{height:20px;padding:0 7px;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);border:1px solid rgba(185,179,217,.25);color:var(--ink2);font-size:8.5px;font-weight:800;letter-spacing:.06em;white-space:nowrap}
 .fr-all:hover{color:#fff;border-color:var(--teal);background:rgba(46,230,214,.12)}
@@ -209,13 +211,22 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
    运行中的「还在干活」信号在行左缘天蓝竖条 + 秒表转字（见下方 .flrow.is-flow）。 */
 .flhw::before{content:"";position:absolute;inset:0;clip-path:var(--hex);background:color-mix(in srgb,var(--accent,var(--sky)) 40%,rgba(185,179,217,.2));transition:.3s}
 .flhw::after{content:"";position:absolute;inset:2.5px;clip-path:var(--hex);background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(16,13,40,.82))}
-.flhg{position:absolute;inset:4px;clip-path:var(--hex);display:grid;place-items:center;font-size:16px;font-weight:800;color:#fff;
+.flhg{position:absolute;inset:4px;clip-path:var(--hex);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;font-size:9.5px;font-weight:800;color:#fff;
   background:linear-gradient(160deg,color-mix(in srgb,var(--accent,var(--sky)) 92%,#fff),color-mix(in srgb,var(--accent,var(--sky)) 48%,#120f2b));
   text-shadow:0 1px 5px rgba(16,13,40,.7)}
+/* 2026-11-30 用户：六边形里只有抽象字形，分不清任务 / 会话 / 工作流。
+   字形下面补一行类型文字（任务 / 会话 / 工作流 / 分身 / 外部 / 流程开发）。 */
+.flhg .flhk{font-size:10px;line-height:1;font-weight:800;font-family:var(--font-ui);letter-spacing:.02em;color:#fff;opacity:.96;white-space:nowrap}
+.flhg .flhk.long{font-size:7.5px}
 .flrow:hover .flhw::before,.flrow.on .flhw::before{filter:brightness(1.25)}
 .flbody{flex:1;min-width:0}
 .fltop{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;font-family:var(--font-ui);color:#fff;white-space:nowrap}
 .fltop b{overflow:hidden;text-overflow:ellipsis;font-weight:800}
+/* 2026-11-30 用户：编队行也能给会话改名 —— 悬停标题右侧出 ✎，点开就地编辑。 */
+.fltop .flpen{flex:none;width:15px;height:15px;display:grid;place-items:center;font-size:8.5px;font-weight:800;font-family:var(--font-ui);color:var(--ink2);border:1px solid rgba(185,179,217,.28);border-radius:4px;opacity:.55;transition:.13s}
+.flrow:hover .flpen,.flpen:focus-visible{opacity:1}
+.fltop .flpen:hover{color:#fff;border-color:var(--teal);background:rgba(46,230,214,.16)}
+.flren{flex:1;min-width:0;height:16px;padding:0 4px;border-radius:4px;border:1px solid color-mix(in srgb,var(--accent,var(--sky)) 62%,transparent);background:rgba(16,13,40,.78);color:#fff;font-size:10px;font-weight:800;font-family:var(--font-ui);outline:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,var(--sky)) 16%,transparent)}
 /* 真实进度仍以数字保留（拿到 pct 才画；null 不显示、不猜）—— 2026-11-25 用户。 */
 .flpct{margin-left:auto;flex:none;font-size:8.5px;color:var(--metal2);font-family:var(--font-mono);font-weight:700}
 /* #5：状态签挪到副行左端 —— 给行尾两枚动作按钮让出宽度，标题不再被压成两三个字。 */
@@ -1812,8 +1823,14 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
    会话 / 任务名可点，直接开详情。 */
 .cwh .cwbtn{width:auto;height:24px;padding:0 11px;clip-path:var(--btncut);display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.28);color:var(--ink2);font-size:9.5px;font-weight:700;font-family:var(--font-ui);white-space:nowrap}
 .cwh .cwbtn:hover{color:#fff;border-color:var(--waccent,var(--teal));background:color-mix(in srgb,var(--waccent,var(--teal)) 16%,transparent)}
-.cwh .cwtitle{flex:0 1 auto;min-width:0;max-width:32%;width:auto;height:auto;padding:0;clip-path:none;border:0;background:none;color:color-mix(in srgb,var(--waccent,var(--teal)) 30%,#fff);font-size:12.5px;font-weight:800;font-family:var(--font-ui);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cwh .cwtitle{flex:0 1 auto;min-width:0;max-width:32%;width:auto;height:auto;padding:0;clip-path:none;border:0;background:none;color:color-mix(in srgb,var(--waccent,var(--teal)) 30%,#fff);font-size:12.5px;font-weight:800;font-family:var(--font-ui);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.cwh .cwtitle .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cwh .cwtitle:hover{color:#fff;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--waccent,var(--teal)) 78%,transparent);text-underline-offset:3px}
+/* 2026-11-30 用户：改名入口做成常驻 ✎ 按钮（双击判定太容易先开详情，操作不到）。 */
+.cwh .cwpen{width:auto;padding:0 7px;color:color-mix(in srgb,var(--waccent,var(--teal)) 55%,var(--ink2))}
+.cwh .cwpen:hover{color:#fff}
+/* 2026-11-30 用户：双击窗头会话名 → 就地改名。输入态沿用同一字号 / 项目色描边。 */
+.cwh .cwtitle-in{flex:0 1 auto;min-width:120px;max-width:36%;height:22px;padding:0 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--waccent,var(--teal)) 66%,transparent);background:rgba(16,13,40,.72);color:#fff;font-size:12.5px;font-weight:800;font-family:var(--font-ui);outline:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--waccent,var(--teal)) 16%,transparent)}
 /* 2026-11-27 用户：星环按钮复刻主通讯台 .con-add —— 同 26px 圆形、同 SVG 星＋轨道。 */
 .cwh .cwadd{position:relative;flex:none;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;clip-path:none;border:1px solid rgba(46,230,214,.5);background:rgba(46,230,214,.1);color:#9ff7ee;transition:.16s}
 .cwh .cwadd svg{width:15px;height:15px;display:block;overflow:visible}
@@ -1876,7 +1893,8 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 .cwgr{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--waccent,var(--teal)) 50%);opacity:.5}
 #winBar{position:absolute;left:10px;bottom:10px;z-index:55;display:flex;gap:6px;align-items:center;padding:5px 8px;border-radius:12px;opacity:var(--winop,1);background:var(--glass2);backdrop-filter:blur(12px);border:1px solid rgba(185,179,217,.3);max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:thin}
 #winBar .wl{flex:none;font-size:8px;letter-spacing:.14em;color:var(--metal2);font-weight:800;margin-right:2px}
-.wbchip{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.22);color:var(--ink2);font-size:9.5px;font-weight:700;font-family:var(--font-ui);max-width:120px}
+/* 2026-11-30 用户：条上显示会话标题（不再显示委派 handle / 缩写）；宽度给到能读，超出才省略。 */
+.wbchip{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.22);color:var(--ink2);font-size:9.5px;font-weight:700;font-family:var(--font-ui);max-width:200px}
 .wbchip .tt2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wbchip:hover{color:#fff;border-color:var(--teal)}
 .wbchip.on{background:linear-gradient(90deg,var(--sky),var(--violet));color:#fff}
@@ -2375,7 +2393,7 @@ const projOf=id=>PROJECTS.find(p=>p.id===id)||PROJECTS[0];
 /* 工作树根（演示用绝对路径）：项目页签与目录树窗口都显示完整路径。 */
 const WS_ROOT='D:/octopus-ws/cabin';
 const wsPath=id=>WS_ROOT+'/projects/'+id;
-const KIND={task:{g:'◆',label:'任务'},workflow:{g:'⬡',label:'工作流'},chat:{g:'❯',label:'会话'},subagent:{g:'◈',label:'分身'},external:{g:'⧉',label:'外部'},wfdev:{g:'⚙',label:'流程开发'}};
+const KIND={task:{k:'任务',label:'任务'},workflow:{k:'工作流',label:'工作流'},chat:{g:'❯',label:'会话'},subagent:{g:'◈',label:'分身'},external:{g:'⧉',label:'外部'},wfdev:{g:'⚙',label:'流程开发'}};
 /* 2026-11-25 用户：完结 ≠ 归档 —— done 组只说「已完成」；真正的归档态由归档页签 / 📦 表达。 */
 const STATE_LABEL={run:'作战中',wait:'等你答',blocked:'受阻',queue:'待命',arch:'待归档',archiving:'归档中',done:'已完成'};
 const STATE_EMO={run:'⚡',wait:'❗',blocked:'💦',queue:'💤',arch:'📦',archiving:'⚙',done:'✅'};
@@ -2552,7 +2570,7 @@ const state={sound:true,theme:0,winAlpha:1,thread:'main',panel:null,detailJob:nu
  actLogOpen:false,actLogSel:'a-bg-3',actLogFilter:'all',actLogQ:'',
  doc:null,
  addOpen:false,addTab:'skill',addQ:'',attSkill:null,attExpert:null,attLb:null,apMcp:null,
- flash:{job:null,op:null,at:0},autoWarp:true,conMin:false,conMax:false,conLeft:null,conTop:null,conGeo:null,wins:[],winSeq:0,nwSeq:0,nwPickWin:null,zTop:30,
+ flash:{job:null,op:null,at:0},autoWarp:true,conMin:false,conMax:false,conLeft:null,conTop:null,conGeo:null,wins:[],winSeq:0,nwSeq:0,nwPickWin:null,zTop:30,renaming:null,
  inboxOpen:false,inboxSel:null,inboxPick:null,fanOpen:false,fleetOpen:false,relayJump:false,panelGeo:null,panelMax:false,panelAside:false,
  pjPop:false,projFocus:null,pjDiff:null,pjTab:'files',pjChgOpen:{},
  notes:NOTES_SEED.map(n=>({...n})),notesOpen:false,noteSel:'nt1',noteQ:'',noteUndo:null,notesGeo:null,notesMax:false,
@@ -2692,11 +2710,13 @@ function renderFleetRail(){
   const openSet=new Set(state.wins.filter(w=>!w.min).map(w=>w.job));
   const row=j=>{const pr=projOf(j.proj);const un=state.unread[j.id]||0;const label=labelOf(j);
     const active=activeOf(j);
+    const renaming=j.kind==='chat'&&state.renaming===j.id;
+    const renamingInWin=renaming&&state.wins.some(w=>w.job===j.id&&!w.min);
     const clock=jobClockOf(j), full=jobClockOf(j,true);
     const timer=clock?`<span class="fltime${j.live==='等后台'?' bgw':''}" data-fltime="${j.id}" title="已作战 ${full}"><span class="flspin" data-flspin>⠋</span> <span data-flclock>${clock}</span></span>`:'';
-    return `<div class="flrow ${j.status}${j.live?' live':''}${active?' is-flow':''}${openSet.has(j.id)?' is-chat':''}" role="option" tabindex="0" data-rail-job="${j.id}" style="--accent:${pr.color}" title="${esc(j.title)} · ${label}${j.live?` · ${liveTextOf(j)}`:''}${full?` · 已作战 ${full}`:''} · ${esc(j.doing)} · 点行进对话">
-      <span class="flhw"><span class="flhg">${KIND[j.kind].g}</span></span>
-      <span class="flbody"><span class="fltop"><b>${esc(j.short)}</b>${j.live||j.pct==null||j.status==='done'||j.status==='arch'?'':`<span class="flpct">${Math.round(j.pct)}%</span>`}</span>
+    return `<div class="flrow ${j.status}${j.live?' live':''}${active?' is-flow':''}${openSet.has(j.id)?' is-chat':''}" role="option" tabindex="0" data-rail-job="${j.id}" style="--accent:${pr.color}" title="${KIND[j.kind].label} · ${esc(j.title)} · ${label}${j.live?` · ${liveTextOf(j)}`:''}${full?` · 已作战 ${full}`:''} · ${esc(j.doing)} · 点行进对话">
+      <span class="flhw"><span class="flhg"><i class="flhk${KIND[j.kind].label.length>3?' long':''}">${KIND[j.kind].label}</i></span></span>
+      <span class="flbody"><span class="fltop">${renaming&&!renamingInWin?`<input class="flren" data-wrename-in="${j.id}" value="${esc(j.title)}" maxlength="60" title="⏎ 保存 · Esc 取消" aria-label="会话名称"/>`:`<b>${esc(j.short)}</b>`}${j.kind==='chat'&&!renaming?`<button class="flpen" data-rail-ren="${j.id}" title="改名 · 重命名这条会话" aria-label="改名">改</button>`:''}${j.live||j.pct==null||j.status==='done'||j.status==='arch'?'':`<span class="flpct">${Math.round(j.pct)}%</span>`}</span>
       <span class="flsub"><span class="flst ${j.status}">${label}</span>${j.live||j.status==='done'?'':`<span class="flsub-t">${esc(j.doing)}</span>`}${timer}</span>
       </span>
       <span class="flacts">
@@ -2719,8 +2739,10 @@ function renderFleetRail(){
   /* #5：行体 = 进这条作战的 chat；💬 同义；▦ 只是打开详情，不换主通讯台。 */
   $$('[data-rail-chat]',el).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openJobChat(b.dataset.railChat);}));
   $$('[data-rail-detail]',el).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openDetail(b.dataset.railDetail,detailTabFor(jobOf(b.dataset.railDetail)));}));
+  $$('[data-rail-ren]',el).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();startRename(b.dataset.railRen);}));
+  $$('[data-wrename-in]',el).forEach(bindRenameInput);
   $$('[data-rail-job]',el).forEach(r=>{const go=()=>openJobChat(r.dataset.railJob);
-    r.addEventListener('click',e=>{if(e.target.closest('.flact'))return;go();});
+    r.addEventListener('click',e=>{if(e.target.closest('.flact,.flpen,input'))return;go();});
     r.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});
   $('[data-new-chat]',el)?.addEventListener('click',()=>{openNewWin();Audio.sfx('open');});
  $('[data-fleet-all]',el)?.addEventListener('click',()=>{openPanel('fleet');Audio.sfx('click');});
@@ -4899,7 +4921,7 @@ function lvSamp(o){
   const active=o.live||o.status==='run';
   const timer=active&&o.clock?`<span class="fltime${o.live==='等后台'?' bgw':''}"><span class="flspin" data-flspin>⠋</span> <span data-flclock>${o.clock}</span></span>`:'';
   return `<div><span class="lvtag">${o.tag}</span><div class="flrow ${o.status}${o.live?' live':''}${active?' is-flow':''}" style="--accent:${o.accent}">
-    <span class="flhw"><span class="flhg">${o.g||'◆'}</span></span>
+    <span class="flhw"><span class="flhg"><i class="flhk${(o.k||'任务').length>3?' long':''}">${o.k||'任务'}</i></span></span>
     <span class="flbody"><span class="fltop"><b>${esc(o.title)}</b>${o.live||o.pct==null||o.status==='done'||o.status==='arch'?'':`<span class="flpct">${o.pct}%</span>`}</span>
     <span class="flsub"><span class="flst ${o.status}">${o.label}</span>${o.live||o.status==='done'?'':`<span class="flsub-t">${esc(o.doing)}</span>`}${timer}</span>
     </span>
@@ -4914,16 +4936,16 @@ function renderPanel(){const p=$('#panel');if(!state.panel){p.classList.remove('
  if(state.panel==='fleet'){
   const js=[...state.jobs].filter(j=>state.fleetFilter==='all'||j.proj===state.fleetFilter).sort((a,b)=>rankOf(a)-rankOf(b)||((a.born??999)-(b.born??999)));
   body=`<div class="fchips"><button class="fchip${state.fleetFilter==='all'?' on':''}" data-fproj="all">全部 ${state.jobs.length}</button>${PROJECTS.map(pr=>`<button class="fchip${state.fleetFilter===pr.id?' on':''}" data-fproj="${pr.id}">${pr.name} ${state.jobs.filter(j=>j.proj===pr.id).length}</button>`).join('')}<button class="fchip" data-ops-jump style="color:var(--amber);border-color:rgba(255,176,32,.5)">◈ 待你决断 ${openOps().length}</button></div>`;
-  body+=js.map(j=>{const pr=projOf(j.proj),op=opForJob(j.id);const archP=ARCHIVE[j.id]?.state==='pending';const arr=Date.now()-state.flash.at<1400&&state.flash.job===j.id;const label=labelOf(j);return `<div class="frow${arr?' arrived':''}" data-job="${j.id}" style="--accent:${pr.color}" role="button" tabindex="0"><span class="fg">${KIND[j.kind].g}</span><span class="fm"><span class="ft">${esc(j.title)}<span class="stars">${'★'.repeat(j.rarity||1)}</span></span><span class="fd">${esc(pr.name)} · ${esc(j.doing)}</span><span class="fb"><i style="width:${j.pct==null?0:Math.round(j.pct)}%"></i></span></span><span class="fr">${j.live?`<span class="fstate run">⌁ ${liveTextOf(j)}</span>`:''}<span class="fstate ${j.status}">${STATE_EMO[j.status]} ${label}</span>${op?'<span class="fneed"><i></i>需要你</span>':''}${archP?'<span class="fneed arc"><i></i>等你点头</span>':''}</span><span class="fa"><button data-talk="${j.id}" title="与汐音谈这条">💬</button>${op?`<button class="dec" data-decide="${j.id}" title="就地决断">◈</button>`:''}${archP?`<button class="dec" data-archtab="${j.id}" title="📦 归档 · 待归档，打开归档页签">📦</button>`:''}</span></div>`;}).join('')||'<div class="pempty">该项目暂无作战。</div>';
+  body+=js.map(j=>{const pr=projOf(j.proj),op=opForJob(j.id);const archP=ARCHIVE[j.id]?.state==='pending';const arr=Date.now()-state.flash.at<1400&&state.flash.job===j.id;const label=labelOf(j);return `<div class="frow${arr?' arrived':''}" data-job="${j.id}" style="--accent:${pr.color}" role="button" tabindex="0"><span class="fg">${KIND[j.kind].g}</span><span class="fm"><span class="ft">${esc(j.title)}<span class="stars">${'★'.repeat(j.rarity||1)}</span></span><span class="fd">${KIND[j.kind].label} · ${esc(pr.name)} · ${esc(j.doing)}</span><span class="fb"><i style="width:${j.pct==null?0:Math.round(j.pct)}%"></i></span></span><span class="fr">${j.live?`<span class="fstate run">⌁ ${liveTextOf(j)}</span>`:''}<span class="fstate ${j.status}">${STATE_EMO[j.status]} ${label}</span>${op?'<span class="fneed"><i></i>需要你</span>':''}${archP?'<span class="fneed arc"><i></i>等你点头</span>':''}</span><span class="fa"><button data-talk="${j.id}" title="与汐音谈这条">💬</button>${op?`<button class="dec" data-decide="${j.id}" title="就地决断">◈</button>`:''}${archP?`<button class="dec" data-archtab="${j.id}" title="📦 归档 · 待归档，打开归档页签">📦</button>`:''}</span></div>`;}).join('')||'<div class="pempty">该项目暂无作战。</div>';
   body+=`<div class="sect">原型样张 · 作者在干活（编队行实宽 198px）</div><div class="lvsamp">${[
-    lvSamp({tag:'① 待验收 · 无人在跑',status:'wait',label:'待验收',g:'◆',title:'M2 · 对账',doing:'停在验收 · 等你决定',pct:100,accent:'#8B7CF6'}),
-    lvSamp({tag:'② 待验收 · Agent工作中',status:'wait',label:'待验收',g:'◆',title:'M4 · 结息',doing:'补 AC-5 覆盖 · 2 文件',pct:100,live:'在跑',clock:'42:41',accent:'#8B7CF6'}),
-    lvSamp({tag:'③ 待命 · Agent工作中',status:'queue',label:'待命',g:'◆',title:'M5 · 账单导出',doing:'dev 服务起着 · 等唤醒',live:'在跑',clock:'3:07',accent:'#FFB020'}),
-    lvSamp({tag:'④ 受阻 · Agent工作中',status:'blocked',label:'受阻',g:'◆',title:'M0 · 回调重试',doing:'CI 红 · 作者在排原因',live:'在跑',clock:'18:22',accent:'#FF3B5C'}),
-    lvSamp({tag:'⑤ 作战中（天蓝条 + 转字 · 无进度条）',status:'run',label:'作战中',g:'⬡',title:'边缘节点灰度',doing:'灰度 2/5 · 探针正常',pct:45,clock:'1:05',accent:'#3DDC97'}),
-    lvSamp({tag:'⑥ 待验收 · 等后台',status:'wait',label:'待验收',g:'◆',title:'M6 · 脚本迁移',doing:'dev 服务起着 · 等唤醒',pct:100,live:'等后台',clock:'5:05',accent:'#35C7F0'}),
-    lvSamp({tag:'⑦ 已归档（无秒表）',status:'done',label:'已归档',g:'⬡',title:'M1 · 幂等修复',doing:'已验收归档',pct:null,accent:'#A78BFA'}),
-    lvSamp({tag:'⑧ 待归档（末 phase 已通过 · 最后一道人工闸）',status:'arch',label:'待归档',g:'◆',title:'M7 · 对账导出',doing:'等你说「归档」',pct:100,accent:'#FF5C8A'}),
+    lvSamp({tag:'① 待验收 · 无人在跑',status:'wait',label:'待验收',k:'任务',title:'M2 · 对账',doing:'停在验收 · 等你决定',pct:100,accent:'#8B7CF6'}),
+    lvSamp({tag:'② 待验收 · Agent工作中',status:'wait',label:'待验收',k:'任务',title:'M4 · 结息',doing:'补 AC-5 覆盖 · 2 文件',pct:100,live:'在跑',clock:'42:41',accent:'#8B7CF6'}),
+    lvSamp({tag:'③ 待命 · Agent工作中',status:'queue',label:'待命',k:'任务',title:'M5 · 账单导出',doing:'dev 服务起着 · 等唤醒',live:'在跑',clock:'3:07',accent:'#FFB020'}),
+    lvSamp({tag:'④ 受阻 · Agent工作中',status:'blocked',label:'受阻',k:'任务',title:'M0 · 回调重试',doing:'CI 红 · 作者在排原因',live:'在跑',clock:'18:22',accent:'#FF3B5C'}),
+    lvSamp({tag:'⑤ 作战中（天蓝条 + 转字 · 无进度条）',status:'run',label:'作战中',k:'工作流',title:'边缘节点灰度',doing:'灰度 2/5 · 探针正常',pct:45,clock:'1:05',accent:'#3DDC97'}),
+    lvSamp({tag:'⑥ 待验收 · 等后台',status:'wait',label:'待验收',k:'任务',title:'M6 · 脚本迁移',doing:'dev 服务起着 · 等唤醒',pct:100,live:'等后台',clock:'5:05',accent:'#35C7F0'}),
+    lvSamp({tag:'⑦ 已归档（无秒表）',status:'done',label:'已归档',k:'工作流',title:'M1 · 幂等修复',doing:'已验收归档',pct:null,accent:'#A78BFA'}),
+    lvSamp({tag:'⑧ 待归档（末 phase 已通过 · 最后一道人工闸）',status:'arch',label:'待归档',k:'任务',title:'M7 · 对账导出',doing:'等你说「归档」',pct:100,accent:'#FF5C8A'}),
   ].join('')}<div class="lvnote">
     <b>左侧保留 44×50 六边形</b>：种类字形（◆ 任务 / ⬡ 工作流 / ◈ 分身）+ 静态项目色细边；<b>不画进度环 / 进度条</b>；真实进度只以数字保留（拿到 pct 才显示，null 不显示、不猜）。<br>
     <b>运行中</b>：行左缘 2px 天蓝竖条 + 秒表前的 braille 转字（与 chat 流尾工作行同一套帧，10fps）；六边形边保持静态项目色，不滚动 —— 扫光 / 呼吸 / 脉冲全部去掉。<br>
@@ -5151,6 +5173,33 @@ function openWin(jid){const ex=state.wins.find(w=>w.job===jid);if(ex){focusWin(e
 function focusWin(id){const w=state.wins.find(x=>x.id===id);if(!w)return;bumpZ(w);w.min=false;state.unread[w.job]=0;renderWins();renderBar();}
 function closeWin(id){state.wins=state.wins.filter(w=>w.id!==id);renderWins();renderBar();settleWinZ();Audio.sfx('close');}
 function minWin(id){const w=state.wins.find(x=>x.id===id);if(w){w.min=true;renderWins();renderBar();settleWinZ();Audio.sfx('close');}}
+/* 2026-11-30 用户：会话改名 —— 窗头 ✎ 或编队行 ✎（会话行才有）进入就地编辑。
+   保存后同步窗头 / WINDOWS 条 / 编队行（12 字缩写）/ 详情面 ——
+   与生产「服务端标题是唯一真相」同口径。state.renaming 存 job id，两个面只渲染一个输入框。 */
+function bindRenameInput(inp){
+ inp.addEventListener('keydown',e=>{e.stopPropagation();
+  if(e.key==='Enter'){e.preventDefault();applyRename(inp.dataset.wrenameIn,inp.value);}
+  else if(e.key==='Escape'){e.preventDefault();cancelRename();}});
+ inp.addEventListener('blur',()=>{const id=inp.dataset.wrenameIn;if(state.renaming===id)applyRename(id,inp.value);});
+ inp.addEventListener('pointerdown',e=>e.stopPropagation());}
+function startRename(jid){
+ if(!jobOf(jid))return;
+ const w=state.wins.find(x=>x.job===jid&&!x.min);
+ state.renaming=jid;
+ if(w){bumpZ(w);w.min=false;state.unread[jid]=0;}
+ renderWins();renderBar();renderFleetRail();Audio.sfx('click');
+ requestAnimationFrame(()=>{const inp=document.querySelector('[data-wrename-in="'+jid+'"]');if(inp){inp.focus();inp.select();}});}
+function cancelRename(){state.renaming=null;renderWins();renderFleetRail();}
+function applyRename(jid,val){
+ const j=jobOf(jid);state.renaming=null;
+ if(!j){renderWins();renderFleetRail();return;}
+ const t=String(val==null?'':val).replace(/\s+/g,' ').trim().slice(0,60);
+ if(!t||t===j.title){renderWins();renderFleetRail();return;}
+ j.title=t;j.short=shortOf(t);
+ renderWins();renderBar();renderFleetRail();
+ if(state.panel)renderPanel();
+ Audio.sfx('confirm');toast('已改名 · '+t);
+}
 /* ═══ 2026-11-27 用户：编队「＋ 新会话」—— 无内容窗口；发第一条消息才落成正式会话。
    不占汐音的线程；窗口就地转正（不重开、不换台），编队同步多一行。 ═══ */
 function openNewWin(){
@@ -5213,6 +5262,21 @@ function pickNewDir(id){
  }
  inp.click();
 }
+/* 2026-11-30 用户：新会话抬头不再是裸截断串。与生产同口径
+   （server/services/agent/session-title.ts）：去客套 → 切在第一个句读 → 最多 40 字。 */
+function deriveSessionTitle(msg){
+ const raw=String(msg||'').replace(/\n/g,' ').trim();
+ const stripped=raw
+  .replace(/^(帮我看看|帮我|请|我想|给我|把|将|能不能|可以|看看)\s*/g,'')
+  .replace(/^(please |help me |can you |i want |i need )/gi,'');
+ let t=stripped.slice(0,40);
+ const cut=t.search(/[，。！？,.!?]/);
+ if(cut>4)t=t.slice(0,cut);
+ if(t.length>40)t=t.slice(0,37)+'...';
+ return t.trim()||raw.slice(0,30)||'新会话';
+}
+/* 编队行 / 条上缩写与生产 threads-model.shortOf 同口径（12 字 + …）。 */
+function shortOf(title){return title.length>12?title.slice(0,12)+'…':title;}
 function sendFromNew(w,t){
  const text=t.value.trim();
  if(!text){const box=t.closest('.nw-compose')||t.closest('.cwi');if(box){box.classList.remove('shake');void box.offsetWidth;box.classList.add('shake');}Audio.sfx('deny');return;}
@@ -5220,10 +5284,10 @@ function sendFromNew(w,t){
  const dirProj=['ledger','gateway','risk','edge'].find(p=>dir.includes(p));
  const proj=dirProj||(/网关|限流|退款|路由/.test(text)?'gateway':/风控|告警/.test(text)?'risk':/边缘|灰度|节点/.test(text)?'edge':'ledger');
  const seq=++state.seq;const id='j-sess'+seq;
- const title=text.length>18?text.slice(0,18)+'…':text;
+ const title=deriveSessionTitle(text);
  const clone=AP_CLONES.find(c=>c[0]===w.nw.clone);
  const where=w.nw.dir?('📁 '+w.nw.dir):'本舱工作区';
- state.jobs.unshift({id,proj,kind:'chat',title,short:title.length>6?title.slice(0,6)+'…':title,status:'run',pct:null,doing:'刚创建 · 汐音已接单',agent:clone?clone[0]:'汐音',branch:'—',clock:'0m',live:'在跑',liveSec:0,cost:0,tok:0,rarity:2,tid:'s-'+(2600+seq),slug:'session-'+seq,born:0});
+ state.jobs.unshift({id,proj,kind:'chat',title,short:shortOf(title),status:'run',pct:null,doing:'刚创建 · 汐音已接单',agent:clone?clone[0]:'汐音',branch:'—',clock:'0m',live:'在跑',liveSec:0,cost:0,tok:0,rarity:2,tid:'s-'+(2600+seq),slug:'session-'+seq,born:0});
  state.threads[id]=[
   {who:'sys',text:'—— 新会话 · '+where+' · '+w.nw.model+' ——'},
   {who:'you',name:'指挥官',text,t:nowHM()},
@@ -5241,7 +5305,9 @@ function renderWins(){const L=$('#winLayer');const top=state.wins.reduce((m,w)=>
   const ctxTok=Math.min(260000,Math.round((j.tok||0)*0.4)+48000);
   const ctxLabel=fmtK(ctxTok)+' / 1M '+(ctxTok/1e6*100).toFixed(1)+'%';
   return `<div class="cwin${w.z===top?' focus':''}${w.max?' maxed':''}" data-win="${w.id}" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px;z-index:${w.z};--waccent:${projOf(j.proj).color}">
-  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口（历史保留）">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="本窗会话的模型 / 上下文 / token 账"><button class="tc" title="模型设置 · 模型 / 思考强度 / 最大上下文"><i>MODEL</i><b>${mdlLabel}</b></button><button class="tc" title="上下文占用"><i>CTX</i><b>${ctxLabel}</b></button><button class="tc tok" title="本次会话 token / 费用"><i>TOKEN</i><b>${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 这是一个聊天窗的轮次索引">≡ <b>${turns}</b> 轮</span><span class="csp"></span><span class="te">${STATE_EMO[j.status]}</span><span class="cwid" title="对话对象 · 身份由任务状态派生">${esc(j.agent)}</span>${ARCHIVE[j.id]&&ARCHIVE[j.id].state!=='done'?`<button data-warch="${w.id}" title="📦 归档 · 待归档 / 编排中（打开作战详情 · 归档页签）">📦</button>`:''}<button class="cwtitle" data-wdetail="${w.id}" title="点击看详情 · ${esc(j.title)}">${esc(j.title)}</button><button class="cwbtn" data-wdetail="${w.id}" title="▦ ${j.kind==='chat'?'会话详情':'作战详情'}（chat 窗留着）">▦ 详情</button><button class="cwbtn" data-wmax="${w.id}" title="${w.max?'还原窗口':'最大化窗口'}">${w.max?'⤡ 还原':'⛶ 最大化'}</button><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
+  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口（历史保留）">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="本窗会话的模型 / 上下文 / token 账"><button class="tc" title="模型设置 · 模型 / 思考强度 / 最大上下文"><i>MODEL</i><b>${mdlLabel}</b></button><button class="tc" title="上下文占用"><i>CTX</i><b>${ctxLabel}</b></button><button class="tc tok" title="本次会话 token / 费用"><i>TOKEN</i><b>${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 这是一个聊天窗的轮次索引">≡ <b>${turns}</b> 轮</span><span class="csp"></span><span class="te">${STATE_EMO[j.status]}</span><span class="cwid" title="对话对象 · 身份由任务状态派生">${esc(j.agent)}</span>${ARCHIVE[j.id]&&ARCHIVE[j.id].state!=='done'?`<button data-warch="${w.id}" title="📦 归档 · 待归档 / 编排中（打开作战详情 · 归档页签）">📦</button>`:''}${j.kind==='chat'&&state.renaming===w.job
+   ? `<input class="cwtitle-in" data-wrename-in="${w.job}" value="${esc(j.title)}" maxlength="60" title="⏎ 保存 · Esc 取消" aria-label="会话名称"/>`
+   : `<button class="cwtitle" data-wtitle="${w.id}" title="点击看详情"><span class="tt">${esc(j.title)}</span></button>${j.kind==='chat'?`<button class="cwbtn cwpen" data-wren="${w.id}" title="改名 · 重命名这条会话">✎ 改名</button>`:''}`}<button class="cwbtn" data-wdetail="${w.id}" title="▦ ${j.kind==='chat'?'会话详情':'作战详情'}（chat 窗留着）">▦ 详情</button><button class="cwbtn" data-wmax="${w.id}" title="${w.max?'还原窗口':'最大化窗口'}">${w.max?'⤡ 还原':'⛶ 最大化'}</button><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
   <div class="cwl">${msgs.filter(m=>m!==cur).slice(-40).map(tlHTML).join('')}</div>
   <div class="cwc"><div class="spk"><i></i><span>${cur?(cur.who==='doer'?esc(cur.name||j.agent):'汐音'):esc(j.agent)}</span></div><div class="line">${cur?esc(cur.text):''}</div></div>
   ${o?`<div class="cwch">${o.options.map((opt,i)=>`<button class="vchoice${opt.label===o.rec?' rec':''}" data-wchoice="${o.id}" data-wlabel="${esc(opt.label)}" data-wid="${w.id}" style="--accent:${OP_KIND[o.kind].color}"><span class="n">[${i+1}]</span><b>${esc(opt.label)}</b></button>`).join('')}</div>`:''}
@@ -5254,7 +5320,7 @@ function bindWins(){const L=$('#winLayer');
  $$('.cwin',L).forEach(el=>{el.addEventListener('pointerdown',()=>{const w=state.wins.find(x=>x.id===el.dataset.win);if(w&&w.z!==state.zTop){bumpZ(w);
   $$('.cwin',L).forEach(x=>{const ww=state.wins.find(y=>y.id===x.dataset.win);if(ww){x.style.zIndex=ww.z;x.classList.toggle('focus',ww.z===state.zTop);}});
   renderBar();}});});
- $$('[data-wdrag]',L).forEach(h=>{h.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const w=state.wins.find(x=>x.id===h.dataset.wdrag);if(!w||w.max)return;e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=w.x,oy=w.y;
+ $$('[data-wdrag]',L).forEach(h=>{h.addEventListener('pointerdown',e=>{if(e.target.closest('button,input,textarea,select,a'))return;const w=state.wins.find(x=>x.id===h.dataset.wdrag);if(!w||w.max)return;e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=w.x,oy=w.y;
   const mv=ev=>{w.x=clamp(ox+ev.clientX-sx,4,Math.max(4,innerWidth-w.w-4));w.y=clamp(oy+ev.clientY-sy,54,Math.max(54,innerHeight-60));const el=$(`[data-win="${w.id}"]`);if(el){el.style.left=w.x+'px';el.style.top=w.y+'px';}};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});});
@@ -5262,6 +5328,10 @@ function bindWins(){const L=$('#winLayer');
  $$('[data-wmax]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wmax);if(!w)return;w.max=!w.max;if(w.max)w.min=false;bumpZ(w);renderWins();renderBar();settleWinZ();Audio.sfx('click');}));
  $$('[data-wclose]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeWin(b.dataset.wclose);}));
  $$('[data-wdetail]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wdetail);if(w)openDetail(w.job,detailTabFor(jobOf(w.job)));}));
+ /* 2026-11-30 用户：会话名 —— 单击看详情；✎ 按钮进入就地改名。 */
+ $$('[data-wtitle]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wtitle);if(w)openDetail(w.job,detailTabFor(jobOf(w.job)));}));
+ $$('[data-wren]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wren);if(w)startRename(w.job);}));
+ $$('[data-wrename-in]',L).forEach(bindRenameInput);
  $$('[data-warch]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.warch);if(w)openDetail(w.job,'archive');}));
  $$('[data-wsend]',L).forEach(b=>b.addEventListener('click',()=>{const w=state.wins.find(x=>x.id===b.dataset.wsend);const ta=$(`[data-winput="${b.dataset.wsend}"]`);if(w&&ta){if(w.isNew)sendFromNew(w,ta);else sendFrom(w.job,ta);}}));
  $$('[data-winput]',L).forEach(t=>{t.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.altKey){e.preventDefault();const s=t.selectionStart,en=t.selectionEnd;const ok=document.execCommand?document.execCommand('insertText',false,'\n'):false;if(!ok){t.value=t.value.slice(0,s)+'\n'+t.value.slice(en);t.selectionStart=t.selectionEnd=s+1;}autoGrowEl(t,t.closest('.nw-compose')?98:undefined);return;}if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const w=state.wins.find(x=>x.id===t.dataset.winput);if(w){if(w.isNew)sendFromNew(w,t);else sendFrom(w.job,t);}}});t.addEventListener('input',()=>autoGrowEl(t,t.closest('.nw-compose')?98:undefined));});
@@ -5276,7 +5346,7 @@ function bindWins(){const L=$('#winLayer');
 function renderBar(){const bar=$('#winBar');$('#app').classList.toggle('has-wins',state.wins.length>0);if(!state.wins.length){bar.hidden=true;bar.innerHTML='';return;}
  bar.hidden=false;const top=state.wins.reduce((m,w)=>Math.max(m,w.z),0);
  bar.innerHTML=`<span class="wl">WINDOWS</span><button class="wbchip${!state.conMin?' on':''}" data-wb="main"><span class="te">⬢</span><span class="tt2">主通讯</span></button>`+state.wins.map(w=>{if(w.isNew)return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:var(--sky)" title="新会话 · 尚未创建"><span class="te">✚</span><span class="tt2">新会话</span></button>`;
-const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.short)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('');
+const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.title)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('');
  $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){setConMin(false);if(state.conMax)raiseConsoleMax();}else focusWin(id);}));}
 /* ── 主对话窗口：标题栏拖动 / 四边缩放 / 双击复位（几何会话内保留） ── */
 function bindGrips(){const c=$('#console');

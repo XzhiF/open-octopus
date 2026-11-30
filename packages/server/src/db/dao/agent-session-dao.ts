@@ -100,6 +100,20 @@ export class AgentSessionDAO extends BaseDAO {
     return this.stmt(`UPDATE sessions SET ${sets.join(", ")} WHERE id = ?`).run(...vals)
   }
 
+  /** 用户改名（2026-11-30）：只写标题，不动 updated_at —— 改名不是活跃行为，
+   *  人自开会话的「本轮起跑秒表」读的就是 updated_at，改名不该把秒表清零。 */
+  updateSessionTitle(id: string, title: string): Database.RunResult {
+    return this.stmt("UPDATE sessions SET title = ? WHERE id = ? AND is_deleted = 0").run(title, id)
+  }
+
+  /** 自动标题的条件写入：只有当前标题仍是 `expected`（上一步的自动派生值）才落地。
+   *  LLM 精炼晚到、而人已经手动改名时，这次更新匹配不到行 → 丢弃，不覆盖人的命名。 */
+  updateSessionTitleIfCurrent(id: string, title: string, expected: string): Database.RunResult {
+    return this.stmt(
+      "UPDATE sessions SET title = ? WHERE id = ? AND is_deleted = 0 AND title = ?"
+    ).run(title, id, expected)
+  }
+
   softDelete(id: string): Database.RunResult {
     const now = new Date().toISOString()
     return this.stmt(

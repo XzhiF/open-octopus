@@ -96,7 +96,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono {
   agent.route('/', createPersonaRoutes())
   agent.route('/', createConfigRoutes())
   agent.route('/', createSafeModeRoutes(sessionDAO, safetyDAO))
-  agent.route('/', createSessionRoutes(sessionDAO))
+  agent.route('/', createSessionRoutes(sessionDAO, deps.sse))
   agent.route('/', createMemoryRoutes())
   agent.route('/', createSafetyRoutes(safetyDAO))
   // 2026-10-28 task-thread: one main chat per task. Constructed here because

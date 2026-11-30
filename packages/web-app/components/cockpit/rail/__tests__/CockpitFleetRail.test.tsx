@@ -3,7 +3,7 @@
 // 数据全部走 useCockpitFleet mock，不 fetch；selection 用真实的 CockpitStateProvider。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { CabinAttentionItem } from '@octopus/shared'
 import type { CabinJobView } from '@/lib/cabin-api'
 import type { CabinTaskRow } from '@/components/cabin/modules/ui'
@@ -27,6 +27,10 @@ vi.mock('../../chat/use-cockpit-threads', () => ({
     visible: [],
   }),
 }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/agent/api', () => ({ updateSession: vi.fn(async () => undefined) }))
+
+import * as agentApi from '@/lib/agent/api'
 
 function fleet(over: Partial<CockpitFleetContextValue> = {}): CockpitFleetContextValue {
   return {
@@ -150,6 +154,7 @@ function row(key: string) {
 beforeEach(() => {
   fleetState.value = fleet()
   threadState.keys = new Set()
+  vi.clearAllMocks()
 })
 
 describe('CockpitFleetRail · v21 单列编队', () => {
@@ -488,7 +493,7 @@ describe('CockpitFleetRail · v23 人自开会话（origin=user 委派）', () =
     id: string,
     sessionId: string,
     over: Partial<Extract<CockpitRow, { kind: 'delegation' }>['delegation']> = {},
-  ): CockpitRow {
+  ): Extract<CockpitRow, { kind: 'delegation' }> {
     return {
       key: `delegation:${id}`,
       kind: 'delegation',
@@ -525,12 +530,13 @@ describe('CockpitFleetRail · v23 人自开会话（origin=user 委派）', () =
     expect(screen.getByTestId('selection')).toHaveAttribute('data-wins', '1')
   })
 
-  it('会话行：❯ 字形 + 「会话 D1」副行；点行/💬 开会话窗，▦ 落会话详情「对接」', () => {
+  it('会话行：六边形写「会话」+ 「会话 D1」副行；点行/💬 开会话窗，▦ 落会话详情「对接」', () => {
     threadState.keys.add('delegation:d-user')
     renderRail({ rows: sortRows([userDelegationRow('d-user', 's-1')]) })
     const node = row('delegation:d-user')
     expect(within(node).getByText('整理限流阈值')).toBeInTheDocument()
-    expect(node.querySelector('.ck12-flhg')?.textContent).toBe('❯')
+    // 2026-11-30 用户：六边形里写类型文字（不再用 ❯ 字形）。
+    expect(node.querySelector('.ck12-flhg')?.textContent).toBe('会话')
     expect(within(node).getByText(/会话 D1/)).toBeInTheDocument()
     // 回合结束 = 待命（与汐音委派同一个状态词）。
     expect(within(node).getByText('待命')).toBeInTheDocument()
@@ -545,5 +551,69 @@ describe('CockpitFleetRail · v23 人自开会话（origin=user 委派）', () =
     expect(screen.getByTestId('selection')).toHaveTextContent('delegation:c1:d-user')
     expect(screen.getByTestId('selection')).toHaveAttribute('data-tab', 'relay')
     expect(row('delegation:d-user').className).toMatch(/is-on/)
+  })
+
+  // 2026-11-30 用户：六边形里的抽象字形（◆ / ⬡ / ◈）在实际字号下都像菱形，
+  // 分不清开发任务 / 会话 / 工作流 —— 直接写类型文字。
+  it('类型文字：六边形里写「任务 / 工作流 / 分身 / 会话」，行 tooltip 也带类型', () => {
+    const taskJob = jobRow(jobView('tj', { kind: 'task', title: '任务作业' }))
+    const wfJob = jobRow(jobView('wj', { kind: 'workflow', title: '工作流作业' }))
+    const subJob = jobRow(jobView('sj', { kind: 'subagent', title: '分身作业' }))
+    renderRail({
+      rows: sortRows([taskJob, wfJob, subJob, taskRow('t1'), userDelegationRow('d-user', 's-1')]),
+    })
+
+    expect(row('job:tj').querySelector('.ck12-flhg')?.textContent).toBe('任务')
+    expect(row('job:wj').querySelector('.ck12-flhg')?.textContent).toBe('工作流')
+    expect(row('job:sj').querySelector('.ck12-flhg')?.textContent).toBe('分身')
+    expect(row('task:t1').querySelector('.ck12-flhg')?.textContent).toBe('任务')
+    expect(row('delegation:d-user').querySelector('.ck12-flhg')?.textContent).toBe('会话')
+    // 生产类型文案最长 3 字（任务 / 工作流 / 分身 / 会话），不收窄字号。
+    expect(row('job:wj').querySelector('.ck12-flhk')?.className).toBe('ck12-flhk')
+    expect(row('job:tj')).toHaveAttribute('title', expect.stringContaining('任务 · 任务作业'))
+  })
+
+  it('「改」入口只在人自开的会话行：任务 / 工作流 / 汐音委派都没有', () => {
+    const xiyin: CockpitRow = {
+      ...userDelegationRow('d-xiyin', 's-2'),
+      key: 'delegation:d-xiyin',
+      delegation: { ...userDelegationRow('d-xiyin', 's-2').delegation, origin: 'xiyin' },
+    }
+    renderRail({
+      rows: sortRows([jobRow(jobView('j1')), taskRow('t1'), userDelegationRow('d-user', 's-1'), xiyin]),
+    })
+    expect(screen.getByTestId('cockpit-rail-rename-delegation:d-user')).toBeInTheDocument()
+    expect(screen.queryByTestId('cockpit-rail-rename-delegation:d-xiyin')).toBeNull()
+    expect(screen.queryByTestId('cockpit-rail-rename-job:j1')).toBeNull()
+    expect(screen.queryByTestId('cockpit-rail-rename-task:t1')).toBeNull()
+  })
+
+  it('点「改」就地编辑：⏎ 提交写服务端（空白折叠 + 60 字上限）并刷新编队', async () => {
+    const refetch = vi.fn()
+    renderRail({ rows: sortRows([userDelegationRow('d-user', 's-1')]), refetch })
+
+    fireEvent.click(screen.getByTestId('cockpit-rail-rename-delegation:d-user'))
+    const input = screen.getByTestId('cockpit-rail-rename-input-delegation:d-user') as HTMLInputElement
+    expect(input.value).toBe('整理限流阈值')
+
+    fireEvent.change(input, { target: { value: '  新的   会话名  ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => expect(agentApi.updateSession).toHaveBeenCalledWith('s-1', { title: '新的 会话名' }))
+    await waitFor(() => expect(refetch).toHaveBeenCalled())
+    expect(screen.queryByTestId('cockpit-rail-rename-input-delegation:d-user')).toBeNull()
+  })
+
+  it('Esc 取消：不写服务端，标题原样；单击行仍是其原动作', () => {
+    renderRail({ rows: sortRows([userDelegationRow('d-user', 's-1')]) })
+
+    fireEvent.click(screen.getByTestId('cockpit-rail-rename-delegation:d-user'))
+    fireEvent.keyDown(screen.getByTestId('cockpit-rail-rename-input-delegation:d-user'), { key: 'Escape' })
+
+    expect(agentApi.updateSession).not.toHaveBeenCalled()
+    expect(within(row('delegation:d-user')).getByText('整理限流阈值')).toBeInTheDocument()
+    // 取消后编辑态收起、行点击不残留改名 —— 本行没有会话线程，点行 = 选面。
+    fireEvent.click(row('delegation:d-user'))
+    expect(screen.getByTestId('selection')).toHaveTextContent('delegation:c1:d-user')
   })
 })

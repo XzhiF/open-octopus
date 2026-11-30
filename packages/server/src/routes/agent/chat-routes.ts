@@ -1687,8 +1687,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           if (titleContent) {
             const llmTitle = titleContent.trim().replace(/[.。,，!！?？""]/g, '').slice(0, 30)
             if (llmTitle && llmTitle !== autoTitle) {
-              dao.updateSessionIfActive(sessionId, { title: llmTitle })
-              publishSessionTitle(sessionId, llmTitle)
+              // 防覆盖（2026-11-30 用户）：精炼回来时只有标题仍是上一步的派生值
+              // 才落地 —— 这期间人手动改了名，本次更新匹配不到行，直接丢弃。
+              const res = dao.updateSessionTitleIfCurrent(sessionId, llmTitle, autoTitle)
+              if (res.changes > 0) publishSessionTitle(sessionId, llmTitle)
             }
           }
         } catch { /* non-fatal */ }

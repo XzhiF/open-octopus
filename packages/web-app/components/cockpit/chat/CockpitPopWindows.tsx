@@ -32,6 +32,8 @@ import { CockpitReceipts } from './CockpitReceipts'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { useWindowMaximize } from './use-window-maximize'
 import { setActiveWin, useActiveWin } from './active-win'
+import { RenameInput } from './RenameInput'
+import { useSessionRename } from './use-session-rename'
 
 const WIN_LAYER_PRIORITY = 62
 
@@ -57,6 +59,8 @@ function CockpitPopWinView({
   const { wins, layer, threads: threadApi, select } = useCockpitState()
   const { cabinId, cabin } = useCabinContext()
   const { byKey } = useCockpitThreads()
+  // 2026-11-30 用户：会话窗头就地改名（委派线程窗口 / 人自开会话窗口共用同一套）。
+  const commitRename = useSessionRename(shared.refreshSessions)
   // v23：本视图只接编队线程窗（threadKey 恒有；新会话窗走 CockpitSessionWinView）。
   const threadKey = win.threadKey ?? ''
   const thread = byKey.get(threadKey)
@@ -107,7 +111,7 @@ function CockpitPopWinView({
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
     if (maxed) return
-    if ((event.target as HTMLElement).closest('button')) return
+    if ((event.target as HTMLElement).closest('button, input, textarea')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
@@ -131,6 +135,10 @@ function CockpitPopWinView({
   if (!thread) return null
   const unread = threadApi.unread[threadKey] ?? 0
   const ref = thread.ref
+  // 2026-11-30 用户：只有「会话」（delegation）可改名 —— 任务窗的标题是任务名，
+  // 不是会话名。全舱同时只渲染一个改名输入框（wins.renaming）。
+  const renameable = thread.kind === 'delegation' && !!thread.sessionId
+  const renamingThis = renameable && wins.renaming === thread.sessionId
   const openDetail = () => { if (ref) select(ref, defaultTabForRef(ref)) }
   const minimize = () => {
     if (activeWin === win.id) setActiveWin(null)
@@ -212,8 +220,20 @@ function CockpitPopWinView({
         {win.rect.w >= 460 && (
           <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{thread.identity}</span>
         )}
-        {/* 2026-11-27 用户：会话 / 任务名称紧贴「▦ 详情」左边；点名称等同点详情。 */}
-        {ref ? (
+        {/* 2026-11-27 用户：会话 / 任务名称紧贴「▦ 详情」左边；点名称等同点详情。
+            2026-11-30 用户：会话名右侧 ✎ 改名（显式按钮，双击不做 —— 双击与
+            单击「看详情」抢时序，真实双击速度下改名进不去）。 */}
+        {renamingThis ? (
+          <RenameInput
+            className="ck12-cwin-title-in"
+            value={thread.title}
+            testId={`cockpit-win-rename-input-${win.id}`}
+            onCommit={(next) => {
+              void commitRename(thread.sessionId!, win.id, thread.title, next)
+            }}
+            onCancel={() => wins.cancelRename()}
+          />
+        ) : ref ? (
           <button
             type="button"
             className="ck12-cwin-title"
@@ -225,6 +245,18 @@ function CockpitPopWinView({
           </button>
         ) : (
           <span className="ck12-cwin-title">{thread.title}</span>
+        )}
+        {renameable && !renamingThis && (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label="改名"
+            title="改名 · 重命名这条会话"
+            data-testid={`cockpit-win-rename-${win.id}`}
+            onClick={() => wins.beginRename(thread.sessionId!)}
+          >
+            ✎ 改名
+          </button>
         )}
         {ref && (
           <button
@@ -332,6 +364,8 @@ function CockpitSessionWinView({
   const { cabin } = useCabinContext()
   // 登记委派后立刻刷一次编队，不用等 10s 轮询。
   const { rows: fleetRows, refetch: refetchFleet } = useCockpitFleet()
+  // 2026-11-30 用户：会话窗头就地改名。
+  const commitRename = useSessionRename(shared.refreshSessions)
   const [sessionId, setSessionId] = useState<string | null>(win.sessionId)
   // 服务端委派 id（详情面的 ref）；登记回来后填，窗重开时也可从编队行反查。
   const [delegationId, setDelegationId] = useState<string | null>(null)
@@ -386,7 +420,7 @@ function CockpitSessionWinView({
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
     if (maxed) return
-    if ((event.target as HTMLElement).closest('button')) return
+    if ((event.target as HTMLElement).closest('button, input, textarea')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
@@ -408,6 +442,7 @@ function CockpitSessionWinView({
   }, [])
 
   const isDraft = !sessionId
+  const renamingThis = !!sessionId && wins.renaming === sessionId
   const activeSession = sessionId ? shared.sessions.find((session) => session.id === sessionId) : undefined
   // 服务端默认标题就是「新会话」—— 那不算真标题：先用第一句话当抬头，
   // 等自动起好标题（≠ 新会话）再同步窗头 + 编队台账行。
@@ -557,7 +592,23 @@ function CockpitSessionWinView({
         {win.rect.w >= 460 && (
           <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{identity}</span>
         )}
-        {sessionId ? (
+        {/* 2026-11-30 用户：会话名右侧 ✎ 改名 —— 草稿（还没发第一条消息）不给，
+            它还没有真名字；单击名称仍是「看详情」。 */}
+        {sessionId && renamingThis ? (
+          <RenameInput
+            className="ck12-cwin-title-in"
+            value={liveTitle}
+            testId={`cockpit-win-rename-input-${win.id}`}
+            onCommit={(next) => {
+              // 先本地改（liveTitle 优先读会话列表），服务端与编队由 hook 负责；
+              // 失败时 hook 重拉一次把标题拉回真值。
+              const title = next.replace(/\s+/g, ' ').trim().slice(0, 60)
+              if (title && title !== liveTitle) shared.updateSessionTitle(sessionId, title)
+              void commitRename(sessionId, win.id, liveTitle, next)
+            }}
+            onCancel={() => wins.cancelRename()}
+          />
+        ) : sessionId ? (
           <button
             type="button"
             className="ck12-cwin-title"
@@ -575,6 +626,18 @@ function CockpitSessionWinView({
           >
             新会话
           </span>
+        )}
+        {sessionId && !renamingThis && (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label="改名"
+            title="改名 · 重命名这条会话"
+            data-testid={`cockpit-win-rename-${win.id}`}
+            onClick={() => wins.beginRename(sessionId)}
+          >
+            ✎ 改名
+          </button>
         )}
         {sessionId && (
           <button

@@ -18,3 +18,8 @@ export function useChatSessions(): ChatSessionsValue {
   if (!context) throw new Error('useChatSessions must be used inside ChatSessionsProvider')
   return context
 }
+
+/** 无 Provider 环境（单测 / 局部渲染）下返回 null —— 调用方据此跳过副作用。 */
+export function useChatSessionsOptional(): ChatSessionsValue | null {
+  return useContext(ChatSessionsContext)
+}

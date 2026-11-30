@@ -9,8 +9,9 @@ import { isCloneRoleTarget, roleResponse } from '../../services/agent/role-respo
 import { resolveCloneHomeDir } from '../../services/agent/clone-resolver'
 import { estimateContextUsageFromLedger } from '../../services/agent/context-usage'
 import { createAgentError, mapErrorToStatus } from './middleware'
+import type { SSEService } from '../../services/sse'
 
-export function createSessionRoutes(sessionDAO: AgentSessionDAO): Hono {
+export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEService): Hono {
   const sessions = new Hono()
 
   /**
@@ -218,19 +219,52 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO): Hono {
   })
 
   /**
-   * PUT /sessions/:id — Update session title
+   * PUT /sessions/:id — 手动改名（2026-11-30 用户）。
+   *
+   * 人给的标题是权威：空白折叠、最长 60 字，空标题不写（改名不是「清空名字」）。
+   * 同步面：
+   *   · `cabin_delegations.title` —— 只同步人自开会话（origin=user）；汐音委派的
+   *     台账标题是任务名，改名只影响会话本身。
+   *   · `session_updated`（phase=title）—— 打开的聊天窗按既有订阅刷新会话列表。
+   * 自动标题的防覆盖在 chat 路由的 LLM 精炼处（条件更新），不在这里。
    */
   sessions.put('/sessions/:id', async (c) => {
     try {
       const id = c.req.param('id')
-      const body = await c.req.json<{ title: string }>()
+      let body: { title?: unknown } = {}
+      try {
+        body = await c.req.json()
+      } catch {
+        return c.json(createAgentError('INVALID_PARAM', 'Invalid JSON body'), 400)
+      }
+      const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+      if (!title) {
+        return c.json(createAgentError('INVALID_PARAM', 'title is required'), 400)
+      }
 
-      const updated = getSessionService().updateSession(id, { title: body.title })
-      if (!updated) {
+      const row = sessionDAO.findById(id)
+      if (!row || row.is_deleted) {
         return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
       }
 
-      return c.json({ ok: true })
+      sessionDAO.updateSessionTitle(id, title)
+
+      // 人自开会话的编队行标题与会话同源（读侧也按会话覆盖，这里写实保证
+      // 独立订阅方拿到的是新值）。委派（origin=xiyin）不动。
+      try {
+        sessionDAO.getDb().prepare(
+          "UPDATE cabin_delegations SET title = ? WHERE doer_session_id = ? AND origin = 'user'",
+        ).run(title, id)
+      } catch { /* 台账同步尽力而为 */ }
+
+      if (sse && row.workspace_id) {
+        sse.emit(row.workspace_id, {
+          event: 'session_updated',
+          data: { sessionId: id, wake: false, phase: 'title' },
+        })
+      }
+
+      return c.json({ ok: true, title })
     } catch (err: unknown) {
       const error = err instanceof Error ? err : new Error(String(err))
       const code = (error as { code?: string }).code ?? 'INTERNAL_ERROR'

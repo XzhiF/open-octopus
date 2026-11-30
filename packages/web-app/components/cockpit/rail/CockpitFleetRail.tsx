@@ -39,6 +39,9 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from '../chat/use-cockpit-threads'
 import { openFleetChat, openNewSessionWindow } from '../chat/open-fleet-window'
 import { attentionStageLabel } from '../fx/CockpitBrief'
+import { RenameInput } from '../chat/RenameInput'
+import { useSessionRename } from '../chat/use-session-rename'
+import { useChatSessionsOptional } from '@/components/providers/chat-sessions'
 
 const RAIL_LAYER_PRIORITY = 70
 const POP_MS = 900
@@ -55,14 +58,19 @@ const STATUS_LABEL: Record<FleetStatus, string> = {
   archived: '已归档',
 }
 
-/** 类型字形（原型 KIND）；attention 行不进编队。
- *  会话（delegation）用 ❯ —— 它是一条聊天会话，不是任务/工作流。 */
-function glyphOf(row: CockpitRow): string {
-  if (row.kind === 'task') return '◆'
-  if (row.kind === 'delegation') return '❯'
-  if (row.kind !== 'job') return '◆'
-  const kind = row.job.kind
-  return kind === 'workflow' ? '⬡' : kind === 'subagent' ? '◈' : '◆'
+/** 类型文字（2026-11-30 用户）：六边形里直接写「任务 / 会话 / 工作流 / 分身」。
+ *  原来的抽象字形（◆ / ⬡ / ❯ / ◈）在实际字号下都像菱形，分不清实体类型；
+ *  类型与状态是两个轴 —— 状态签仍写「受阻 / 待验收」，这里只答「这是什么」。
+ *  生产只有 task / workflow / subagent 三种 job kind + task / delegation 两类行，
+ *  未知 kind 回落「任务」。 */
+function kindLabelOf(row: CockpitRow): string {
+  if (row.kind === 'task') return '任务'
+  if (row.kind === 'delegation') return '会话'
+  if (row.kind === 'job') {
+    const kind = row.job.kind
+    return kind === 'workflow' ? '工作流' : kind === 'subagent' ? '分身' : '任务'
+  }
+  return '任务'
 }
 
 function rowRef(row: CockpitRow): CockpitRef | null {
@@ -243,6 +251,22 @@ export function CockpitFleetRail() {
   /** v23（2026-11-27 用户）：编队「新会话」—— 空白草稿窗，发第一条消息才创建会话，
    *  不占汐音的回合，也不会有上下文串味。 */
   const openNewSession = () => { openNewSessionWindow(wins, chatWindow) }
+
+  // 2026-11-30 用户：手动改名 —— 会话列表在桌面壳的 Provider 里；局部渲染
+  // （单测）没有它时退化为「只改服务端 + 窗头」。
+  const chatSessions = useChatSessionsOptional()
+  const commitRename = useSessionRename(chatSessions?.refetch)
+
+  /** 编队行「改」：窗口开着就把输入框放窗头（抬窗），否则就地编辑。
+   *  全舱同一时刻只有一个改名输入框（wins.renaming）。 */
+  const beginRailRename = (row: CockpitRow) => {
+    if (row.kind !== 'delegation' || !row.delegation.doer_session_id) return
+    const sid = row.delegation.doer_session_id
+    const win = wins.windows.find((item) => item.threadKey === row.key || item.sessionId === sid)
+    // 恢复最小化会顺带广播 octopus:cockpit-win-focus（z 由窗自己抬）。
+    if (win) wins.setWindowMin(win.id, false)
+    wins.beginRename(sid)
+  }
 
   // ── 新行 pop：arrivals 命中的 attention + 首次出现的 key，900ms 后收 ──
   const seenKeysRef = useRef<Set<string> | null>(null)
@@ -468,6 +492,17 @@ export function CockpitFleetRail() {
           ))
           const unread = threadApi.unread[row.key] ?? 0
           const showActs = talkable || !!ref
+          // 2026-11-30 用户：类型文字 + 改名入口（只有人自开的「会话」行可改名；
+          // 汐音委派与任务 / 工作流的标题不是「会话名」，不给入口）。
+          const kindLabel = kindLabelOf(row)
+          const rowWin = wins.windows.find((win) => win.threadKey === row.key
+            || (!!delegationSessionId && win.sessionId === delegationSessionId))
+          const canRename = row.kind === 'delegation'
+            && row.delegation.origin === 'user'
+            && !!delegationSessionId
+          const renamingThis = canRename && wins.renaming === delegationSessionId
+          const renamingInWin = renamingThis && !!rowWin && !rowWin.min
+          const renamingHere = renamingThis && !renamingInWin
           return (
             <div
               key={row.key}
@@ -478,8 +513,8 @@ export function CockpitFleetRail() {
               data-testid={`cockpit-rail-row-${row.key}`}
               data-tone={stage}
               title={talkable
-                ? `${title} · ${statusText}${liveText ? ` · ${liveText}` : ''} · 点行进对话`
-                : `${title} · ${statusText}${liveText ? ` · ${liveText}` : ''} · 点击看详情`}
+                ? `${kindLabel} · ${title} · ${statusText}${liveText ? ` · ${liveText}` : ''} · 点行进对话`
+                : `${kindLabel} · ${title} · ${statusText}${liveText ? ` · ${liveText}` : ''} · 点击看详情`}
               className={`ck12-flrow is-${stage}${live ? ' is-flow' : ''}${selected ? ' is-on' : ''}${
                 chatOpen ? ' is-chat' : ''
               }${popped.has(row.key) ? ' is-pop' : ''}${flash.key === row.key ? ` is-arrived-${flash.nonce % 2}` : ''}`}
@@ -494,12 +529,41 @@ export function CockpitFleetRail() {
               }}
             >
               <span className="ck12-flhw" aria-hidden="true">
-                <span className="ck12-flhg">{glyphOf(row)}</span>
+                <span className="ck12-flhg">
+                  <i className={`ck12-flhk${kindLabel.length > 3 ? ' is-long' : ''}`}>{kindLabel}</i>
+                </span>
               </span>
 
               <span className="ck12-flbody">
                 <span className="ck12-fltop">
-                  <b className="ck12-fl-title">{title}</b>
+                  {renamingHere ? (
+                    <RenameInput
+                      className="ck12-flren"
+                      value={title}
+                      testId={`cockpit-rail-rename-input-${row.key}`}
+                      onCommit={(next) => {
+                        void commitRename(delegationSessionId!, rowWin?.id ?? null, title, next)
+                      }}
+                      onCancel={() => wins.cancelRename()}
+                    />
+                  ) : (
+                    <b className="ck12-fl-title">{title}</b>
+                  )}
+                  {canRename && !renamingThis && (
+                    <button
+                      type="button"
+                      className="ck12-flpen"
+                      aria-label={`改名 ${title}`}
+                      title="改名 · 重命名这条会话"
+                      data-testid={`cockpit-rail-rename-${row.key}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        beginRailRename(row)
+                      }}
+                    >
+                      改
+                    </button>
+                  )}
                   {pct !== null && !endedStage && (
                     <span className="ck12-flpct">{Math.round(pct)}%</span>
                   )}

@@ -981,7 +981,9 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
                 }
                 const llmTitle = titleContent.trim().replace(/[.。,，!！?？""]/g, '').slice(0, 30)
                 if (!llmTitle || llmTitle === autoTitle) return
-                sessionDAO.updateSession(sessionId, { title: llmTitle })
+                // 防覆盖（2026-11-30 用户）：只有标题仍是自动派生值才落地；
+                // 期间人已手动改名 → 条件不匹配，丢弃这次精炼。
+                sessionDAO.updateSessionTitleIfCurrent(sessionId, llmTitle, autoTitle)
               } catch {
                 /* non-fatal — the deterministic derived title stands */
               }
