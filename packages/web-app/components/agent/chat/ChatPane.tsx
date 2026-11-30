@@ -1513,6 +1513,11 @@ export function ChatPane({
         try {
           const data = JSON.parse(event.data) as { sessionId?: string; wake?: boolean; phase?: string }
           if (data.sessionId !== sessionId) return
+          // 自动标题定稿（含 LLM 精炼）：只刷新标题，不重拉转录。
+          if (data.phase === 'title') {
+            void refreshSessions()
+            return
+          }
           if (data.wake && data.phase === 'started') {
             void checkAndResume(sessionId)
           } else {

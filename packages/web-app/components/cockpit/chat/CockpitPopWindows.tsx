@@ -24,6 +24,7 @@ import { nextZ } from '@/components/cabin/z-order'
 import { moveCockpitRect, resizeCockpitRect, type Viewport } from './geometry'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { defaultTabForRef, type CockpitChatApi, type CockpitPopWin, type CockpitRect } from '../state/cockpit-state'
+import { deriveSessionTitle } from '@/lib/session-title'
 import { THREAD_EMO } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
@@ -414,10 +415,13 @@ function CockpitSessionWinView({
     ? activeSession.title
     : null
   const liveTitle = serverTitle || win.title || '新会话'
+  // 标题定稿（服务端自动标题 / LLM 精炼）后：窗头 + 编队行一起换 —— 服务端
+  // 已同步 cabin_delegations，这里立刻重拉一次，不用等 10s 轮询。
   useEffect(() => {
     if (!sessionId || !serverTitle || serverTitle === win.title) return
     wins.renameWindow(win.id, serverTitle)
-  }, [sessionId, serverTitle, win.title, wins, win.id])
+    refetchFleet()
+  }, [sessionId, serverTitle, win.title, wins, win.id, refetchFleet])
 
   // v23（2026-11-27 用户）：在作战舱里新建的会话，默认工作区就是舱自己的
   // 工作空间（舱目录），与舱内其它工作面同源；三件套里仍可改。
@@ -465,10 +469,12 @@ function CockpitSessionWinView({
     cloneLabel: string | null
     firstMessage: string
   }) => {
-    // 服务端默认标题常常就是「新会话」—— 那种情况先拿第一句话当抬头，等自动
-    // 起好标题后由上面的 effect 换成真正的标题。
-    const first = (info.firstMessage.trim().split('\n')[0] || '').trim().slice(0, 24)
-    const title = session.title && session.title !== '新会话' ? session.title : (first || '新会话')
+    // 服务端默认标题就是「新会话」—— 那不算真标题：先按服务端同口径派生一个
+    // 可读抬头（去客套 + 切在第一个句读），自动标题定稿后由上面的 effect 换成
+    // 真标题。2026-11-30 用户：裸 slice(0,24) 的截断串不是名字。
+    const title = session.title && session.title !== '新会话'
+      ? session.title
+      : deriveSessionTitle(info.firstMessage)
     if (info.cloneLabel) setIdentityLabel(info.cloneLabel)
     else if (info.clone) setIdentityLabel(info.clone)
     setSessionId(session.id)

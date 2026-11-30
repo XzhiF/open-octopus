@@ -426,6 +426,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           )
         } catch { /* bridge off */ }
       }
+      // 会话自动标题（2026-11-30 用户）：第一轮人类消息一落库就起标题 —— 不再
+      // 等本轮 assistant 完整跑完（长任务期间窗头只能显示占位/截断串）。唤醒 /
+      // 事件卡不是人起的话题，跳过。
+      if (!body.wake) {
+        autoGenerateTitle(id, org, body.message!, sessionDao)
+      }
     }
 
     // ── Safety: detect dangerous commands in user message (B5 fix) ────
@@ -1544,7 +1550,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         } catch { /* bridge not attached (unit tests) — 回传是增强，不阻断本轮 */ }
 
         turnDebug?.finish({ status: 'ok', assistantMessageId: assistantMsgId })
-        autoGenerateTitle(sessionId, org, message, sessionDao)
         recordDebugLog(assistantMsgId, sessionId, assistantNow, fullContent.length, 'chat', orchestrationResult, orchestrationFullResult, org)
 
         return {
@@ -1640,35 +1645,54 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
   }
 
+  /** 标题定稿：人自开的会话把编队行拉回同源（origin=user 才覆盖 —— 汐音委派
+   *  的标题是任务名），并通知打开的聊天窗刷新会话列表（只刷标题，不重拉转录）。 */
+  function publishSessionTitle(sessionId: string, title: string): void {
+    try {
+      const row = sessionDao.findById(sessionId)
+      if (!row) return
+      sessionDao.getDb().prepare(
+        "UPDATE cabin_delegations SET title = ?, updated_at = ? WHERE doer_session_id = ? AND origin = 'user'",
+      ).run(title, new Date().toISOString(), sessionId)
+      if (sse && row.workspace_id) {
+        sse.emit(row.workspace_id, {
+          event: 'session_updated',
+          data: { sessionId, wake: false, phase: 'title' },
+        })
+      }
+    } catch { /* non-fatal */ }
+  }
+
   function autoGenerateTitle(sessionId: string, org: string, message: string, dao: AgentSessionDAO): void {
     try {
       const sessionRow = dao.findById(sessionId)
-      if (sessionRow && sessionRow.title === '新会话') {
-        const rawMsg = message.replace(/\n/g, ' ').trim()
-        const autoTitle = deriveSessionTitle(message)
-        dao.updateSession(sessionId, { title: autoTitle || '新会话' })
+      if (!sessionRow || sessionRow.title !== '新会话') return
+      const rawMsg = message.replace(/\n/g, ' ').trim()
+      const autoTitle = deriveSessionTitle(message)
+      dao.updateSession(sessionId, { title: autoTitle || '新会话' })
+      publishSessionTitle(sessionId, autoTitle || '新会话')
 
-        // Fire-and-forget LLM title refinement
-        setImmediate(async () => {
-          try {
-            const provider = getProvider('claude')
-            const cwd = getAgentDir()
-            let titleContent = ''
-            for await (const chunk of provider.sendQuery(
-              `Generate a concise session title (max 20 chars, Chinese preferred) from: "${rawMsg.slice(0, 200)}". Reply with ONLY the title.`,
-              cwd, undefined, { model: 'haiku' },
-            )) {
-              if (chunk.type === 'text_delta') titleContent += chunk.content
+      // Fire-and-forget LLM title refinement
+      setImmediate(async () => {
+        try {
+          const provider = getProvider('claude')
+          const cwd = getAgentDir()
+          let titleContent = ''
+          for await (const chunk of provider.sendQuery(
+            `Generate a concise session title (max 20 chars, Chinese preferred) from: "${rawMsg.slice(0, 200)}". Reply with ONLY the title.`,
+            cwd, undefined, { model: 'haiku' },
+          )) {
+            if (chunk.type === 'text_delta') titleContent += chunk.content
+          }
+          if (titleContent) {
+            const llmTitle = titleContent.trim().replace(/[.。,，!！?？""]/g, '').slice(0, 30)
+            if (llmTitle && llmTitle !== autoTitle) {
+              dao.updateSessionIfActive(sessionId, { title: llmTitle })
+              publishSessionTitle(sessionId, llmTitle)
             }
-            if (titleContent) {
-              const llmTitle = titleContent.trim().replace(/[.。,，!！?？""]/g, '').slice(0, 30)
-              if (llmTitle && llmTitle !== autoTitle) {
-                dao.updateSessionIfActive(sessionId, { title: llmTitle })
-              }
-            }
-          } catch { /* non-fatal */ }
-        })
-      }
+          }
+        } catch { /* non-fatal */ }
+      })
     } catch { /* non-fatal */ }
   }
 
