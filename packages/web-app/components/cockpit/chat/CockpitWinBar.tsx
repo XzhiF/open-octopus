@@ -68,7 +68,9 @@ export function CockpitWinBar() {
             onClick={() => openFleetChat(wins, api, threadKey, chatWindow)}
           >
             <span aria-hidden="true">{THREAD_EMO[thread.state]}</span>
-            <span className="ck12-wbchip-name">{thread.short}</span>
+            {/* 2026-11-30 用户：chip 显示会话 / 任务标题，不显示委派 handle
+                （D1/D3 同形且认不出是谁）—— 宽度交给 CSS ellipsis。 */}
+            <span className="ck12-wbchip-name">{thread.title}</span>
             {unread > 0 && <i className="ck12-wbchip-unread">{unread > 9 ? '9+' : unread}</i>}
           </button>
         )

@@ -119,7 +119,9 @@ function threadOfRow(row: CockpitRow): CockpitThread | null {
       sessionId: row.delegation.doer_session_id,
       taskId: null,
       title: row.delegation.title,
-      short: shortOf(row.delegation.handle ?? row.delegation.title),
+      // 2026-11-30 用户：短名也用会话 / 任务标题（handle D1/D3 只是账本编号，
+      // 在同一排里认不出是谁）。
+      short: shortOf(row.delegation.title),
       state: threadStateOf(row),
       // 人自开的会话：窗里就是本人直接对话；汐音委派才是「执行者」。
       identity: row.delegation.origin === 'user' ? '本人 · 直接对话' : '执行者 · task-doer',
