@@ -11,6 +11,7 @@ import { CockpitTaskWindows } from '../module-windows'
 import { useTaskModuleSurface } from '@/lib/task-module-surface'
 import { fetchExecutionDetail } from '@/lib/api-client'
 import { getTask, getTaskArchive } from '@/lib/tasks-api'
+import { nextZ, resetZForTest } from '@/components/cabin/z-order'
 
 vi.mock('@/lib/api-client', () => ({ fetchExecutionDetail: vi.fn() }))
 vi.mock('@/lib/tasks-api', () => ({ getTask: vi.fn(), getTaskArchive: vi.fn() }))
@@ -95,5 +96,39 @@ describe('CockpitTaskWindows', () => {
     expect(getTaskArchive).toHaveBeenCalledWith('t-arch')
     fireEvent.click(within(win).getByLabelText('关闭'))
     expect(screen.queryByTestId('cockpit-twin-archive')).toBeNull()
+  })
+
+  // 2026-11-30 用户：聊天浮窗永远压在任务窗上面 —— 私有 z 计数器（从 80 起）
+  // 落在共享栈（101+）下面。任务窗必须和会话窗共用一条 z 栈：新开的、刚点的在上。
+  it('任务窗走共享 z 栈：新开高于已有窗，点另一扇抬到顶', async () => {
+    resetZForTest()
+    ;(fetchExecutionDetail as Mock).mockResolvedValue({
+      status: 'completed', workflow_ref: 'w', workflow_content: 'name: w\n', steps: [],
+    })
+    ;(getTask as Mock).mockResolvedValue({ id: 't-arch', name: '任务', status: 'ready', task_spec: {}, executions: [] })
+    ;(getTaskArchive as Mock).mockResolvedValue({
+      task_id: 't-arch', status: 'ready', in_flight: false, projects: [], state: null,
+      report: null, report_md: null, reflection: null, knowledge: null, amendments: [],
+      cleanup: null, cleanup_in_flight: false,
+    })
+    render(
+      <CockpitTaskWindows>
+        <Opener />
+      </CockpitTaskWindows>,
+    )
+    // 模拟主通讯台 / 会话窗已经占用的共享栈号。
+    nextZ()
+    nextZ()
+    fireEvent.click(screen.getByTestId('open-yaml'))
+    const yamlWin = await screen.findByTestId('cockpit-twin-yaml')
+    expect(Number(yamlWin.style.zIndex)).toBeGreaterThan(102)
+
+    fireEvent.click(screen.getByTestId('open-archive'))
+    const archWin = await screen.findByTestId('cockpit-twin-archive')
+    expect(Number(archWin.style.zIndex)).toBeGreaterThan(Number(yamlWin.style.zIndex))
+
+    // 点回 YAML 窗 → 它重新成为栈顶。
+    fireEvent.pointerDown(yamlWin)
+    expect(Number(yamlWin.style.zIndex)).toBeGreaterThan(Number(archWin.style.zIndex))
   })
 })
