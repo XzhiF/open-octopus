@@ -1527,6 +1527,21 @@ export function ChatPane({
     return off
   }, [activeWorkspaceId, sessionId, checkAndResume, loadMessages, refreshSessions])
 
+  // 2026-11-30 用户（全舱「消息没在排队、等 agent 干完才冒出来」）：本实例既没
+  // 拿到这一轮的 SSE、也没收到 wake 事件时（汐音被服务端唤醒 / 另一扇窗里起的
+  // 回合 / 舱主对话不在会话列表导致 workspace 订阅错位），composer 会误判空闲
+  // —— 用户一发就被服务端 409 弹回，消息直到本轮收尾才补发。
+  // `runningAgents` 是 2s 轮询的**服务端真相**（此前只用来点状态灯）：看到本会话
+  // 在跑而本地空闲，就立刻开始尾随，恢复实时输出 + 正常的排队/注入语义。
+  // 依赖用快照里的那条记录（每 2s 新对象）：探测失败时会自愈重试，直到接上。
+  const sessionRunning = sessionId
+    ? runningAgents.find((agent) => agent.id === sessionId)
+    : undefined
+  useEffect(() => {
+    if (!sessionId || streaming || !sessionRunning) return
+    void checkAndResume(sessionId)
+  }, [sessionId, streaming, sessionRunning, checkAndResume])
+
   // ── 壳 → 栏的指令（选择会话 / 任务、新建）──────────────────────────
   // 侧栏与顶栏只跟「壳」打交道；壳不持有栏内的 handler，用 nonce 指令下发。
   const lastCommandRef = useRef(0)

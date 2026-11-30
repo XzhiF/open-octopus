@@ -485,6 +485,13 @@
   white-space: nowrap;
 }
 .ck12-composer-items { font-family: var(--font-ui); }
+/* 2026-11-30 用户：发送撞上仍在跑的上一轮（409 弹回）—— 消息留在转录里排队，
+ * 本轮收尾后自动发出；此前的实现会把整条乐观行撤掉，用户以为消息丢了。 */
+.ck12-tui-via.is-pending {
+  color: var(--ck12-gold, #ffc357);
+  border-color: rgba(255, 195, 87, 0.45);
+  background: rgba(255, 195, 87, 0.1);
+}
 .ck12-items-rcpt {
   display: flex;
   flex-direction: column;

@@ -148,11 +148,22 @@ describe("useAgentChat stream-resume", () => {
     // The bounce must not surface as an error banner.
     expect(result.current.error).not.toBe("该会话上一轮回复仍在生成中")
 
+    // 2026-11-30 用户：排队期间这条消息必须看得见（乐观行标 pendingSend），
+    // 且尾随轮询的每 1.5s 补拉不能把它冲掉（它还没落库，快照里没有）。
+    await waitFor(() =>
+      expect(result.current.messages.some((m) => m.content === "补发" && m.pendingSend)).toBe(true))
+    await new Promise((r) => setTimeout(r, 1800)) // ≥1 个补拉周期
+    expect(result.current.messages.some((m) => m.content === "补发" && m.pendingSend)).toBe(true)
+
     // 2026-11-10：被弹回的消息不能凭空消失 —— 尾随结束（真正空闲）后自动补发。
     state.running = false
     await waitFor(() => expect(chatStream).toHaveBeenCalledTimes(2), { timeout: 5000 })
     expect(chatStream.mock.calls[1][1]).toBe("补发")
     expect(result.current.streaming).toBe(true)
+    // 补发时先撤掉「排队中」那行再正常发送 —— 转录里只能有一条。
+    const rows = result.current.messages.filter((m) => m.content === "补发")
+    expect(rows).toHaveLength(1)
+    expect(rows[0].pendingSend).toBeFalsy()
   })
 
   // 2026-11-10 用户事故：后台程序（dev-up.sh）跑着时在输入框回车 → steer 先

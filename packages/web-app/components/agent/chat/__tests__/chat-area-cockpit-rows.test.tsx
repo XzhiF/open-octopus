@@ -122,4 +122,19 @@ describe('ChatArea · 全域座舱主 chat 行（C 版）', () => {
     expect(live.textContent).toContain('✦ 汐音')
     expect(live.textContent).toContain('输出中…')
   })
+
+  // 2026-11-30 用户：发送撞上仍在跑的上一轮（409 弹回）—— 消息留在转录里并
+  // 标「排队中」，本轮收尾后自动发出；此前整条乐观行被撤掉，用户以为丢了。
+  it('排队中的消息带 ⏳ 标签（pendingSend），普通用户行没有', () => {
+    const pending: AgentMessage = {
+      ...userMsg, id: 'u-pending', content: '排队测试', pendingSend: true,
+    }
+    const { container } = render(<ChatArea {...baseProps} messages={[pending]} />)
+    const tag = container.querySelector('[data-testid="tui-pending-tag"]')
+    expect(tag?.textContent).toContain('排队中')
+    expect(container.querySelector('[data-tui-msg="user"]')?.textContent).toContain('排队测试')
+
+    const { container: plain } = render(<ChatArea {...baseProps} messages={[userMsg]} />)
+    expect(plain.querySelector('[data-testid="tui-pending-tag"]')).toBeNull()
+  })
 })
