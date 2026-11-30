@@ -175,6 +175,22 @@ export function nextCockpitAlpha(alpha: number): number {
   return CHAT_ALPHA_STEPS[(index + 1) % CHAT_ALPHA_STEPS.length]
 }
 
+/**
+ * 2026-11-30 用户：最大化几何 —— 与原型 cockpit-v22 同口径。
+ * 贴游戏区左上 4/52，右/下各让 8/56（视口 −8 / −56），最小 320×260。
+ * 主通讯台与编队 chat 窗共用这一份，不各写一套。
+ */
+export function cockpitMaxRect(viewport: Viewport): CockpitRect {
+  const vw = Math.max(1, Math.round(viewport.width))
+  const vh = Math.max(1, Math.round(viewport.height))
+  return {
+    x: 4,
+    y: 52,
+    w: Math.max(CHAT_MIN_WIDTH, vw - 8),
+    h: Math.max(260, vh - 56),
+  }
+}
+
 // ── v21（design 31 §2.1 / §5.4）：通讯台默认几何 ─────────────────────────
 //
 // 左缘 = 立绘右缘 − 22（贴住立绘、重叠 22px）；右缘让出右栏（--railr）；

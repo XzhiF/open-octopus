@@ -81,6 +81,7 @@ import { CockpitLayerStack } from '../../state/CockpitLayerStack'
 import { CockpitChatHost } from '../CockpitChatHost'
 import { CockpitChatWindow } from '../CockpitChatWindow'
 import { resetChatSlots } from '../chat-slots'
+import { anyWindowMaxed, resetMaxWindowsForTest } from '../max-windows'
 
 function Controls() {
   const { chatWindow, chat } = useCockpitState()
@@ -112,6 +113,7 @@ describe('CockpitChatHost / CockpitChatWindow — 全程挂载', () => {
     h.mounts = 0
     h.unmounts = 0
     resetChatSlots()
+    resetMaxWindowsForTest()
   })
 
   it('开窗 / 关窗 / 收起来回切，ChatPane 只挂载一次', async () => {
@@ -165,6 +167,43 @@ describe('CockpitChatHost / CockpitChatWindow — 全程挂载', () => {
     const win = screen.getByTestId('cockpit-chat-window')
     const slot = screen.getByTestId('cockpit-composer-slot')
     expect(win.contains(slot)).toBe(true)
+  })
+
+  it('⛶ 最大化 / 还原：贴视口 4/52 满幅，还原回原几何，并算一次置顶', async () => {
+    renderShell()
+    await waitFor(() => expect(screen.getByTestId('chat-pane-mock')).toBeTruthy())
+    const win = screen.getByTestId('cockpit-chat-window')
+    await waitFor(() => {
+      expect(win.style.width).not.toBe('')
+      expect(win.style.zIndex).not.toBe('')
+    })
+    const before = {
+      left: win.style.left, top: win.style.top, width: win.style.width, height: win.style.height,
+    }
+    const zBefore = Number(win.style.zIndex)
+
+    const btn = screen.getByTestId('cockpit-comms-max')
+    expect(btn.textContent).toContain('最大化')
+    fireEvent.click(btn)
+
+    expect(win.getAttribute('data-max')).toBe('true')
+    expect(win.style.left).toBe('4px')
+    expect(win.style.top).toBe('52px')
+    expect(win.style.width).toBe(`${window.innerWidth - 8}px`)
+    expect(win.style.height).toBe(`${window.innerHeight - 56}px`)
+    expect(Number(win.style.zIndex)).toBeGreaterThan(zBefore)
+    expect(btn.textContent).toContain('还原')
+    // 右栏让位（CockpitRightRail 读同一份登记表）。
+    expect(anyWindowMaxed()).toBe(true)
+
+    fireEvent.click(btn)
+    expect(win.getAttribute('data-max')).toBe('false')
+    expect(win.style.left).toBe(before.left)
+    expect(win.style.top).toBe(before.top)
+    expect(win.style.width).toBe(before.width)
+    expect(win.style.height).toBe(before.height)
+    expect(btn.textContent).toContain('最大化')
+    expect(anyWindowMaxed()).toBe(false)
   })
 
   it('octopus:open-task（去处理 / 去任务对话）→ 自动展开浮窗', async () => {

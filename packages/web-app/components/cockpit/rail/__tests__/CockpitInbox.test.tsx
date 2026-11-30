@@ -2,7 +2,7 @@
 // chip 计数 / 浮层分组 / 一级行直给「💬 对话 | ▦ 详情」/ 放行与完成回流仍是就地卡。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { CabinAttentionItem } from '@octopus/shared'
 import type { CockpitRow } from '../../fleet/fleet-model'
 import type { CockpitFleetContextValue } from '../../fleet/CockpitFleetProvider'
@@ -61,6 +61,11 @@ vi.mock('@/lib/tasks-api', async (importOriginal) => {
 
 import { ackCabinAttention, dismissCabinAsk } from '@/lib/cabin-api'
 import { readyTask, triggerTask } from '@/lib/tasks-api'
+import {
+  RIGHT_RAIL_BEHIND_MAX_Z,
+  resetMaxWindowsForTest,
+  setWindowMaxed,
+} from '../../chat/max-windows'
 
 function cockpit(): CockpitContextValue {
   return {
@@ -364,5 +369,28 @@ describe('CockpitRightRail · 待办（v22 #5 一级动作）', () => {
     const receipt = await screen.findByTestId('cockpit-inbox-receipt')
     expect(receipt).toHaveTextContent('已收下')
     expect(receipt).toHaveTextContent('没有回复任务/会话')
+  })
+})
+
+// 2026-11-30 用户：最大化 = 全幅工作面 —— 右栏（inbox chip / 下指令）让位到
+// 聊天浮窗（共享 z 栈 101+）之下；还原后回到 160 的常驻层级。
+describe('CockpitRightRail · 最大化让位', () => {
+  beforeEach(() => resetMaxWindowsForTest())
+
+  it('任一聊天窗最大化 → 右栏降到共享 z 栈之下；全部还原后恢复', () => {
+    render(ui())
+    const rail = screen.getByTestId('cockpit-right-rail')
+    expect(rail.style.zIndex).toBe('')
+
+    act(() => setWindowMaxed('console', true))
+    expect(rail.style.zIndex).toBe(String(RIGHT_RAIL_BEHIND_MAX_Z))
+
+    // 两个窗同时最大化：先还原一个不恢复。
+    act(() => setWindowMaxed('win:w1', true))
+    act(() => setWindowMaxed('console', false))
+    expect(rail.style.zIndex).toBe(String(RIGHT_RAIL_BEHIND_MAX_Z))
+
+    act(() => setWindowMaxed('win:w1', false))
+    expect(rail.style.zIndex).toBe('')
   })
 })

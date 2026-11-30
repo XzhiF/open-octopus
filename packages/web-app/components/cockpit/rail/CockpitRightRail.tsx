@@ -17,6 +17,7 @@ import { CockpitMenuRail } from './CockpitMenuRail'
 import { CockpitActivityPopover } from './CockpitActivityPopover'
 import { useCockpitActivityFeed } from './activity-feed'
 import { collectInbox, inboxCounts } from './inbox-model'
+import { RIGHT_RAIL_BEHIND_MAX_Z, useAnyWindowMaxed } from '../chat/max-windows'
 
 export function CockpitRightRail() {
   const { rows, refetch } = useCockpitFleet()
@@ -31,6 +32,9 @@ export function CockpitRightRail() {
    *  浮层开合与右栏内交互都走共享 z 栈：新点开的永远在最上层。 */
   const [z, setZ] = useState<number | null>(null)
   const bumpZ = useCallback(() => setZ(nextZ()), [])
+  /** 2026-11-30 用户：有聊天窗最大化时让位 —— 右栏固定 160，聊天窗走共享 z 栈
+   *  （101+），不让位的话 inbox / 下指令按钮会压在最大化的全幅聊天窗上面。 */
+  const anyMaxed = useAnyWindowMaxed()
   useEffect(() => {
     if (inboxOpen || activityOpen) bumpZ()
   }, [inboxOpen, activityOpen, bumpZ])
@@ -113,7 +117,9 @@ export function CockpitRightRail() {
       className="ck12-rightrail"
       aria-label="待办与主菜单"
       data-testid="cockpit-right-rail"
-      style={z != null ? { zIndex: z } : undefined}
+      style={anyMaxed
+        ? { zIndex: RIGHT_RAIL_BEHIND_MAX_Z }
+        : z != null ? { zIndex: z } : undefined}
       // 浮层开着时点它（选行 / 切换卡片）→ 再抬一次，别被聚焦的主 chat 反压。
       onPointerDownCapture={() => { if (inboxOpen || activityOpen) bumpZ() }}
     >
