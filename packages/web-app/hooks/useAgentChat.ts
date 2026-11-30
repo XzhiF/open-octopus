@@ -266,6 +266,9 @@ export function useAgentChat(sessionId: string | null, options?: {
   const [resumeStreaming, setResumeStreaming] = useState(false)
   const resumePollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const resumeModeRef = useRef(false)
+  // startResumePolling 定义在 loadMessages 之后；冷加载探测到「服务端还在跑」
+  // 时要立刻接管尾随，经这个 ref 调用（loadMessages 里不能直接引用，TDZ）。
+  const startResumePollingRef = useRef<((sid: string) => void) | null>(null)
   // Ref-based callback for title updates (avoids recreating sendMessage on every render)
   const onTitleUpdateRef = useRef(options?.onTitleUpdate)
   onTitleUpdateRef.current = options?.onTitleUpdate
@@ -440,11 +443,45 @@ export function useAgentChat(sessionId: string | null, options?: {
         applyLatest(items.filter((m) => m !== partial))
       } else if (resumeModeRef.current || streamingRef.current) {
         applyLatest(items)
+      } else if (items.some((m) => m.streaming)) {
+        // 冷加载碰到 metadata.streaming 残行：不能直接判「本轮被截断」——
+        // 切走 / 刷新时本实例没有本地流，但服务端这一轮可能还活着（2026-11-30
+        // 用户：明明还在出字，先甩一行红字「（本轮被截断）」，下一段输出到了
+        // 又恢复正常）。先问服务端运行态，再决定这行到底是什么：
+        const checkFn = apiOverrideRef.current?.checkRunning
+        let running: boolean | null = null
+        if (checkFn) {
+          try { running = (await checkFn(requestedSessionId)).running } catch { running = null }
+          if (sessionIdRef.current !== requestedSessionId) return
+          // 探测期间本地流起来了（用户又发了消息）：别拿旧快照盖掉乐观行。
+          if (streamingRef.current && !resumeModeRef.current) return
+        }
+        if (resumeModeRef.current) {
+          // 探测期间已由别处接上尾随：按 tail 口径落地，partial 下一次 tick 提升。
+          applyLatest(items)
+        } else if (running === true) {
+          // 还在跑：不判截断，行保持 streaming；交给 resume 轮询接管 —— 下一个
+          // tick 把 partial 提升进流式区，接着实时输出。
+          applyLatest(items)
+          startResumePollingRef.current?.(requestedSessionId)
+        } else {
+          // 不在跑 / 探不到：finalize 可能刚好落在这次快照之后 —— 再取一次快照，
+          // 仍是 streaming 的才算真残行（上一次中断 / 进程退出留下的残行，
+          // 2026-10-29 口径）。
+          let finalItems = items
+          if (running === false) {
+            try {
+              const again = await fetchSession()
+              if (sessionIdRef.current !== requestedSessionId) return
+              finalItems = again.messages.items
+            } catch {
+              /* 探针已说不在跑：沿用旧快照，照常落 interrupted */
+            }
+          }
+          applyLatest(finalItems.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)))
+        }
       } else {
-        // 冷加载：没有任何 stream 在跑，却还挂着 metadata.streaming 的行 =
-        // 上一次中断 / 进程退出留下的残行。落成「已中断」，否则它会以普通
-        // 消息的样子出现，用户看不出那一轮是被打断的（2026-10-29 用户 bug）。
-        applyLatest(items.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)))
+        applyLatest(items)
       }
       // ctx chip source of truth on a cold load: the session row carries the
       // last provider-reported usage, so a refresh / server restart / another
@@ -576,6 +613,7 @@ export function useAgentChat(sessionId: string | null, options?: {
     void tick()
     resumePollRef.current = setInterval(tick, 1500)
   }, [loadMessages, stopResumePolling])
+  startResumePollingRef.current = startResumePolling
 
   // Wake path: a server-originated turn (workflow event → ChatEventBridge)
   // starts without a local SSE. Probe once and tail it when it is live.
