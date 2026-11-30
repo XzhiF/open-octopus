@@ -7,6 +7,7 @@ import fs from "fs"
 import path from "path"
 import os from "os"
 import { workspaceGuide } from "./workspace-scaffold"
+import { resolveRepoLocalPath } from "./repos/repo-registry"
 import {
   ensureRootClaudePointer,
   updateWorkspaceConfig,
@@ -15,11 +16,6 @@ import {
   WORKSPACE_CLAUDE_END,
   workspaceInstructionPath,
 } from "./workspace-paths"
-
-/** Escape a literal string for safe interpolation into a RegExp source. */
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
 
 /** scheduler-path worktree 落成的元数据条目（config.json.repos 的形状；
  *  archiving-service.resolveWorktree 按 main_path/worktree_path/branch 读取）。 */
@@ -60,57 +56,21 @@ export function detectDefaultBranch(repoPath: string): string {
 
 export class WorkspaceGit {
   /**
-   * Resolve a repo's local filesystem path from `~/.octopus/orgs/{org}/repos/index.md`.
+   * Resolve a repo's local filesystem path from the org repo registry (DB).
    * Shared by user-workspace init (`initWorktreesSync`) and scheduler-path init
    * (`initWorktreesFromSpec`).
    *
-   * Throws a clear error whenever the repo cannot be resolved — index.md missing,
+   * Throws a clear error whenever the repo cannot be resolved — registry missing,
    * group/repo not found, or local path unreachable — so the scheduler path fails
    * loudly instead of silently skipping (G3 fix). The user-workspace path wraps
    * each call in try/catch to preserve its continue-on-failure contract.
    */
   resolveRepoPath(org: string, name: string, group?: string): string {
-    const indexPath = path.join(os.homedir(), ".octopus", "orgs", org, "repos", "index.md")
-    if (!fs.existsSync(indexPath)) {
-      throw new Error(`repos/index.md not found for org '${org}' (looked at ${indexPath})`)
-    }
-    const indexContent = fs.readFileSync(indexPath, "utf-8").replace(/\r\n/g, "\n")
-
-    // Scope to the group section when a group is provided, so ProjectSpec.group is
-    // actually consumed (G8 orphan-field elimination) and resolution is unambiguous.
-    let scope = indexContent
-    if (group && group.trim() !== "") {
-      const sections = indexContent.split(/^## /m)
-      const section = sections.find(sec => {
-        const firstLine = sec.split("\n")[0]
-        return new RegExp(`^${escapeRegex(group)}(\\s|\\(|$)`).test(firstLine)
-      })
-      if (!section) {
-        throw new Error(`group '${group}' not found in index.md for org '${org}'`)
-      }
-      scope = section
-    }
-
-    const localMatch = new RegExp(
-      `### ${escapeRegex(name)}\\n[^#]*?- local: (.+?)(?: ✓| —|$)`, "s",
-    ).exec(scope)
-    if (!localMatch) {
-      throw new Error(
-        `repo '${name}' not found in index.md${group ? ` under group '${group}'` : ""} for org '${org}'`,
-      )
-    }
-
-    let localPath = localMatch[1].trim()
-    if (localPath.startsWith("~")) localPath = localPath.replace(/^~/, os.homedir())
-
-    if (!fs.existsSync(localPath) || !fs.existsSync(path.join(localPath, ".git"))) {
-      throw new Error(`local path for '${name}' unreachable: ${localPath}`)
-    }
-    return localPath
+    return resolveRepoLocalPath(org, name, group)
   }
 
   /**
-   * Initialize git worktrees for repos listed in ~/.octopus/orgs/{org}/repos/index.md.
+   * Initialize git worktrees for repos listed in the org repo registry (DB).
    * Creates detached worktrees in workspace/projects/ and updates config.json + CLAUDE.md.
    * Per-repo resolution failures are collected into `failed[]` so one missing repo
    * does not abort the whole user-workspace creation.
@@ -186,7 +146,7 @@ export class WorkspaceGit {
   /**
    * Initialize worktrees from explicit project specs (scheduler path).
    *
-   * Empty `source_path` is resolved from `~/.octopus/orgs/{org}/repos/index.md` via
+   * Empty `source_path` is resolved from the org repo registry (DB) via
    * the shared `resolveRepoPath` (scoped by `group` when provided). Resolution
    * failures THROW (propagating to createFromSpec → workflow-executor catch →
    * schedule_executions.error_summary), so multi-repo dispatch is never silently
@@ -231,7 +191,7 @@ export class WorkspaceGit {
     const { spawnSync } = require("child_process") as typeof import("child_process")
     const projectsDir = path.join(workspacePath, "projects")
 
-    // Explicit source_path wins; empty → repos/index.md lookup by name (+group).
+    // Explicit source_path wins; empty → repo registry (DB) lookup by name (+group).
     const rawSource = proj.source_path ?? ""
     const sourcePath = rawSource.trim() !== ""
       ? rawSource.replace(/^~/, os.homedir())

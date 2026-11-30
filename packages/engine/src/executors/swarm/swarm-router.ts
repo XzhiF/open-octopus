@@ -24,7 +24,7 @@ export class SwarmRouter {
     const allRoles = this.registry.list()
 
     if (allRoles.length === 0) {
-      throw new Error("No roles available. Install agency-agents-zh: `octopus setup`")
+      throw new Error("No roles available. Install agency-agents-zh from the desktop resource panel (Sources)")
     }
 
     // Phase 1: keyword pre-filter to narrow candidates to 20-30

@@ -11,19 +11,6 @@ priority: medium
 
 Monitor and manage agent safety: dangerous command interception, boundary violations, and safe mode control.
 
-## CLI Commands
-
-```bash
-# Check safe mode status
-octopus agent safe-mode --org <org>
-
-# Enable safe mode
-octopus agent safe-mode --org <org> --enable
-
-# Disable safe mode
-octopus agent safe-mode --org <org> --disable
-```
-
 ## API Endpoints
 
 | Method | Path | Description |

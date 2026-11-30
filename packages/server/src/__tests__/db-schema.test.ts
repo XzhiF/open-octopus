@@ -41,14 +41,15 @@ describe("DB Schema", () => {
       //   送达哈希（压缩/清空后重发）。
       // 2026-11-09 (token 账本修复): session_provider_usage —— provider 累计
       //   modelUsage 的差分校准点（每会话上一份累计快照）。
-      "agent_events", "agent_versions", "archive_drafts",
+      "agent_events", "agent_versions", "archive_drafts", "background_runs",
       "billing_price_config", "billing_setting",
       "branch_executions",
       // Cabin P1（作战舱）：cabins + 作业台账 / 审计事件。此前漏计本清单。
       // design 25 §4.2：独立委派（第二种工作实体，不并入 cabin_jobs）。
-      "cabin_delegations", "cabin_job_events", "cabin_jobs", "cabins",
+      "cabin_attention_acks", "cabin_delegations", "cabin_items",
+      "cabin_job_events", "cabin_jobs", "cabins",
       "chat_messages", "chat_sessions",
-      "clones", "effectiveness_cursors", "evolution_log", "execution_archive", "execution_links", "execution_summaries", "executions", "experiences",
+      "clones", "devices", "effectiveness_cursors", "evolution_log", "execution_archive", "execution_links", "execution_summaries", "executions", "experiences",
       "findings",
       "harness_events",
       "insight_marks", "interaction_messages",
@@ -56,7 +57,7 @@ describe("DB Schema", () => {
       "knowledge_effectiveness",
       "llm_calls", "messages", "node_edges", "node_executions", "node_token_usages",
       "optimization_suggestions", "orgs",
-      "pipeline_state", "reports", "runtime_incidents", "safety_events",
+      "pipeline_state", "reports", "repos", "runtime_incidents", "safety_events",
       "schedule_audit_logs", "schedule_executions", "schedule_workspaces",
       "scheduled_job_executions", "scheduler_audit_logs", "scheduler_state", "schedules",
       "session_expert_rosters", "session_prompt_snapshots", "session_provider_usage", "session_role_states",
@@ -101,7 +102,12 @@ describe("DB Schema", () => {
     //   idx_cabin_job_events_job = 98（此前漏计，与表清单同上）。迭代退役后 −1。
     // + design 25 §4.2 独立委派 2 条：idx_cabin_delegations_cabin / _doer = 100。
     // + 2026-11-17 舱归属：idx_executions_cabin = 101。
-    expect(rows.length).toBe(101)
+    // + 2026-11-27 设备令牌：idx_devices_active = 102。
+    // + 2026-11-28 舱 items / attention ack：idx_cabin_items_cabin +
+    //   idx_cabin_attention_acks_cabin = 104。
+    // + background_runs：idx_background_runs_session = 105。
+    // + 2026-11-29 org repos DB 注册表：idx_repos_org + idx_repos_org_group = 107。
+    expect(rows.length).toBe(107)
   })
 
   it("workspaces table has correct columns", () => {

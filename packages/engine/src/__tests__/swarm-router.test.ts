@@ -200,7 +200,7 @@ describe("SwarmRouter", () => {
 
       await expect(
         router.analyze("any topic", { llmCall: vi.fn() }),
-      ).rejects.toThrow("octopus setup")
+      ).rejects.toThrow("desktop resource panel")
     })
   })
 

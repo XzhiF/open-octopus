@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { WorkspaceGit } from "../services/workspace-git"
+import { initDb, closeDb } from "../db/connection"
 import { execFileSync } from "child_process"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from "fs"
 import { join } from "path"
@@ -45,6 +46,8 @@ beforeEach(() => {
   // Fake both: os.homedir() reads $HOME on POSIX, %USERPROFILE% on Windows.
   process.env.HOME = fakeHome
   process.env.USERPROFILE = fakeHome
+  // Repo resolution is DB-backed now (repo registry); each test gets a fresh DB.
+  initDb(":memory:")
 
   repoDir = initSourceRepo()
   writeIndex(
@@ -59,6 +62,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  closeDb()
   if (realHome === undefined) delete process.env.HOME
   else process.env.HOME = realHome
   if (realUserProfile === undefined) delete process.env.USERPROFILE
@@ -79,9 +83,9 @@ describe("WorkspaceGit.resolveRepoPath", () => {
     expect(resolved).toBe(repoDir)
   })
 
-  it("throws a clear error when index.md is missing for the org", () => {
-    rmSync(join(fakeHome, ".octopus", "orgs", ORG, "repos", "index.md"))
-    expect(() => git.resolveRepoPath(ORG, REPO_NAME, GROUP)).toThrow(/index\.md not found/)
+  it("throws a clear error when the repo registry is empty for the org", () => {
+    rmSync(join(fakeHome, ".octopus", "orgs", ORG, "repos"), { recursive: true, force: true })
+    expect(() => git.resolveRepoPath(ORG, REPO_NAME, GROUP)).toThrow(/registry is empty/)
   })
 
   it("throws when the repo name is not present in index.md", () => {
@@ -149,8 +153,8 @@ describe("WorkspaceGit.initWorktreesFromSpec (source_path resolution)", () => {
     ).toThrow(/not found/)
   })
 
-  it("throws when source_path is empty and index.md is missing entirely", () => {
-    rmSync(join(fakeHome, ".octopus", "orgs", ORG, "repos", "index.md"))
+  it("throws when source_path is empty and the repo registry is empty", () => {
+    rmSync(join(fakeHome, ".octopus", "orgs", ORG, "repos"), { recursive: true, force: true })
     expect(() =>
       git.initWorktreesFromSpec(
         wsDir,
@@ -160,7 +164,7 @@ describe("WorkspaceGit.initWorktreesFromSpec (source_path resolution)", () => {
         "test-ws",
         ORG,
       ),
-    ).toThrow(/index\.md not found/)
+    ).toThrow(/registry is empty/)
   })
 })
 

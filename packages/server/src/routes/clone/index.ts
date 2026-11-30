@@ -99,7 +99,7 @@ export interface CloneSessionRouteDeps {
 // ── Helpers ────────────────────────────────────────────────────────
 
 /** Resolve project names to ProjectRef[] with filesystem paths. Uses
- *  WorkspaceGit to look up each name in the org's repos/index.md. Unresolvable
+ *  WorkspaceGit to look up each name in the org's repo registry (DB). Unresolvable
  *  names get { name, path: undefined } so they still appear in context.md. */
 function resolveProjectRefs(org: string, names: string[]): ProjectRef[] {
   if (!org || names.length === 0) return []

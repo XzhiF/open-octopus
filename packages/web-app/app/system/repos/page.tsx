@@ -228,7 +228,7 @@ export default function SystemReposPage() {
                 <Database className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
                 <h3 className="text-lg font-medium mb-2">暂无仓库记录</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  点击"新增"添加仓库，或运行 <code className="text-xs bg-muted px-1 rounded">octopus repos update</code> 同步现有配置。
+                  点击"新增"添加仓库，或在舱内项目面板同步现有仓库配置。
                 </p>
               </CardContent>
             </Card>

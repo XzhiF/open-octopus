@@ -20,9 +20,7 @@
       "@octopus/engine": ["packages/engine/src/index.ts"],
       "@octopus/engine/*": ["packages/engine/src/*"],
       "@octopus/server": ["packages/server/src/index.ts"],
-      "@octopus/server/*": ["packages/server/src/*"],
-      "octopus": ["packages/cli/src/index.ts"],
-      "octopus/*": ["packages/cli/src/*"]
+      "@octopus/server/*": ["packages/server/src/*"]
     }
   },
   "include": ["packages/*/src/**/*"],

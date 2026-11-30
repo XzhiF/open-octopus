@@ -3,7 +3,7 @@
 // design 23 §3.2/§3.3 —— 任务项目路径解析的唯一实现。
 //
 // 舱的本地 / 外部项目只登记在 `<cabin>/config.json.repos[]`，不在 org
-// `repos/index.md`；任务域所有需要「项目名 → 本地路径」的地方（context.md
+// `repo registry (DB)`；任务域所有需要「项目名 → 本地路径」的地方（context.md
 // 生成、v4 入队门、执行期 worktree 预建）都必须走同一顺序：
 //
 //   ① org 注册表（WorkspaceGit.resolveRepoPath）；

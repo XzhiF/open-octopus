@@ -155,7 +155,7 @@ export function getDefaultOrg(): string {
   const globalConfig = loadGlobalConfig()
   const org = globalConfig.default_org
   if (!org) {
-    console.error("Error: default_org not configured. Run: octopus setup --org <org>")
+    console.error("Error: default_org not configured. Set it in ~/.octopus/config.yaml (desktop → Settings)")
     process.exit(1)
   }
   return org

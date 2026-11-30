@@ -324,6 +324,8 @@
 .ck12-comms-resize:hover { opacity: 1; }
 .ck12-comms.is-mini .ck12-comms-resize { display: none; }
 .ck12-comms.is-pinned .ck12-comms-resize { display: none; }
+/* 2026-11-30 用户：最大化时四边/右下缩放柄收起（几何由按钮接管）。 */
+.ck12-comms.is-max .ck12-comms-resize { display: none; }
 
 /* 浮窗内是普通 chat 底座：去掉它自带的顶部留白，让转录贴住 header。 */
 .ck12-comms-body [data-chat-pane] { background: transparent; }
@@ -849,7 +851,9 @@
 .ck12-comms.is-mini .ck12-comms-grip-l,
 .ck12-comms.is-mini .ck12-comms-grip-t,
 .ck12-comms.is-pinned .ck12-comms-grip-l,
-.ck12-comms.is-pinned .ck12-comms-grip-t { display: none; }
+.ck12-comms.is-pinned .ck12-comms-grip-t,
+.ck12-comms.is-max .ck12-comms-grip-l,
+.ck12-comms.is-max .ck12-comms-grip-t { display: none; }
 
 /* head 增量按钮 / 副标题 */
 .ck12-comms-act { font-size: 11px; }
@@ -989,6 +993,8 @@
   opacity: 0.55;
 }
 .ck12-cwin-resize:hover { opacity: 1; }
+/* 2026-11-30 用户：最大化时右下缩放柄收起。 */
+.ck12-cwin.is-max .ck12-cwin-resize { display: none; }
 
 /* ── WINDOWS 切换条（§4）────────────────────────────────────────────── */
 .ck12-winbar {

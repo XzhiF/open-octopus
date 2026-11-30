@@ -285,13 +285,3 @@ creator Step 1 自动读取 index.md 搜索匹配经验 (不委托 sub-agent):
 ```
 
 无匹配 → 不提示
-
----
-
-## MCP 注册表
-
-MCP 注册表位于 ~/.octopus/{org}/mcp/，glob *.yaml 获取可用环境文件。
-文件名格式: mcp_{env}.yaml，{env} 为环境名 (如 prod, uat01, local)。
-默认使用 mcp_prod.yaml (如存在)。
-
-调用: octopus-mcp-cli {server} {tool} '{params}' --env {env} --org {org}

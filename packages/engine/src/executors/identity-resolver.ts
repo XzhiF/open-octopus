@@ -22,8 +22,8 @@ import { join } from "path"
 export interface IdentityResolverDeps {
   /**
    * Published-version provider (server injects the DB-backed row list).
-   * OPTIONAL (ticket 10 CLI parity): when absent — e.g. `octopus workflow run`,
-   * which builds WorkflowEngine without setVersionResolver — resolution goes
+   * OPTIONAL: when absent — e.g. a bare engine built by a script or embedder
+   * without a version resolver — resolution goes
    * filesystem-only (built-in → clones directory probe).
    */
   versionResolver?: VersionResolver
@@ -87,7 +87,7 @@ export class IdentityResolver {
         versionError = err
       }
     } else {
-      versionError = new Error("no versionResolver injected — filesystem-only resolution (CLI path)")
+      versionError = new Error("no versionResolver injected — filesystem-only resolution")
     }
 
     const builtInDir = join(this.homeRoot, ".octopus", "agent", "built-in", name)

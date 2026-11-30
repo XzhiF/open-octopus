@@ -190,7 +190,6 @@ octopus/
 │   ├── web-app/    ← React SPA · chat desktop + cabin + cockpit
 │   ├── desktop/    ← Electron host + Node sidecar
 │   ├── mobile/     ← Flutter phone app · devices / cabins / chat interior
-│   ├── cli/        ← octopus CLI (internal tool)
 │   └── core-pack/  ← skills / agents / clones / workflow templates
 ├── scripts/        ← dev / prod / port allocation
 └── docs/           ← design notes · prototypes · research

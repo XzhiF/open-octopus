@@ -29,6 +29,7 @@ import { accentOfAnchor } from '../fleet/project-accent'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
 import { CockpitReceipts } from './CockpitReceipts'
 import { useCockpitThreads } from './use-cockpit-threads'
+import { useWindowMaximize } from './use-window-maximize'
 import { setActiveWin, useActiveWin } from './active-win'
 
 const WIN_LAYER_PRIORITY = 62
@@ -61,6 +62,7 @@ function CockpitPopWinView({
 
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
+  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
   // v22（2026-11-27）：置顶窗的加粗光晕（原型 .cwin.focus）。共享焦点态只做
   // 视觉，真正的层级仍由 nextZ 决定。
   const activeWin = useActiveWin()
@@ -103,13 +105,14 @@ function CockpitPopWinView({
   }, [win.min, win.id, layer, close])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
+    if (maxed) return
     if ((event.target as HTMLElement).closest('button')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
       mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, rect: rectRef.current,
     }
-  }, [])
+  }, [maxed])
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
@@ -144,10 +147,11 @@ function CockpitPopWinView({
 
   return (
     <div
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`}
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}`}
       data-testid={`cockpit-win-${win.id}`}
       data-thread={threadKey}
       data-focus={isFocus ? 'true' : undefined}
+      data-max={maxed ? 'true' : 'false'}
       onPointerDownCapture={() => { bumpZ(); setActiveWin(win.id) }}
       style={{
         zIndex: z,
@@ -236,6 +240,17 @@ function CockpitPopWinView({
           </button>
         )}
         {/* 收起 = 最小化进 WINDOWS 条（与主通讯台的 ⌄ 收起同形）。 */}
+        {/* 2026-11-30 用户：✕ 收起左边 = 最大化 / 还原。 */}
+        <button
+          type="button"
+          className="ck12-comms-act"
+          aria-label={maxed ? '还原窗口' : '最大化窗口'}
+          title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
+          data-testid={`cockpit-win-max-${win.id}`}
+          onClick={toggleMax}
+        >
+          {maxed ? '⤡ 还原' : '⛶ 最大化'}
+        </button>
         <button
           type="button"
           className="ck12-comms-act"
@@ -322,6 +337,7 @@ function CockpitSessionWinView({
   const [identityLabel, setIdentityLabel] = useState<string | null>(null)
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
+  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
   const activeWin = useActiveWin()
   const isFocus = activeWin === win.id
   useEffect(() => {
@@ -368,13 +384,14 @@ function CockpitSessionWinView({
   }, [win.min, win.id, layer, close])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
+    if (maxed) return
     if ((event.target as HTMLElement).closest('button')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
       mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, rect: rectRef.current,
     }
-  }, [])
+  }, [maxed])
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
@@ -475,11 +492,12 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`}
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}`}
       data-testid={`cockpit-win-${win.id}`}
       data-session={sessionId ?? undefined}
       data-draft={isDraft ? 'true' : undefined}
       data-focus={isFocus ? 'true' : undefined}
+      data-max={maxed ? 'true' : 'false'}
       onPointerDownCapture={() => { bumpZ(); setActiveWin(win.id) }}
       style={{
         zIndex: z,
@@ -564,6 +582,17 @@ function CockpitSessionWinView({
             ▦ 详情
           </button>
         )}
+        {/* 2026-11-30 用户：⌄ 收起左边 = 最大化 / 还原。 */}
+        <button
+          type="button"
+          className="ck12-comms-act"
+          aria-label={maxed ? '还原窗口' : '最大化窗口'}
+          title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
+          data-testid={`cockpit-win-max-${win.id}`}
+          onClick={toggleMax}
+        >
+          {maxed ? '⤡ 还原' : '⛶ 最大化'}
+        </button>
         <button
           type="button"
           className="ck12-comms-act"

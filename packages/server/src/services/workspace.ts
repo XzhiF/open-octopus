@@ -445,7 +445,7 @@ export class WorkspaceService {
     // — exactly the "workspace 里 projects 没建 worktree" user symptom. Now a
     // throw means: nothing was persisted, the dir is gone, the caller (trigger
     // 409 / executor error_summary) sees a clean failure.
-    // Empty source_path is resolved from repos/index.md via resolveRepoPath;
+    // Empty source_path is resolved from repo registry (DB) via resolveRepoPath;
     // resolution failures THROW (G3 fix: no silent skip).
     try {
       this.git.initWorktreesFromSpec(wsDir, input.projects, input.branch_prefix, input.branch_suffix, input.name, input.repo_group ?? "", input.branch_plan ?? {})

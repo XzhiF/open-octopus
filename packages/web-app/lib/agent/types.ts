@@ -153,6 +153,9 @@ export interface AgentMessage {
   /** True on an assistant row the server is still growing (clone chat
    *  stream-resume partial). Set from metadata; absence = finalized. */
   streaming?: boolean
+  /** 客户端本地：发送撞上仍在跑的上一轮、被 409 弹回，等本轮收口后自动补发。
+   *  这条乐观行留在转录里显示「排队中」，补发时换成正常发送（2026-11-30）。 */
+  pendingSend?: boolean
   /** Per-turn timing / token stats, attached client-side by ChatTab from the
    *  session ledger (not persisted on the row). Used by the TUI process meta. */
   turnStats?: import('../turn-stats').TurnStats

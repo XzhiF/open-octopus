@@ -128,7 +128,7 @@ registry 中有但发现列表中没有的资源 → 标记为 orphan。
 ```
 ✓ Synced: agency-agents-zh
   Updated: 12（已覆盖）
-  New: 3（可安装: octopus resource source install agency-agents-zh --all）
+  New: 3（可安装: 在桌面端资源面板安装 agency-agents-zh 全部资源）
   Removed: 1（orphan）
   Unchanged: 250（跳过）
 ```

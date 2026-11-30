@@ -128,7 +128,8 @@ describe("CabinService · 本舱变更（cwd 自身的工作区）", () => {
     fs.writeFileSync(path.join(project, "src", "reconcile.ts"), "export const a = 2\n")
 
     const view = await svc.repoWorktreeChanges(cabinId, "proj")
-    expect(view.dir).toBe(path.resolve(project))
+    // macOS 的 /var → /private/var 符号链接：两边都 realpath 再比。
+    expect(fs.realpathSync(view.dir)).toBe(fs.realpathSync(path.resolve(project)))
     const repo = view.repos[0]!
     expect(repo.name).toBe("proj")
     expect(repo.error).toBeNull()

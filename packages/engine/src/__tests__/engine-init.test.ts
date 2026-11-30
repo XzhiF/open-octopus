@@ -460,7 +460,7 @@ describe("EngineInitPhase", () => {
       expect(result.cloneErrors).toHaveLength(1)
       expect(result.cloneErrors[0]).toContain("missing-clone")
       expect(result.cloneErrors[0]).toContain("is not installed")
-      expect(result.cloneErrors[0]).toContain("octopus resource install builtin:missing-clone --type clone")
+      expect(result.cloneErrors[0]).toContain("desktop resource panel (builtin:missing-clone, type clone)")
     })
 
     it("fails with multiple cloneErrors for multiple missing clones", async () => {
@@ -718,7 +718,7 @@ describe("EngineInitPhase", () => {
 
       expect(result.status).toBe("failed")
       expect(result.identityErrors[0]).toContain("ghost-clone@1.2.0") // 站点原样可追溯
-      expect(result.identityErrors[0]).toContain("install builtin:ghost-clone --type clone") // 提示不带 pin
+      expect(result.identityErrors[0]).toContain("builtin:ghost-clone, type clone") // 提示不带 pin
     })
   })
 

@@ -108,9 +108,8 @@ describe('command guard — development execution is denied', () => {
 describe('command guard — the authoring surface still works', () => {
   const cases = [
     // Self-built flows must clear their two hard gates — validate + simulate.
-    'octopus workflow validate workflows/my-flow.yaml',
-    'octopus workflow simulate workflows/my-flow.yaml',
-    'octopus workflow list',
+    'curl -s -X POST http://localhost:3001/api/tasks/x/workflow-dev/validate -d {}',
+    'curl -s -X POST http://localhost:3001/api/tasks/x/workflow-dev/simulate -d {}',
     // Read-only git
     'git status',
     'git diff HEAD',
@@ -142,7 +141,7 @@ describe('command guard — installed even with no task home', () => {
   })
 
   it('still allows the authoring surface when the home is missing', async () => {
-    expect(await allowed('octopus workflow validate x.yaml', bareGuard)).toBe(true)
+    expect(await allowed('curl -s -X POST http://localhost:3001/api/tasks/x/workflow-dev/validate', bareGuard)).toBe(true)
   })
 
   it('does not enforce a write scope it has no home for', async () => {

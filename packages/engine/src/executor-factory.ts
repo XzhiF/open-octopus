@@ -63,7 +63,7 @@ export interface ExecutorFactoryContext {
    * Execution-identity resolver for agent-node `as:` assembly (ticket 10).
    * Injectable seam (tests point it at a fixture HOME); when absent the
    * factory builds one from ctx.versionResolver — which may itself be
-   * undefined on the CLI path, so the resolver runs fs-only (handoff-08).
+   * undefined for a bare engine, so the resolver runs fs-only (handoff-08).
    * Threaded to loop / sub_workflow / dynamic_sub_workflow child engines so
    * nested agent nodes inherit the same assembly semantics.
    */

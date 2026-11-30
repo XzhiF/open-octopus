@@ -18,6 +18,8 @@ export type {
 export { AcceptanceDAO } from "./acceptance-dao"
 export { ChatDAO } from "./chat-dao"
 export { OrgDAO } from "./org-dao"
+export { RepoDAO } from "./repo-dao"
+export type { RepoInput } from "./repo-dao"
 export { AgentSessionDAO } from "./agent-session-dao"
 export { SessionCacheContextDAO, hashPrompt } from "./session-cache-context-dao"
 export type { PromptSnapshot, SessionRoleState } from "./session-cache-context-dao"

@@ -77,7 +77,7 @@ export function workspaceGuide(): string[] {
     "│   ├── checkpoints/        ← Checkpoint 中断恢复（每 execution 一个子目录）",
     "│   └── code-dev-copilot-rules/ ← 代码规范模板",
     "├── projects/             ← 项目代码（每个子目录是一个 git worktree）",
-    "├── workflows/          ← 工作流 YAML 定义（octopus workflow run 的执行目标）",
+    "├── workflows/          ← 工作流 YAML 定义（任务 phase 的执行目标）",
     "├── state/              ← 执行状态记录",
     "│   ├── executions.json   ← 执行索引（所有执行的注册表）",
     "│   ├── {uuid}.json       ← 单次执行结果快照（含每个节点的 status/duration/outputs）",

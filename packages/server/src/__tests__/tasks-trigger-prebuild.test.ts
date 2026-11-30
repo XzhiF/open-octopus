@@ -27,6 +27,7 @@ import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync
 import { join } from "path"
 import { tmpdir } from "os"
 import { applySchema } from "../db/schema"
+import { initDb, closeDb } from "../db/connection"
 import { AgentSessionDAO, ExecutionDAO, WorkspaceDAO } from "../db/dao"
 import { SSEService } from "../services/sse"
 import { TasksService, TaskStatusConflictError } from "../services/tasks/tasks-service"
@@ -193,6 +194,8 @@ beforeEach(() => {
   db = new Database(":memory:")
   db.pragma("foreign_keys = ON")
   applySchema(db)
+  // Repo resolution reads the DB registry (2026-11-29).
+  initDb(":memory:")
   db.prepare("INSERT OR IGNORE INTO scheduler_state (id, last_heartbeat) VALUES (1, datetime('now'))").run()
   stub.db = db
   stub.started = []
@@ -224,6 +227,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  closeDb()
   if (realHome === undefined) delete process.env.HOME
   else process.env.HOME = realHome
   if (realUserProfile === undefined) delete process.env.USERPROFILE

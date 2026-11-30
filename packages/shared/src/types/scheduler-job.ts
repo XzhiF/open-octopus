@@ -47,11 +47,11 @@ export type ScheduleStatus = 'queued' | 'claimed' | 'running' | 'done' | 'failed
 export const projectSpecSchema = z.object({
   name: z.string().min(1).max(100),
   // Empty source_path means "resolve at dispatch time". Resolution is the server's
-  // job, performed in initWorktreesFromSpec by reading ~/.octopus/orgs/{org}/repos/index.md.
+  // job, performed in initWorktreesFromSpec by reading the repo registry (DB).
   // `group` (below) locates the project within that index file. Neither field is
   // resolved inside the shared package — shared only carries the contract.
   source_path: z.string().default(""),
-  // Repo-group key used by the server to locate this project in repos/index.md
+  // Repo-group key used by the server to locate this project in repo registry (DB)
   // when source_path is empty (G3/G8). Retained for ticket 08's server code.
   group: z.string().default(""),
 })

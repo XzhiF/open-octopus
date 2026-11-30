@@ -118,7 +118,7 @@ describe("authoring guard wiring — end-to-end through the hook", () => {
 
     expect(await guard("Bash", { command: "mvn verify" })).toMatchObject({ allow: false })
     expect(await guard("Bash", { command: "git commit -m x" })).toMatchObject({ allow: false })
-    expect(await guard("Bash", { command: "octopus workflow validate x.yaml" })).toBeUndefined()
+    expect(await guard("Bash", { command: "curl -s -X POST http://localhost:3001/api/tasks/x/workflow-dev/validate" })).toBeUndefined()
     expect(await guard("Bash", { command: "git status" })).toBeUndefined()
     // Reads are never blocked, whatever the path
     expect(await guard("Read", { file_path: "/etc/hosts" })).toBeUndefined()

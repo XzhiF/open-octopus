@@ -36,7 +36,7 @@ List MCP tools available for this troubleshooting scenario.
 
 ## Knowledge Sources [OPTIONAL]
 <!-- - {project} ({group}/{name}) — {what was referenced} -->
-<!-- 源码定位: ~/.octopus/repos/index.md | 不可达 → index.md存在: repos clone | 不存在: 请用户告知路径或替代信息 -->
+<!-- 源码定位: 项目注册表（GET /api/repos?org={org} 的 local_path）；不可达 → 请用户告知路径或替代信息 -->
 
 ## Escalation [REQUIRED]
 - When to escalate and who to contact

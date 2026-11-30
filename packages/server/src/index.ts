@@ -293,7 +293,9 @@ if (db) {
   }
 
   ExecutionService.recoverInterruptedExecutions(db)
-  // Register repo groups from ~/.octopus/orgs/*/config.yaml.  syncOrgsFromFilesystem(daos.org)
+  // 2026-11-29: seed the orgs table from legacy orgs/<org>/config.yaml once
+  // (rows are DB-authoritative afterwards; existing rows are never overwritten).
+  syncOrgsFromFilesystem(daos.org)
   const cleanupRetention = setupDataRetention(db)
   // Store cleanup for graceful shutdown
   ;(global as any).__octopus_cleanupRetention = cleanupRetention
@@ -303,6 +305,9 @@ if (db) {
     const { getInitService } = require('./services/agent/init-service')
     const initService = getInitService()
     initService.initAgent()
+    // Reports keep their markdown files on disk; the DB holds the index.
+    const { syncReportsFromFiles } = require('./services/reports/report-registry')
+    syncReportsFromFiles()
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
     console.warn(`[server] Agent auto-init failed: ${msg}`)

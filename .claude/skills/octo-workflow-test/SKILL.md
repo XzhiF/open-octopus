@@ -16,14 +16,14 @@ tags: [workflow, testing, simulation, mock, simulator, fixture]
 > **工作流开发任务（2026-11-06）**：YAML 与 fixture 都在 task home 的
 > `workflows/` 下（例如 `workflows/my-flow.yaml` + `workflows/my-flow.test.yaml`）。
 > 可以直接调用 `simulate_workflow` 工具，或 `POST /api/tasks/:id/workflow-dev/simulate`，
-> 不必依赖 CLI；结果会按当前文件 hash 记录，供真实运行前的硬闸使用。
+> 不必依赖命令行；结果会按当前文件 hash 记录，供真实运行前的硬闸使用。
 
 ---
 
 ## 1. 前置条件
 
 - 已有 `workflow.yaml`（通过 octo-workflow-dev 创建并通过 validate）
-- octopus CLI 可用（`pnpm build` 已执行）
+- Octopus server 在运行（simulate 走 `simulate_workflow` 工具 / task-scoped REST）
 - 模拟器引擎完整（V1 simulator 已交付）
 
 ---
@@ -38,7 +38,7 @@ my-flow.yaml       → my-flow.test.yaml
 xzf-dev.yaml       → xzf-dev.test.yaml
 ```
 
-CLI `octopus workflow simulate <yaml>` 自动发现同目录 `.test.yaml`，无需手动指定 `--test`。
+`simulate_workflow` 工具（或 `POST /api/tasks/:id/workflow-dev/simulate`）自动发现同目录 `.test.yaml`，无需手动指定 fixture。
 
 ---
 
@@ -401,13 +401,13 @@ assertions:
 ### 7.1 运行模拟器
 
 ```bash
-pnpm exec octopus workflow simulate {workflow.yaml} --json
+curl -s -X POST "http://localhost:3001/api/tasks/$TASK_ID/workflow-dev/simulate" \
+  -H "Content-Type: application/json" -d '{"strict":true}'
 ```
 
-- `--json` 输出完整 JSON 结果（便于程序解析）
+- 返回完整 JSON 结果（便于程序解析）+ 记录的文件 hash（真实运行前的硬闸依据）
 - 默认自动发现同目录 `{name}.test.yaml`
-- 可用 `--test <path>` 指定其他 fixture
-- 可用 `--scenario <name>` 运行单个场景
+- `scenario` 运行单个场景；`realExecution` 指定真跑 bash / python 节点
 
 ### 7.2 解析 JSON 结果
 
@@ -442,7 +442,7 @@ JSON 输出结构（`TestRunnerResult`）：
 
 ### 7.3 迭代修复流程
 
-1. 运行 `octopus workflow simulate {wf.yaml} --json`
+1. 运行 `simulate_workflow`（或上面那条 REST 调用）
 2. 如果 `passed: true` → 报告成功，退出
 3. 如果 `passed: false` → 分析 `assertionReport.results` 中 `passed: false` 的条目：
 
@@ -513,7 +513,7 @@ nodes:
 1. 检查 build 节点的 outputs 映射是否正确写入 VarPool
 2. 检查 condition 的 when 表达式语法（字符串必须加引号）
 3. 考虑添加 --verbose 查看详细执行日志
-4. 手动运行 `octopus workflow simulate {wf.yaml} --verbose` 分析
+4. 手动跑一次 `simulate_workflow`，展开 `logs` / `assertionReport` 分析
 ```
 
 ---

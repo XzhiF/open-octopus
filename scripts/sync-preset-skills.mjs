@@ -9,7 +9,7 @@
  *     文件内容**；工作区装配（ResourceProvisioner）恰好从预置源复制。
  *   - 直接 cp/rm 预置源目录会绕过 registry/lock/audit 三账，制造「文件新、
  *     台账旧」的静默错配。installOrUpgrade = 删旧→物化→upsert→lock→verify
- *     的既有唯一收口（setup-runner 同通道），本脚本只是它的一次性显式驱动。
+ *     的既有唯一收口，本脚本只是它的一次性显式驱动。
  *
  * 默认 **dry-run**（只报漂移，零写入）。真同步 = 显式 `--apply`，且由主控在
  * 集成分支实例（或合入后的主仓实例）上执行 —— 本票测试全程 tmp 假 home，
@@ -89,7 +89,7 @@ async function main() {
       const res = await manager.installOrUpgrade({
         ref: `builtin:${name}`,
         type: "skill",
-        caller: "cli",
+        caller: "ui",
       })
       console.log(`[APPLIED] skill:${name} status=${res.status} → ${res.installPath}`)
     } catch (err) {

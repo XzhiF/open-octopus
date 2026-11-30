@@ -28,7 +28,6 @@ octopus/
 ├── packages/
 │   ├── shared/          ← @octopus/shared (Zod schemas + VarPool + config + manifest + repo-ops)
 │   ├── providers/       ← @octopus/providers (AI Provider 抽象层，Claude SDK 集成)
-│   ├── cli/             ← octopus (Commander.js CLI — init/setup/upgrade/repos/workflow)
 │   ├── engine/          ← @octopus/engine (6 executors + harness + WorkflowEngine + SQLite + JSONL)
 │   ├── server/          ← @octopus/server (Hono REST API + SSE + WebSocket)
 │   ├── web-app/         ← @octopus/web-app (Next.js 前端 + API client)
@@ -62,7 +61,7 @@ core-pack/
 ├── presets/
 │   └── workflows/       ← 预设工作流 YAML + schema 定义
 ├── templates/           ← 代码/配置模板
-├── scripts/             ← 工具脚本 (octopus-mcp-cli 等)
+├── scripts/             ← 工具脚本
 └── config/              ← 默认配置
 ```
 
@@ -104,14 +103,7 @@ core-pack/
 | ApprovalExecutor | 人工审批 | 暂停等待、超时策略 |
 | LoopExecutor | 循环执行 | 迭代变量、break_when 条件 |
 
-### 5. MCP YAML 注册表（shared + cli）
-
-MCP 服务信息存储在 `~/.octopus/{org}/mcp/mcp_{env}.yaml`，通过 `octopus-mcp-cli` 直连调用：
-```bash
-octopus-mcp-cli {server名} {tool名} '{params}' --env {env} --org {org}
-```
-
-### 6. 多实例隔离（dev.mjs）
+### 5. 多实例隔离（dev.mjs）
 
 主仓库 / worktree / prod 三种模式自动隔离：
 - 端口分配 — 主仓库 3001/3000，worktree hash 端口，prod 3000（同源 UI，不能与主仓库同时开）
@@ -138,16 +130,16 @@ octopus-mcp-cli {server名} {tool名} '{params}' --env {env} --org {org}
 
 ## 知识参考
 
-Repos 索引: `~/.octopus/{org}/repos/index.md` (org 级)
-不可达 → `octopus repos clone {group}/{name} --org {org}`
+Repos 注册表: DB（`GET /api/repos?org={org}`，条目含 name / group / git_url / local_path）
+不可达 → 在桌面端项目面板克隆该仓库（org: {org}）
 
 ## Constraints
 
-- 所有代码搜索基于 `~/.octopus/{org}/repos/index.md` 中已克隆的项目
+- 所有代码搜索基于项目注册表中已克隆的项目（`local_path` 非空）
 - repowiki 信息仅部分项目可用，无 repowiki 时通过代码搜索替代
 - 工作空间操作使用 `node ./scripts/workspace.js --org <org>` 脚本
 - 执行 2-6 节能力时，先检查 `.octopus/code-dev-copilot-rules/*.md`（项目级）和 `~/.octopus/{org}/code-dev-copilot-rules/*.md`（org 级）获取平台特定模式，项目级优先
-- 影响分析仅覆盖 index.md 中已克隆的项目，未克隆的项目不在分析范围内
+- 影响分析仅覆盖注册表中已克隆的项目，未克隆的项目不在分析范围内
 - 如平台参考文件不存在，使用通用的代码搜索方法，不做平台特定推断
 
 ---
@@ -237,7 +229,7 @@ agent 在修改代码时直接操作各 **worktree 目录**，主仓库不受影
 用户触发词: "搜索模式" / "其他项目怎么实现" / "参考实现" / "pattern search"
 
 **通用方法**:
-1. 从 `~/.octopus/{org}/repos/index.md` 获取所有已克隆项目路径
+1. 从项目注册表（`GET /api/repos?org={org}`）获取所有已克隆项目路径
 2. 加载平台参考文件，获取该平台的核心框架注解、库签名、编码模式关键词
 3. 用 Grep 在多个项目目录中搜索关键模式
 4. 汇总搜索结果，标注来源项目与文件路径
@@ -273,7 +265,7 @@ agent 在修改代码时直接操作各 **worktree 目录**，主仓库不受影
 
 **通用方法**:
 1. 确定变更源: 用户指定修改的类/接口/方法（通常在共享库/公共模块中）
-2. 在 `~/.octopus/{org}/repos/index.md` 中获取所有项目路径
+2. 在项目注册表（`GET /api/repos?org={org}`）中获取所有项目路径
 3. 加载平台参考文件，获取该平台的依赖检测关键词（import 模式、注解引用、构建文件依赖声明等）
 4. 用 Grep 多维度搜索变更类的引用
 5. 汇总下游影响，按影响程度分级
@@ -291,7 +283,7 @@ agent 在修改代码时直接操作各 **worktree 目录**，主仓库不受影
 
 **通用方法**:
 1. 从当前工作目录或用户指定推断当前项目
-2. 从 `~/.octopus/{org}/repos/index.md` 定位项目信息
+2. 从项目注册表（`GET /api/repos?org={org}`）定位项目信息
 3. 加载平台参考文件，获取该平台的基础设施组件清单与检测方式
 4. 搜索项目已有的基础设施依赖
 5. 搜索项目中的服务调用关系

@@ -11,13 +11,6 @@ priority: medium
 
 Manage agent clones — isolated agent instances with dedicated git worktrees for parallel task execution.
 
-## CLI Commands
-
-```bash
-# List all clones
-octopus agent clones --org <org>
-```
-
 ## API Endpoints
 
 | Method | Path | Description |

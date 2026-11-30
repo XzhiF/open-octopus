@@ -5,6 +5,7 @@ import path from "path"
 import os from "os"
 import { spawnSync } from "child_process"
 import { applySchema } from "../../../db/schema"
+import { initDb, closeDb } from "../../../db/connection"
 import { CabinDAO } from "../../../db/dao/cabin-dao"
 import { SSEService } from "../../sse"
 import { CabinInitService } from "../cabin-init-service"
@@ -37,6 +38,8 @@ describe("CabinInitService", () => {
   beforeEach(() => {
     db = new Database(":memory:")
     applySchema(db)
+    // Org repo registry is DB-backed (2026-11-29).
+    initDb(":memory:")
     dao = new CabinDAO(db)
     sse = new SSEService()
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cabin-init-test-"))
@@ -45,6 +48,7 @@ describe("CabinInitService", () => {
   })
 
   afterEach(() => {
+    closeDb()
     db.close()
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })

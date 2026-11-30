@@ -70,11 +70,11 @@ interface ConfigData {
   init_branch_name?: string;
 }
 
-function getPaths(org: string): { workspaceRoot: string; reposIndex: string } {
+function getPaths(org: string): { workspaceRoot: string; serverUrl: string } {
   const base = path.join(os.homedir(), ".octopus", "orgs", org);
   return {
     workspaceRoot: path.join(base, "workspaces"),
-    reposIndex: path.join(base, "repos", "index.md"),
+    serverUrl: process.env.OCTOPUS_SERVER_URL ?? "http://localhost:3001",
   };
 }
 
@@ -217,8 +217,34 @@ function runGitCapture(repoPath: string, args: string[]): { stdout: string; stde
   }
 }
 
-function getRepoInfo(repoName: string, reposIndex: string): RepoInfo | null {
-  if (!fs.existsSync(reposIndex)) {
+/** Repo registry is DB-backed — read it through the server API. */
+interface RepoGroupEntry {
+  name: string;
+  git_url: string;
+  branch: string;
+  local_path: string | null;
+}
+
+function fetchRepoGroups(
+  org: string,
+  serverUrl: string
+): Record<string, RepoGroupEntry[]> | null {
+  try {
+    const out = execFileSync(
+      "curl",
+      ["-s", `${serverUrl}/api/repos?org=${encodeURIComponent(org)}`],
+      { encoding: "utf-8", timeout: 5000 }
+    );
+    const parsed = JSON.parse(out) as { groups?: Record<string, RepoGroupEntry[]> };
+    return parsed.groups ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getRepoInfo(repoName: string, org: string, serverUrl: string): RepoInfo | null {
+  const groups = fetchRepoGroups(org, serverUrl);
+  if (!groups) {
     return null;
   }
 
@@ -230,89 +256,30 @@ function getRepoInfo(repoName: string, reposIndex: string): RepoInfo | null {
     name = parts[1];
   }
 
-  const content = fs.readFileSync(reposIndex, "utf-8");
-  const lines = content.split("\n");
-
-  const allMatches: RepoInfo[] = [];
-  let currentGroupName: string | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    if (line.startsWith("## ")) {
-      const groupFull = line.slice(3).trim();
-      currentGroupName = groupFull.includes("(")
-        ? groupFull.split("(")[0].trim()
-        : groupFull;
-    } else if (line.startsWith("### ")) {
-      const repoNameInLine = line.slice(4).trim();
-      let matched = false;
-
-      if (targetGroup !== null) {
-        matched = currentGroupName === targetGroup && repoNameInLine === name;
-      } else {
-        matched = repoNameInLine === name;
-      }
-
-      if (matched && currentGroupName) {
-        let localPath: string | null = null;
-        let gitUrl: string | null = null;
-        let defaultBranch: string | null = null;
-
-        for (let j = i + 1; j < Math.min(i + 8, lines.length); j++) {
-          const subLine = lines[j];
-          if (subLine.startsWith("- local:")) {
-            let pathStr = subLine.slice(8).trim();
-            pathStr = pathStr
-              .replace(" ✓ cloned", "")
-              .replace(" — not cloned", "")
-              .replace(" ? cloned", "");
-            let resolvedPath = pathStr;
-            if (pathStr.startsWith("$HOME/") || pathStr.startsWith("~/")) {
-              resolvedPath = path.join(
-                os.homedir(),
-                pathStr.replace(/^\$HOME\/|^~\//, "")
-              );
-            }
-            if (fs.existsSync(resolvedPath)) {
-              localPath = path.resolve(resolvedPath);
-            }
-          } else if (subLine.startsWith("- git:")) {
-            gitUrl = subLine.slice(6).trim();
-          } else if (subLine.startsWith("- branch:")) {
-            defaultBranch = subLine.slice(9).trim();
-          } else if (subLine.startsWith("---") || subLine.startsWith("# ") || subLine.startsWith("## ")) {
-            break;
-          }
-        }
-
-        const entry: RepoInfo = {
-          group: currentGroupName,
-          name: repoNameInLine,
-          main_path: localPath,
-          git_url: gitUrl,
-          default_branch: defaultBranch,
-        };
-
-        if (targetGroup !== null) {
-          return entry;
-        }
-        allMatches.push(entry);
-      }
+  const candidates: RepoInfo[] = [];
+  for (const [group, entries] of Object.entries(groups)) {
+    if (targetGroup !== null && group !== targetGroup) continue;
+    for (const entry of entries) {
+      if (entry.name !== name) continue;
+      const localPath =
+        entry.local_path && fs.existsSync(entry.local_path)
+          ? path.resolve(entry.local_path)
+          : null;
+      candidates.push({
+        group,
+        name: entry.name,
+        main_path: localPath,
+        git_url: entry.git_url || null,
+        default_branch: entry.branch || null,
+      });
+      if (targetGroup !== null) return candidates[0];
     }
   }
 
-  if (allMatches.length === 0) {
+  if (candidates.length === 0) {
     return null;
   }
-
-  for (const m of allMatches) {
-    if (m.main_path && fs.existsSync(m.main_path)) {
-      return m;
-    }
-  }
-
-  return allMatches[0];
+  return candidates.find((c) => c.main_path) ?? candidates[0];
 }
 
 function parseRepos(configFile: string): RepoEntry[] {
@@ -534,7 +501,7 @@ function workspaceGuide(): string[] {
     "│   └── pipeline.yaml     ← Pipeline 配置",
     "├── .claude/skills/     ← 已安装的 Claude Code Skills（从 core-pack 复制）",
     "├── projects/           ← 项目代码（每个子目录是一个 git worktree）",
-    "├── workflows/          ← 工作流 YAML 定义（octopus workflow run 的执行目标）",
+    "├── workflows/          ← 工作流 YAML 定义（任务 phase 的执行目标）",
     "├── state/              ← 执行状态记录",
     "│   ├── executions.json   ← 执行索引（所有执行的注册表）",
     "│   ├── {uuid}.json       ← 单次执行结果快照（含每个节点的 status/duration/outputs）",
@@ -660,7 +627,7 @@ function writeClaudeMd(wsDir: string, wsName: string, repos: RepoEntry[]): void 
 // ─── Commands ──────────────────────────────────────────────────────────────
 
 function cmdInit(wsName: string, repos: string[], org: string, serverUrl?: string, overrideBranch?: string): void {
-  const { workspaceRoot, reposIndex } = getPaths(org);
+  const { workspaceRoot, serverUrl: registryUrl } = getPaths(org);
 
   if (!wsName) {
     console.error("ERROR: 需要指定工作空间名称");
@@ -692,9 +659,9 @@ function cmdInit(wsName: string, repos: string[], org: string, serverUrl?: strin
 
   const entries: RepoEntry[] = [];
   for (const repo of repos) {
-    const info = getRepoInfo(repo, reposIndex);
+    const info = getRepoInfo(repo, org, registryUrl);
     if (info === null) {
-      console.log(`WARN: repo ${repo} 未在 index.md 中找到，跳过`);
+      console.log(`WARN: repo ${repo} 未在项目注册表中找到，跳过`);
       continue;
     }
     if (info.main_path === null || !fs.existsSync(info.main_path)) {
@@ -776,7 +743,7 @@ function cmdInit(wsName: string, repos: string[], org: string, serverUrl?: strin
 }
 
 function cmdAdd(wsName: string, repo: string, org: string, serverUrl?: string): void {
-  const { workspaceRoot, reposIndex } = getPaths(org);
+  const { workspaceRoot, serverUrl: registryUrl } = getPaths(org);
 
   if (!wsName || !repo) {
     console.error("ERROR: 需要指定工作空间名称和 repo");
@@ -794,9 +761,9 @@ function cmdAdd(wsName: string, repo: string, org: string, serverUrl?: string): 
   const existingRepos = data.repos;
 
   const existingNames = existingRepos.map((r) => r.name);
-  const info = getRepoInfo(repo, reposIndex);
+  const info = getRepoInfo(repo, org, registryUrl);
   if (info === null) {
-    console.error(`ERROR: repo ${repo} 未在 index.md 中找到`);
+    console.error(`ERROR: repo ${repo} 未在项目注册表中找到`);
     process.exit(1);
   }
   if (existingNames.includes(info.name)) {

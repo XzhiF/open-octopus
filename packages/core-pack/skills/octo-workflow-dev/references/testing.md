@@ -7,7 +7,7 @@ Workflow test fixture generation and simulator usage.
 ## Prerequisites
 
 - Workflow YAML created and passes `validate-workflow.js`
-- `octopus` CLI available (`pnpm build` executed)
+- Octopus server running (task-scoped validate / simulate go through REST)
 - Simulator engine available (V1 simulator)
 
 ---
@@ -22,7 +22,7 @@ my-flow.yaml       → my-flow.test.yaml
 xzf-dev.yaml       → xzf-dev.test.yaml
 ```
 
-CLI `octopus workflow simulate <yaml>` auto-discovers the `.test.yaml` in the same directory.
+`simulate_workflow` (or `POST /api/tasks/<TASK_ID>/workflow-dev/simulate`) auto-discovers the `.test.yaml` in the same directory.
 
 ---
 
@@ -280,13 +280,13 @@ assertions:
 ### Run Simulator
 
 ```bash
-pnpm exec octopus workflow simulate {workflow.yaml} --json
+curl -s -X POST "http://localhost:3001/api/tasks/$TASK_ID/workflow-dev/simulate" \
+  -H "Content-Type: application/json" -d '{"strict":true}'
 ```
 
-- `--json` outputs full JSON result (for programmatic parsing)
+- Returns the scenario results as JSON (plus the recorded hash used by the run gate)
 - Auto-discovers `{name}.test.yaml` in same directory
-- `--test <path>` to specify different fixture
-- `--scenario <name>` to run single scenario
+- `scenario` to run a single scenario; `realExecution` for specific bash / python node ids
 
 ### Parse JSON Result
 
@@ -318,7 +318,7 @@ pnpm exec octopus workflow simulate {workflow.yaml} --json
 
 ### Iterative Fix Protocol
 
-1. Run `octopus workflow simulate {wf.yaml} --json`
+1. Run `simulate_workflow` (or the REST call above)
 2. If `passed: true` → report success, exit
 3. If `passed: false` → analyze `assertionReport.results` for `passed: false` entries:
 

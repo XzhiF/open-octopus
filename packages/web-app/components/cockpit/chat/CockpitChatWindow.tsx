@@ -25,9 +25,11 @@ import { X } from 'lucide-react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { nextZ } from '@/components/cabin/z-order'
 import { setChatSlot, useChatSlot } from './chat-slots'
+import { setWindowMaxed } from './max-windows'
 import {
   clampCockpitRect,
   cockpitConsoleRect,
+  cockpitMaxRect,
   moveCockpitRect,
   resizeCockpitRect,
   resizeCockpitRectLeft,
@@ -74,7 +76,9 @@ export function CockpitChatWindow() {
     setActiveWin(null)
   }, [bumpZ])
   const dragRef = useRef<DragState | null>(null)
-  const tallRestoreRef = useRef<CockpitRect | null>(null)
+  /** 2026-11-30 用户：最大化 / 还原（几何 + 按钮态）。 */
+  const [maxed, setMaxed] = useState(false)
+  const maxRestoreRef = useRef<CockpitRect | null>(null)
   const userAdjustedRef = useRef(false)
   const rectRef = useRef<CockpitRect | null>(rect)
   const setRef = useRef(chatWindow.set)
@@ -94,6 +98,14 @@ export function CockpitChatWindow() {
     window.addEventListener('octopus:chat-focus', raiseConsole)
     return () => window.removeEventListener('octopus:chat-focus', raiseConsole)
   }, [raiseConsole])
+
+  // 2026-11-30 用户：最大化 = 全幅工作面 —— 右栏（inbox / 下指令）让到台下面。
+  // 右栏固定 160、本台走共享 z 栈（101+），不让位就会被右栏按钮压着。
+  // 收起 / 停靠时台整体隐藏，不让右栏白让位。
+  useEffect(() => {
+    setWindowMaxed('console', maxed && open && !docked)
+    return () => setWindowMaxed('console', false)
+  }, [maxed, open, docked])
 
   const attachTranscript = useCallback((node: HTMLDivElement | null) => {
     setChatSlot('transcript', node)
@@ -170,6 +182,10 @@ export function CockpitChatWindow() {
   useEffect(() => {
     if (!open) return
     const onResize = () => {
+      if (maxed) {
+        setRef.current({ rect: cockpitMaxRect(viewportSize()) })
+        return
+      }
       const current = rectRef.current
       if (!current) return
       if (!userAdjustedRef.current) {
@@ -183,7 +199,7 @@ export function CockpitChatWindow() {
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [open, computeDefaultRect])
+  }, [open, maxed, computeDefaultRect])
 
   // v20：arena 布局变化（首载 CSS 未到 / 面开合 / 抽屉）时默认几何跟随，
   // 直到用户拖过/缩过（userAdjusted）才交还控制权。冷启动首帧量出窄 arena
@@ -193,13 +209,13 @@ export function CockpitChatWindow() {
     const arena = document.getElementById('ck12-arena')
     if (!arena || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (userAdjustedRef.current) return
+      if (maxed || userAdjustedRef.current) return
       const next = computeDefaultRect()
       if (next) setRef.current({ rect: next })
     })
     observer.observe(arena)
     return () => observer.disconnect()
-  }, [open, computeDefaultRect])
+  }, [open, maxed, computeDefaultRect])
 
   // Esc 栈：流式中先停流，再按一次才收台。收起 = 停靠 pill（与 ✕ / ⌄ 同义）——
   // 只置 open:false 会把台藏掉却不给底栏展开控件，整台就找不回来了（用户反馈）。
@@ -221,7 +237,7 @@ export function CockpitChatWindow() {
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: DragState['mode']) => {
     const current = rectRef.current
     if (!current) return
-    if (pinned) return
+    if (pinned || maxed) return
     if ((event.target as HTMLElement).closest('button')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -232,7 +248,7 @@ export function CockpitChatWindow() {
       startY: event.clientY,
       rect: current,
     }
-  }, [pinned])
+  }, [pinned, maxed])
 
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
@@ -257,37 +273,43 @@ export function CockpitChatWindow() {
   /** v20 grip 双击复位：交还默认几何（userAdjusted 清零）。 */
   const resetGeo = useCallback(() => {
     userAdjustedRef.current = false
-    tallRestoreRef.current = null
     setRef.current({ rect: null })
   }, [])
 
-  const toggleTall = useCallback(() => {
-    const current = rectRef.current
-    if (!current) return
+  /**
+   * 2026-11-30 用户：主通讯台最大化 / 还原 —— 与编队 chat 窗同一口径
+   * （geometry.cockpitMaxRect）。同样算一次聚焦（bumpZ）：都最大化时，最后
+   * 操作的那个压在最上层。
+   */
+  const toggleMax = useCallback(() => {
     userAdjustedRef.current = true
-    if (tallRestoreRef.current) {
-      const restore = tallRestoreRef.current
-      tallRestoreRef.current = null
-      setRef.current({ rect: clampCockpitRect(restore, viewportSize()) })
-      return
+    if (!maxed) {
+      // rectRef 由 render 后的 effect 同步；首帧更新若还在同一次 commit 里，
+      // 退回当前 rect prop —— 还原点永远拿到「最大化前」的几何。
+      maxRestoreRef.current = rectRef.current ?? rect
+      setMaxed(true)
+      setRef.current({ rect: cockpitMaxRect(viewportSize()) })
+    } else {
+      const back = maxRestoreRef.current
+      maxRestoreRef.current = null
+      setMaxed(false)
+      if (back) setRef.current({ rect: clampCockpitRect(back, viewportSize()) })
+      else setRef.current({ rect: null })
     }
-    tallRestoreRef.current = current
-    const vp = viewportSize()
-    setRef.current({
-      rect: clampCockpitRect({ ...current, y: 56, h: vp.height - 66 }, vp),
-    })
-  }, [])
+    bumpZ()
+  }, [maxed, rect, bumpZ])
 
   const bodyVisible = open && !mini && !docked
 
   return (
     <div
       ref={rootRef}
-      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}`}
+      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}${maxed ? ' is-max' : ''}`}
       data-testid="cockpit-chat-window"
       data-open={open ? 'true' : 'false'}
       data-mini={mini ? 'true' : 'false'}
       data-docked={docked ? 'true' : 'false'}
+      data-max={maxed ? 'true' : 'false'}
       onPointerDownCapture={raiseConsole}
       style={{
         zIndex: z ?? undefined,
@@ -346,6 +368,17 @@ export function CockpitChatWindow() {
           onClick={() => toggleCrewSettings()}
         >
           <img src="/cabin/xiyin-avatar.png" alt="汐音" />
+        </button>
+        {/* 2026-11-30 用户：汐音头像右边、⌄ 收起左边 = 最大化 / 还原。 */}
+        <button
+          type="button"
+          className="ck12-comms-act"
+          aria-label={maxed ? '还原通讯台' : '最大化通讯台'}
+          title={maxed ? '⤡ 还原通讯台' : '⛶ 最大化通讯台'}
+          data-testid="cockpit-comms-max"
+          onClick={toggleMax}
+        >
+          {maxed ? '⤡ 还原' : '⛶ 最大化'}
         </button>
         {/* v22 #5：主通讯台固定主对话，头部只剩 ⌄ 收起（原型 .con-h）。 */}
         <button

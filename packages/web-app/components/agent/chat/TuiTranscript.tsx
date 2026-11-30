@@ -795,6 +795,15 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
       >
         {userLead ? <>{userLead} </> : <span className="font-bold text-pop-pink">❯ </span>}
         <span className="break-words whitespace-pre-wrap">{message.content}</span>
+        {message.pendingSend && (
+          <span
+            className="ck12-tui-via is-pending"
+            data-testid="tui-pending-tag"
+            title="发送时上一轮还没收尾 · 本轮结束会自动发出"
+          >
+            ⏳ 排队中 · 本轮收尾即发
+          </span>
+        )}
         {message.via === 'items' && message.items && message.items.length > 0 && (
           <span
             className="ck12-tui-via"

@@ -24,7 +24,6 @@ Run this command with the spec path and ticket path as arguments:
 - **Test**: `pnpm test` (Vitest)
 - **DB**: SQLite at `~/.octopus/db/octopus.db` (dev), `octopus-{branch}.db` (worktree), `octopus-prod.db` (prod)
 - **Start**: `pnpm dev` (main repo), `pnpm dev --isolated` (isolated mode)
-- **CLI**: `octopus` binary from `packages/cli`
 - See `CLAUDE.md` for full architecture
 
 ## Execution Flow

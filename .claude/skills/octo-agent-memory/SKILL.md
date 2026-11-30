@@ -11,13 +11,6 @@ priority: medium
 
 Search and manage agent memory layers: long-term, daily, and session-scoped memory.
 
-## CLI Commands
-
-```bash
-# Search memory
-octopus agent memory "search query" --org <org> --layer long-term
-```
-
 ## API Endpoints
 
 | Method | Path | Description |

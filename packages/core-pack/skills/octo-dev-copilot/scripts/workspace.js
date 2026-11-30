@@ -50,7 +50,7 @@ function getPaths(org) {
   const base = path.join(os.homedir(), ".octopus", "orgs", org);
   return {
     workspaceRoot: path.join(base, "workspaces"),
-    reposIndex: path.join(base, "repos", "index.md")
+    serverUrl: process.env.OCTOPUS_SERVER_URL ?? "http://localhost:3001"
   };
 }
 function parseOrgArg() {
@@ -173,8 +173,22 @@ function runGitCapture(repoPath, args) {
     };
   }
 }
-function getRepoInfo(repoName, reposIndex) {
-  if (!fs.existsSync(reposIndex)) {
+function fetchRepoGroups(org, serverUrl) {
+  try {
+    const out = (0, import_child_process.execFileSync)(
+      "curl",
+      ["-s", `${serverUrl}/api/repos?org=${encodeURIComponent(org)}`],
+      { encoding: "utf-8", timeout: 5e3 }
+    );
+    const parsed = JSON.parse(out);
+    return parsed.groups ?? null;
+  } catch {
+    return null;
+  }
+}
+function getRepoInfo(repoName, org, serverUrl) {
+  const groups = fetchRepoGroups(org, serverUrl);
+  if (!groups) {
     return null;
   }
   let targetGroup = null;
@@ -184,73 +198,26 @@ function getRepoInfo(repoName, reposIndex) {
     targetGroup = parts[0];
     name = parts[1];
   }
-  const content = fs.readFileSync(reposIndex, "utf-8");
-  const lines = content.split("\n");
-  const allMatches = [];
-  let currentGroupName = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith("## ")) {
-      const groupFull = line.slice(3).trim();
-      currentGroupName = groupFull.includes("(") ? groupFull.split("(")[0].trim() : groupFull;
-    } else if (line.startsWith("### ")) {
-      const repoNameInLine = line.slice(4).trim();
-      let matched = false;
-      if (targetGroup !== null) {
-        matched = currentGroupName === targetGroup && repoNameInLine === name;
-      } else {
-        matched = repoNameInLine === name;
-      }
-      if (matched && currentGroupName) {
-        let localPath = null;
-        let gitUrl = null;
-        let defaultBranch = null;
-        for (let j = i + 1; j < Math.min(i + 8, lines.length); j++) {
-          const subLine = lines[j];
-          if (subLine.startsWith("- local:")) {
-            let pathStr = subLine.slice(8).trim();
-            pathStr = pathStr.replace(" \u2713 cloned", "").replace(" \u2014 not cloned", "").replace(" ? cloned", "");
-            let resolvedPath = pathStr;
-            if (pathStr.startsWith("$HOME/") || pathStr.startsWith("~/")) {
-              resolvedPath = path.join(
-                os.homedir(),
-                pathStr.replace(/^\$HOME\/|^~\//, "")
-              );
-            }
-            if (fs.existsSync(resolvedPath)) {
-              localPath = path.resolve(resolvedPath);
-            }
-          } else if (subLine.startsWith("- git:")) {
-            gitUrl = subLine.slice(6).trim();
-          } else if (subLine.startsWith("- branch:")) {
-            defaultBranch = subLine.slice(9).trim();
-          } else if (subLine.startsWith("---") || subLine.startsWith("# ") || subLine.startsWith("## ")) {
-            break;
-          }
-        }
-        const entry = {
-          group: currentGroupName,
-          name: repoNameInLine,
-          main_path: localPath,
-          git_url: gitUrl,
-          default_branch: defaultBranch
-        };
-        if (targetGroup !== null) {
-          return entry;
-        }
-        allMatches.push(entry);
-      }
+  const candidates = [];
+  for (const [group, entries] of Object.entries(groups)) {
+    if (targetGroup !== null && group !== targetGroup) continue;
+    for (const entry of entries) {
+      if (entry.name !== name) continue;
+      const localPath = entry.local_path && fs.existsSync(entry.local_path) ? path.resolve(entry.local_path) : null;
+      candidates.push({
+        group,
+        name: entry.name,
+        main_path: localPath,
+        git_url: entry.git_url || null,
+        default_branch: entry.branch || null
+      });
+      if (targetGroup !== null) return candidates[0];
     }
   }
-  if (allMatches.length === 0) {
+  if (candidates.length === 0) {
     return null;
   }
-  for (const m of allMatches) {
-    if (m.main_path && fs.existsSync(m.main_path)) {
-      return m;
-    }
-  }
-  return allMatches[0];
+  return candidates.find((c) => c.main_path) ?? candidates[0];
 }
 function parseRepos(configFile) {
   if (!fs.existsSync(configFile)) {
@@ -434,7 +401,7 @@ function workspaceGuide() {
     "\u2502   \u2514\u2500\u2500 pipeline.yaml     \u2190 Pipeline \u914D\u7F6E",
     "\u251C\u2500\u2500 .claude/skills/     \u2190 \u5DF2\u5B89\u88C5\u7684 Claude Code Skills\uFF08\u4ECE core-pack \u590D\u5236\uFF09",
     "\u251C\u2500\u2500 projects/           \u2190 \u9879\u76EE\u4EE3\u7801\uFF08\u6BCF\u4E2A\u5B50\u76EE\u5F55\u662F\u4E00\u4E2A git worktree\uFF09",
-    "\u251C\u2500\u2500 workflows/          \u2190 \u5DE5\u4F5C\u6D41 YAML \u5B9A\u4E49\uFF08octopus workflow run \u7684\u6267\u884C\u76EE\u6807\uFF09",
+    "\u251C\u2500\u2500 workflows/          \u2190 \u5DE5\u4F5C\u6D41 YAML \u5B9A\u4E49\uFF08\u4EFB\u52A1 phase \u7684\u6267\u884C\u76EE\u6807\uFF09",
     "\u251C\u2500\u2500 state/              \u2190 \u6267\u884C\u72B6\u6001\u8BB0\u5F55",
     "\u2502   \u251C\u2500\u2500 executions.json   \u2190 \u6267\u884C\u7D22\u5F15\uFF08\u6240\u6709\u6267\u884C\u7684\u6CE8\u518C\u8868\uFF09",
     "\u2502   \u251C\u2500\u2500 {uuid}.json       \u2190 \u5355\u6B21\u6267\u884C\u7ED3\u679C\u5FEB\u7167\uFF08\u542B\u6BCF\u4E2A\u8282\u70B9\u7684 status/duration/outputs\uFF09",
@@ -554,7 +521,7 @@ function writeClaudeMd(wsDir, wsName, repos) {
   ensureRootClaudePointer(wsDir);
 }
 function cmdInit(wsName, repos, org, serverUrl, overrideBranch) {
-  const { workspaceRoot, reposIndex } = getPaths(org);
+  const { workspaceRoot, serverUrl: registryUrl } = getPaths(org);
   if (!wsName) {
     console.error("ERROR: \u9700\u8981\u6307\u5B9A\u5DE5\u4F5C\u7A7A\u95F4\u540D\u79F0");
     process.exit(1);
@@ -579,9 +546,9 @@ function cmdInit(wsName, repos, org, serverUrl, overrideBranch) {
   }
   const entries = [];
   for (const repo of repos) {
-    const info = getRepoInfo(repo, reposIndex);
+    const info = getRepoInfo(repo, org, registryUrl);
     if (info === null) {
-      console.log(`WARN: repo ${repo} \u672A\u5728 index.md \u4E2D\u627E\u5230\uFF0C\u8DF3\u8FC7`);
+      console.log(`WARN: repo ${repo} \u672A\u5728\u9879\u76EE\u6CE8\u518C\u8868\u4E2D\u627E\u5230\uFF0C\u8DF3\u8FC7`);
       continue;
     }
     if (info.main_path === null || !fs.existsSync(info.main_path)) {
@@ -650,7 +617,7 @@ function cmdInit(wsName, repos, org, serverUrl, overrideBranch) {
   }
 }
 function cmdAdd(wsName, repo, org, serverUrl) {
-  const { workspaceRoot, reposIndex } = getPaths(org);
+  const { workspaceRoot, serverUrl: registryUrl } = getPaths(org);
   if (!wsName || !repo) {
     console.error("ERROR: \u9700\u8981\u6307\u5B9A\u5DE5\u4F5C\u7A7A\u95F4\u540D\u79F0\u548C repo");
     process.exit(1);
@@ -664,9 +631,9 @@ function cmdAdd(wsName, repo, org, serverUrl) {
   const data = JSON.parse(fs.readFileSync(configFile, "utf-8"));
   const existingRepos = data.repos;
   const existingNames = existingRepos.map((r) => r.name);
-  const info = getRepoInfo(repo, reposIndex);
+  const info = getRepoInfo(repo, org, registryUrl);
   if (info === null) {
-    console.error(`ERROR: repo ${repo} \u672A\u5728 index.md \u4E2D\u627E\u5230`);
+    console.error(`ERROR: repo ${repo} \u672A\u5728\u9879\u76EE\u6CE8\u518C\u8868\u4E2D\u627E\u5230`);
     process.exit(1);
   }
   if (existingNames.includes(info.name)) {

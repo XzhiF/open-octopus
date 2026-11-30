@@ -288,12 +288,43 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 
 -- 8. Orgs
+-- 2026-11-29: org config lives in DB (was orgs/<org>/config.yaml). The filesystem
+-- import below is one-time seed only; DB is the source of truth afterwards.
 CREATE TABLE IF NOT EXISTS orgs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
   path TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  prefix TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT 'gitlab',
+  groups_json TEXT NOT NULL DEFAULT '[]',
+  clone_base TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT ''
 );
+
+-- 8b. Repo registry (2026-11-29)
+-- Was: orgs/<org>/repos/{manifest.json|md,index.json|md}. Now DB rows; local git
+-- clones stay on disk under projects/<group>/<name> and only their path is stored.
+CREATE TABLE IF NOT EXISTS repos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org TEXT NOT NULL,
+  name TEXT NOT NULL,
+  group_name TEXT NOT NULL DEFAULT '',
+  git_url TEXT NOT NULL,
+  branch TEXT NOT NULL DEFAULT 'main',
+  manual_tags TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '',
+  desc_source TEXT NOT NULL DEFAULT 'none',
+  tag_source TEXT NOT NULL DEFAULT 'manual',
+  knowledge_line TEXT NOT NULL DEFAULT '',
+  local_path TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(org, name)
+);
+CREATE INDEX IF NOT EXISTS idx_repos_org ON repos(org);
+CREATE INDEX IF NOT EXISTS idx_repos_org_group ON repos(org, group_name);
 
 -- 9. Node Token Usages
 -- billing NEW-r2: cost_usd 快照列移除 —— 节点/执行/工作区费用全部从 llm_calls 查询时现算。

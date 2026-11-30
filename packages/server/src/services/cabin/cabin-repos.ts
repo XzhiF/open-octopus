@@ -2,7 +2,7 @@
 //
 // Cabin repo helpers shared by CabinInitService (gate 3/4) and CabinService
 // (repos endpoint / wake). The org registry contract is the existing one:
-// ~/.octopus/orgs/<org>/repos/manifest.json + projects/<group>/<name> clones.
+// The org registry contract: DB repo registry rows + projects/<group>/<name> clones.
 // config.json.repos[] stays the single cabin-side repo contract (decision #3).
 //
 // 2026-11-15 · 舱籍第三轮口径（design 21 §1.6 / plan 22 §2）：
@@ -14,30 +14,23 @@ import fs from "fs"
 import path from "path"
 import os from "os"
 import { spawnSync } from "child_process"
-import {
-  parseManifest, parseManifestJson, findLocalRepo, cloneProject,
-  type ManifestEntry,
-} from "@octopus/shared"
+import { findLocalRepo, cloneProject, type ManifestEntry } from "@octopus/shared"
 import {
   readWorkspaceConfig,
   updateWorkspaceConfig,
 } from "../workspace-paths"
+import { listRepoGroups, repoCloneBase } from "../repos/repo-registry"
 
 export function getOctopusHome(): string {
   return process.env.OCTOPUS_HOME ?? path.join(os.homedir(), ".octopus")
 }
 
 export function getCloneBase(org: string): string {
-  return path.join(getOctopusHome(), "orgs", org, "repos", "projects")
+  return repoCloneBase(org)
 }
 
 export function readOrgManifest(org: string): Record<string, ManifestEntry[]> {
-  const reposDir = path.join(getOctopusHome(), "orgs", org, "repos")
-  const jsonPath = path.join(reposDir, "manifest.json")
-  const mdPath = path.join(reposDir, "manifest.md")
-  if (fs.existsSync(jsonPath)) return parseManifestJson(fs.readFileSync(jsonPath, "utf-8"))
-  if (fs.existsSync(mdPath)) return parseManifest(fs.readFileSync(mdPath, "utf-8"))
-  return {}
+  return listRepoGroups(org)
 }
 
 export function findOrgEntry(

@@ -4,9 +4,8 @@
 // field (spec §执行身份, ADR-0029). An explicit `as:` whose target cannot be
 // resolved through the shared IdentityResolver chain (published snapshot →
 // built-in/clones directories) is rejected BEFORE execution — engine-init on
-// the server path, pre-run check on the CLI path (dual-entry parity) —
-// mirroring the `requires.clones` existence hard gate (engine-init Step 0):
-// no doomed execution.
+// the server path — mirroring the `requires.clones` existence hard gate
+// (engine-init Step 0): no doomed execution.
 //
 // Nodes without `as:` are NOT scanned: the default workflow-operator identity
 // assembles gracefully-or-not at runtime (existing flows never break here).
@@ -54,7 +53,7 @@ export function checkAsRefs(nodes: NodeDef[] | undefined, resolver: IdentityReso
       const { name } = parseIdentityRef(ref)
       errors.push(
         `Identity '${ref}' referenced by node '${nodeId}' (as:) is not resolvable: ${msg} ` +
-        `Install it with: octopus resource install builtin:${name} --type clone`,
+        `Install it from the desktop resource panel (builtin:${name}, type clone)`,
       )
     }
   }

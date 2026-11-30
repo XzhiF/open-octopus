@@ -1,7 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import { getSkillLoader } from './skill-loader'
-import { getAgentDir, getPersonaPath, getLongTermMemoryPath, getDailyMemoryDir, getReportsDir, getOctopusHome, getClonesDir, getBuiltInCloneDir, getCloneDir } from './paths'
+import { getAgentDir, getPersonaPath, getLongTermMemoryPath, getDailyMemoryDir, getOctopusHome, getClonesDir, getBuiltInCloneDir, getCloneDir } from './paths'
+import { latestReportRow, readReportContent } from '../reports/report-registry'
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -446,46 +447,20 @@ export class SystemPromptAssembler {
   }
 
   private buildScheduledSegment(): PromptSegment {
-    // Read last report summary from reports/ directory (PRD L3 §⑦段)
-    const reportsDir = getReportsDir()
+    // Last report summary comes from the DB report index (PRD L3 §⑦段)
     let lastReportSummary = ''
 
-    if (fs.existsSync(reportsDir)) {
-      try {
-        // Find the most recent report across all task subdirectories
-        const subdirs = fs.readdirSync(reportsDir, { withFileTypes: true })
-          .filter((d) => d.isDirectory())
-          .map((d) => d.name)
-
-        let latestFile = ''
-        let latestDate = ''
-
-        for (const subdir of subdirs) {
-          const subPath = path.join(reportsDir, subdir)
-          const files = fs.readdirSync(subPath)
-            .filter((f) => f.endsWith('.md'))
-            .sort()
-            .reverse()
-
-          if (files.length > 0) {
-            const fileDate = files[0].replace('.md', '')
-            if (fileDate > latestDate) {
-              latestDate = fileDate
-              latestFile = path.join(subPath, files[0])
-            }
-          }
-        }
-
-        if (latestFile) {
-          const reportContent = fs.readFileSync(latestFile, 'utf-8')
-          // Extract first 300 chars as summary (budget-constrained)
-          lastReportSummary = reportContent.length > 300
-            ? reportContent.slice(0, 300) + '...'
-            : reportContent
-        }
-      } catch {
-        // Report read failure is non-fatal
+    try {
+      const latest = latestReportRow()
+      const reportContent = readReportContent(latest)
+      if (reportContent) {
+        // Extract first 300 chars as summary (budget-constrained)
+        lastReportSummary = reportContent.length > 300
+          ? reportContent.slice(0, 300) + '...'
+          : reportContent
       }
+    } catch {
+      // Report read failure is non-fatal
     }
 
     const content = `# 定时任务上下文

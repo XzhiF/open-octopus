@@ -180,7 +180,6 @@ octopus/
 │   ├── web-app/    ← React SPA · 对话桌面 + 作战舱 + 指挥舱
 │   ├── desktop/    ← Electron 宿主 + Node sidecar
 │   ├── mobile/     ← Flutter 手机端 · 设备 / 舱 / chat 内场
-│   ├── cli/        ← octopus CLI（内部工具）
 │   └── core-pack/  ← skills / agents / clones / workflows 模板
 ├── scripts/        ← dev / prod / 端口分配
 └── docs/           ← 设计稿 · 原型 · 研究报告

@@ -289,7 +289,7 @@ export class EngineInitPhase {
 
         if (missingClones.length > 0) {
           for (const cloneName of missingClones) {
-            const errorMsg = `Clone '${cloneName}' is not installed. Install it with: octopus resource install builtin:${cloneName} --type clone`
+            const errorMsg = `Clone '${cloneName}' is not installed. Install it from the desktop resource panel (builtin:${cloneName}, type clone)`
             this.logMessage(logger, callbacks, `[ERROR] ${errorMsg}`)
             ctx.cloneErrors.push(errorMsg)
           }

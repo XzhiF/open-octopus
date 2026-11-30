@@ -94,7 +94,7 @@ export function buildTaskLaunchConfig(
   taskWorkflowsDir?: string,
   v4Phases?: TaskV4PhaseConfig[],
   /** design 23 §3.2：项目名 → 已解析的本地路径（舱本地/外部项目不在
-   *  org repos/index.md 里）。缺省（undefined）保持旧行为：source_path 空，
+   *  org repo registry (DB) 里）。缺省（undefined）保持旧行为：source_path 空，
    *  执行期再由 org 注册表解析。 */
   projectSources?: Record<string, string>,
 ): WorkflowConfig {

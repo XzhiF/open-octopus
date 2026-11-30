@@ -98,7 +98,7 @@ describe("ResourceError", () => {
     const err = new ResourceError("RESOURCE_NOT_FOUND", "not found")
     expect(err.code).toBe("RESOURCE_NOT_FOUND")
     expect(err.status).toBe(404)
-    expect(err.suggestion).toContain("octopus resource list")
+    expect(err.suggestion).toContain("desktop resource panel")
   })
 
   it("toJSON produces structured response", () => {

@@ -11,16 +11,6 @@ priority: medium
 
 View and update agent runtime configuration stored in `~/.octopus/{org}/agent/config.yaml`.
 
-## CLI Commands
-
-```bash
-# View current config
-octopus agent config --org <org>
-
-# Update a config field
-octopus agent config --org <org> --set model=pro
-```
-
 ## API Endpoints
 
 | Method | Path | Description |

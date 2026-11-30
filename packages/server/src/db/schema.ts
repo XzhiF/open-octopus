@@ -46,6 +46,19 @@ export function applySchema(db: Database.Database): void {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`) } catch { /* table absent or column exists */ }
   }
 
+  // 2026-11-29: org config moved from orgs/<org>/config.yaml into the orgs row.
+  // Existing DBs get the columns here; fresh DBs get the full shape from schema.sql.
+  for (const [table, ddl] of [
+    ["orgs", "prefix TEXT NOT NULL DEFAULT ''"],
+    ["orgs", "description TEXT NOT NULL DEFAULT ''"],
+    ["orgs", "platform TEXT NOT NULL DEFAULT 'gitlab'"],
+    ["orgs", "groups_json TEXT NOT NULL DEFAULT '[]'"],
+    ["orgs", "clone_base TEXT"],
+    ["orgs", "updated_at TEXT NOT NULL DEFAULT ''"],
+  ] as const) {
+    try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`) } catch { /* table absent or column exists */ }
+  }
+
   // 历史执行回填（只在新列刚加时跑一次）：task 优先，其次 workspace。
   // 归属是账本，回填完就不再变（后续由 trg_executions_cabin_write_once 兜底）。
   if (executionsCabinMissing) {

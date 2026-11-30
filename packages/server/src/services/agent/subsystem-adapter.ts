@@ -3,6 +3,7 @@ import path from 'path'
 import os from 'os'
 import { getAgentSkillsDir, getAgentDir } from './paths'
 import { getEvolutionService } from './evolution-service'
+import { listRepoRows } from '../repos/repo-registry'
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -21,18 +22,9 @@ export interface RepoKnowledge {
   matched: boolean
 }
 
-export interface MCPService {
-  name: string
-  description: string
-  tools: string[]
-  server_url?: string
-  enabled: boolean
-}
-
 export interface SubsystemAvailability {
   skill_search: boolean
   repo_knowledge: boolean
-  mcp_registry: boolean
   evolution_system: boolean
 }
 
@@ -62,7 +54,6 @@ export class SubsystemAdapter {
     const availability: SubsystemAvailability = {
       skill_search: this.checkSkillSearchAvailable(),
       repo_knowledge: this.checkRepoKnowledgeAvailable(),
-      mcp_registry: this.checkMCPRegistryAvailable(),
       evolution_system: this.checkEvolutionSystemAvailable(),
     }
 
@@ -168,126 +159,35 @@ export class SubsystemAdapter {
 
   /**
    * Query Repo Knowledge to find projects matching a description.
+   * 2026-11-29: reads the DB repo registry (was repos/index.md).
    */
   queryRepoKnowledge(description: string): RepoKnowledge[] {
-    const indexPath = path.join(this.orgDir, 'repos', 'index.md')
-    if (!fs.existsSync(indexPath)) return []
-
+    const descLower = description.toLowerCase()
     try {
-      const content = fs.readFileSync(indexPath, 'utf-8')
-      return this.parseRepoIndex(content, description)
+      return listRepoRows(this.org).map((row) => {
+        const haystack = `${row.name}\n${row.description}\n${row.knowledge_line}`.toLowerCase()
+        const matched = descLower.split(/\s+/).some(
+          (term) => term.length >= 2 && haystack.includes(term),
+        )
+        return {
+          name: row.name,
+          path: row.local_path ?? '',
+          description: row.description || row.knowledge_line,
+          structure: [],
+          matched,
+        }
+      })
     } catch {
       return []
     }
   }
 
   private checkRepoKnowledgeAvailable(): boolean {
-    const indexPath = path.join(this.orgDir, 'repos', 'index.md')
-    return fs.existsSync(indexPath)
-  }
-
-  private parseRepoIndex(content: string, description: string): RepoKnowledge[] {
-    const results: RepoKnowledge[] = []
-    const descLower = description.toLowerCase()
-
-    // Parse repo index entries (## header pattern)
-    const sections = content.split(/^## /m).filter(s => s.trim())
-    for (const section of sections) {
-      const lines = section.split('\n')
-      const name = lines[0]?.trim() ?? ''
-      if (!name) continue
-
-      // Check if this repo matches the description
-      const sectionLower = section.toLowerCase()
-      const matched = descLower.split(/\s+/).some(term =>
-        term.length >= 2 && sectionLower.includes(term),
-      )
-
-      // Extract path from content
-      const pathMatch = section.match(/[Pp]ath:\s*(.+)/)
-      const repoPath = pathMatch?.[1]?.trim() ?? ''
-
-      // Extract structure
-      const structure: string[] = []
-      const structMatch = section.match(/结构[：:]\s*\n([\s\S]*?)(?=\n##|\Z)/)
-      if (structMatch) {
-        const structLines = structMatch[1].split('\n').filter(l => l.trim().startsWith('-'))
-        for (const line of structLines.slice(0, 5)) {
-          structure.push(line.replace(/^[\s-]+/, '').trim())
-        }
-      }
-
-      results.push({
-        name,
-        path: repoPath,
-        description: lines.slice(1, 3).join(' ').trim(),
-        structure,
-        matched,
-      })
-    }
-
-    return results
-  }
-
-  // ── I3: MCP Registry ──────────────────────────────────────────
-
-  /**
-   * Query MCP Registry for available services.
-   */
-  queryMCPRegistry(): MCPService[] {
-    const mcpDir = path.join(os.homedir(), '.octopus', 'mcp')
-    if (!fs.existsSync(mcpDir)) return []
-
     try {
-      const yamlFiles = fs.readdirSync(mcpDir).filter(f => f.endsWith('.yaml') || f.endsWith('.yml'))
-      const services: MCPService[] = []
-
-      for (const file of yamlFiles) {
-        const content = fs.readFileSync(path.join(mcpDir, file), 'utf-8')
-        const parsed = this.parseMCPYaml(content, file)
-        services.push(...parsed)
-      }
-
-      return services
+      return listRepoRows(this.org).length > 0
     } catch {
-      return []
+      return false
     }
-  }
-
-  private checkMCPRegistryAvailable(): boolean {
-    const mcpDir = path.join(os.homedir(), '.octopus', 'mcp')
-    return fs.existsSync(mcpDir)
-  }
-
-  private parseMCPYaml(content: string, filename: string): MCPService[] {
-    const services: MCPService[] = []
-
-    // Simple YAML parsing for MCP entries
-    const blocks = content.split(/^---/m).filter(b => b.trim())
-    for (const block of blocks) {
-      const nameMatch = block.match(/name:\s*(.+)/)
-      const descMatch = block.match(/description:\s*(.+)/)
-      const toolsMatch = block.match(/tools:\s*\n((?:\s+-\s+.+\n?)+)/)
-
-      if (nameMatch) {
-        const tools: string[] = []
-        if (toolsMatch) {
-          const toolLines = toolsMatch[1].split('\n').filter(l => l.trim().startsWith('-'))
-          for (const line of toolLines) {
-            tools.push(line.replace(/^[\s-]+/, '').trim())
-          }
-        }
-
-        services.push({
-          name: nameMatch[1].trim(),
-          description: descMatch?.[1]?.trim() ?? '',
-          tools,
-          enabled: false, // MCP services require user confirmation to enable
-        })
-      }
-    }
-
-    return services
   }
 
   // ── I4: Evolution System ──────────────────────────────────────

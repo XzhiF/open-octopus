@@ -1761,6 +1761,9 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 /* ═══ 通讯台收起/resize + 多窗口 ═══ */
 .grip{position:absolute;z-index:3;opacity:0;transition:.15s}
 .console:hover .grip{opacity:1}
+/* 2026-11-30 用户：通讯台最大化 —— 与 chat 窗同一口径（贴游戏区 4/52，撑满视口 −8/−56），
+   最大化时收起四边缩放柄。 */
+.console.maxed .grip{display:none}
 .grip-l{left:0;top:20%;bottom:20%;width:6px;cursor:ew-resize;background:linear-gradient(180deg,transparent,var(--teal),transparent)}
 .grip-t{top:0;left:20%;right:20%;height:6px;cursor:ns-resize;background:linear-gradient(90deg,transparent,var(--teal),transparent)}
 .grip-r{right:0;top:20%;bottom:20%;width:6px;cursor:ew-resize;background:linear-gradient(180deg,transparent,var(--teal),transparent)}
@@ -2277,6 +2280,7 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
       </span>
       <span class="sp"></span>
       <button class="con-av" id="conAvatar" title="汐音 · 主对话 · 点开汐音档案" aria-label="汐音头像 · 主对话"><img src="./assets/xiyin-avatar.png" alt="汐音"/></button>
+      <button class="cbtn" id="conMax" title="最大化 / 还原通讯台">⛶ 最大化</button>
       <button class="cbtn" id="conMin" title="收起通讯台（⌥C）· 停靠pill 点击展开">⌄ 收起</button>
     </div>
     <div class="addpop" id="addPop" hidden role="dialog" aria-label="添加技能 / 分身 / MCP"></div>
@@ -2548,7 +2552,7 @@ const state={sound:true,theme:0,winAlpha:1,thread:'main',panel:null,detailJob:nu
  actLogOpen:false,actLogSel:'a-bg-3',actLogFilter:'all',actLogQ:'',
  doc:null,
  addOpen:false,addTab:'skill',addQ:'',attSkill:null,attExpert:null,attLb:null,apMcp:null,
- flash:{job:null,op:null,at:0},autoWarp:true,conMin:false,conLeft:null,conTop:null,conGeo:null,wins:[],winSeq:0,nwSeq:0,nwPickWin:null,zTop:30,
+ flash:{job:null,op:null,at:0},autoWarp:true,conMin:false,conMax:false,conLeft:null,conTop:null,conGeo:null,wins:[],winSeq:0,nwSeq:0,nwPickWin:null,zTop:30,
  inboxOpen:false,inboxSel:null,inboxPick:null,fanOpen:false,fleetOpen:false,relayJump:false,panelGeo:null,panelMax:false,panelAside:false,
  pjPop:false,projFocus:null,pjDiff:null,pjTab:'files',pjChgOpen:{},
  notes:NOTES_SEED.map(n=>({...n})),notesOpen:false,noteSel:'nt1',noteQ:'',noteUndo:null,notesGeo:null,notesMax:false,
@@ -3420,8 +3424,30 @@ function scrollIntoBox(box,el){if(!box||!el)return;const br=box.getBoundingClien
  box.scrollTo({top:Math.max(0,Math.min(top,box.scrollHeight-box.clientHeight)),behavior:'smooth'});}
 function jumpConTurn(mi){state.conTurns=false;renderTurnDrop();const log=$('#conLog'),el=log&&log.querySelector(`[data-mi="${mi}"]`);if(!el)return;scrollIntoBox(log,el);el.classList.add('jumpflash');setTimeout(()=>el.classList.remove('jumpflash'),1500);Audio.sfx('click');}
 function applyGeo(){const c=$('#console'),g=state.conGeo;
+ c.classList.toggle('maxed',!!state.conMax);
+ const mb=$('#conMax');if(mb){mb.textContent=state.conMax?'⤡ 还原':'⛶ 最大化';mb.title=state.conMax?'还原通讯台':'最大化通讯台';}
+ if(state.conMax){c.style.left='4px';c.style.top='52px';c.style.width=Math.max(320,innerWidth-8)+'px';c.style.height=Math.max(260,innerHeight-56)+'px';c.style.right='auto';c.style.bottom='auto';return;}
  if(g){c.style.left=g.x+'px';c.style.top=g.y+'px';c.style.width=g.w+'px';c.style.height=g.h+'px';c.style.right='auto';c.style.bottom='auto';return;}
  c.style.left=state.conLeft!=null?state.conLeft+'px':'';c.style.top=state.conTop!=null?state.conTop+'px':'';c.style.width='';c.style.height='';c.style.right='';c.style.bottom=innerWidth<=900?'10px':'56px';}
+/* 2026-11-30 用户：最大化 / 还原 —— 第一次最大化把当前几何存进 conGeo，还原时原样回去。 */
+function toggleConMax(){const c=$('#console');if(!c)return;
+ if(!state.conMax){const r=c.getBoundingClientRect();state.conGeo={x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)};state.conMax=true;c.style.zIndex='40';}
+ else{state.conMax=false;c.style.zIndex='';}
+ applyGeo();settleWinZ();Audio.sfx('click');}
+/* 2026-11-30 用户：都最大化时，后操作的窗口压在最上层。
+   通讯台与 chat 窗共用 40–43 这一段层级（40 = 最大化通讯台；41+ = chat 窗在通讯台
+   之上），仍低于详情面板（44+）—— 全屏窗不会盖住面板。 */
+const MAXWIN_Z=43;
+function anyMaxWin(){return state.wins.some(w=>w.max&&!w.min);}
+function conLayerZ(){const c=$('#console');const z=c?parseInt(c.style.zIndex,10):0;return Number.isFinite(z)&&z>0?z:40;}
+function raiseConsoleMax(){const c=$('#console'),L=$('#winLayer');if(!c||!state.conMax)return;
+ const lz=L?(parseInt(L.style.zIndex,10)||30):30;
+ c.style.zIndex=String(Math.min(MAXWIN_Z,Math.max(40,lz+1)));}
+function raiseWinLayer(){const L=$('#winLayer');if(!L||!state.conMax)return;
+ L.style.zIndex=String(Math.min(MAXWIN_Z,Math.max(41,conLayerZ()+1)));}
+function settleWinZ(){const L=$('#winLayer');if(!L)return;
+ if(anyMaxWin()){raiseWinLayer();return;}
+ L.style.zIndex='';const c=$('#console');if(c&&!state.conMax)c.style.zIndex='';}
 function renderDock(){const d=$('#conDock');d.hidden=!state.conMin;if(!state.conMin)return;const j=state.thread==='main'?null:jobOf(state.thread);$('#dockThread').textContent=j?j.short:'主对话';const n=Object.values(state.unread).reduce((a,b)=>a+b,0);const u=$('#dockUn');u.hidden=!n;u.textContent=n;}
 function setConMin(v){state.conMin=v;state.conTurns=false;closeConPop();$('#console').hidden=v;renderDock();Audio.sfx(v?'close':'open');if(!v)renderConsole();}
 function pushMsg(t,m){threadOf(t).push(m);
@@ -5100,7 +5126,7 @@ $('#pscrim').addEventListener('click',closePanel);
 $('#curNotes').addEventListener('click',()=>{toggleNotesWin();if(state.notesOpen)Audio.sfx('click');});
 
 /* ── 多窗口管理器（用户自开 · 后台式切换） ── */
-function bumpZ(w){w.z=++state.zTop;if(state.zTop>36){[...state.wins].sort((a,b)=>a.z-b.z).forEach((x,i)=>x.z=31+i);state.zTop=36;}}
+function bumpZ(w){w.z=++state.zTop;if(state.zTop>36){[...state.wins].sort((a,b)=>a.z-b.z).forEach((x,i)=>x.z=31+i);state.zTop=36;}if(state.conMax)raiseWinLayer();}
 let lastConRect=null;
 function openWin(jid){const ex=state.wins.find(w=>w.job===jid);if(ex){focusWin(ex.id);return;}
  if(state.wins.length>=5){toast('独立窗口最多 5 个 · 先关一些');return;}
@@ -5123,8 +5149,8 @@ function openWin(jid){const ex=state.wins.find(w=>w.job===jid);if(ex){focusWin(e
  state.wins.push(w);bumpZ(w);
  state.unread[jid]=0;renderWins();renderBar();Audio.sfx('open');toast('已开独立窗口 · '+jobOf(jid).title);}
 function focusWin(id){const w=state.wins.find(x=>x.id===id);if(!w)return;bumpZ(w);w.min=false;state.unread[w.job]=0;renderWins();renderBar();}
-function closeWin(id){state.wins=state.wins.filter(w=>w.id!==id);renderWins();renderBar();Audio.sfx('close');}
-function minWin(id){const w=state.wins.find(x=>x.id===id);if(w){w.min=true;renderWins();renderBar();Audio.sfx('close');}}
+function closeWin(id){state.wins=state.wins.filter(w=>w.id!==id);renderWins();renderBar();settleWinZ();Audio.sfx('close');}
+function minWin(id){const w=state.wins.find(x=>x.id===id);if(w){w.min=true;renderWins();renderBar();settleWinZ();Audio.sfx('close');}}
 /* ═══ 2026-11-27 用户：编队「＋ 新会话」—— 无内容窗口；发第一条消息才落成正式会话。
    不占汐音的线程；窗口就地转正（不重开、不换台），编队同步多一行。 ═══ */
 function openNewWin(){
@@ -5155,7 +5181,7 @@ function newWinHTML(w,top){
  const who=clone?clone[0]:'汐音';
  const wsOpts=[['cabin','本舱工作区 · Workspace'],['ledger','projects/ledger · 账务中台'],['gateway','projects/gateway · 网关'],['risk','projects/risk · 风控'],['edge','projects/edge · 边缘']];
  return `<div class="cwin${w.z===top?' focus':''}${w.max?' maxed':''}" data-win="${w.id}" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px;z-index:${w.z};--waccent:var(--sky)">
-  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口 · 还没发送就不创建会话">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="新会话 · 还没落盘"><button class="tc" title="模型 · 只影响本会话"><i>MODEL</i><b>${esc(m.id)} · ${eff}</b></button><button class="tc" title="上下文占用 · 发送后才开始计账"><i>CTX</i><b>— / 1M 0.0%</b></button><button class="tc tok" title="token / 费用 · 发送后才开始计账"><i>TOKEN</i><b>0 · ¥0.00</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 新会话 0 轮">≡ <b>0</b> 轮</span><span class="csp"></span><span class="te">✚</span><span class="cwid" title="对话身份 · 发第一条消息前都能改">${esc(who)} · 待创建</span><b class="cwtitle" style="cursor:default" title="新会话 · 发送第一条消息后转正">新会话</b><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
+  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口 · 还没发送就不创建会话">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="新会话 · 还没落盘"><button class="tc" title="模型 · 只影响本会话"><i>MODEL</i><b>${esc(m.id)} · ${eff}</b></button><button class="tc" title="上下文占用 · 发送后才开始计账"><i>CTX</i><b>— / 1M 0.0%</b></button><button class="tc tok" title="token / 费用 · 发送后才开始计账"><i>TOKEN</i><b>0 · ¥0.00</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 新会话 0 轮">≡ <b>0</b> 轮</span><span class="csp"></span><span class="te">✚</span><span class="cwid" title="对话身份 · 发第一条消息前都能改">${esc(who)} · 待创建</span><b class="cwtitle" style="cursor:default" title="新会话 · 发送第一条消息后转正">新会话</b><button class="cwbtn" data-wmax="${w.id}" title="${w.max?'还原窗口':'最大化窗口'}">${w.max?'⤡ 还原':'⛶ 最大化'}</button><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
   <div class="cwl nw-body"><div class="nw-main">
    <div class="nw-kick">NEW SESSION · 并行会话</div>
    <div class="nw-h1">不和汐音抢线程，单独开一条</div>
@@ -5215,7 +5241,7 @@ function renderWins(){const L=$('#winLayer');const top=state.wins.reduce((m,w)=>
   const ctxTok=Math.min(260000,Math.round((j.tok||0)*0.4)+48000);
   const ctxLabel=fmtK(ctxTok)+' / 1M '+(ctxTok/1e6*100).toFixed(1)+'%';
   return `<div class="cwin${w.z===top?' focus':''}${w.max?' maxed':''}" data-win="${w.id}" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px;z-index:${w.z};--waccent:${projOf(j.proj).color}">
-  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口（历史保留）">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="本窗会话的模型 / 上下文 / token 账"><button class="tc" title="模型设置 · 模型 / 思考强度 / 最大上下文"><i>MODEL</i><b>${mdlLabel}</b></button><button class="tc" title="上下文占用"><i>CTX</i><b>${ctxLabel}</b></button><button class="tc tok" title="本次会话 token / 费用"><i>TOKEN</i><b>${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 这是一个聊天窗的轮次索引">≡ <b>${turns}</b> 轮</span><span class="csp"></span><span class="te">${STATE_EMO[j.status]}</span><span class="cwid" title="对话对象 · 身份由任务状态派生">${esc(j.agent)}</span>${ARCHIVE[j.id]&&ARCHIVE[j.id].state!=='done'?`<button data-warch="${w.id}" title="📦 归档 · 待归档 / 编排中（打开作战详情 · 归档页签）">📦</button>`:''}<button class="cwtitle" data-wdetail="${w.id}" title="点击看详情 · ${esc(j.title)}">${esc(j.title)}</button><button class="cwbtn" data-wdetail="${w.id}" title="▦ ${j.kind==='chat'?'会话详情':'作战详情'}（chat 窗留着）">▦ 详情</button><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
+  <div class="cwh" data-wdrag="${w.id}"><button class="cwbtn" data-wclose="${w.id}" title="关闭窗口（历史保留）">✕</button><button class="cwadd" title="添加：技能 / 分身 / MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" class="pulse"/><g class="orbit" fill="none" stroke="currentColor" stroke-width=".9"><ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/></g><circle cx="20.2" cy="7.6" r="1" fill="currentColor" class="core"/></svg></button>${W>=640?`<span class="telem" title="本窗会话的模型 / 上下文 / token 账"><button class="tc" title="模型设置 · 模型 / 思考强度 / 最大上下文"><i>MODEL</i><b>${mdlLabel}</b></button><button class="tc" title="上下文占用"><i>CTX</i><b>${ctxLabel}</b></button><button class="tc tok" title="本次会话 token / 费用"><i>TOKEN</i><b>${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 这是一个聊天窗的轮次索引">≡ <b>${turns}</b> 轮</span><span class="csp"></span><span class="te">${STATE_EMO[j.status]}</span><span class="cwid" title="对话对象 · 身份由任务状态派生">${esc(j.agent)}</span>${ARCHIVE[j.id]&&ARCHIVE[j.id].state!=='done'?`<button data-warch="${w.id}" title="📦 归档 · 待归档 / 编排中（打开作战详情 · 归档页签）">📦</button>`:''}<button class="cwtitle" data-wdetail="${w.id}" title="点击看详情 · ${esc(j.title)}">${esc(j.title)}</button><button class="cwbtn" data-wdetail="${w.id}" title="▦ ${j.kind==='chat'?'会话详情':'作战详情'}（chat 窗留着）">▦ 详情</button><button class="cwbtn" data-wmax="${w.id}" title="${w.max?'还原窗口':'最大化窗口'}">${w.max?'⤡ 还原':'⛶ 最大化'}</button><button class="cwbtn" data-wmin="${w.id}" title="收起窗口 · 底部窗口条展开">⌄ 收起</button></div>
   <div class="cwl">${msgs.filter(m=>m!==cur).slice(-40).map(tlHTML).join('')}</div>
   <div class="cwc"><div class="spk"><i></i><span>${cur?(cur.who==='doer'?esc(cur.name||j.agent):'汐音'):esc(j.agent)}</span></div><div class="line">${cur?esc(cur.text):''}</div></div>
   ${o?`<div class="cwch">${o.options.map((opt,i)=>`<button class="vchoice${opt.label===o.rec?' rec':''}" data-wchoice="${o.id}" data-wlabel="${esc(opt.label)}" data-wid="${w.id}" style="--accent:${OP_KIND[o.kind].color}"><span class="n">[${i+1}]</span><b>${esc(opt.label)}</b></button>`).join('')}</div>`:''}
@@ -5233,7 +5259,7 @@ function bindWins(){const L=$('#winLayer');
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});});
  $$('[data-wmin]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();minWin(b.dataset.wmin);}));
- $$('[data-wmax]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wmax);if(!w)return;w.max=!w.max;if(w.max)w.min=false;bumpZ(w);renderWins();renderBar();Audio.sfx('click');}));
+ $$('[data-wmax]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wmax);if(!w)return;w.max=!w.max;if(w.max)w.min=false;bumpZ(w);renderWins();renderBar();settleWinZ();Audio.sfx('click');}));
  $$('[data-wclose]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeWin(b.dataset.wclose);}));
  $$('[data-wdetail]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.wdetail);if(w)openDetail(w.job,detailTabFor(jobOf(w.job)));}));
  $$('[data-warch]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=state.wins.find(x=>x.id===b.dataset.warch);if(w)openDetail(w.job,'archive');}));
@@ -5251,7 +5277,7 @@ function renderBar(){const bar=$('#winBar');$('#app').classList.toggle('has-wins
  bar.hidden=false;const top=state.wins.reduce((m,w)=>Math.max(m,w.z),0);
  bar.innerHTML=`<span class="wl">WINDOWS</span><button class="wbchip${!state.conMin?' on':''}" data-wb="main"><span class="te">⬢</span><span class="tt2">主通讯</span></button>`+state.wins.map(w=>{if(w.isNew)return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:var(--sky)" title="新会话 · 尚未创建"><span class="te">✚</span><span class="tt2">新会话</span></button>`;
 const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.short)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('');
- $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){setConMin(false);}else focusWin(id);}));}
+ $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){setConMin(false);if(state.conMax)raiseConsoleMax();}else focusWin(id);}));}
 /* ── 主对话窗口：标题栏拖动 / 四边缩放 / 双击复位（几何会话内保留） ── */
 function bindGrips(){const c=$('#console');
  const resize=(el,k)=>el.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();
@@ -5268,12 +5294,12 @@ function bindGrips(){const c=$('#console');
  resize($('#gripL'),'l');resize($('#gripT'),'t');resize($('#gripR'),'r');resize($('#gripB'),'b');
  [$('#gripL'),$('#gripT'),$('#gripR'),$('#gripB')].forEach(reset);
  const h=$('#console .con-h');
- h.addEventListener('pointerdown',e=>{if(e.target.closest('button:not(.tcc),textarea,input,select,a'))return;e.preventDefault();
+ h.addEventListener('pointerdown',e=>{if(e.target.closest('button:not(.tcc),textarea,input,select,a'))return;if(state.conMax)return;e.preventDefault();
   const r=c.getBoundingClientRect(),sx=e.clientX,sy=e.clientY;
   const mv=ev=>{state.conGeo={x:clamp(r.left+ev.clientX-sx,8,Math.max(8,innerWidth-r.width-8)),y:clamp(r.top+ev.clientY-sy,54,Math.max(54,innerHeight-r.height-8)),w:r.width,h:r.height};applyGeo();};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});
- h.addEventListener('dblclick',e=>{if(e.target.closest('button,textarea,input'))return;state.conGeo=null;state.conLeft=null;state.conTop=null;applyGeo();});}
+ h.addEventListener('dblclick',e=>{if(e.target.closest('button,textarea,input'))return;if(state.conMax){toggleConMax();return;}state.conGeo=null;state.conLeft=null;state.conTop=null;applyGeo();});}
 
 /* ── banner / arrival（空白天空全息） ── */
 let bannerT=null;
@@ -5665,6 +5691,7 @@ $('#btnProj').addEventListener('click',e=>{e.stopPropagation();togglePjPop();});
 $('#character').addEventListener('click',()=>{Audio.sfx('click');state.lastAct=Date.now();playClip(state.clip+1);});
 $('#conClose').addEventListener('click',()=>setConMin(true));
 $('#conMin').addEventListener('click',()=>setConMin(!state.conMin));
+$('#conMax').addEventListener('click',toggleConMax);
 $('#conAvatar').addEventListener('click',()=>toggleXyPanel());
 $('#conAdd').addEventListener('click',e=>{e.stopPropagation();openAdd();});
 addEventListener('pointerdown',e=>{if(!state.addOpen)return;if(e.target.closest('#addPop,#conAdd'))return;openAdd(false);});
@@ -5685,6 +5712,8 @@ $('#modelPop').addEventListener('click',e=>{
 addEventListener('pointerdown',e=>{if(!state.conPop)return;if(e.target.closest('#modelPop,#ctxPop,#tokPop,#conModelBtn,#conCtxBtn,#conTokBtn'))return;closeConPop();});
 addEventListener('pointerdown',e=>{if(!state.conTurns)return;if(e.target.closest('#turnDrop,#conTurns'))return;state.conTurns=false;renderTurnDrop();});
 $('#conDock').addEventListener('click',()=>setConMin(false));
+/* 2026-11-30：最大化通讯台时，点它任意处 = 重新压到 chat 窗之上（最后操作者在上）。 */
+$('#console').addEventListener('pointerdown',()=>{if(state.conMax)raiseConsoleMax();},true);
 $('#btnSend').addEventListener('click',sendCommand);
 $('#cmdInput').addEventListener('input',autoGrow);
 $('#cmdInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.altKey){e.preventDefault();const t=e.currentTarget,s=t.selectionStart,en=t.selectionEnd;const ok=document.execCommand?document.execCommand('insertText',false,'\n'):false;if(!ok){t.value=t.value.slice(0,s)+'\n'+t.value.slice(en);t.selectionStart=t.selectionEnd=s+1;}return;}if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendCommand();}});

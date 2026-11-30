@@ -8,6 +8,7 @@ import { WorkspaceDAO, SafetyDAO, ScheduleConfigDAO, ExecutionDAO } from '../../
 import { SchedulerService } from '../../services/scheduler/scheduler-service'
 import { getWorkspaceLifecycleService } from '../../services/agent/workspace-lifecycle'
 import { getClonesDir } from '../../services/agent/paths'
+import { listReportsFromRegistry, findReportRow, syncReportsFromFiles } from '../../services/reports/report-registry'
 
 export interface TaskRouteDeps {
   workspaceDAO: WorkspaceDAO
@@ -99,9 +100,9 @@ export function createTaskRoutes(deps: TaskRouteDeps): Hono {
   app.get('/tasks/reports', (c) => {
     try {
       const org = c.req.header('X-Octopus-Org') || (c.get('org') as string) || ''
-      // Query reports table if exists, fallback to file scan
+      // Query the DB report index (files are imported by the registry).
       try {
-        const rows = safetyDAO.listReports()
+        const rows = listReportsFromRegistry({})
         return c.json({ items: rows, total: rows.length })
       } catch {
         // Table may not exist — return empty
@@ -120,7 +121,11 @@ export function createTaskRoutes(deps: TaskRouteDeps): Hono {
 
       // Try to find report in DB
       try {
-        const report = safetyDAO.findReportById(id)
+        let report = findReportRow(id)
+        if (!report) {
+          syncReportsFromFiles()
+          report = findReportRow(id)
+        }
 
         if (report) {
           // Check if file exists
