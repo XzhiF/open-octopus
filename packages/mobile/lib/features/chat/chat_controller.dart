@@ -43,6 +43,8 @@ class ChatController extends ChangeNotifier {
     required this.workspaceId,
     required this.sessionId,
     this.agent = false,
+    this.tailEvery = const Duration(milliseconds: 1500),
+    this.idleEvery = const Duration(seconds: 3),
   });
 
   final OctopusApi api;
@@ -51,6 +53,10 @@ class ChatController extends ChangeNotifier {
 
   /// 舱会话走 /api/agent（sessions 表）；单独会话仍走旧的 chat/sessions。
   final bool agent;
+
+  /// 运行态看门狗节拍：有远端回合时追输出，否则等它开跑。
+  final Duration tailEvery;
+  final Duration idleEvery;
 
   ChatSession? session;
   Object? loadError;
@@ -85,23 +91,33 @@ class ChatController extends ChangeNotifier {
   /// 这台手机上「看起来在跑」：本地流或远端尾随。输入键据此变成「停」。
   bool get active => sending || _remoteRunning;
 
-  /// 运行态看门狗：有远端回合时 1.5s 一轮（追输出），否则 3s 一轮（等它开跑）。
+  /// 运行态看门狗：有远端回合时一拍追输出，否则慢拍等它开跑。
   Timer? _watch;
   bool _watchBusy = false;
   bool _foreground = true;
-  static const _tailEvery = Duration(milliseconds: 1500);
-  static const _idleEvery = Duration(seconds: 3);
+
+  /// 快照分页（2026-12-01 用户）：首屏只拉最新 5 条 —— 手机打开会话先看
+  /// 「现在在说什么」；本机实测旧会话 100 条约 10MB，走 tailscale 中继要
+  /// 几十秒。历史由顶部「↑ 加载更早的消息」手动往前翻（每页 20 条）。
+  /// 尾随也只拉最近 5 条，再按消息 id 合并回本地转录。
+  static const _initialLimit = 5;
+  static const _tailLimit = 5;
+  static const _olderLimit = 20;
 
   CancelToken? _cancel;
   bool _disposed = false;
 
+  /// 正在向更早翻页（转录顶部显示「加载更早的消息…」）。
+  bool loadingOlder = false;
+
   Future<void> load() async {
     loading = true;
+    loadingOlder = false;
     loadError = null;
     _notify();
     try {
       session = agent
-          ? await api.agentSession(sessionId)
+          ? await api.agentSession(sessionId, limit: _initialLimit)
           : await api.session(workspaceId, sessionId);
       contextUsage = session?.contextUsage;
     } catch (e) {
@@ -175,6 +191,8 @@ class ChatController extends ChangeNotifier {
         messages: current.messages,
         totalMessageCount: current.totalMessageCount,
         contextUsage: current.contextUsage,
+        hasMore: current.hasMore,
+        lastMessageAt: current.lastMessageAt,
       );
     }
     _notify();
@@ -252,7 +270,7 @@ class ChatController extends ChangeNotifier {
         // 不论流是否完整，拿一次快照：断流时它就是唯一的真相。
         await _refreshSnapshot();
         // 本轮流收口后回到「等它开跑」的慢轮询（服务端可能还有收尾）。
-        _scheduleWatch(delay: _idleEvery);
+        _scheduleWatch(delay: idleEvery);
       }
     }
   }
@@ -280,7 +298,7 @@ class ChatController extends ChangeNotifier {
   Future<void> _refreshSnapshot() async {
     try {
       final fresh = agent
-          ? await api.agentSession(sessionId)
+          ? _mergeTail(session, await api.agentSession(sessionId, limit: _tailLimit))
           : await api.session(workspaceId, sessionId);
       if (_disposed) return;
       session = fresh;
@@ -296,7 +314,7 @@ class ChatController extends ChangeNotifier {
       live.errorCode ??= e is ApiException ? e.kind : 'error';
       _notify();
     }
-    if (agent) _scheduleWatch(delay: _idleEvery);
+    if (agent) _scheduleWatch(delay: idleEvery);
   }
 
   // ── 远端回合尾随（agent 在电脑上跑，手机接上输出）──────────────────
@@ -312,7 +330,7 @@ class ChatController extends ChangeNotifier {
     _watch?.cancel();
     _watch = null;
     if (_disposed || !agent || !_foreground) return;
-    _watch = Timer(delay ?? (_remoteRunning ? _tailEvery : _idleEvery), () {
+    _watch = Timer(delay ?? (_remoteRunning ? tailEvery : idleEvery), () {
       unawaited(_watchTick());
     });
   }
@@ -334,9 +352,9 @@ class ChatController extends ChangeNotifier {
         _remoteRunning = true;
         _remotePhase = state.phase;
         _remoteStartedAt ??= state.startedAt ?? DateTime.now();
-        final fresh = await api.agentSession(sessionId);
+        final fresh = await api.agentSession(sessionId, limit: _tailLimit);
         if (_disposed || sending) return;
-        session = fresh;
+        session = _mergeTail(session, fresh);
         contextUsage = fresh.contextUsage ?? contextUsage;
         pendingUserText = null;
         _notify();
@@ -344,15 +362,23 @@ class ChatController extends ChangeNotifier {
         if (firstAttach) unawaited(_loadTelemetry());
       } else if (_remoteRunning) {
         await _finishRemote();
-      } else if ((session?.messages ?? const <ChatMessage>[])
-          .any((m) => m.streaming)) {
+      } else {
+        final messages = session?.messages ?? const <ChatMessage>[];
         // 冷加载碰到残留 streaming 行：服务端已不在跑，但 finalize 可能刚好
         // 落在刚才那次快照之后 —— 再取一次，仍是 streaming 的才算真残行。
-        final fresh = await api.agentSession(sessionId);
-        if (_disposed || sending) return;
-        session = _markStaleStreaming(fresh);
-        contextUsage = fresh.contextUsage ?? contextUsage;
-        _notify();
+        final stale = messages.any((m) => m.streaming);
+        // 桌面上又说了话 / 刚跑完一轮：last_message_at 变了就补拉最近一页。
+        // 只比时间戳，不整页拉 —— 空闲一拍只有这一条极轻的探测。
+        final changed = state.lastMessageAt != null &&
+            state.lastMessageAt!.isNotEmpty &&
+            state.lastMessageAt != session?.lastMessageAt;
+        if (stale || changed) {
+          final fresh = await api.agentSession(sessionId, limit: _tailLimit);
+          if (_disposed || sending) return;
+          session = _markStaleStreaming(_mergeTail(session, fresh));
+          contextUsage = fresh.contextUsage ?? contextUsage;
+          _notify();
+        }
       }
     } catch (_) {
       // 掉线 / 超时：下一轮再试（服务端那轮不会因为手机掉线停下）。
@@ -366,9 +392,9 @@ class ChatController extends ChangeNotifier {
     _remotePhase = null;
     _remoteStartedAt = null;
     try {
-      final fresh = await api.agentSession(sessionId);
+      final fresh = await api.agentSession(sessionId, limit: _tailLimit);
       if (_disposed) return;
-      session = _markStaleStreaming(fresh);
+      session = _markStaleStreaming(_mergeTail(session, fresh));
       contextUsage = fresh.contextUsage ?? contextUsage;
     } catch (_) {
       // 快照拉不到：保留已有内容；空闲探测下一轮会再补。
@@ -387,6 +413,77 @@ class ChatController extends ChangeNotifier {
           .map((m) => m.streaming ? m.asInterrupted() : m)
           .toList(growable: false),
     );
+  }
+
+  /// 尾随只拉最近 [ChatController._tailLimit] 条：把新窗口盖回已加载的转录上
+  /// （同 id 的行用新的，其余保留在更早的位置），而不是整段替换 ——
+  /// 否则每次 1.5s 刷新都会把首屏拉下来的历史丢光。
+  ///
+  /// `has_more` 仍按本地的算：尾随页里「还有更早」只说明库里有历史，
+  /// 不代表这些历史还没被上面翻页加载过。
+  ChatSession _mergeTail(ChatSession? base, ChatSession fresh) {
+    if (base == null || base.messages.isEmpty) return fresh;
+    final freshIds = fresh.messages.map((m) => m.id).toSet();
+    // 新窗口第一行的 created_at 是保留下限：比它新的旧行交给新窗口，避免
+    // 中间夹着已删 / 已替换的行时顺序错乱。
+    final cutoff = fresh.messages.isEmpty ? null : fresh.messages.first.createdAt;
+    final kept = base.messages
+        .where(
+          (m) =>
+              !freshIds.contains(m.id) &&
+              (cutoff == null ||
+                  cutoff.isEmpty ||
+                  m.createdAt.isEmpty ||
+                  m.createdAt.compareTo(cutoff) < 0),
+        )
+        .toList(growable: false);
+    if (kept.isEmpty) {
+      return fresh.withMessages(fresh.messages, hasMore: base.hasMore);
+    }
+    return fresh.withMessages([...kept, ...fresh.messages], hasMore: base.hasMore);
+  }
+
+  /// 向更早翻一页（转录顶部「↑ 加载更早的消息」）。
+  ///
+  /// 游标 = 本地最早一条的 created_at（服务端取 `created_at < cursor`、页内
+  /// 正序返回）。只并入本地没有的行，避免同秒并列时整页重复。
+  Future<void> loadOlder() async {
+    final base = session;
+    if (!agent || base == null || loadingOlder || !base.hasMore) return;
+    String? oldest;
+    for (final m in base.messages) {
+      if (m.createdAt.isEmpty) continue;
+      if (oldest == null || m.createdAt.compareTo(oldest) < 0) {
+        oldest = m.createdAt;
+      }
+    }
+    if (oldest == null) return;
+    loadingOlder = true;
+    _notify();
+    try {
+      final older = await api.agentSession(
+        sessionId,
+        limit: _olderLimit,
+        cursor: oldest,
+      );
+      if (_disposed) return;
+      final known = base.messages.map((m) => m.id).toSet();
+      final add = older.messages
+          .where((m) => !known.contains(m.id))
+          .toList(growable: false);
+      session = older.withMessages(
+        [...add, ...base.messages],
+        hasMore: older.hasMore,
+      );
+      contextUsage = older.contextUsage ?? contextUsage;
+      // 老轮次的时长 / tok / 费用来自账本：新页进来后补一次，行头才有统计。
+      unawaited(_loadTelemetry());
+    } catch (_) {
+      // 网络抖动：按钮留着，用户再拉一次。
+    } finally {
+      loadingOlder = false;
+      _notify();
+    }
   }
 
   /// 远端回合给底部工作行（短语 / 计时）用的投影。本机 `live` 不掺远端内容

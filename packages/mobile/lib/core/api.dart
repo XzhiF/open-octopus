@@ -126,10 +126,17 @@ class OctopusApi {
   // 舱主会话与任务线程都在 `sessions` 表，走 /api/agent；上面那组 chat/sessions
   // 是旧的自由聊天域（chat_sessions 表），舱里根本没有行。
 
-  Future<ChatSession> agentSession(String sessionId, {int limit = 100}) async {
+  Future<ChatSession> agentSession(
+    String sessionId, {
+    int limit = 100,
+    String? cursor,
+  }) async {
     final data = await _getJson(
       '/api/agent/sessions/$sessionId',
-      query: {'limit': '$limit'},
+      query: {
+        'limit': '$limit',
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
     );
     if (data is! Map) throw ApiException('会话返回格式不对', kind: 'parse');
     return ChatSession.fromAgentJson(data.cast<String, dynamic>());

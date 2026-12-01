@@ -191,6 +191,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       partial: sessionDao.hasStreamingMessage(id),
       // 本轮真实起点：手机接上尾随时工作行的秒表从这里接着数，不从 0 开始。
       started_at: active ? new Date(active.startedAt).toISOString() : null,
+      // 会话最后一条消息的落库时间：手机空闲时拿它和自己那份快照比，
+      // 变了就说明这边（桌面 / 别的设备）又说了话，该补拉最近一页。
+      last_message_at: session.last_message_at ?? null,
       // resume 回来时补显示「等待后台」——SSE 不重连也能看到在跑什么。
       background_tasks: getActiveStreamBackgroundTasks(id),
       // 2026-11-23 用户 #8：generating = 模型在生成（输入只能排队/steer）；

@@ -247,6 +247,92 @@ void main() {
       expect(rows[4].content, '改完了。');
     });
 
+    test('尾随中的 partial：正文段按时间线单独成行，整段正文不再重复', () {
+      final session = ChatSession.fromAgentJson({
+        'id': 's1',
+        'last_message_at': '2026-12-01T10:00:09Z',
+        'messages': {
+          'items': [
+            {
+              'id': 'a1',
+              'role': 'assistant',
+              'content': '先说现状。再核对。',
+              'thinking': '甲段',
+              'tool_calls': [
+                {'id': 't1', 'name': 'Read', 'status': 'result'},
+              ],
+              'metadata':
+                  '{"streaming":true,"timeline":['
+                  '{"kind":"thinking","text":"甲段"},'
+                  '{"kind":"text","text":"先说现状。"},'
+                  '{"kind":"tool","id":"t1"},'
+                  '{"kind":"text","text":"再核对。"}'
+                  ']}',
+              'created_at': '2026-12-01T10:00:03Z',
+            },
+          ],
+          'has_more': true,
+        },
+      });
+
+      expect(session.hasMore, isTrue);
+      expect(session.lastMessageAt, '2026-12-01T10:00:09Z');
+      final rows = session.messages;
+      // 时间线顺序：thinking、正文段、工具、正文段，最后一行空壳承载 streaming。
+      expect(rows.map((r) => r.displayType).toList(), [
+        'thinking',
+        'text',
+        'tool_call',
+        'text',
+        'text',
+      ]);
+      expect(rows[1].content, '先说现状。');
+      expect(rows[1].textFragment, isTrue);
+      expect(rows[3].content, '再核对。');
+      expect(rows[3].textFragment, isTrue);
+      expect(rows[4].content, isEmpty);
+      expect(rows[4].streaming, isTrue);
+      expect(rows[0].streaming, isTrue);
+      expect(rows[2].streaming, isTrue);
+    });
+
+    test('收口后正文段回到整段（时间线全量按序拼接）', () {
+      final session = ChatSession.fromAgentJson({
+        'id': 's1',
+        'messages': {
+          'items': [
+            {
+              'id': 'a1',
+              'role': 'assistant',
+              'content': '先说现状。再核对。',
+              'thinking': '甲段',
+              'tool_calls': [
+                {'id': 't1', 'name': 'Read', 'status': 'result'},
+              ],
+              'metadata':
+                  '{"timeline":['
+                  '{"kind":"thinking","text":"甲段"},'
+                  '{"kind":"text","text":"先说现状。"},'
+                  '{"kind":"tool","id":"t1"},'
+                  '{"kind":"text","text":"再核对。"}'
+                  ']}',
+              'created_at': '2026-12-01T10:00:03Z',
+            },
+          ],
+        },
+      });
+
+      final rows = session.messages;
+      expect(rows.map((r) => r.displayType).toList(), [
+        'thinking',
+        'tool_call',
+        'text',
+      ]);
+      expect(rows.last.content, '先说现状。\n再核对。');
+      expect(rows.last.textFragment, isFalse);
+      expect(rows.last.streaming, isFalse);
+    });
+
     test('老行没有 timeline 时退回「thinking 一段 + 工具若干」', () {
       final session = ChatSession.fromAgentJson({
         'id': 's1',

@@ -16,6 +16,8 @@ class ChatSession {
     this.messages = const [],
     this.totalMessageCount = 0,
     this.contextUsage,
+    this.hasMore = false,
+    this.lastMessageAt,
   });
 
   final String id;
@@ -32,6 +34,14 @@ class ChatSession {
   /// 通讯台头的 ctx 芯片（agent 会话才有；旧 chat 域为 null）。
   final ContextUsage? contextUsage;
 
+  /// 服务端还有比当前最早一条更早的消息（首屏只拉最新几条，
+  /// 转录顶部给「↑ 加载更早的消息」）。
+  final bool hasMore;
+
+  /// agent 会话的 `last_message_at`：手机空闲看门狗拿它和本地的比，
+  /// 变了就说明桌面上又说了话 / 跑完了一轮，补拉最近一页。
+  final String? lastMessageAt;
+
   String get displayTitle {
     final t = title?.trim();
     if (t == null || t.isEmpty) return '新会话';
@@ -40,8 +50,10 @@ class ChatSession {
     return t.replaceFirst(RegExp(r'^undefined\s*·\s*'), '');
   }
 
-  /// 换一份消息列表（残留 streaming 行的归一化用；其余字段原样保留）。
-  ChatSession withMessages(List<ChatMessage> next) => ChatSession(
+  /// 换一份消息列表（尾随合并 / 上翻分页 / 残留 streaming 归一化用；
+  /// 其余字段原样保留）。[hasMore] 只有显式传才改 —— 尾随拉的是最新一页，
+  /// 页内有更早消息不代表本地没加载过它们。
+  ChatSession withMessages(List<ChatMessage> next, {bool? hasMore}) => ChatSession(
         id: id,
         workspaceId: workspaceId,
         title: title,
@@ -53,6 +65,8 @@ class ChatSession {
         messages: next,
         totalMessageCount: totalMessageCount,
         contextUsage: contextUsage,
+        hasMore: hasMore ?? this.hasMore,
+        lastMessageAt: lastMessageAt,
       );
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
@@ -95,6 +109,8 @@ class ChatSession {
     }
     final isActiveRaw = json['is_active'];
     final rawContext = json['context_usage'];
+    final hasMore = raw is Map && raw['has_more'] == true;
+    final lastMessageAt = json['last_message_at'] as String?;
     return ChatSession(
       id: (json['id'] as String?) ?? '',
       workspaceId:
@@ -123,6 +139,8 @@ class ChatSession {
       contextUsage: rawContext is Map
           ? ContextUsage.fromJson(rawContext.cast<String, dynamic>())
           : null,
+      hasMore: hasMore,
+      lastMessageAt: lastMessageAt,
     );
   }
 
@@ -160,6 +178,9 @@ class ChatSession {
     final rows = <ChatMessage>[];
     final thinking = (m['thinking'] as String?)?.trimRight() ?? '';
     final tools = m['tool_calls'];
+    // 服务端这一轮还在写（partial 带 metadata.streaming）：过程 / 正文段按
+    // 时间线原位铺开，不能先折叠成「已完成」再等下一次快照。
+    final streaming = metadata['streaming'] == true;
     // 落库的提问卡：metadata 带 displayType=ask_user_question + questions，
     // tool_calls 里还会留一条 AskUserQuestion —— 有 metadata 时不再重复画工具行。
     final askFromMeta = metadata['questions'];
@@ -191,6 +212,7 @@ class ChatSession {
             _ => 'done',
           },
           'sourceId': id,
+          if (streaming) 'streaming': true,
         },
       );
     }
@@ -203,6 +225,8 @@ class ChatSession {
         timeline.whereType<Map>().any(
           (e) => e['kind'] == 'thinking' || e['kind'] == 'tool',
         );
+    final timelineTexts = <String>[];
+    var textFragments = 0;
 
     if (timed) {
       final byId = <String, Map<String, dynamic>>{};
@@ -232,6 +256,7 @@ class ChatSession {
                 'displayType': 'thinking',
                 'thinkingContent': text,
                 'sourceId': id,
+                if (streaming) 'streaming': true,
               },
             ),
           );
@@ -240,8 +265,30 @@ class ChatSession {
           if (tc == null) continue;
           final row = processRow(tc, toolIndex++);
           if (row != null) rows.add(row);
+        } else if (kind == 'text') {
+          final text = ((entry['text'] as String?) ?? '').trimRight();
+          if (text.isEmpty) continue;
+          timelineTexts.add(text);
+          // 尾随中的正文段原位铺开（桌面 TuiLive 同口径）；收口后由下面
+          // 的整段正文行统一画，过程里不再重复。
+          if (!streaming) continue;
+          rows.add(
+            ChatMessage(
+              id: '$id-tx-${textFragments++}',
+              sessionId: sessionId,
+              role: 'assistant',
+              type: 'text',
+              content: text,
+              createdAt: createdAt,
+              meta: {
+                'displayType': 'text',
+                'textFragment': true,
+                'sourceId': id,
+                'streaming': true,
+              },
+            ),
+          );
         }
-        // kind == 'text'：正文由消息 content 整段画，过程里不重复。
       }
     } else {
       // 老行没有时间线：退回「thinking 一段 + 工具若干」。
@@ -258,6 +305,7 @@ class ChatSession {
               'displayType': 'thinking',
               'thinkingContent': thinking,
               'sourceId': id,
+              if (streaming) 'streaming': true,
             },
           ),
         );
@@ -271,14 +319,19 @@ class ChatSession {
       }
     }
 
-    if (content.trim().isNotEmpty || metadata.isNotEmpty) {
+    // 正文行：尾随中已按时间线画过正文段时只留空壳（承载 streaming 等标记）；
+    // 历史态用时间线里的全部正文段按时间序拼（桌面 displayContentFor 同口径）。
+    final body = streaming
+        ? (textFragments > 0 ? '' : content)
+        : (timelineTexts.isNotEmpty ? timelineTexts.join('\n') : content);
+    if (body.trim().isNotEmpty || metadata.isNotEmpty) {
       rows.add(
         ChatMessage(
           id: id,
           sessionId: sessionId,
           role: 'assistant',
           type: 'text',
-          content: content,
+          content: body,
           createdAt: createdAt,
           meta: {
             ...metadata,
@@ -326,6 +379,9 @@ class ChatMessage {
   /// 服务端这一轮还在生成（partial 行的 metadata.streaming）—— 手机端在
   /// 尾随别人跑的那一轮时，整块要画成「进行中」而不是「已完成」。
   bool get streaming => meta?['streaming'] == true;
+
+  /// 时间线里的一段正文（只在尾随中的 partial 上单独成行；收口后并入整段正文）。
+  bool get textFragment => meta?['textFragment'] == true;
 
   /// 冷加载时服务端已不在跑、行却还挂着 streaming：按「本轮被截断」收口，
   /// 不再画成进行中（桌面的 2026-11-30 同款判定）。
@@ -550,6 +606,7 @@ class SessionRunning {
     this.phase,
     this.startedAt,
     this.backgroundTasks = 0,
+    this.lastMessageAt,
   });
 
   /// 内存里仍有生成流。
@@ -566,6 +623,10 @@ class SessionRunning {
 
   final int backgroundTasks;
 
+  /// 会话最后一条消息的落库时间。空闲时和本地快照比：变了说明桌面上
+  /// 又说了话 / 刚跑完一轮，手机该补拉最近一页（否则一直停在旧转录）。
+  final String? lastMessageAt;
+
   bool get backgroundWait => phase == 'background-wait';
 
   factory SessionRunning.fromJson(Map<String, dynamic> json) => SessionRunning(
@@ -574,6 +635,7 @@ class SessionRunning {
         phase: json['phase'] as String?,
         startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
         backgroundTasks: (json['background_tasks'] as List?)?.length ?? 0,
+        lastMessageAt: json['last_message_at'] as String?,
       );
 }
 

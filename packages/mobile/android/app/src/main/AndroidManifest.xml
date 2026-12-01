@@ -1,8 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- release 包也需要联网：debug/profile 清单里的 INTERNET 不会合并进 release。
+         缺了它，release APK 所有 socket（http/https/SSH）都会被系统直接拒绝。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Octopus"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -91,6 +91,9 @@ class ChatPaneState extends ConsumerState<ChatPane>
   /// 程序自己滚的时候（贴底 / 锚点补偿）不算「用户翻走了」。
   bool _programmaticScroll = false;
 
+  /// 到顶自动翻页的闩：拉完一页后要离开顶部再回来才拉下一页。
+  bool _olderLatch = false;
+
   bool _bootError = false;
 
   /// 星核里挂到下一条消息的技能 / 一次性委派。
@@ -168,10 +171,34 @@ class ChatPaneState extends ConsumerState<ChatPane>
 
   /// 用户自己滚了（拖 / 甩 / 拉滚动条）才重判是否跟着最新走。
   /// 程序贴底与锚点补偿都挂着 [_programmaticScroll]，不会被当成翻走。
+  ///
+  /// 滚到最顶 = 手动上翻一页更早的消息（2026-12-01 用户口径）。拉完一页
+  /// 要离开顶部再回来才拉下一页，免得一次拽到底把全部历史都拉下来。
   void _onScroll() {
     if (_programmaticScroll || !_scroll.hasClients) return;
     final position = _scroll.position;
     _follow = (position.maxScrollExtent - position.pixels) < _followThreshold;
+    if (position.pixels > 48) _olderLatch = false;
+    final chat = _chat;
+    if (position.pixels <= 8 &&
+        !_olderLatch &&
+        chat != null &&
+        chat.agent &&
+        chat.session?.hasMore == true &&
+        !chat.loadingOlder) {
+      _loadOlder();
+    }
+  }
+
+  /// 上翻一页更早的消息：从这一刻起不再自动贴底（他正在往回看）。
+  void _loadOlder() {
+    final chat = _chat;
+    if (chat == null || chat.loadingOlder || chat.session?.hasMore != true) {
+      return;
+    }
+    _olderLatch = true;
+    _follow = false;
+    unawaited(chat.loadOlder());
   }
 
   /// 滚到底；这次位移是程序做的。
@@ -295,6 +322,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
             contextUsage: chat.contextUsage,
             usage: chat.usage,
             turns: _turnsOf(chat).length,
+            turnsMore: chat.session?.hasMore == true,
             onCoreTap: () => _openCore(chat, 0),
             onModelTap: () => _openModel(settings),
             onCtxTap: () => _openCtx(chat, settings.model),
@@ -445,6 +473,27 @@ class ChatPaneState extends ConsumerState<ChatPane>
                     ),
                     const SizedBox(height: 10),
                   ],
+                  // 首屏只拉最新几条：更早的历史在顶部手动往前翻
+                  // （2026-12-01 用户：「要历史我自己向上拉取」）。
+                  if (chat.agent &&
+                      (chat.session?.hasMore == true || chat.loadingOlder))
+                    InkWell(
+                      onTap: chat.loadingOlder ? null : _loadOlder,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          chat.loadingOlder ? '加载更早的消息…' : '↑ 加载更早的消息',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: Octo.mono,
+                            fontSize: 10.5,
+                            height: 1.6,
+                            color: Octo.faint,
+                          ),
+                        ),
+                      ),
+                    ),
                   TuiTranscript(
                     messages: messages,
                     live: live.hasAnything ? live : null,
