@@ -17,7 +17,7 @@ import { createTurnStream, DEFAULT_HEARTBEAT_MS } from '../../services/agent/tur
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
-import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
+import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
@@ -185,9 +185,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
     }
+    const active = listActiveStreams().find((entry) => entry.sessionId === id)
     return c.json({
       running: isStreamActive(id),
       partial: sessionDao.hasStreamingMessage(id),
+      // 本轮真实起点：手机接上尾随时工作行的秒表从这里接着数，不从 0 开始。
+      started_at: active ? new Date(active.startedAt).toISOString() : null,
+      // 会话最后一条消息的落库时间：手机空闲时拿它和自己那份快照比，
+      // 变了就说明这边（桌面 / 别的设备）又说了话，该补拉最近一页。
+      last_message_at: session.last_message_at ?? null,
       // resume 回来时补显示「等待后台」——SSE 不重连也能看到在跑什么。
       background_tasks: getActiveStreamBackgroundTasks(id),
       // 2026-11-23 用户 #8：generating = 模型在生成（输入只能排队/steer）；
@@ -1309,9 +1315,14 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               await stream.writeSSE({ event: 'tool_call', data: JSON.stringify({ type: 'result', tool_call_id: chunk.toolCallId, content: chunk.content, is_error: chunk.isError }) })
               break
             }
-            case 'status':
-              await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status }) })
+            case 'status': {
+              // 压缩阶段要看得见（2026-12-01 用户：后台等待期发 /compact，
+              // 压缩跑了几十秒对话里没有任何反馈）。完成回执走
+              // local_command_output；这里只给「进行中」的状态行。
+              const message = chunk.status === 'compacting' ? '上下文压缩中…' : ''
+              await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status, message }) })
               break
+            }
             case 'background_tasks':
               // 后台任务电平：注册表供 header / running 探测，SSE 供对话内
               // 的「后台运行中：…」工作行。空数组 = 后台已清空、CLI 即将唤醒。
@@ -1347,6 +1358,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             case 'local_command_output':
               // Some CLI versions surface local-command text here instead of an
               // assistant message. Either way it is the turn's reply.
+              // 后台等待期注入命令（/compact 的回执）可能先于下一轮
+              // message_start 到达（2026-12-01 用户）。注入时注入前的那一行
+              // 已经收口，这里先换一个新行：回执才会落在用户消息之后，
+              // 而不是并进注入前那条回复。rotateBeforeNextMessage 保持 true，
+              // 下一轮 message_start 再把回执行收口、换下一行。
+              // （rotate 会把 streamedSinceMessageStart 复位，所以置 true 在其后。）
+              if (rotateBeforeNextMessage) rotateAssistantRow()
               streamedSinceMessageStart = true
               fullContent += chunk.content
               pushTimeline({ kind: 'text', text: chunk.content })

@@ -35,13 +35,20 @@ class Composer extends StatefulWidget {
   final Widget? controls;
 
   @override
-  State<Composer> createState() => _ComposerState();
+  State<Composer> createState() => ComposerState();
 }
 
-class _ComposerState extends State<Composer> {
+/// 公开 state：inject 被 409 打回时，聊天面板把草稿塞回输入框（不丢字）。
+class ComposerState extends State<Composer> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   bool _hasText = false;
+
+  /// 恢复一段草稿（光标放到末尾）。
+  void setText(String text) {
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
+  }
 
   @override
   void initState() {

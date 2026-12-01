@@ -4,7 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- 只有 debug variant 放开明文：模拟器 10.0.2.2:3001 / 局域网 http://<PC>:3001。
-         release 不带这一段，只允许 HTTPS（Tailscale ts.net）。 -->
+    <!-- 早期只有 debug 放开明文；2026-12-01 起主清单也开了（release 要连局域网 http://<PC>:3001）。 -->
     <application android:usesCleartextTraffic="true" />
 </manifest>

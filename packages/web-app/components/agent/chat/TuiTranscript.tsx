@@ -702,6 +702,27 @@ function ProxyTurnLine({ message, proxy }: {
   )
 }
 
+/** 服务端唤醒的转达消息（displayType=event 但没有 activity）。已知前缀继续沿用
+ *  代理发言样式；其余（舱就绪引导等）也整段显示，而不是退化成「活动通知」卡。 */
+function WakeRelayLine({ message }: { message: AgentMessage }) {
+  const proxy = proxyTurnOf(message.content)
+  if (proxy) return <ProxyTurnLine message={message} proxy={proxy} />
+  return (
+    <div
+      data-tui-msg="proxy"
+      data-proxy-kind="relay"
+      data-message-id={message.id}
+      className="scroll-mt-6 rounded-md border-l-[3px] border-pop-amber bg-pop-amber-soft/40 px-3 py-1.5 shadow-[inset_0_0_0_1px_var(--pop-bd)]"
+    >
+      <div className="mb-0.5 flex items-center gap-1.5 text-[10px] font-bold text-pop-amber">
+        <span>汐音 · 转达</span>
+        <span className="font-normal text-pop-dim/70">服务端消息</span>
+      </div>
+      <div className="whitespace-pre-wrap break-words text-pop-ink/90">{message.content}</div>
+    </div>
+  )
+}
+
 /** 一条消息里最后一个 AskUserQuestion 调用 —— 就是这张待答卡的原问题体。
  *  持久化的提问只落在 tool_calls 里（metadata 不一定带 displayType），
  *  而作者可能在一轮里问过多次，取最后一次才是还挂着的那张。 */
@@ -779,6 +800,10 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
   }
 
   if (message.displayType === 'event') {
+    // 服务端唤醒的「转达」消息没有 activity（汐音 · 派活 / 舱就绪引导）：不能当
+    // 状态卡画 —— 标题会退化成「活动通知」、正文只剩一行摘要，真正的派活内容
+    // 反而看不见（2026-12-01 用户）。按代理发言整段显示。
+    if (!message.activity) return <WakeRelayLine message={message} />
     return <ActivityEventCard message={message} compactEvent={compactEvent} />
   }
 

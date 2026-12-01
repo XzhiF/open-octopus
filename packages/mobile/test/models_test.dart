@@ -247,6 +247,92 @@ void main() {
       expect(rows[4].content, '改完了。');
     });
 
+    test('尾随中的 partial：正文段按时间线单独成行，整段正文不再重复', () {
+      final session = ChatSession.fromAgentJson({
+        'id': 's1',
+        'last_message_at': '2026-12-01T10:00:09Z',
+        'messages': {
+          'items': [
+            {
+              'id': 'a1',
+              'role': 'assistant',
+              'content': '先说现状。再核对。',
+              'thinking': '甲段',
+              'tool_calls': [
+                {'id': 't1', 'name': 'Read', 'status': 'result'},
+              ],
+              'metadata':
+                  '{"streaming":true,"timeline":['
+                  '{"kind":"thinking","text":"甲段"},'
+                  '{"kind":"text","text":"先说现状。"},'
+                  '{"kind":"tool","id":"t1"},'
+                  '{"kind":"text","text":"再核对。"}'
+                  ']}',
+              'created_at': '2026-12-01T10:00:03Z',
+            },
+          ],
+          'has_more': true,
+        },
+      });
+
+      expect(session.hasMore, isTrue);
+      expect(session.lastMessageAt, '2026-12-01T10:00:09Z');
+      final rows = session.messages;
+      // 时间线顺序：thinking、正文段、工具、正文段，最后一行空壳承载 streaming。
+      expect(rows.map((r) => r.displayType).toList(), [
+        'thinking',
+        'text',
+        'tool_call',
+        'text',
+        'text',
+      ]);
+      expect(rows[1].content, '先说现状。');
+      expect(rows[1].textFragment, isTrue);
+      expect(rows[3].content, '再核对。');
+      expect(rows[3].textFragment, isTrue);
+      expect(rows[4].content, isEmpty);
+      expect(rows[4].streaming, isTrue);
+      expect(rows[0].streaming, isTrue);
+      expect(rows[2].streaming, isTrue);
+    });
+
+    test('收口后正文段回到整段（时间线全量按序拼接）', () {
+      final session = ChatSession.fromAgentJson({
+        'id': 's1',
+        'messages': {
+          'items': [
+            {
+              'id': 'a1',
+              'role': 'assistant',
+              'content': '先说现状。再核对。',
+              'thinking': '甲段',
+              'tool_calls': [
+                {'id': 't1', 'name': 'Read', 'status': 'result'},
+              ],
+              'metadata':
+                  '{"timeline":['
+                  '{"kind":"thinking","text":"甲段"},'
+                  '{"kind":"text","text":"先说现状。"},'
+                  '{"kind":"tool","id":"t1"},'
+                  '{"kind":"text","text":"再核对。"}'
+                  ']}',
+              'created_at': '2026-12-01T10:00:03Z',
+            },
+          ],
+        },
+      });
+
+      final rows = session.messages;
+      expect(rows.map((r) => r.displayType).toList(), [
+        'thinking',
+        'tool_call',
+        'text',
+      ]);
+      expect(rows.last.content, '先说现状。\n再核对。');
+      expect(rows.last.textFragment, isFalse);
+      expect(rows.last.streaming, isFalse);
+    });
+
     test('老行没有 timeline 时退回「thinking 一段 + 工具若干」', () {
       final session = ChatSession.fromAgentJson({
         'id': 's1',
@@ -428,6 +514,71 @@ void main() {
       });
       expect(task.goal, isNull);
       expect(task.phases, isEmpty);
+    });
+  });
+
+  group('后台作业 / 子代理模型（2026-12-01）', () {
+    test('SessionRunning 带出 background_tasks 列表与 phase', () {
+      final running = SessionRunning.fromJson({
+        'running': true,
+        'partial': false,
+        'phase': 'background-wait',
+        'background_tasks': [
+          {'id': 'bg-1', 'description': 'npm run dev', 'taskType': 'bash'},
+        ],
+      });
+      expect(running.backgroundWait, isTrue);
+      expect(running.backgroundTaskCount, 1);
+      expect(running.backgroundTasks.first.description, 'npm run dev');
+      expect(running.backgroundTasks.first.taskType, 'bash');
+    });
+
+    test('后台作业留档 / 日志尾', () {
+      final row = BackgroundRunInfo.fromJson({
+        'id': 'r1',
+        'task_id': 'bg-1',
+        'description': 'mvn test',
+        'task_type': 'bash',
+        'status': 'completed',
+        'output_file': '/tmp/x.log',
+        'started_at': '2026-12-01T10:00:00Z',
+        'ended_at': '2026-12-01T10:02:14Z',
+      });
+      expect(row.live, isFalse);
+      expect(row.endedAt!.isAfter(row.startedAt!), isTrue);
+      final out = BackgroundTaskOutput.fromJson({
+        'output': 'hello',
+        'total_bytes': 2048,
+        'truncated': true,
+        'source': 'file',
+      });
+      expect(out.source, 'file');
+      expect(out.totalBytes, 2048);
+      expect(out.truncated, isTrue);
+    });
+
+    test('子代理摘要 / 步骤', () {
+      final run = SubagentRunSummary.fromJson({
+        'id': 'a1',
+        'agent_type': 'general-purpose',
+        'status': 'running',
+        'model': 'opus',
+        'input_tokens': 1200,
+        'output_tokens': 300,
+        'tool_uses': 4,
+        'step_count': 6,
+      });
+      expect(run.live, isTrue);
+      expect(run.totalTokens, 1500);
+      final detail = SubagentRunDetail(
+        run: run,
+        steps: [
+          SubagentLogBlock.fromJson({'kind': 'tool_use', 'toolName': 'Grep'}),
+          SubagentLogBlock.fromJson({'kind': 'thinking', 'text': '想想'}),
+        ],
+      );
+      expect(detail.steps.first.toolName, 'Grep');
+      expect(detail.steps.last.kind, 'thinking');
     });
   });
 }

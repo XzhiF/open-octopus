@@ -28,6 +28,9 @@ export function proxyTurnOf(content: string): { kind: 'decision' | 'brief' | 'no
     return { kind: 'decision', ...(verbatim ? { verbatim } : {}) }
   }
   if (/^\[汐音\s*·\s*代用户转达\]/.test(text)) return { kind: 'brief' }
+  // 汐音往用户自开会话里「派活」（cabin_send_to_session）：同样是代用户转达，
+  // 不是活动事件卡 —— 2026-12-01 用户看到它被画成一张「活动通知」。
+  if (/^\[汐音\s*·\s*派活\]/.test(text)) return { kind: 'brief' }
   if (/^\[舱派发\s*·/.test(text)) return { kind: 'brief' }
   if (/^\[舱备注\s*·/.test(text)) return { kind: 'note' }
   return null

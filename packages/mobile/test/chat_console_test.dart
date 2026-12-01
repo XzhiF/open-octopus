@@ -124,11 +124,11 @@ void main() {
     expect(find.textContaining('spec/phase-1.md'), findsWidgets);
   });
 
-  testWidgets('运行中：工作行转字 + 计时，思考两行，工具逐条打勾', (tester) async {
+  testWidgets('运行中：工作行转字 + 计时，思考露最新三行，工具逐条打勾', (tester) async {
     final live = LiveTurn()
       ..started = true
       ..startedAt = DateTime.now()
-      ..thinking = '先看 manifest\n再核对引用\n最后跑测试'
+      ..thinking = '先看 manifest\n再核对引用\n最后跑测试\n准备收口'
       ..text = '正在改…';
     live.tools.add(
       LiveTool(
@@ -174,8 +174,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('0:00'), findsOneWidget);
-    // 思考只露最后两行。
+    // 思考只露最后三行（与桌面 LiveThinking 同款）。
     expect(find.textContaining('◌ thinking'), findsOneWidget);
+    expect(find.textContaining('准备收口'), findsOneWidget);
     expect(find.textContaining('最后跑测试'), findsOneWidget);
     expect(find.textContaining('先看 manifest'), findsNothing);
     // 工具：完成的打勾，在跑的写「运行中…」。
@@ -192,6 +193,136 @@ void main() {
 
     // 手动收掉，免得 ticker / timer 留在测试里。
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('远端尾随：过程按时间线铺开且只有一个活光标；收口后收进行头', (tester) async {
+    Map<String, dynamic> live(Map<String, dynamic> extra) => {
+      'streaming': true,
+      ...extra,
+    };
+    Widget host(List<ChatMessage> messages) => MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: TuiTranscript(messages: messages),
+        ),
+      ),
+    );
+
+    final streamingRows = [
+      _row(
+        id: 'a1-th-0',
+        role: 'assistant',
+        displayType: 'thinking',
+        content: '',
+        sourceId: 'a1',
+        extra: live({'thinkingContent': '第一段：先核对 manifest'}),
+      ),
+      _row(
+        id: 't1',
+        role: 'assistant',
+        displayType: 'tool_call',
+        content: '',
+        sourceId: 'a1',
+        extra: live({
+          'toolName': 'Bash',
+          'toolInput': '{"command":"rg todo"}',
+          'toolStatus': 'done',
+        }),
+      ),
+      _row(
+        id: 'a1-tx-0',
+        role: 'assistant',
+        displayType: 'text',
+        content: '先说明一下现状。',
+        sourceId: 'a1',
+        extra: live({'textFragment': true}),
+      ),
+      _row(
+        id: 'a1-th-1',
+        role: 'assistant',
+        displayType: 'thinking',
+        content: '',
+        sourceId: 'a1',
+        extra: live({'thinkingContent': '第二段：再核对引用'}),
+      ),
+      _row(
+        id: 'a1',
+        role: 'assistant',
+        displayType: 'text',
+        content: '',
+        sourceId: 'a1',
+        extra: live({}),
+      ),
+    ];
+
+    await tester.pumpWidget(host(streamingRows));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // 尾随中：行头写「进行中」，thinking / 工具 / 正文按到达顺序直接铺开。
+    expect(find.textContaining('进行中', findRichText: true), findsOneWidget);
+    expect(find.textContaining('第一段'), findsOneWidget);
+    expect(find.textContaining('第二段'), findsOneWidget);
+    expect(find.textContaining('先说明一下现状'), findsOneWidget);
+    expect(find.textContaining('Bash'), findsOneWidget);
+    // 只有「正在长的最后一段」带活光标；前面完成的思考 / 正文不闪。
+    expect(find.text('▊'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.textContaining('第一段')).dy,
+      lessThan(tester.getTopLeft(find.textContaining('Bash')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.textContaining('Bash')).dy,
+      lessThan(tester.getTopLeft(find.textContaining('先说明一下现状')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.textContaining('先说明一下现状')).dy,
+      lessThan(tester.getTopLeft(find.textContaining('第二段')).dy),
+    );
+
+    // 收口：think / 工具收进行头，正文直露；点行头才摊开过程。
+    final settled = [
+      _row(
+        id: 'a1-th-0',
+        role: 'assistant',
+        displayType: 'thinking',
+        content: '',
+        sourceId: 'a1',
+        extra: {'thinkingContent': '第一段：先核对 manifest'},
+      ),
+      _row(
+        id: 't1',
+        role: 'assistant',
+        displayType: 'tool_call',
+        content: '',
+        sourceId: 'a1',
+        extra: {
+          'toolName': 'Bash',
+          'toolInput': '{"command":"rg todo"}',
+          'toolStatus': 'done',
+        },
+      ),
+      _row(
+        id: 'a1',
+        role: 'assistant',
+        displayType: 'text',
+        content: '先说明一下现状。',
+        sourceId: 'a1',
+      ),
+    ];
+    await tester.pumpWidget(host(settled));
+    await tester.pump();
+
+    expect(find.textContaining('已完成', findRichText: true), findsOneWidget);
+    expect(find.textContaining('先说明一下现状'), findsOneWidget);
+    expect(find.textContaining('第一段'), findsNothing);
+    expect(find.textContaining('Bash'), findsNothing);
+    expect(find.text('▊'), findsNothing);
+
+    await tester.tap(find.textContaining('汐音', findRichText: true));
+    await tester.pump();
+    expect(find.textContaining('第一段'), findsOneWidget);
+    expect(find.textContaining('Bash'), findsOneWidget);
   });
 
   testWidgets('AskUserQuestion 直接长成提问卡；答过之后收成一行', (tester) async {

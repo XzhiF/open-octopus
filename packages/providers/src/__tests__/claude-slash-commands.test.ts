@@ -237,6 +237,35 @@ describe('ClaudeSDKProvider slash commands', () => {
     expect(chunks.some((c) => c.type === 'result')).toBe(true)
   })
 
+  it('手动 /compact 没有自己的 result 也发回执（后台等待期注入 / CLI 排队执行）', async () => {
+    // 2026-12-01 用户：后台任务运行时发 /compact —— CLI 把它当排队命令执行，
+    // 只发 status + compact_boundary，没有自己的 result（下一轮 result 属于
+    // 后台唤醒的回复）。旧的「等 result 再补回执」会整轮静默消失。
+    mockQuery.mockImplementation(() => makeQuery((async function* () {
+      yield { type: 'system', subtype: 'status', status: 'compacting' }
+      yield { type: 'system', subtype: 'status', status: null }
+      yield {
+        type: 'system',
+        subtype: 'compact_boundary',
+        session_id: 'sdk-1',
+        compact_metadata: { trigger: 'manual', pre_tokens: 100, post_tokens: 10 },
+      }
+      // 后台任务唤醒的续轮：有真实正文，且是本轮唯一的 result。
+      yield { type: 'stream_event', event: { type: 'message_start', message: { id: 'm-2', model: 'claude-test' } } }
+      yield {
+        type: 'stream_event',
+        event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'build ok' } },
+      }
+      yield { ...RESULT, result: 'build ok' }
+    })()))
+
+    const chunks = await drain(new ClaudeSDKProvider().sendQuery('/compact', '/tmp'))
+
+    const receipts = chunks.filter((c) => c.type === 'local_command_output')
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]).toMatchObject({ content: '上下文已压缩：100 → 10 tokens' })
+  })
+
   it('自动压缩只刷新 ctx，不往正常回复里塞回执', async () => {
     mockQuery.mockImplementation(() => makeQuery((async function* () {
       yield { type: 'system', subtype: 'status', status: 'compacting' }

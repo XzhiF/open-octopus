@@ -202,7 +202,10 @@ describe("主对话 ctx / tok 数据链路", () => {
     await new Promise((r) => setTimeout(r, 80))
 
     const running = await app().request("/api/agent/sessions/s-1/running")
-    expect(await running.json()).toMatchObject({ running: true, partial: true })
+    const runningBody = await running.json() as { running: boolean; partial: boolean; last_message_at?: string | null }
+    expect(runningBody).toMatchObject({ running: true, partial: true })
+    // 手机空闲看门狗靠这一条判断「桌面上又说了话」（2026-12-01）。
+    expect(typeof runningBody.last_message_at).toBe("string")
     const streamingRows = db.prepare("SELECT content, metadata FROM messages WHERE role='assistant'").all() as Array<{ content: string; metadata: string | null }>
     expect(streamingRows).toHaveLength(1)
     expect(streamingRows[0].content).toBe("partial answer")
@@ -214,7 +217,9 @@ describe("主对话 ctx / tok 数据链路", () => {
     await new Promise((r) => setTimeout(r, 20))
 
     const after = await app().request("/api/agent/sessions/s-1/running")
-    expect(await after.json()).toMatchObject({ running: false, partial: false })
+    const afterBody = await after.json() as { running: boolean; partial: boolean; last_message_at?: string | null }
+    expect(afterBody).toMatchObject({ running: false, partial: false })
+    expect(typeof afterBody.last_message_at).toBe("string")
     const finalRows = db.prepare("SELECT content, metadata FROM messages WHERE role='assistant'").all() as Array<{ content: string; metadata: string | null }>
     expect(finalRows).toHaveLength(1)
     expect(finalRows[0].content).toBe("partial answer")

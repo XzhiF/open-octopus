@@ -14,6 +14,7 @@ class ConsoleBar extends StatelessWidget {
     required this.contextUsage,
     required this.usage,
     required this.turns,
+    this.turnsMore = false,
     this.onCoreTap,
     this.onModelTap,
     this.onCtxTap,
@@ -25,6 +26,9 @@ class ConsoleBar extends StatelessWidget {
   final ContextUsage? contextUsage;
   final SessionUsage usage;
   final int turns;
+
+  /// 只加载了最近一页、前面还有更早的轮次（芯片写 `N+`，不冒充总数）。
+  final bool turnsMore;
   final VoidCallback? onCoreTap;
   final VoidCallback? onModelTap;
   final VoidCallback? onCtxTap;
@@ -80,7 +84,7 @@ class ConsoleBar extends StatelessWidget {
           const SizedBox(width: 5),
           _ConsoleChip(
             label: '',
-            value: '≡ $turns轮',
+            value: '≡ $turns${turnsMore ? '+' : ''}轮',
             valueColor: Octo.teal,
             strongBorder: true,
             onTap: onTurnsTap,

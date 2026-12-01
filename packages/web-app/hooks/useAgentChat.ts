@@ -40,6 +40,10 @@ const LOAD_MESSAGES_ERROR = 'Failed to load messages'
  *  的一页。1000 轮的会话不会一次性铺满 DOM。服务端单页上限 200。 */
 export const MESSAGE_PAGE_SIZE = 100
 
+/** 外部设备同步探针间隔（2026-12-01）：手机上起的回合可能在本端 running 采样
+ *  之间就收口，靠 `last_message_at` 水位补拉；2.5s 一次，开销等同 running 轮询。 */
+const EXTERNAL_SYNC_POLL_MS = 2_500
+
 /** 合并「最新一页」与已加载的更早历史：切会话回来 / 轮末补拉时，别把用户
  *  上翻加载过的历史冲掉。只保留严格早于新页首条的旧行；乐观 temp- 行永不
  *  保留（它只是本地的占位，服务端落库后由同一页里的真行取代），同 id 去重。
@@ -128,6 +132,8 @@ export interface UseAgentChatApiOverride {
     partial: boolean
     background_tasks?: api.BackgroundTaskInfo[]
     phase?: api.TurnPhase | null
+    /** 会话最后一条消息的落库时间（外部设备的轻量版本号）。 */
+    last_message_at?: string | null
   }>
 }
 
@@ -646,6 +652,46 @@ export function useAgentChat(sessionId: string | null, options?: {
     return () => { alive = false }
   }, [sessionId, startResumePolling])
 
+  // 2026-12-01 用户：手机对主 chat 发令、回合很快收口，回到桌面要 F5 才看到 ——
+  // 本轮 SSE 只在发起设备上，`runningAgents` 的 2s 采样又在收口之后才轮到
+  // （快照里已经没它了），桌面转录就停在旧快照。`/running` 带回 last_message_at：
+  // 空闲时拿它当轻量版本号，比本地最新一行新就补拉一页；别端还在跑就接上尾随。
+  // 后台标签页不轮询，回到前台立刻探一次（与 useRunningAgents 同口径）。
+  useEffect(() => {
+    if (!sessionId) return
+    const fn = apiOverrideRef.current?.checkRunning
+    if (!fn) return
+    let cancelled = false
+    const probe = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      if (streamingRef.current) return // 本地流 / 尾随中：它自己会补拉
+      try {
+        const r = await fn(sessionId)
+        if (cancelled || streamingRef.current) return
+        if (r.running) {
+          startResumePolling(sessionId)
+          return
+        }
+        const remote = r.last_message_at
+        if (!remote) return
+        const newest = messagesRef.current.reduce(
+          (max, m) => (m.created_at > max ? m.created_at : max), '')
+        if (remote <= newest) return
+        void loadMessages()
+      } catch {
+        /* 探针失败 = 服务端不可达，下一拍再试 */
+      }
+    }
+    const timer = window.setInterval(() => void probe(), EXTERNAL_SYNC_POLL_MS)
+    const onVisibility = () => { if (!document.hidden) void probe() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [sessionId, loadMessages, startResumePolling])
+
   const sendMessage = useCallback(async (message: string, opts?: ChatSendOptions) => {
     if (!sessionId || !message.trim()) return
     // Guard: block if already streaming
@@ -972,6 +1018,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         streamingSessionRef.current = null
         setBackgroundTasks([])
         setWaitPhase(null)
+        setStatusMessage('')
         // Transport died without a terminal frame: the server may still have
         // finalized a partial row before the socket dropped. Re-read once so a
         // reload-after-crash shows whatever was actually produced (and the

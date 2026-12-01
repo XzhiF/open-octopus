@@ -16,6 +16,8 @@ class ChatSession {
     this.messages = const [],
     this.totalMessageCount = 0,
     this.contextUsage,
+    this.hasMore = false,
+    this.lastMessageAt,
   });
 
   final String id;
@@ -32,6 +34,14 @@ class ChatSession {
   /// 通讯台头的 ctx 芯片（agent 会话才有；旧 chat 域为 null）。
   final ContextUsage? contextUsage;
 
+  /// 服务端还有比当前最早一条更早的消息（首屏只拉最新几条，
+  /// 转录顶部给「↑ 加载更早的消息」）。
+  final bool hasMore;
+
+  /// agent 会话的 `last_message_at`：手机空闲看门狗拿它和本地的比，
+  /// 变了就说明桌面上又说了话 / 跑完了一轮，补拉最近一页。
+  final String? lastMessageAt;
+
   String get displayTitle {
     final t = title?.trim();
     if (t == null || t.isEmpty) return '新会话';
@@ -39,6 +49,25 @@ class ChatSession {
     // 纠正一次，但历史行可能还留着占位名 —— 手机上不把 undefined 画给人看。
     return t.replaceFirst(RegExp(r'^undefined\s*·\s*'), '');
   }
+
+  /// 换一份消息列表（尾随合并 / 上翻分页 / 残留 streaming 归一化用；
+  /// 其余字段原样保留）。[hasMore] 只有显式传才改 —— 尾随拉的是最新一页，
+  /// 页内有更早消息不代表本地没加载过它们。
+  ChatSession withMessages(List<ChatMessage> next, {bool? hasMore}) => ChatSession(
+        id: id,
+        workspaceId: workspaceId,
+        title: title,
+        isActive: isActive,
+        provider: provider,
+        providerSessionId: providerSessionId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        messages: next,
+        totalMessageCount: totalMessageCount,
+        contextUsage: contextUsage,
+        hasMore: hasMore ?? this.hasMore,
+        lastMessageAt: lastMessageAt,
+      );
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
     final rawMessages = json['messages'];
@@ -80,6 +109,8 @@ class ChatSession {
     }
     final isActiveRaw = json['is_active'];
     final rawContext = json['context_usage'];
+    final hasMore = raw is Map && raw['has_more'] == true;
+    final lastMessageAt = json['last_message_at'] as String?;
     return ChatSession(
       id: (json['id'] as String?) ?? '',
       workspaceId:
@@ -108,6 +139,8 @@ class ChatSession {
       contextUsage: rawContext is Map
           ? ContextUsage.fromJson(rawContext.cast<String, dynamic>())
           : null,
+      hasMore: hasMore,
+      lastMessageAt: lastMessageAt,
     );
   }
 
@@ -145,6 +178,9 @@ class ChatSession {
     final rows = <ChatMessage>[];
     final thinking = (m['thinking'] as String?)?.trimRight() ?? '';
     final tools = m['tool_calls'];
+    // 服务端这一轮还在写（partial 带 metadata.streaming）：过程 / 正文段按
+    // 时间线原位铺开，不能先折叠成「已完成」再等下一次快照。
+    final streaming = metadata['streaming'] == true;
     // 落库的提问卡：metadata 带 displayType=ask_user_question + questions，
     // tool_calls 里还会留一条 AskUserQuestion —— 有 metadata 时不再重复画工具行。
     final askFromMeta = metadata['questions'];
@@ -176,6 +212,7 @@ class ChatSession {
             _ => 'done',
           },
           'sourceId': id,
+          if (streaming) 'streaming': true,
         },
       );
     }
@@ -188,6 +225,8 @@ class ChatSession {
         timeline.whereType<Map>().any(
           (e) => e['kind'] == 'thinking' || e['kind'] == 'tool',
         );
+    final timelineTexts = <String>[];
+    var textFragments = 0;
 
     if (timed) {
       final byId = <String, Map<String, dynamic>>{};
@@ -217,6 +256,7 @@ class ChatSession {
                 'displayType': 'thinking',
                 'thinkingContent': text,
                 'sourceId': id,
+                if (streaming) 'streaming': true,
               },
             ),
           );
@@ -225,8 +265,30 @@ class ChatSession {
           if (tc == null) continue;
           final row = processRow(tc, toolIndex++);
           if (row != null) rows.add(row);
+        } else if (kind == 'text') {
+          final text = ((entry['text'] as String?) ?? '').trimRight();
+          if (text.isEmpty) continue;
+          timelineTexts.add(text);
+          // 尾随中的正文段原位铺开（桌面 TuiLive 同口径）；收口后由下面
+          // 的整段正文行统一画，过程里不再重复。
+          if (!streaming) continue;
+          rows.add(
+            ChatMessage(
+              id: '$id-tx-${textFragments++}',
+              sessionId: sessionId,
+              role: 'assistant',
+              type: 'text',
+              content: text,
+              createdAt: createdAt,
+              meta: {
+                'displayType': 'text',
+                'textFragment': true,
+                'sourceId': id,
+                'streaming': true,
+              },
+            ),
+          );
         }
-        // kind == 'text'：正文由消息 content 整段画，过程里不重复。
       }
     } else {
       // 老行没有时间线：退回「thinking 一段 + 工具若干」。
@@ -243,6 +305,7 @@ class ChatSession {
               'displayType': 'thinking',
               'thinkingContent': thinking,
               'sourceId': id,
+              if (streaming) 'streaming': true,
             },
           ),
         );
@@ -256,14 +319,19 @@ class ChatSession {
       }
     }
 
-    if (content.trim().isNotEmpty || metadata.isNotEmpty) {
+    // 正文行：尾随中已按时间线画过正文段时只留空壳（承载 streaming 等标记）；
+    // 历史态用时间线里的全部正文段按时间序拼（桌面 displayContentFor 同口径）。
+    final body = streaming
+        ? (textFragments > 0 ? '' : content)
+        : (timelineTexts.isNotEmpty ? timelineTexts.join('\n') : content);
+    if (body.trim().isNotEmpty || metadata.isNotEmpty) {
       rows.add(
         ChatMessage(
           id: id,
           sessionId: sessionId,
           role: 'assistant',
           type: 'text',
-          content: content,
+          content: body,
           createdAt: createdAt,
           meta: {
             ...metadata,
@@ -307,6 +375,28 @@ class ChatMessage {
 
   /// 本轮被「停止」截断（服务端 metadata.interrupted）。
   bool get interrupted => meta?['interrupted'] == true;
+
+  /// 服务端这一轮还在生成（partial 行的 metadata.streaming）—— 手机端在
+  /// 尾随别人跑的那一轮时，整块要画成「进行中」而不是「已完成」。
+  bool get streaming => meta?['streaming'] == true;
+
+  /// 时间线里的一段正文（只在尾随中的 partial 上单独成行；收口后并入整段正文）。
+  bool get textFragment => meta?['textFragment'] == true;
+
+  /// 冷加载时服务端已不在跑、行却还挂着 streaming：按「本轮被截断」收口，
+  /// 不再画成进行中（桌面的 2026-11-30 同款判定）。
+  ChatMessage asInterrupted() {
+    if (!streaming) return this;
+    return ChatMessage(
+      id: id,
+      sessionId: sessionId,
+      role: role,
+      type: type,
+      content: content,
+      createdAt: createdAt,
+      meta: {...?meta, 'interrupted': true}..remove('streaming'),
+    );
+  }
 
   /// 本轮运行失败（服务端 metadata.error = { code, message }）。
   String? get errorMessage {
@@ -500,4 +590,279 @@ class LiveProcessItem {
   final String kind;
   String text;
   final String? toolId;
+}
+
+// ── 服务端运行态（`GET /api/agent/sessions/:id/running`）─────────────────
+//
+// 手机点进会话时 agent 可能正在电脑上跑：手机没有那条 SSE，只能靠探测 +
+// 快照轮询接上尾巴（桌面的 resume 尾随同款口径）。partial 行每 500ms 落一次库，
+// 所以轮询快照就能看到正在增长的正文。
+
+/// 一个会话当前这一轮的服务端状态。
+/// 后台作业电平里的一条（provider `background_tasks`，REPLACE 语义）。
+///
+/// `taskType` 是 SDK 的任务类型（bash / local_agent …）；`local_agent` 的
+/// 后台任务其实是子代理，活动抽屉里只按子代理列一次（与桌面 activity-model
+/// 同一口径）。
+class BackgroundTaskInfo {
+  const BackgroundTaskInfo({
+    required this.id,
+    this.description = '',
+    this.taskType,
+  });
+
+  final String id;
+  final String description;
+  final String? taskType;
+
+  factory BackgroundTaskInfo.fromJson(Map<String, dynamic> json) =>
+      BackgroundTaskInfo(
+        id: (json['id'] as String?) ?? '',
+        description: (json['description'] as String?) ?? '',
+        taskType: json['taskType'] as String?,
+      );
+}
+
+/// 后台作业留档行（`GET /sessions/:id/background-runs`）。
+///
+/// 运行中的行由电平（[BackgroundTaskInfo]）说了算；留档行补充 started_at /
+/// output_file / 结束状态。结束后仍可回看日志尾。
+class BackgroundRunInfo {
+  const BackgroundRunInfo({
+    required this.id,
+    required this.taskId,
+    this.runId,
+    this.description = '',
+    this.taskType,
+    this.status = 'running',
+    this.summary,
+    this.outputFile,
+    this.startedAt,
+    this.endedAt,
+  });
+
+  final String id;
+  final String taskId;
+  final String? runId;
+  final String description;
+  final String? taskType;
+  final String status;
+  final String? summary;
+  final String? outputFile;
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+
+  bool get live => status == 'running';
+
+  factory BackgroundRunInfo.fromJson(Map<String, dynamic> json) =>
+      BackgroundRunInfo(
+        id: (json['id'] as String?) ?? '',
+        taskId: (json['task_id'] as String?) ?? '',
+        runId: json['run_id'] as String?,
+        description: (json['description'] as String?) ?? '',
+        taskType: json['task_type'] as String?,
+        status: (json['status'] as String?) ?? 'running',
+        summary: json['summary'] as String?,
+        outputFile: json['output_file'] as String?,
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        endedAt: DateTime.tryParse((json['ended_at'] as String?) ?? ''),
+      );
+}
+
+/// 后台作业日志尾（`GET /sessions/:id/background/:taskId/output`，≤8 KiB）。
+class BackgroundTaskOutput {
+  const BackgroundTaskOutput({
+    this.output = '',
+    this.totalBytes = 0,
+    this.truncated = false,
+    this.source = 'live',
+  });
+
+  final String output;
+  final int totalBytes;
+  final bool truncated;
+
+  /// `live` = SDK 实时读取；`file` = 结束后读 CLI 留下的输出文件末尾。
+  final String source;
+
+  factory BackgroundTaskOutput.fromJson(Map<String, dynamic> json) =>
+      BackgroundTaskOutput(
+        output: (json['output'] as String?) ?? '',
+        totalBytes: (json['total_bytes'] as num?)?.toInt() ?? 0,
+        truncated: json['truncated'] == true,
+        source: (json['source'] as String?) ?? 'live',
+      );
+}
+
+/// 子代理作业摘要（`GET /sessions/:id/subagents`）。
+///
+/// 与桌面作业坞「子代理」同一份数据（Agent 工具派生）；详情多一个 steps。
+class SubagentRunSummary {
+  const SubagentRunSummary({
+    required this.id,
+    this.agentType,
+    this.description,
+    this.prompt,
+    this.status = 'running',
+    this.startedAt,
+    this.endedAt,
+    this.summary,
+    this.model,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.toolUses = 0,
+    this.stepCount = 0,
+    this.durationMs,
+    this.costUsd,
+  });
+
+  final String id;
+  final String? agentType;
+  final String? description;
+  final String? prompt;
+  final String status;
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+  final String? summary;
+  final String? model;
+  final int inputTokens;
+  final int outputTokens;
+  final int toolUses;
+  final int stepCount;
+  final int? durationMs;
+  final double? costUsd;
+
+  bool get live => status == 'running';
+
+  int get totalTokens => inputTokens + outputTokens;
+
+  factory SubagentRunSummary.fromJson(Map<String, dynamic> json) =>
+      SubagentRunSummary(
+        id: (json['id'] as String?) ?? '',
+        agentType: json['agent_type'] as String?,
+        description: json['description'] as String?,
+        prompt: json['prompt'] as String?,
+        status: (json['status'] as String?) ?? 'running',
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        endedAt: DateTime.tryParse((json['ended_at'] as String?) ?? ''),
+        summary: json['summary'] as String?,
+        model: json['model'] as String?,
+        inputTokens: (json['input_tokens'] as num?)?.toInt() ?? 0,
+        outputTokens: (json['output_tokens'] as num?)?.toInt() ?? 0,
+        toolUses: (json['tool_uses'] as num?)?.toInt() ?? 0,
+        stepCount: (json['step_count'] as num?)?.toInt() ?? 0,
+        durationMs: (json['duration_ms'] as num?)?.toInt(),
+        costUsd: (json['cost_usd'] as num?)?.toDouble(),
+      );
+}
+
+/// 子代理详情里的一步：正文 / 思考 / 工具调用 / 工具结果。
+class SubagentLogBlock {
+  const SubagentLogBlock({
+    required this.kind,
+    this.text,
+    this.toolName,
+    this.content,
+    this.isError = false,
+  });
+
+  /// `text` / `thinking` / `tool_use` / `tool_result`。
+  final String kind;
+  final String? text;
+  final String? toolName;
+  final String? content;
+  final bool isError;
+
+  factory SubagentLogBlock.fromJson(Map<String, dynamic> json) =>
+      SubagentLogBlock(
+        kind: (json['kind'] as String?) ?? 'text',
+        text: json['text'] as String?,
+        toolName: json['toolName'] as String?,
+        content: json['content'] as String?,
+        isError: json['isError'] == true,
+      );
+}
+
+class SubagentRunDetail {
+  const SubagentRunDetail({required this.run, this.steps = const []});
+
+  final SubagentRunSummary run;
+  final List<SubagentLogBlock> steps;
+}
+
+class SessionRunning {
+  const SessionRunning({
+    this.running = false,
+    this.partial = false,
+    this.phase,
+    this.startedAt,
+    this.backgroundTasks = const [],
+    this.lastMessageAt,
+  });
+
+  /// 内存里仍有生成流。
+  final bool running;
+
+  /// DB 里还有 metadata.streaming 的行（服务端重启后 running 会丢，partial 不会）。
+  final bool partial;
+
+  /// `generating` / `background-wait`。
+  final String? phase;
+
+  /// 本轮真实起点（服务端流的 startedAt）。
+  final DateTime? startedAt;
+
+  /// 正在跑的后台作业（provider 的 `background_tasks` 电平）。活动抽屉/工作行
+  /// 的数据源；空 = 这轮没有后台作业。
+  final List<BackgroundTaskInfo> backgroundTasks;
+
+  int get backgroundTaskCount => backgroundTasks.length;
+
+  /// 会话最后一条消息的落库时间。空闲时和本地快照比：变了说明桌面上
+  /// 又说了话 / 刚跑完一轮，手机该补拉最近一页（否则一直停在旧转录）。
+  final String? lastMessageAt;
+
+  bool get backgroundWait => phase == 'background-wait';
+
+  factory SessionRunning.fromJson(Map<String, dynamic> json) => SessionRunning(
+        running: json['running'] == true,
+        partial: json['partial'] == true,
+        phase: json['phase'] as String?,
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        backgroundTasks: ((json['background_tasks'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => BackgroundTaskInfo.fromJson(e.cast<String, dynamic>()))
+            .where((e) => e.id.isNotEmpty)
+            .toList(growable: false),
+        lastMessageAt: json['last_message_at'] as String?,
+      );
+}
+
+/// 全机器在跑的 agent 会话（`GET /api/agent/sessions/running`）—— 舱列表
+/// 「作战中」与编队会话行的数据源。
+class RunningAgentSession {
+  const RunningAgentSession({
+    required this.id,
+    this.cabinId,
+    this.title = '',
+    this.startedAt,
+    this.phase,
+  });
+
+  final String id;
+
+  /// 归属舱（会话写一次不跨舱；舱外会话为 null）。
+  final String? cabinId;
+  final String title;
+  final DateTime? startedAt;
+  final String? phase;
+
+  factory RunningAgentSession.fromJson(Map<String, dynamic> json) =>
+      RunningAgentSession(
+        id: (json['id'] as String?) ?? '',
+        cabinId: json['cabin_id'] as String?,
+        title: (json['title'] as String?) ?? '',
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        phase: json['phase'] as String?,
+      );
 }

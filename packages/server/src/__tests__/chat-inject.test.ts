@@ -33,7 +33,16 @@ const AGENT_DIR = path.join(HOME, "agent")
 
 let db: Database.Database
 let sessionDAO: AgentSessionDAO
-let behaviors: Array<"park" | "hang" | "park-slow-abort">
+let behaviors: Array<"park" | "hang" | "park-slow-abort" | "park-compact">
+
+const CTX = {
+  categories: [],
+  totalTokens: 16148,
+  maxTokens: 1_000_000,
+  rawMaxTokens: 1_000_000,
+  percentage: 1.6,
+  model: "claude-test",
+}
 
 function installProvider() {
   vi.spyOn(providers, "getProvider").mockImplementation((() => ({
@@ -72,6 +81,40 @@ function installProvider() {
         // 不管 abort 何时到，都拖满 3.5s 才退出 —— 模拟路由 finalize 慢于
         // 停止接口的收尾窗口（测试里读端持续 drain，路由才能走到这里）。
         await new Promise<void>((resolve) => setTimeout(resolve, 3_500))
+        return
+      }
+
+      // 'park-compact'：后台等待期注入 /compact —— CLI 把它当排队本地命令执行，
+      // 只发压缩状态 / boundary / 回执，没有自己的 message_start + result。
+      // 后台任务结束后唤醒的续轮才是本轮唯一一次 message_start。
+      if (mode === "park-compact") {
+        const pending: string[] = []
+        let notify: (() => void) | null = null
+        options?.onInputChannel?.((text) => {
+          pending.push(text)
+          notify?.()
+          notify = null
+          return true
+        })
+        yield { type: "background_tasks", tasks: [{ id: "bg-1", description: "jenkins build" }] }
+        yield { type: "message_start", messageId: "m-1" }
+        yield { type: "text_delta", content: "STARTED", messageId: "m-1" }
+        yield { type: "result", content: "STARTED", sessionId: "sdk-inj-1" }
+
+        await new Promise<string>((resolve) => {
+          if (pending.length > 0) { resolve(pending.shift()!); return }
+          notify = () => resolve(pending.shift()!)
+        })
+
+        yield { type: "status", status: "compacting" }
+        yield { type: "context_usage", data: CTX }
+        yield { type: "compaction", trigger: "manual", preTokens: 288634, postTokens: 16148 }
+        yield { type: "local_command_output", content: "上下文已压缩：288,634 → 16,148 tokens" }
+
+        yield { type: "background_tasks", tasks: [] }
+        yield { type: "message_start", messageId: "m-2" }
+        yield { type: "text_delta", content: "BUILD DONE", messageId: "m-2" }
+        yield { type: "result", content: "BUILD DONE", sessionId: "sdk-inj-1" }
         return
       }
 
@@ -244,6 +287,42 @@ describe("main chat — 后台等待期注入（#8）", () => {
     // 前半行在注入时已收口（不再挂 streaming），顺序也早于用户消息之后的回答行。
     expect(rows[0].created_at <= rows[1].created_at).toBe(true)
     expect(JSON.parse(rows[0].metadata ?? "{}").streaming).toBeUndefined()
+    try { await reader.cancel() } catch { /* already closed */ }
+  })
+
+  // 2026-12-01 用户：后台等待期发 /compact 时界面没有任何「排队 / 运行」反馈，
+  // 压缩却在几十秒后真的发生了。这里钉住：① 压缩阶段下发可读状态行；
+  // ② 压缩回执即使没有自己的 result 也要落到对话里（独立 assistant 行，
+  // 且排在用户消息之后）；③ ctx 角标在 boundary 当轮刷新。
+  it("后台等待期注入 /compact：压缩状态可见、回执单独成行、ctx 即时刷新", async () => {
+    behaviors.push("park-compact")
+    const first = await chat("盯住构建")
+    expect(first.status).toBe(200)
+    const { reader, text: head } = await readUntil(first, '"phase":"background-wait"')
+    expect(head).toContain("STARTED")
+
+    const injected = await inject("/compact")
+    expect(injected.status).toBe(202)
+
+    const stream = await readReaderUntil(reader, "event: done")
+    expect(stream).toContain('"message":"上下文压缩中…"')
+    expect(stream).toContain("上下文已压缩：288,634 → 16,148 tokens")
+    expect(stream).toContain("BUILD DONE")
+
+    expect(userRows().map((u) => u.content)).toEqual(["盯住构建", "/compact"])
+    // 回执独立成行，不和注入前的回复（STARTED）或唤醒续轮（BUILD DONE）合并。
+    const rows = assistantRows()
+    expect(rows.map((r) => r.content)).toEqual([
+      "STARTED",
+      "上下文已压缩：288,634 → 16,148 tokens",
+      "BUILD DONE",
+    ])
+    expect(JSON.parse(rows[0].metadata ?? "{}").streaming).toBeUndefined()
+
+    const persisted = db.prepare("SELECT context_usage FROM sessions WHERE id = ?").get(SESSION) as {
+      context_usage: string | null
+    }
+    expect(JSON.parse(persisted.context_usage ?? "null")).toMatchObject({ totalTokens: 16148 })
     try { await reader.cancel() } catch { /* already closed */ }
   })
 

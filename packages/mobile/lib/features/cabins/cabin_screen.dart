@@ -16,6 +16,7 @@ import '../../widgets/octo_bar.dart';
 import '../../widgets/panel.dart';
 import '../../widgets/scene_background.dart';
 import '../../widgets/states.dart';
+import '../chat/activity_button.dart';
 import '../chat/chat_pane.dart';
 import '../chat/identity_chip.dart';
 
@@ -44,6 +45,11 @@ class _CabinScreenState extends ConsumerState<CabinScreen>
         () => GlobalKey<ChatPaneState>(debugLabel: 'pane-$sessionId'),
       );
 
+  /// 每个会话一个「活动」徽标计数（后台作业电平）—— 顶栏 ▣ 跟着亮 / 灭。
+  final Map<String, ValueNotifier<int>> _activityCounts = {};
+  ValueNotifier<int> _activityCountFor(String sessionId) =>
+      _activityCounts.putIfAbsent(sessionId, () => ValueNotifier<int>(0));
+
   /// 当前身份（原型 E14）：舱调度者图标挂在顶栏副标题，不再站在输入区上方。
   SessionRole? _role;
 
@@ -63,6 +69,9 @@ class _CabinScreenState extends ConsumerState<CabinScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshDebounce?.cancel();
+    for (final count in _activityCounts.values) {
+      count.dispose();
+    }
     super.dispose();
   }
 
@@ -138,6 +147,13 @@ class _CabinScreenState extends ConsumerState<CabinScreen>
                 onBack: () => back(context),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 actions: [
+                  if (sessionId != null)
+                    ActivityButton(
+                      count: _activityCountFor(sessionId),
+                      onTap: () => _paneKeys[sessionId]
+                          ?.currentState
+                          ?.openActivitySheet(),
+                    ),
                   BarIconButton(
                     primaryStyle: true,
                     onTap: cabin == null ? null : _openFleet,
@@ -232,6 +248,7 @@ class _CabinScreenState extends ConsumerState<CabinScreen>
       cabinId: widget.cabinId,
       cabinName: cabin.name,
       agent: true,
+      activityCount: _activityCountFor(sessionId),
       quote: _quote,
       onQuoteClosed: () => setState(() => _quote = null),
       onRoleChanged: _onRoleChanged,

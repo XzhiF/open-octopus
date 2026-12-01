@@ -9,6 +9,7 @@ import '../../core/providers.dart';
 import '../../widgets/octo_bar.dart';
 import '../../widgets/panel.dart';
 import '../../widgets/scene_background.dart';
+import 'activity_button.dart';
 import 'chat_pane.dart';
 import 'identity_chip.dart';
 
@@ -36,6 +37,9 @@ class SessionScreen extends ConsumerStatefulWidget {
 
 class _SessionScreenState extends ConsumerState<SessionScreen> {
   final GlobalKey<ChatPaneState> _paneKey = GlobalKey<ChatPaneState>();
+
+  /// 顶栏 ▣ 徽标：后台作业电平（agent 会话才有）。
+  final ValueNotifier<int> _activityCount = ValueNotifier<int>(0);
   SessionQuote? _quote;
   String? _title;
 
@@ -46,6 +50,12 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
   void initState() {
     super.initState();
     _quote = widget.quote;
+  }
+
+  @override
+  void dispose() {
+    _activityCount.dispose();
+    super.dispose();
   }
 
   void _onRoleChanged(SessionRole? role) {
@@ -119,6 +129,11 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                 onBack: () => back(context),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 actions: [
+                  if (widget.agent)
+                    ActivityButton(
+                      count: _activityCount,
+                      onTap: () => _paneKey.currentState?.openActivitySheet(),
+                    ),
                   BarIconButton(
                     onTap: () => _paneKey.currentState?.reload(),
                     child: const Icon(
@@ -135,6 +150,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   workspaceId: widget.workspaceId,
                   sessionId: widget.sessionId,
                   agent: widget.agent,
+                  activityCount: widget.agent ? _activityCount : null,
                   quote: quote,
                   onQuoteClosed: () => setState(() => _quote = null),
                   onRoleChanged: _onRoleChanged,

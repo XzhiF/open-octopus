@@ -19,8 +19,8 @@ import '../features/chat/chat_attachments.dart';
 /// 2026-11-28 起与原型 §4（E10–E14）对齐：
 ///   · 我的消息：原来的细金线 + `❯` 不动，垫一层淡琥珀底、左侧加粗到 3px；
 ///   · 运行态：与全舱 TUI 同一条工作行（转字 + 修仙短语 + 计时），
-///     thinking 默认只露最新两行（上缘渐隐），工具逐条打勾；
-///   · 回合结束：同样默认留两行 thinking + 工具行，点行头 ▸ 才摊开全文；
+///     thinking 默认只露最新三行（上缘渐隐），工具逐条打勾；
+///   · 回合结束：think / 工具一起收进行头，点行头 ▸ 才摊开全文；
 ///     单条工具还能再点开 input / result 原文。
 class TuiTranscript extends StatelessWidget {
   const TuiTranscript({
@@ -405,8 +405,8 @@ class _TuiAnswerRow extends StatelessWidget {
   }
 }
 
-/// 完成态的 assistant 块：行头 + 思考两行窗 + 工具行 + 正文。
-/// 默认留最后两行 thinking 给「刚才想了什么」做上下文；点行头才摊开全文。
+/// 完成态的 assistant 块：行头 + 正文；过程（think / 工具）收在行头里，
+/// 点行头才按落库顺序摊开。尾随中（metadata.streaming）则按时间线平铺。
 class _AssistantBlockView extends StatefulWidget {
   const _AssistantBlockView({
     super.key,
@@ -470,6 +470,9 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
         .length;
     final steps = thinkingRows.length + toolRows.length + texts;
     final interrupted = widget.messages.any((m) => m.interrupted);
+    // 服务端还在写这一行（partial 带 metadata.streaming）：行头画「进行中」。
+    // 手机尾随别人跑的那一轮时，正文随 1.5s 一次的快照长出来，不能冒充「已完成」。
+    final streaming = widget.messages.any((m) => m.streaming);
     final error = widget.messages
         .map((m) => m.errorMessage)
         .whereType<String>()
@@ -493,27 +496,98 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
       }
     }
 
+    Widget? askCardFor(ChatMessage row) {
+      final questions = parseAskQuestions(row.questions);
+      if (questions.isEmpty) return null;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: AskQuestionCard(
+          key: ValueKey('ask-${row.id}'),
+          questions: questions,
+          answered: widget.answeredAsks.containsKey(row.id),
+          answeredSummary: widget.answeredAsks[row.id],
+          onAnswer: widget.onAskAnswer,
+          enabled: widget.askEnabled,
+        ),
+      );
+    }
+
     for (final row in widget.messages) {
       if (row.displayType == 'text' && row.content.trim().isNotEmpty) {
         addTextRow(row);
       } else if (row.displayType == 'ask_user_question') {
         // 提问前的正文与题目存在同一条消息里，正文先画。
         if (row.content.trim().isNotEmpty) addTextRow(row);
-        final questions = parseAskQuestions(row.questions);
-        if (questions.isEmpty) continue;
-        content.add(
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: AskQuestionCard(
-              key: ValueKey('ask-${row.id}'),
-              questions: questions,
-              answered: widget.answeredAsks.containsKey(row.id),
-              answeredSummary: widget.answeredAsks[row.id],
-              onAnswer: widget.onAskAnswer,
-              enabled: widget.askEnabled,
+        final card = askCardFor(row);
+        if (card != null) content.add(card);
+      }
+    }
+
+    // 尾随中的一轮：与桌面 TuiLive 同形 —— thinking / 工具 / 正文段按到达
+    // 顺序直接铺开（正文段来自 partial 的 metadata.timeline），只有最后一个
+    // 还在长的行带活光标；其余思考窗口是静态的，不闪。
+    final visible = widget.messages.where((m) {
+      final type = m.displayType;
+      if (type == 'thinking') {
+        return (m.thinkingContent ?? m.content).trim().isNotEmpty;
+      }
+      if (type == 'tool_call') return true;
+      if (type == 'text') return m.content.trim().isNotEmpty;
+      if (type == 'ask_user_question') {
+        return parseAskQuestions(m.questions).isNotEmpty;
+      }
+      return false;
+    }).toList(growable: false);
+
+    final liveRows = <Widget>[];
+    for (var i = 0; i < visible.length; i++) {
+      final row = visible[i];
+      final last = streaming && i == visible.length - 1;
+      switch (row.displayType) {
+        case 'thinking':
+          liveRows.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _ThinkWindow(
+                text: row.thinkingContent ?? row.content,
+                expanded: _expanded,
+                live: last,
+                onToggle: _toggle,
+              ),
             ),
-          ),
-        );
+          );
+        case 'tool_call':
+          liveRows.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ToolLine(
+                name: row.toolName ?? 'tool',
+                input: row.toolInputText,
+                result: row.toolResultText,
+                status: row.toolStatus,
+                duration: row.toolDuration,
+                anchor: widget.anchor,
+              ),
+            ),
+          );
+        case 'ask_user_question':
+          if (row.content.trim().isNotEmpty) {
+            liveRows.add(
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _TuiAssistantText(text: row.content),
+              ),
+            );
+          }
+          final card = askCardFor(row);
+          if (card != null) liveRows.add(card);
+        default:
+          liveRows.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _TuiAssistantText(text: row.content, live: last),
+            ),
+          );
       }
     }
 
@@ -522,20 +596,25 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _MetaLine(
-          done: true,
+          done: !streaming,
           interrupted: interrupted,
           steps: steps,
           tools: toolRows.length,
+          thinks: thinkingRows.length,
           stats: widget.stats,
-          expandable: hasProcess,
+          // 跑动中过程行常显（同桌面 TuiLive）：没有折叠箭头，点不掉。
+          // 收口后才变回「行头 ▸ 点开过程」的完成态。
+          expandable: hasProcess && !streaming,
           expanded: _expanded,
-          onTap: hasProcess ? _toggle : null,
+          onTap: hasProcess && !streaming ? _toggle : null,
         ),
-        // 跑完不再把过程摊在正文上面：think / tool 一起收进行头，
-        // 点行头才按时间序列全（同全仓 TUI 的 TuiMeta）。
-        if (_expanded && processRows.isNotEmpty)
-          _MetaBody(rows: processRows, anchor: widget.anchor),
-        for (final row in content) row,
+        if (streaming) ...liveRows else ...[
+          // 跑完不再把过程摊在正文上面：think / tool 一起收进行头，
+          // 点行头才按时间序列全（同全仓 TUI 的 TuiMeta）。
+          if (_expanded && processRows.isNotEmpty)
+            _MetaBody(rows: processRows, anchor: widget.anchor),
+          for (final row in content) row,
+        ],
         if (interrupted)
           const Padding(
             padding: EdgeInsets.only(top: 4, left: 9),
@@ -560,6 +639,8 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
 
 /// 展开态的过程明细（原型 `.metabody` / 桌面 `TuiMeta` 展开体）：
 /// 左侧一条细线，think 与 tool 按落库顺序各一行；工具行可再点开 input / result。
+///
+/// 只在收口后使用：thinking 显示整段全文（`◌ 全文…`），与桌面展开态一致。
 class _MetaBody extends StatelessWidget {
   const _MetaBody({required this.rows, this.anchor});
 
@@ -824,6 +905,7 @@ class _MetaLine extends StatelessWidget {
     this.interrupted = false,
     required this.steps,
     required this.tools,
+    this.thinks = 0,
     required this.stats,
     this.elapsed,
     required this.expandable,
@@ -837,6 +919,9 @@ class _MetaLine extends StatelessWidget {
   final bool interrupted;
   final int steps;
   final int tools;
+
+  /// 思考段数（完成了的思考窗口）—— 桌面 TuiMeta 的「思考 N」同款。
+  final int thinks;
   final TurnStats? stats;
   final Duration? elapsed;
   final bool expandable;
@@ -917,6 +1002,13 @@ class _MetaLine extends StatelessWidget {
                 style: const TextStyle(color: Octo.teal),
               ),
             ],
+            if (thinks > 0) ...[
+              const TextSpan(text: ' · '),
+              TextSpan(
+                text: '思考 $thinks',
+                style: const TextStyle(color: Octo.purple),
+              ),
+            ],
             if (showTokens) ...[
               const TextSpan(text: ' · '),
               TextSpan(
@@ -969,12 +1061,10 @@ class _ThinkWindow extends StatelessWidget {
         .toList(growable: false);
     if (lines.isEmpty) return const SizedBox.shrink();
 
-    final window = expanded || lines.length <= 2
+    // 与桌面 TuiLive 的 LiveThinking 同款：默认露最新 3 行；点开是全文。
+    final window = expanded || lines.length <= 3
         ? lines
-        : lines.sublist(lines.length - 2);
-    final hint = expanded
-        ? '全文 · 点行头收起'
-        : (live ? '最新 2 行 · 点开全文' : '收尾 2 行 · 点开全部');
+        : lines.sublist(lines.length - 3);
 
     return GestureDetector(
       onTap: onToggle,
@@ -1003,9 +1093,16 @@ class _ThinkWindow extends StatelessWidget {
                     color: Color(0xE6C9BFFF),
                   ),
                 ),
+                // 活光标只在「正在长的这一段」的标题上（桌面 ▊ 同款），
+                // 不再挂到行尾 —— 一段一轮里只该有一个在闪。
+                if (live)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 5),
+                    child: _Caret(),
+                  ),
                 const Spacer(),
                 Text(
-                  hint,
+                  expanded ? '▾ 全文' : '▸ 全文',
                   style: const TextStyle(
                     fontFamily: Octo.mono,
                     fontSize: 8,
@@ -1051,9 +1148,8 @@ class _ThinkWindow extends StatelessWidget {
               for (var i = 0; i < window.length; i++)
                 _windowLine(
                   window[i],
-                  // 上一行渐隐做「前面还有」的暗示；最后一行带光标。
+                  // 上一行渐隐做「前面还有」的暗示。
                   old: i < window.length - 1,
-                  caret: live && i == window.length - 1,
                 ),
           ],
         ),
@@ -1061,28 +1157,19 @@ class _ThinkWindow extends StatelessWidget {
     );
   }
 
-  Widget _windowLine(String text, {required bool old, required bool caret}) {
+  Widget _windowLine(String text, {required bool old}) {
     const style = TextStyle(
       fontFamily: Octo.mono,
       fontSize: 10,
       height: 1.65,
       color: Color(0xC68D86B8),
     );
-    final base = Text(
+    final line = Text(
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: old ? style : style.copyWith(color: const Color(0xEBEDEBFA)),
     );
-    final line = caret
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: base),
-              const Padding(padding: EdgeInsets.only(left: 2), child: _Caret()),
-            ],
-          )
-        : base;
     if (!old) return line;
     return Opacity(
       opacity: .55,
@@ -1179,10 +1266,28 @@ class _WorkLine extends StatelessWidget {
 ///
 /// 之前它跟着回合块一起滚，消息一多就被顶出去了；现在人一抬眼就能在
 /// 输入框上面看到「它此刻在干什么」。
+///
+/// 后台作业电平非空时换成琥珀变体「后台运行中：<命令> · 可直接说」，
+/// 右侧 `▣ N`；整行可点 → 活动抽屉（2026-12-01 与原型 §8 对齐）。
 class WorkStatusLine extends StatefulWidget {
-  const WorkStatusLine({super.key, required this.live});
+  const WorkStatusLine({
+    super.key,
+    required this.live,
+    this.backgroundTasks = const [],
+    this.onActivityTap,
+    this.canSpeak = false,
+  });
 
   final LiveTurn live;
+
+  /// 正在跑的后台作业（`/running` 的 background_tasks 电平）。
+  final List<BackgroundTaskInfo> backgroundTasks;
+
+  /// 点工作行 → 活动抽屉（后台作业 / 子代理 / 留档）。
+  final VoidCallback? onActivityTap;
+
+  /// 模型只在等后台（background-wait）—— 输入不锁，标「可直接说」。
+  final bool canSpeak;
 
   @override
   State<WorkStatusLine> createState() => _WorkStatusLineState();
@@ -1222,13 +1327,144 @@ class _WorkStatusLineState extends State<WorkStatusLine> {
 
   @override
   Widget build(BuildContext context) {
+    final tasks = widget.backgroundTasks;
+    final elapsed = _elapsed.inSeconds;
+    final spin = workSpinGlyph(_elapsed.inMilliseconds / 1000);
+    final line = tasks.isEmpty
+        ? _WorkLine(
+            phase: _livePhase(widget.live),
+            elapsed: elapsed,
+            spin: spin,
+            seed: widget.live.startedAt?.millisecondsSinceEpoch ?? 0,
+          )
+        : _BackgroundWorkLine(
+            tasks: tasks,
+            elapsed: elapsed,
+            spin: spin,
+            canSpeak: widget.canSpeak,
+          );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: _WorkLine(
-        phase: _livePhase(widget.live),
-        elapsed: _elapsed.inSeconds,
-        spin: workSpinGlyph(_elapsed.inMilliseconds / 1000),
-        seed: widget.live.startedAt?.millisecondsSinceEpoch ?? 0,
+      child: widget.onActivityTap == null || tasks.isEmpty
+          ? line
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onActivityTap,
+              child: line,
+            ),
+    );
+  }
+}
+
+/// 后台等待的工作行变体（原型 D1）：琥珀底，右侧挂 `▣ N`。
+///
+/// 文案与桌面同一口径：`后台运行中：<description / description +N>`；
+/// 「可直接说」提示输入不锁（⏎ 走 inject，不打断后台）。
+class _BackgroundWorkLine extends StatelessWidget {
+  const _BackgroundWorkLine({
+    required this.tasks,
+    required this.elapsed,
+    required this.spin,
+    required this.canSpeak,
+  });
+
+  final List<BackgroundTaskInfo> tasks;
+  final int elapsed;
+  final String spin;
+  final bool canSpeak;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = tasks.length <= 2
+        ? tasks.map((t) => t.description).join(' / ')
+        : '${tasks.take(2).map((t) => t.description).join(' / ')} '
+              '+${tasks.length - 2}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Octo.amber.withValues(alpha: .34)),
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Octo.amber.withValues(alpha: .1), const Color(0x7A100D28)],
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 12,
+            child: Text(
+              spin,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 12,
+                height: 1,
+                color: Octo.amber,
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              '后台运行中：$label',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 10.5,
+                height: 1,
+                color: Color(0xE6EDEBFA),
+              ),
+            ),
+          ),
+          if (canSpeak) ...[
+            const SizedBox(width: 7),
+            const Text(
+              '· 可直接说',
+              style: TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 10.5,
+                height: 1,
+                fontWeight: FontWeight.w700,
+                color: Octo.green,
+              ),
+            ),
+          ],
+          const SizedBox(width: 7),
+          Text(
+            formatWorkElapsed(elapsed),
+            style: const TextStyle(
+              fontFamily: Octo.mono,
+              fontSize: 10.5,
+              height: 1,
+              letterSpacing: .4,
+              fontFeatures: [FontFeature.tabularFigures()],
+              color: Octo.amber,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Octo.teal.withValues(alpha: .42)),
+              color: Octo.teal.withValues(alpha: .08),
+            ),
+            child: Text(
+              '▣ ${tasks.length}',
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 9.5,
+                height: 1,
+                letterSpacing: .3,
+                fontWeight: FontWeight.w800,
+                color: Octo.teal,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1407,12 +1643,23 @@ class _ToolLineState extends State<ToolLine> {
 }
 
 class _TuiAssistantText extends StatelessWidget {
-  const _TuiAssistantText({required this.text});
+  const _TuiAssistantText({required this.text, this.live = false});
 
   final String text;
 
+  /// 这一段正文还在长（尾随中的 partial）：行尾挂一个闪的光标，
+  /// 与桌面 TuiLive 的 `✳ 正文▊` 同款。
+  final bool live;
+
   @override
   Widget build(BuildContext context) {
+    const style = TextStyle(
+      fontFamily: Octo.mono,
+      fontSize: 11.5,
+      height: 1.65,
+      color: Octo.ink,
+    );
+    final body = text.trimRight();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1429,15 +1676,23 @@ class _TuiAssistantText extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: SelectableText(
-            text.trimRight(),
-            style: const TextStyle(
-              fontFamily: Octo.mono,
-              fontSize: 11.5,
-              height: 1.65,
-              color: Octo.ink,
-            ),
-          ),
+          child: live
+              ? SelectableText.rich(
+                  TextSpan(
+                    style: style,
+                    children: [
+                      TextSpan(text: body),
+                      const WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: EdgeInsets.only(left: 2),
+                          child: _Caret(),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : SelectableText(body, style: style),
         ),
       ],
     );
@@ -1513,7 +1768,8 @@ class _LiveDotState extends State<_LiveDot>
   }
 }
 
-/// 思考活窗口末尾的光标：1s 闪烁（对齐原型 `caret`）。
+/// 活光标：`▊` 呼吸（桌面 TuiLive 的 animate-pulse 同款）。
+/// 一轮里只在「正在长的最后一段」出现一次，不挂到每行末尾。
 class _Caret extends StatefulWidget {
   const _Caret();
 
@@ -1525,7 +1781,7 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1000),
-  )..repeat();
+  )..repeat(reverse: true);
 
   @override
   void dispose() {
@@ -1535,11 +1791,19 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) => Opacity(
-        opacity: _c.value < .5 ? 1 : 0,
-        child: Container(width: 5, height: 10, color: const Color(0xCC2EE6D6)),
+    return FadeTransition(
+      opacity: Tween<double>(
+        begin: .2,
+        end: 1,
+      ).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
+      child: const Text(
+        '▊',
+        style: TextStyle(
+          fontFamily: Octo.mono,
+          fontSize: 9,
+          height: 1.1,
+          color: Octo.teal,
+        ),
       ),
     );
   }

@@ -716,9 +716,6 @@ export class ClaudeSDKProvider implements IAgentProvider {
     // 本是给「后台任务通知」这类排队确认用的，把这些命令的 result 也吞掉会让
     // 本轮永远等不到收轮（真机 2026-11-04：input 流不关，query 一直挂着）。
     let sawLocalCommandSignal = false
-    // /compact 成功时 CLI 只发 compact_boundary、不产正文；SDK 的 token 数字先
-    // 存着，等 result 确认正文为空再补成一条可见回执（result 有正文则让位）。
-    let pendingCompactReceipt: string | undefined
 
     // P0-2 (2026-11-01): race every SDK demand against an idle deadline.
     // A wedged subprocess or a stalled transport can stop producing without
@@ -1303,9 +1300,14 @@ export class ClaudeSDKProvider implements IAgentProvider {
             // 只有手动 /compact 是「一条命令一整轮」：它的空 result 不能再被
             // 当成排队确认（否则收不了轮）。auto 压缩发生在正常轮次里，排队
             // 确认的语义不能被抢走。
+            //
+            // 回执在 boundary 当刻就发（2026-12-01 用户）：后台等待期注入的
+            // /compact 在 CLI 里是排队执行的本地命令，不保证有自己的 result
+            // —— 旧的「等 result 正文为空再补」会让整轮在对话里完全不可见。
+            // boundary 已经带 token 账，这里直接拼成回执，result 只是收轮信号。
             if (sm.compact_metadata?.trigger === 'manual') {
               sawLocalCommandSignal = true
-              pendingCompactReceipt = formatCompactReceipt(sm.compact_metadata)
+              yield { type: 'local_command_output', content: formatCompactReceipt(sm.compact_metadata) }
             }
           } else if (sm.subtype === 'local_command_output') {
             sawLocalCommandSignal = true
@@ -1405,15 +1407,6 @@ export class ClaudeSDKProvider implements IAgentProvider {
                 (resumeSessionId ? ` · resume ${resumeSessionId.slice(0, 8)}` : ''),
             )
             continue
-          }
-          // /compact 成功的 result 正文为空（真机 2026-11-04）。把 boundary 里
-          // SDK 给出的 token 数字补成一条回执，否则这一轮在对话里完全不可见。
-          // 给未来版本留位：result 自带正文时不重复补。
-          if (pendingCompactReceipt) {
-            if (!rm.result?.trim()) {
-              yield { type: 'local_command_output', content: pendingCompactReceipt }
-            }
-            pendingCompactReceipt = undefined
           }
           // 收轮强制刷新一次（2026-11-24 用户）：长轮跑完时的最终占用。
           // 必须早于 result chunk —— 宿主收到 result 会收轮，之后的帧可能没人读。

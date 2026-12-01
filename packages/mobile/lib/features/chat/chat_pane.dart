@@ -18,6 +18,7 @@ import '../../widgets/tui.dart';
 import 'chat_controller.dart';
 import 'console_bar.dart';
 import 'identity_chip.dart';
+import 'sheets/activity_sheet.dart';
 import 'sheets/core_sheet.dart';
 import 'sheets/ctx_sheet.dart';
 import 'sheets/model_sheet.dart';
@@ -42,6 +43,7 @@ class ChatPane extends ConsumerStatefulWidget {
     this.onRoleChanged,
     this.agent = false,
     this.fleetHint = false,
+    this.activityCount,
     this.placeholder = '说点什么…',
     this.quotePlaceholder = '回复上面这个问题…',
     this.quoteHelper = '说清楚就行：清掉 / 先别动 / 只删 spec 不动验收清单',
@@ -70,6 +72,10 @@ class ChatPane extends ConsumerStatefulWidget {
   /// 消息流末尾补一句「待你定 / 会话 / 任务 → 右上角『☰ 编队』」。
   final bool fleetHint;
 
+  /// 正在跑的后台作业数（顶栏 `▣` 徽标）。由 [ChatPaneState] 每次 notify 更新，
+  /// 顶栏用 ValueListenableBuilder 跟着亮 / 灭。
+  final ValueNotifier<int>? activityCount;
+
   final String placeholder;
   final String quotePlaceholder;
   final String quoteHelper;
@@ -83,6 +89,9 @@ class ChatPaneState extends ConsumerState<ChatPane>
   ChatController? _chat;
   final ScrollController _scroll = ScrollController();
 
+  /// inject 被 409 打回时把草稿塞回输入框（不丢用户打的字）。
+  final GlobalKey<ComposerState> _composerKey = GlobalKey<ComposerState>();
+
   /// 跟不跟着新消息贴底。距离底部 [_followThreshold] 以内算「在最新」；
   /// 用户向上翻、或自己摊开过程行之后就脱离，直到他把滚动条拉回最新。
   bool _follow = true;
@@ -90,6 +99,9 @@ class ChatPaneState extends ConsumerState<ChatPane>
 
   /// 程序自己滚的时候（贴底 / 锚点补偿）不算「用户翻走了」。
   bool _programmaticScroll = false;
+
+  /// 到顶自动翻页的闩：拉完一页后要离开顶部再回来才拉下一页。
+  bool _olderLatch = false;
 
   bool _bootError = false;
 
@@ -109,6 +121,13 @@ class ChatPaneState extends ConsumerState<ChatPane>
   void openRoleSheet() {
     final chat = _chat;
     if (chat != null) _openCore(chat, 1);
+  }
+
+  /// 顶栏 `▣` / 工作行点这里：活动抽屉（后台作业 · 子代理 · 留档）。
+  void openActivitySheet() {
+    final chat = _chat;
+    if (chat == null) return;
+    unawaited(showActivitySheet(context, chat: chat));
   }
 
   @override
@@ -141,12 +160,19 @@ class ChatPaneState extends ConsumerState<ChatPane>
   }
 
   /// 切后台断流后回来：先拉一次快照（流里丢的帧以服务端为准）。
+  /// 后台期间停掉运行态看门狗（省电），回前台由 load() 立刻补探一轮。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
     final chat = _chat;
-    if (chat == null || chat.sending) return;
-    chat.load();
+    if (chat == null) return;
+    if (state == AppLifecycleState.resumed) {
+      chat.setForeground(true);
+      if (chat.sending) return;
+      chat.load();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      chat.setForeground(false);
+    }
   }
 
   /// 键盘弹起 / 收起会改视口高度：本来贴着底就继续贴着底。
@@ -161,10 +187,34 @@ class ChatPaneState extends ConsumerState<ChatPane>
 
   /// 用户自己滚了（拖 / 甩 / 拉滚动条）才重判是否跟着最新走。
   /// 程序贴底与锚点补偿都挂着 [_programmaticScroll]，不会被当成翻走。
+  ///
+  /// 滚到最顶 = 手动上翻一页更早的消息（2026-12-01 用户口径）。拉完一页
+  /// 要离开顶部再回来才拉下一页，免得一次拽到底把全部历史都拉下来。
   void _onScroll() {
     if (_programmaticScroll || !_scroll.hasClients) return;
     final position = _scroll.position;
     _follow = (position.maxScrollExtent - position.pixels) < _followThreshold;
+    if (position.pixels > 48) _olderLatch = false;
+    final chat = _chat;
+    if (position.pixels <= 8 &&
+        !_olderLatch &&
+        chat != null &&
+        chat.agent &&
+        chat.session?.hasMore == true &&
+        !chat.loadingOlder) {
+      _loadOlder();
+    }
+  }
+
+  /// 上翻一页更早的消息：从这一刻起不再自动贴底（他正在往回看）。
+  void _loadOlder() {
+    final chat = _chat;
+    if (chat == null || chat.loadingOlder || chat.session?.hasMore != true) {
+      return;
+    }
+    _olderLatch = true;
+    _follow = false;
+    unawaited(chat.loadOlder());
   }
 
   /// 滚到底；这次位移是程序做的。
@@ -187,6 +237,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
 
   void _onChanged() {
     if (!mounted) return;
+    // 顶栏 `▣` 徽标：后台作业电平变了就跟着亮 / 灭。
+    final count = _chat?.remoteBackgroundTasks.length ?? 0;
+    final notifier = widget.activityCount;
+    if (notifier != null && notifier.value != count) notifier.value = count;
     setState(() {});
     widget.onSessionLoaded?.call(_chat?.session);
     widget.onRoleChanged?.call(_chat?.role);
@@ -235,6 +289,33 @@ class ChatPaneState extends ConsumerState<ChatPane>
   Future<void> _send(String text) async {
     final chat = _chat;
     if (chat == null) return;
+    // 后台等待期：直接注进服务端同一条查询（桌面 ⏎ 同口径），不打断后台作业。
+    // 注入失败（这轮刚好收尾）时把草稿还回去，让用户再发一次走新回合。
+    if (chat.agent && chat.remoteBackgroundWait && !chat.sending) {
+      if (_attachedSubagent != null) {
+        _composerKey.currentState?.setText(text);
+        _snack('后台等待期不能挂一次性委派 —— 等这轮结束再发', error: true);
+        return;
+      }
+      _stickToBottom();
+      final skill = _attachedSkill;
+      final payload =
+          skill != null &&
+              skill.isNotEmpty &&
+              !text.startsWith('/') &&
+              !text.startsWith('@@')
+          ? '/$skill $text'
+          : text;
+      final ok = await chat.inject(payload);
+      if (!mounted) return;
+      if (!ok) {
+        _composerKey.currentState?.setText(text);
+        _snack('这一轮刚收尾 —— 再发一次就是新回合', error: true);
+        return;
+      }
+      if (_attachedSkill != null) setState(() => _attachedSkill = null);
+      return;
+    }
     final settings = ref.read(composerSettingsProvider);
     // 键盘马上收，面板立刻贴底 —— 最新一条和运行态都在眼前。
     _stickToBottom();
@@ -288,6 +369,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
             contextUsage: chat.contextUsage,
             usage: chat.usage,
             turns: _turnsOf(chat).length,
+            turnsMore: chat.session?.hasMore == true,
             onCoreTap: () => _openCore(chat, 0),
             onModelTap: () => _openModel(settings),
             onCtxTap: () => _openCtx(chat, settings.model),
@@ -296,11 +378,19 @@ class ChatPaneState extends ConsumerState<ChatPane>
           ),
         Expanded(child: _buildBody(chat, videoEnabled)),
         Composer(
-          placeholder: quote == null
+          key: _composerKey,
+          // 后台等待期输入不锁：⏎ = 直接发送（inject，不打断后台）。
+          placeholder: chat?.remoteBackgroundWait == true
+              ? '后台在跑 —— 直接发，不打断'
+              : quote == null
               ? widget.placeholder
               : widget.quotePlaceholder,
           helper: quote == null ? null : widget.quoteHelper,
-          sending: chat?.sending ?? false,
+          // 生成中 / 本机流式 = 停止键；只等后台时留发送键。
+          sending: chat == null
+              ? false
+              : (chat.sending ||
+                    (chat.remoteRunning && !chat.remoteBackgroundWait)),
           enabled: chat != null && !_bootError,
           // 身份已经在顶栏了：这里只在挂了技能 / 一次性委派时临时冒一行贴纸。
           controls:
@@ -357,19 +447,28 @@ class ChatPaneState extends ConsumerState<ChatPane>
       );
     }
     final live = chat.live;
-    final showEmpty = messages.isEmpty && !live.hasAnything;
+    final showEmpty = messages.isEmpty && !live.hasAnything && !chat.remoteRunning;
 
     // 运行态工作行（转字 / 短语 / 计时）钉在面板底部、输入框上面 ——
     // 不跟着消息流滚，跑多久都能一眼看到它此刻在干什么。
-    final running = live.started && !live.done;
+    // 远端尾随（agent 在电脑上跑）用快照里的 streaming 行投出阶段。
+    final running = (live.started && !live.done) || chat.remoteRunning;
     Widget panel = showEmpty
         ? _emptyPanel(videoEnabled)
         : _transcriptPanel(chat, messages, live);
     if (running) {
+      final statusLive =
+          (live.started && !live.done) ? live : chat.remoteStatusTurn();
+      final bgTasks = chat.remoteBackgroundTasks;
       panel = Column(
         children: [
           Expanded(child: panel),
-          WorkStatusLine(live: live),
+          WorkStatusLine(
+            live: statusLive,
+            backgroundTasks: bgTasks,
+            canSpeak: chat.remoteBackgroundWait,
+            onActivityTap: bgTasks.isEmpty ? null : openActivitySheet,
+          ),
         ],
       );
     }
@@ -435,6 +534,27 @@ class ChatPaneState extends ConsumerState<ChatPane>
                     ),
                     const SizedBox(height: 10),
                   ],
+                  // 首屏只拉最新几条：更早的历史在顶部手动往前翻
+                  // （2026-12-01 用户：「要历史我自己向上拉取」）。
+                  if (chat.agent &&
+                      (chat.session?.hasMore == true || chat.loadingOlder))
+                    InkWell(
+                      onTap: chat.loadingOlder ? null : _loadOlder,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          chat.loadingOlder ? '加载更早的消息…' : '↑ 加载更早的消息',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: Octo.mono,
+                            fontSize: 10.5,
+                            height: 1.6,
+                            color: Octo.faint,
+                          ),
+                        ),
+                      ),
+                    ),
                   TuiTranscript(
                     messages: messages,
                     live: live.hasAnything ? live : null,
@@ -444,7 +564,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
                     sessionId: chat.sessionId,
                     api: chat.api,
                     onAskAnswer: (text) => unawaited(_sendCommand(text)),
-                    askEnabled: !chat.sending,
+                    askEnabled: !chat.active,
                     anchor: _anchor,
                   ),
                   // 跑动中的提示已经由面板底部的工作行给出，不再额外挂「流式输出中」。
