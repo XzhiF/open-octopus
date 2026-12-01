@@ -339,7 +339,13 @@ export function ChatArea({
   // 贴底跟随（原型 v4.3 拍板）：离底 >40px 视为用户在回看，流式不再强制拉底；
   // 滚回底部 40px 内自动恢复跟随。发送自己消息时重置为跟随。
   const stickBottomRef = useRef(true)
+  // 程序化落位后，浏览器可能等内容又长高才派发 scroll 事件：按位置算会误判
+  // 「用户滚开了」而永久退出跟随（2026-12-01 复现：长回答流式中跟随中途停住，
+  // scrollTop 停在离底 440px 处）。记住自己刚设的值，命中那次 scroll 不翻转
+  // stickBottom；用户真的滚开时位置不同，照常退出。
+  const expectedScrollTopRef = useRef<{ value: number; at: number } | null>(null)
   const scrollObserverRef = useRef<ResizeObserver | null>(null)
+  const stickToBottomRef = useRef<() => void>(() => {})
   // 浮窗常驻挂载：隐藏（display:none / 47px 收起）时容器的 scrollHeight 恒为 0，
   // 贴底 effect 即使跑过也只会停在顶部；重新开窗不会改 messages，effect 不重跑。
   // 观察容器本身：0 → 有尺寸时（开窗/展开/拖大），只要还在跟随态就重新贴底。
@@ -350,7 +356,7 @@ export function ChatArea({
     scrollRef.current = node
     if (!node || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (stickBottomRef.current) node.scrollTop = node.scrollHeight
+      if (stickBottomRef.current) stickToBottomRef.current()
       autoFillRef.current()
     })
     observer.observe(node)
@@ -424,10 +430,18 @@ export function ChatArea({
     setDoneFlash(false)
   }, [chatState])
 
+  // 贴底落位。落位后记下真实值（可能被最大滚动量夹住），供 onScroll 识别
+  // 「这次 scroll 是我自己滚的」，不据此退出跟随。
+  const stickToBottom = () => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    expectedScrollTopRef.current = { value: el.scrollTop, at: Date.now() }
+  }
+  stickToBottomRef.current = stickToBottom
+
   useEffect(() => {
-    if (scrollRef.current && stickBottomRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
+    if (stickBottomRef.current) stickToBottomRef.current()
     // streamTimeline / streamThinking in deps: thinking deltas (not just text)
     // should follow-scroll, in both timeline and legacy layouts.
   }, [messages, streamContent, toolCalls, streamTimeline, streamThinking])
@@ -982,7 +996,13 @@ export function ChatArea({
           data-testid="chat-transcript-scroll"
           onScroll={(e) => {
             const el = e.currentTarget
-            stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+            const expected = expectedScrollTopRef.current
+            if (expected && Date.now() - expected.at < 400 && Math.abs(el.scrollTop - expected.value) < 2) {
+              // 自己刚落的位（贴底）：位置命中即程序化滚动，不翻转 stickBottom。
+              expectedScrollTopRef.current = null
+            } else {
+              stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+            }
             if (el.scrollTop < 80) requestOlder()
           }}
           className="flex-1 overflow-y-auto"
