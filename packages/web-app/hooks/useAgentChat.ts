@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta } from '@/lib/agent/types'
+import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, MessageTimelineEntry } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort } from '@/lib/agent/composer-settings'
 import * as api from '@/lib/agent/api'
 import { useSSEConnection, type SSEHandlers } from '@/lib/agent/sse'
@@ -14,6 +14,22 @@ export type StreamTimelineItem =
   | { kind: 'thinking'; id: string; text: string; active: boolean }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'tool'; id: string }
+  /** 后台等待期注入的用户消息（/chat/inject，2026-12-01 用户）：注入行原来只
+   *  append 进历史区末尾，被本轮已经很高的直播块顶出视口 —— 用户看不到自己
+   *  的输入。这里按到达顺序进流里画；id = 历史区那条乐观行的 id，ChatArea
+   *  在直播期据此抑制重复。 */
+  | { kind: 'inject'; id: string; text: string }
+
+/** 收口时落给助手消息的 timeline（只含 thinking / text / tool）：注入行是
+ *  用户的话，不属于「本轮的步骤」，持久化前剔除。 */
+function persistableTimeline(timeline: StreamTimelineItem[]): MessageTimelineEntry[] | undefined {
+  const entries = timeline.flatMap((it): MessageTimelineEntry[] => {
+    if (it.kind === 'inject') return []
+    if (it.kind === 'tool') return [{ kind: 'tool', id: it.id }]
+    return [{ kind: it.kind, text: it.text }]
+  })
+  return entries.length > 0 ? entries : undefined
+}
 
 /** A subagent (expert) to register for a single chat turn — resolved server-side
  *  into the Claude SDK `agents` option so the main agent can invoke it. */
@@ -913,13 +929,9 @@ export function useAgentChat(sessionId: string | null, options?: {
 
         const finalToolCalls = toolCallsRef.current.length > 0 ? [...toolCallsRef.current] : undefined
         // Persistable timeline (chronological process for the completed
-        // message's collapsible meta) — strip streaming-only fields.
-        const finalTimeline = timelineRef.current.length > 0
-          ? timelineRef.current.map((it) =>
-              it.kind === 'tool'
-                ? { kind: 'tool' as const, id: it.id }
-                : { kind: it.kind, text: it.text })
-          : undefined
+        // message's collapsible meta) — strip streaming-only fields; 注入行是
+        // 用户的话，不是本轮步骤，不写进助手 timeline（2026-12-01）。
+        const finalTimeline = persistableTimeline(timelineRef.current)
         const assistantMsg: AgentMessage = {
           id: data.message_id ?? `done-${Date.now()}`,
           session_id: data.session_id,
@@ -1065,6 +1077,17 @@ export function useAgentChat(sessionId: string | null, options?: {
     try {
       const res = await injectFn(sessionId, message)
       if (!res?.injected) throw new Error('not injected')
+      // 直播期把注入行按到达位置画进流里（2026-12-01 用户）：历史区那条乐观
+      // 行会被本轮已经很高的直播块顶到视口上方，用户看不到自己的输入。
+      // ChatArea 按同一个 id 抑制历史区重复；回合收口 timeline 清空后，历史
+      // 重拉自然把行放回它自己的位置。
+      if (streamingRef.current) {
+        const rowId = ownRowId ?? opts?.optimisticId
+        if (rowId) {
+          timelineRef.current = [...timelineRef.current, { kind: 'inject', id: rowId, text: message }]
+          setStreamTimeline([...timelineRef.current])
+        }
+      }
       return true
     } catch {
       if (ownRowId) setMessages((prev) => prev.filter((m) => m.id !== ownRowId))
@@ -1114,12 +1137,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         })
       : undefined
     const partialThinking = streamThinkingRef.current || undefined
-    const partialTimeline = timelineRef.current.length > 0
-      ? timelineRef.current.map((it) =>
-          it.kind === 'tool'
-            ? { kind: 'tool' as const, id: it.id }
-            : { kind: it.kind, text: it.text })
-      : undefined
+    const partialTimeline = persistableTimeline(timelineRef.current)
 
     const hasAnyContent = partialText || partialTools || partialThinking
 

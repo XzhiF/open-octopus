@@ -362,12 +362,27 @@ export function ChatArea({
   }, [])
   const unansweredAsk = useMemo(() => findUnansweredAsk(messages), [messages])
 
+  // 直播区已经按到达位置画了注入行（streamTimeline kind='inject'，2026-12-01）：
+  // 历史区那条同 id 的乐观行在直播期不再重复画 —— 它会被本轮已很高的直播块
+  // 顶到视口上方，用户看不到；回合收口 timeline 清空、历史重拉后自然归位。
+  // `streaming` 兜底：任何路径留下的旧注入项都不该在空闲态把历史行藏掉。
+  const liveInjectIds = useMemo(
+    () => streaming
+      ? new Set((streamTimeline ?? [])
+          .filter((it): it is Extract<StreamTimelineItem, { kind: 'inject' }> => it.kind === 'inject')
+          .map((it) => it.id))
+      : new Set<string>(),
+    [streaming, streamTimeline],
+  )
+
   // 同一 execution 的运行卡只画一次完整节点摘要（2026-11-14）：暂停/继续、
   // 历史重复卡等都带同一个 executionId，后到的降级成轻量转场卡 —— 否则 chat 里
   // 会出现两张一模一样的「本轮执行失败 / 执行中」运行卡。
   const renderMessages = useMemo(() => {
     const seenExec = new Set<string>()
-    return Array.from(new Map(messages.map((m) => [m.id, m])).values()).map((msg) => {
+    return Array.from(new Map(messages.map((m) => [m.id, m])).values())
+      .filter((m) => !liveInjectIds.has(m.id))
+      .map((msg) => {
       const a = msg.activity
       const payload = a?.payload as { workflowRun?: boolean; acceptanceCheck?: boolean } | undefined
       const isRunCard = msg.displayType === 'event'
@@ -382,7 +397,7 @@ export function ChatArea({
       }
       return { msg, compactEvent }
     })
-  }, [messages])
+  }, [messages, liveInjectIds])
 
   // 🎪 状态色带（Memphis）：running/waiting/done/error 一眼可辨 —— 从既有
   // props 派生，无新数据链路。aborted 不单列（气泡内已有「中断」印记）。
@@ -1056,6 +1071,25 @@ export function ChatArea({
                 {streamTimeline.map((item) => {
                   if (item.kind === 'thinking') {
                     return <StreamingThinkingCard key={item.id} text={item.text} active={item.active} />
+                  }
+                  // 注入的用户消息（2026-12-01）：非 TUI 变体也画成用户气泡，
+                  // 否则会掉进下面的助手正文分支、被当成 Agent 说的话。
+                  if (item.kind === 'inject') {
+                    return (
+                      <ChatBubble
+                        key={item.id}
+                        message={{
+                          id: item.id,
+                          session_id: '',
+                          role: 'user',
+                          content: item.text,
+                          created_at: new Date().toISOString(),
+                          is_summary: false,
+                          is_compressed: false,
+                          is_edited: false,
+                        }}
+                      />
+                    )
                   }
                   if (item.kind === 'tool') {
                     const tc = toolCalls.find((t) => t.id === item.id)

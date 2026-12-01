@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi } from "vitest"
 import { renderHook, act, waitFor } from "@testing-library/react"
-import { useAgentChat, type UseAgentChatApiOverride } from "../useAgentChat"
+import { useAgentChat, type StreamTimelineItem, type UseAgentChatApiOverride } from "../useAgentChat"
 import type { AgentMessage, AgentSession } from "@/lib/agent/types"
 import type { AgentSSEConnection } from "@/lib/agent/api"
 
@@ -73,6 +73,39 @@ describe("useAgentChat — 后台等待期注入（#8）", () => {
     })
     await waitFor(() => expect(result.current.streaming).toBe(false))
     expect(result.current.waitPhase).toBeNull()
+  })
+
+  // 2026-12-01 用户：后台等待期发 /compact / 「进度」，输入没显示 —— 注入行
+  // 原来只 append 到历史区末尾，被本轮已很高的直播块顶出视口。现在注入成功
+  // 时按到达顺序进 streamTimeline（kind='inject'），收口不写进助手 timeline。
+  it("注入行按到达顺序进直播 timeline；收口后不写进助手 timeline", async () => {
+    const { api, sse } = makeHarness()
+    const { result } = renderHook(() => useAgentChat(SESSION_ID, { api }))
+    await new Promise((r) => setTimeout(r, 30)) // mount probe settles
+
+    act(() => { void result.current.sendMessage("起个服务") })
+    act(() => { sse.emit("text_delta", { delta: "构建中…", content: "构建中…" }) })
+    await waitFor(() =>
+      expect(result.current.streamTimeline.some((it) => it.kind === "text")).toBe(true))
+
+    let injected = false
+    await act(async () => { injected = await result.current.interject("/compact") })
+    expect(injected).toBe(true)
+
+    expect(result.current.streamTimeline.map((it) => it.kind)).toEqual(["text", "inject"])
+    const injectItems = result.current.streamTimeline.filter(
+      (it): it is Extract<StreamTimelineItem, { kind: "inject" }> => it.kind === "inject",
+    )
+    expect(injectItems).toHaveLength(1)
+    expect(injectItems[0].text).toBe("/compact")
+    // 直播行与历史区乐观行共用同一个 id（ChatArea 据此抑制重复）。
+    const row = result.current.messages.find((m) => m.content === "/compact")
+    expect(injectItems[0].id).toBe(row?.id)
+
+    act(() => { sse.emit("done", { session_id: SESSION_ID, message_id: "a-9" }) })
+    await waitFor(() => expect(result.current.streaming).toBe(false))
+    const assistant = result.current.messages.find((m) => m.role === "assistant")
+    expect(assistant?.timeline?.map((e) => e.kind)).toEqual(["text"])
   })
 
   it("inject 失败 → 返回 false 并撤掉乐观行", async () => {
