@@ -516,4 +516,69 @@ void main() {
       expect(task.phases, isEmpty);
     });
   });
+
+  group('后台作业 / 子代理模型（2026-12-01）', () {
+    test('SessionRunning 带出 background_tasks 列表与 phase', () {
+      final running = SessionRunning.fromJson({
+        'running': true,
+        'partial': false,
+        'phase': 'background-wait',
+        'background_tasks': [
+          {'id': 'bg-1', 'description': 'npm run dev', 'taskType': 'bash'},
+        ],
+      });
+      expect(running.backgroundWait, isTrue);
+      expect(running.backgroundTaskCount, 1);
+      expect(running.backgroundTasks.first.description, 'npm run dev');
+      expect(running.backgroundTasks.first.taskType, 'bash');
+    });
+
+    test('后台作业留档 / 日志尾', () {
+      final row = BackgroundRunInfo.fromJson({
+        'id': 'r1',
+        'task_id': 'bg-1',
+        'description': 'mvn test',
+        'task_type': 'bash',
+        'status': 'completed',
+        'output_file': '/tmp/x.log',
+        'started_at': '2026-12-01T10:00:00Z',
+        'ended_at': '2026-12-01T10:02:14Z',
+      });
+      expect(row.live, isFalse);
+      expect(row.endedAt!.isAfter(row.startedAt!), isTrue);
+      final out = BackgroundTaskOutput.fromJson({
+        'output': 'hello',
+        'total_bytes': 2048,
+        'truncated': true,
+        'source': 'file',
+      });
+      expect(out.source, 'file');
+      expect(out.totalBytes, 2048);
+      expect(out.truncated, isTrue);
+    });
+
+    test('子代理摘要 / 步骤', () {
+      final run = SubagentRunSummary.fromJson({
+        'id': 'a1',
+        'agent_type': 'general-purpose',
+        'status': 'running',
+        'model': 'opus',
+        'input_tokens': 1200,
+        'output_tokens': 300,
+        'tool_uses': 4,
+        'step_count': 6,
+      });
+      expect(run.live, isTrue);
+      expect(run.totalTokens, 1500);
+      final detail = SubagentRunDetail(
+        run: run,
+        steps: [
+          SubagentLogBlock.fromJson({'kind': 'tool_use', 'toolName': 'Grep'}),
+          SubagentLogBlock.fromJson({'kind': 'thinking', 'text': '想想'}),
+        ],
+      );
+      expect(detail.steps.first.toolName, 'Grep');
+      expect(detail.steps.last.kind, 'thinking');
+    });
+  });
 }

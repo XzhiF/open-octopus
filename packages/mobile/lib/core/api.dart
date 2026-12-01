@@ -221,6 +221,90 @@ class OctopusApi {
     }
   }
 
+  /// 后台等待期直接发言：注进服务端同一条 provider 查询（不新开回合、不打断
+  /// 后台作业）。返回 false（或 409）时调用方回退 —— 通常意味着这轮刚好收尾。
+  Future<bool> agentSessionInject(String sessionId, String message) async {
+    try {
+      final data = await _postJson(
+        '/api/agent/sessions/$sessionId/chat/inject',
+        body: {'message': message},
+      );
+      return data is Map && data['injected'] == true;
+    } on ApiException {
+      return false;
+    }
+  }
+
+  /// 后台作业留档（运行中 + 已结束）：活动抽屉的「后台作业」数据源。
+  Future<List<BackgroundRunInfo>> sessionBackgroundRuns(
+    String sessionId,
+  ) async {
+    final data =
+        await _getJson('/api/agent/sessions/$sessionId/background-runs');
+    final list = data is Map ? data['runs'] : data;
+    if (list is! List) return const [];
+    return list
+        .whereType<Map>()
+        .map((e) => BackgroundRunInfo.fromJson(e.cast<String, dynamic>()))
+        .where((e) => e.taskId.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// 后台作业日志尾（运行中 live；结束回退读 output_file）。读不到抛 409。
+  Future<BackgroundTaskOutput> backgroundOutput(
+    String sessionId,
+    String taskId,
+  ) async {
+    final data = await _getJson(
+      '/api/agent/sessions/$sessionId/background/${Uri.encodeComponent(taskId)}/output',
+    );
+    if (data is! Map) throw ApiException('日志返回格式不对', kind: 'parse');
+    return BackgroundTaskOutput.fromJson(data.cast<String, dynamic>());
+  }
+
+  /// 只停这一个后台作业 —— 主对话当前轮不受影响（桌面详情窗同一条路由）。
+  Future<void> stopBackgroundTask(String sessionId, String taskId) async {
+    await _postJson(
+      '/api/agent/sessions/$sessionId/background/${Uri.encodeComponent(taskId)}/stop',
+    );
+  }
+
+  /// 子代理作业（Agent 工具派生）：运行中 + 已结束。
+  Future<List<SubagentRunSummary>> sessionSubagents(String sessionId) async {
+    final data = await _getJson('/api/agent/sessions/$sessionId/subagents');
+    final list = data is Map ? data['runs'] : data;
+    if (list is! List) return const [];
+    return list
+        .whereType<Map>()
+        .map((e) => SubagentRunSummary.fromJson(e.cast<String, dynamic>()))
+        .where((e) => e.id.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// 子代理详情：摘要 + 步骤时间线（与主转录同形的日志块）。
+  Future<SubagentRunDetail> sessionSubagent(
+    String sessionId,
+    String agentId,
+  ) async {
+    final data = await _getJson(
+      '/api/agent/sessions/$sessionId/subagents/${Uri.encodeComponent(agentId)}',
+    );
+    if (data is! Map) throw ApiException('子代理返回格式不对', kind: 'parse');
+    final runRaw = data['run'];
+    if (runRaw is! Map) throw ApiException('子代理返回格式不对', kind: 'parse');
+    final run = runRaw.cast<String, dynamic>();
+    final steps = run['steps'];
+    return SubagentRunDetail(
+      run: SubagentRunSummary.fromJson(run),
+      steps: steps is List
+          ? steps
+              .whereType<Map>()
+              .map((e) => SubagentLogBlock.fromJson(e.cast<String, dynamic>()))
+              .toList(growable: false)
+          : const [],
+    );
+  }
+
   // ── 通讯台遥测（原型 E3–E9）─────────────────────────────────────
 
   /// 当前会话身份（星核 · 分身）。

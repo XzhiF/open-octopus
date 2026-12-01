@@ -130,4 +130,102 @@ void main() {
     expect(chat.session!.messages.map((m) => m.id), ['u1', 'u2']);
     expect(chat.session!.lastMessageAt, '2026-12-01T10:00:07Z');
   });
+
+  test('后台等待：/running 带出后台作业电平，inject 走 /chat/inject', () async {
+    final paths = <String>[];
+    final api = apiFor(FakeHttpAdapter((options) {
+      paths.add('${options.method} ${options.path}');
+      if (options.path.endsWith('/running')) {
+        return jsonBody({
+          'running': true,
+          'partial': false,
+          'started_at': '2026-12-01T10:00:00Z',
+          'phase': 'background-wait',
+          'background_tasks': [
+            {'id': 'bg-1', 'description': 'npm run dev', 'taskType': 'bash'},
+          ],
+          'last_message_at': '2026-12-01T10:00:01Z',
+        });
+      }
+      if (options.path.endsWith('/chat/inject')) {
+        return jsonBody({'injected': true, 'session_id': 's1'}, status: 202);
+      }
+      return jsonBody(
+        _snapshot(
+          items: [_user('u1', '跑着', '2026-12-01T10:00:01Z')],
+          lastMessageAt: '2026-12-01T10:00:01Z',
+        ),
+      );
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      tailEvery: const Duration(milliseconds: 20),
+      idleEvery: const Duration(milliseconds: 20),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+
+    await chat.load();
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (!chat.remoteBackgroundWait && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(chat.remoteBackgroundWait, isTrue);
+    expect(chat.remoteBackgroundTasks.map((t) => t.id), ['bg-1']);
+
+    final ok = await chat.inject('继续盯一下日志');
+    expect(ok, isTrue);
+    expect(paths.any((p) => p.contains('/chat/inject')), isTrue);
+  });
+
+  test('inject：不在等待期（409）返回 false，草稿交给调用方恢复', () async {
+    final api = apiFor(FakeHttpAdapter((options) {
+      if (options.path.endsWith('/running')) {
+        return jsonBody({
+          'running': true,
+          'partial': false,
+          'phase': 'generating',
+          'background_tasks': [
+            {'id': 'bg-1', 'description': 'npm run dev'},
+          ],
+        });
+      }
+      if (options.path.endsWith('/chat/inject')) {
+        return jsonBody({
+          'error': {'code': 'STREAM_IN_PROGRESS', 'message': '不在等待阶段'},
+        }, status: 409);
+      }
+      return jsonBody(
+        _snapshot(items: [_user('u1', '跑着', '2026-12-01T10:00:01Z')]),
+      );
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      tailEvery: const Duration(milliseconds: 20),
+      idleEvery: const Duration(milliseconds: 20),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+
+    await chat.load();
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (!chat.remoteRunning && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(chat.remoteRunning, isTrue);
+    expect(chat.remoteBackgroundWait, isFalse);
+
+    final ok = await chat.inject('发不出去');
+    expect(ok, isFalse);
+  });
 }

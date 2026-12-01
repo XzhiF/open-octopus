@@ -18,6 +18,7 @@ import '../../widgets/tui.dart';
 import 'chat_controller.dart';
 import 'console_bar.dart';
 import 'identity_chip.dart';
+import 'sheets/activity_sheet.dart';
 import 'sheets/core_sheet.dart';
 import 'sheets/ctx_sheet.dart';
 import 'sheets/model_sheet.dart';
@@ -42,6 +43,7 @@ class ChatPane extends ConsumerStatefulWidget {
     this.onRoleChanged,
     this.agent = false,
     this.fleetHint = false,
+    this.activityCount,
     this.placeholder = '说点什么…',
     this.quotePlaceholder = '回复上面这个问题…',
     this.quoteHelper = '说清楚就行：清掉 / 先别动 / 只删 spec 不动验收清单',
@@ -70,6 +72,10 @@ class ChatPane extends ConsumerStatefulWidget {
   /// 消息流末尾补一句「待你定 / 会话 / 任务 → 右上角『☰ 编队』」。
   final bool fleetHint;
 
+  /// 正在跑的后台作业数（顶栏 `▣` 徽标）。由 [ChatPaneState] 每次 notify 更新，
+  /// 顶栏用 ValueListenableBuilder 跟着亮 / 灭。
+  final ValueNotifier<int>? activityCount;
+
   final String placeholder;
   final String quotePlaceholder;
   final String quoteHelper;
@@ -82,6 +88,9 @@ class ChatPaneState extends ConsumerState<ChatPane>
     with WidgetsBindingObserver {
   ChatController? _chat;
   final ScrollController _scroll = ScrollController();
+
+  /// inject 被 409 打回时把草稿塞回输入框（不丢用户打的字）。
+  final GlobalKey<ComposerState> _composerKey = GlobalKey<ComposerState>();
 
   /// 跟不跟着新消息贴底。距离底部 [_followThreshold] 以内算「在最新」；
   /// 用户向上翻、或自己摊开过程行之后就脱离，直到他把滚动条拉回最新。
@@ -112,6 +121,13 @@ class ChatPaneState extends ConsumerState<ChatPane>
   void openRoleSheet() {
     final chat = _chat;
     if (chat != null) _openCore(chat, 1);
+  }
+
+  /// 顶栏 `▣` / 工作行点这里：活动抽屉（后台作业 · 子代理 · 留档）。
+  void openActivitySheet() {
+    final chat = _chat;
+    if (chat == null) return;
+    unawaited(showActivitySheet(context, chat: chat));
   }
 
   @override
@@ -221,6 +237,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
 
   void _onChanged() {
     if (!mounted) return;
+    // 顶栏 `▣` 徽标：后台作业电平变了就跟着亮 / 灭。
+    final count = _chat?.remoteBackgroundTasks.length ?? 0;
+    final notifier = widget.activityCount;
+    if (notifier != null && notifier.value != count) notifier.value = count;
     setState(() {});
     widget.onSessionLoaded?.call(_chat?.session);
     widget.onRoleChanged?.call(_chat?.role);
@@ -269,6 +289,33 @@ class ChatPaneState extends ConsumerState<ChatPane>
   Future<void> _send(String text) async {
     final chat = _chat;
     if (chat == null) return;
+    // 后台等待期：直接注进服务端同一条查询（桌面 ⏎ 同口径），不打断后台作业。
+    // 注入失败（这轮刚好收尾）时把草稿还回去，让用户再发一次走新回合。
+    if (chat.agent && chat.remoteBackgroundWait && !chat.sending) {
+      if (_attachedSubagent != null) {
+        _composerKey.currentState?.setText(text);
+        _snack('后台等待期不能挂一次性委派 —— 等这轮结束再发', error: true);
+        return;
+      }
+      _stickToBottom();
+      final skill = _attachedSkill;
+      final payload =
+          skill != null &&
+              skill.isNotEmpty &&
+              !text.startsWith('/') &&
+              !text.startsWith('@@')
+          ? '/$skill $text'
+          : text;
+      final ok = await chat.inject(payload);
+      if (!mounted) return;
+      if (!ok) {
+        _composerKey.currentState?.setText(text);
+        _snack('这一轮刚收尾 —— 再发一次就是新回合', error: true);
+        return;
+      }
+      if (_attachedSkill != null) setState(() => _attachedSkill = null);
+      return;
+    }
     final settings = ref.read(composerSettingsProvider);
     // 键盘马上收，面板立刻贴底 —— 最新一条和运行态都在眼前。
     _stickToBottom();
@@ -331,11 +378,19 @@ class ChatPaneState extends ConsumerState<ChatPane>
           ),
         Expanded(child: _buildBody(chat, videoEnabled)),
         Composer(
-          placeholder: quote == null
+          key: _composerKey,
+          // 后台等待期输入不锁：⏎ = 直接发送（inject，不打断后台）。
+          placeholder: chat?.remoteBackgroundWait == true
+              ? '后台在跑 —— 直接发，不打断'
+              : quote == null
               ? widget.placeholder
               : widget.quotePlaceholder,
           helper: quote == null ? null : widget.quoteHelper,
-          sending: chat?.active ?? false,
+          // 生成中 / 本机流式 = 停止键；只等后台时留发送键。
+          sending: chat == null
+              ? false
+              : (chat.sending ||
+                    (chat.remoteRunning && !chat.remoteBackgroundWait)),
           enabled: chat != null && !_bootError,
           // 身份已经在顶栏了：这里只在挂了技能 / 一次性委派时临时冒一行贴纸。
           controls:
@@ -404,10 +459,16 @@ class ChatPaneState extends ConsumerState<ChatPane>
     if (running) {
       final statusLive =
           (live.started && !live.done) ? live : chat.remoteStatusTurn();
+      final bgTasks = chat.remoteBackgroundTasks;
       panel = Column(
         children: [
           Expanded(child: panel),
-          WorkStatusLine(live: statusLive),
+          WorkStatusLine(
+            live: statusLive,
+            backgroundTasks: bgTasks,
+            canSpeak: chat.remoteBackgroundWait,
+            onActivityTap: bgTasks.isEmpty ? null : openActivitySheet,
+          ),
         ],
       );
     }

@@ -83,10 +83,19 @@ class ChatController extends ChangeNotifier {
   bool _remoteRunning = false;
   String? _remotePhase;
   DateTime? _remoteStartedAt;
+
+  /// 这轮正在跑的后台作业（`/running` 的 `background_tasks` 电平）——
+  /// 工作行「后台运行中：…」与活动抽屉的数据源。只在远端尾随期间有值。
+  List<BackgroundTaskInfo> remoteBackgroundTasks = const [];
+
   bool get remoteRunning => _remoteRunning;
 
   /// `generating` / `background-wait`（远端回合的阶段；空闲为 null）。
   String? get remotePhase => _remotePhase;
+
+  /// 只等后台作业、模型空闲 —— 输入不锁，可以直接说话（走 `/chat/inject`）。
+  bool get remoteBackgroundWait =>
+      _remoteRunning && _remotePhase == 'background-wait';
 
   /// 这台手机上「看起来在跑」：本地流或远端尾随。输入键据此变成「停」。
   bool get active => sending || _remoteRunning;
@@ -295,6 +304,29 @@ class ChatController extends ChangeNotifier {
     _scheduleWatch(delay: const Duration(seconds: 1));
   }
 
+  /// 后台等待期直接发言（桌面 ⏎ 同一条路径）：走 `/chat/inject` 注进服务端
+  /// 同一条 provider 查询 —— 不新开回合、不打断后台作业。
+  ///
+  /// 返回 false = 这轮已经不在等待期（通常刚好收尾 / 又开始生成）：调用方
+  /// 保留草稿并提示，让用户再发一次走普通发送。
+  Future<bool> inject(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || !agent || sending || !_remoteRunning) return false;
+    bool ok;
+    try {
+      ok = await api.agentSessionInject(sessionId, trimmed);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok || _disposed) return false;
+    // 服务端已经落库这条用户消息；先乐观显示，下一拍快照换成真行。
+    pendingUserText = trimmed;
+    live = LiveTurn();
+    _notify();
+    _scheduleWatch(delay: const Duration(milliseconds: 400));
+    return true;
+  }
+
   Future<void> _refreshSnapshot() async {
     try {
       final fresh = agent
@@ -347,6 +379,9 @@ class ChatController extends ChangeNotifier {
     try {
       final state = await api.agentSessionRunning(sessionId);
       if (_disposed || sending) return;
+      // 后台作业电平（REPLACE）：运行中以外一律清空，工作行/徽标据此退场。
+      remoteBackgroundTasks =
+          state.running ? state.backgroundTasks : const <BackgroundTaskInfo>[];
       if (state.running) {
         final firstAttach = !_remoteRunning;
         _remoteRunning = true;
@@ -391,6 +426,7 @@ class ChatController extends ChangeNotifier {
     _remoteRunning = false;
     _remotePhase = null;
     _remoteStartedAt = null;
+    remoteBackgroundTasks = const [];
     try {
       final fresh = await api.agentSession(sessionId, limit: _tailLimit);
       if (_disposed) return;

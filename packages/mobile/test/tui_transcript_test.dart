@@ -44,4 +44,37 @@ void main() {
     expect(find.textContaining('汐音', findRichText: true), findsOneWidget);
     expect(find.textContaining('好', findRichText: true), findsWidgets);
   });
+
+  testWidgets('后台等待工作行：琥珀「后台运行中：命令」+ ▣ N，整行可点', (tester) async {
+    var tapped = 0;
+    final live = LiveTurn()
+      ..started = true
+      ..startedAt = DateTime.now().subtract(const Duration(seconds: 12));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: WorkStatusLine(
+          live: live,
+          canSpeak: true,
+          backgroundTasks: const [
+            BackgroundTaskInfo(
+              id: 'bg-1',
+              description: 'npm run dev',
+              taskType: 'bash',
+            ),
+          ],
+          onActivityTap: () => tapped++,
+        ),
+      ),
+    ));
+
+    expect(find.textContaining('后台运行中：npm run dev'), findsOneWidget);
+    expect(find.textContaining('可直接说'), findsOneWidget);
+    expect(find.textContaining('▣ 1'), findsOneWidget);
+
+    await tester.tap(find.textContaining('后台运行中：npm run dev'));
+    expect(tapped, 1);
+
+    // 收掉周期计时器（120ms tick），免得测试结束时报 pending timer。
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

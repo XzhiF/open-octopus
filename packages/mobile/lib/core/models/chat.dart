@@ -599,13 +599,204 @@ class LiveProcessItem {
 // 所以轮询快照就能看到正在增长的正文。
 
 /// 一个会话当前这一轮的服务端状态。
+/// 后台作业电平里的一条（provider `background_tasks`，REPLACE 语义）。
+///
+/// `taskType` 是 SDK 的任务类型（bash / local_agent …）；`local_agent` 的
+/// 后台任务其实是子代理，活动抽屉里只按子代理列一次（与桌面 activity-model
+/// 同一口径）。
+class BackgroundTaskInfo {
+  const BackgroundTaskInfo({
+    required this.id,
+    this.description = '',
+    this.taskType,
+  });
+
+  final String id;
+  final String description;
+  final String? taskType;
+
+  factory BackgroundTaskInfo.fromJson(Map<String, dynamic> json) =>
+      BackgroundTaskInfo(
+        id: (json['id'] as String?) ?? '',
+        description: (json['description'] as String?) ?? '',
+        taskType: json['taskType'] as String?,
+      );
+}
+
+/// 后台作业留档行（`GET /sessions/:id/background-runs`）。
+///
+/// 运行中的行由电平（[BackgroundTaskInfo]）说了算；留档行补充 started_at /
+/// output_file / 结束状态。结束后仍可回看日志尾。
+class BackgroundRunInfo {
+  const BackgroundRunInfo({
+    required this.id,
+    required this.taskId,
+    this.runId,
+    this.description = '',
+    this.taskType,
+    this.status = 'running',
+    this.summary,
+    this.outputFile,
+    this.startedAt,
+    this.endedAt,
+  });
+
+  final String id;
+  final String taskId;
+  final String? runId;
+  final String description;
+  final String? taskType;
+  final String status;
+  final String? summary;
+  final String? outputFile;
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+
+  bool get live => status == 'running';
+
+  factory BackgroundRunInfo.fromJson(Map<String, dynamic> json) =>
+      BackgroundRunInfo(
+        id: (json['id'] as String?) ?? '',
+        taskId: (json['task_id'] as String?) ?? '',
+        runId: json['run_id'] as String?,
+        description: (json['description'] as String?) ?? '',
+        taskType: json['task_type'] as String?,
+        status: (json['status'] as String?) ?? 'running',
+        summary: json['summary'] as String?,
+        outputFile: json['output_file'] as String?,
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        endedAt: DateTime.tryParse((json['ended_at'] as String?) ?? ''),
+      );
+}
+
+/// 后台作业日志尾（`GET /sessions/:id/background/:taskId/output`，≤8 KiB）。
+class BackgroundTaskOutput {
+  const BackgroundTaskOutput({
+    this.output = '',
+    this.totalBytes = 0,
+    this.truncated = false,
+    this.source = 'live',
+  });
+
+  final String output;
+  final int totalBytes;
+  final bool truncated;
+
+  /// `live` = SDK 实时读取；`file` = 结束后读 CLI 留下的输出文件末尾。
+  final String source;
+
+  factory BackgroundTaskOutput.fromJson(Map<String, dynamic> json) =>
+      BackgroundTaskOutput(
+        output: (json['output'] as String?) ?? '',
+        totalBytes: (json['total_bytes'] as num?)?.toInt() ?? 0,
+        truncated: json['truncated'] == true,
+        source: (json['source'] as String?) ?? 'live',
+      );
+}
+
+/// 子代理作业摘要（`GET /sessions/:id/subagents`）。
+///
+/// 与桌面作业坞「子代理」同一份数据（Agent 工具派生）；详情多一个 steps。
+class SubagentRunSummary {
+  const SubagentRunSummary({
+    required this.id,
+    this.agentType,
+    this.description,
+    this.prompt,
+    this.status = 'running',
+    this.startedAt,
+    this.endedAt,
+    this.summary,
+    this.model,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.toolUses = 0,
+    this.stepCount = 0,
+    this.durationMs,
+    this.costUsd,
+  });
+
+  final String id;
+  final String? agentType;
+  final String? description;
+  final String? prompt;
+  final String status;
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+  final String? summary;
+  final String? model;
+  final int inputTokens;
+  final int outputTokens;
+  final int toolUses;
+  final int stepCount;
+  final int? durationMs;
+  final double? costUsd;
+
+  bool get live => status == 'running';
+
+  int get totalTokens => inputTokens + outputTokens;
+
+  factory SubagentRunSummary.fromJson(Map<String, dynamic> json) =>
+      SubagentRunSummary(
+        id: (json['id'] as String?) ?? '',
+        agentType: json['agent_type'] as String?,
+        description: json['description'] as String?,
+        prompt: json['prompt'] as String?,
+        status: (json['status'] as String?) ?? 'running',
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        endedAt: DateTime.tryParse((json['ended_at'] as String?) ?? ''),
+        summary: json['summary'] as String?,
+        model: json['model'] as String?,
+        inputTokens: (json['input_tokens'] as num?)?.toInt() ?? 0,
+        outputTokens: (json['output_tokens'] as num?)?.toInt() ?? 0,
+        toolUses: (json['tool_uses'] as num?)?.toInt() ?? 0,
+        stepCount: (json['step_count'] as num?)?.toInt() ?? 0,
+        durationMs: (json['duration_ms'] as num?)?.toInt(),
+        costUsd: (json['cost_usd'] as num?)?.toDouble(),
+      );
+}
+
+/// 子代理详情里的一步：正文 / 思考 / 工具调用 / 工具结果。
+class SubagentLogBlock {
+  const SubagentLogBlock({
+    required this.kind,
+    this.text,
+    this.toolName,
+    this.content,
+    this.isError = false,
+  });
+
+  /// `text` / `thinking` / `tool_use` / `tool_result`。
+  final String kind;
+  final String? text;
+  final String? toolName;
+  final String? content;
+  final bool isError;
+
+  factory SubagentLogBlock.fromJson(Map<String, dynamic> json) =>
+      SubagentLogBlock(
+        kind: (json['kind'] as String?) ?? 'text',
+        text: json['text'] as String?,
+        toolName: json['toolName'] as String?,
+        content: json['content'] as String?,
+        isError: json['isError'] == true,
+      );
+}
+
+class SubagentRunDetail {
+  const SubagentRunDetail({required this.run, this.steps = const []});
+
+  final SubagentRunSummary run;
+  final List<SubagentLogBlock> steps;
+}
+
 class SessionRunning {
   const SessionRunning({
     this.running = false,
     this.partial = false,
     this.phase,
     this.startedAt,
-    this.backgroundTasks = 0,
+    this.backgroundTasks = const [],
     this.lastMessageAt,
   });
 
@@ -621,7 +812,11 @@ class SessionRunning {
   /// 本轮真实起点（服务端流的 startedAt）。
   final DateTime? startedAt;
 
-  final int backgroundTasks;
+  /// 正在跑的后台作业（provider 的 `background_tasks` 电平）。活动抽屉/工作行
+  /// 的数据源；空 = 这轮没有后台作业。
+  final List<BackgroundTaskInfo> backgroundTasks;
+
+  int get backgroundTaskCount => backgroundTasks.length;
 
   /// 会话最后一条消息的落库时间。空闲时和本地快照比：变了说明桌面上
   /// 又说了话 / 刚跑完一轮，手机该补拉最近一页（否则一直停在旧转录）。
@@ -634,7 +829,11 @@ class SessionRunning {
         partial: json['partial'] == true,
         phase: json['phase'] as String?,
         startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
-        backgroundTasks: (json['background_tasks'] as List?)?.length ?? 0,
+        backgroundTasks: ((json['background_tasks'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => BackgroundTaskInfo.fromJson(e.cast<String, dynamic>()))
+            .where((e) => e.id.isNotEmpty)
+            .toList(growable: false),
         lastMessageAt: json['last_message_at'] as String?,
       );
 }

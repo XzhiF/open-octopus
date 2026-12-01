@@ -1266,10 +1266,28 @@ class _WorkLine extends StatelessWidget {
 ///
 /// 之前它跟着回合块一起滚，消息一多就被顶出去了；现在人一抬眼就能在
 /// 输入框上面看到「它此刻在干什么」。
+///
+/// 后台作业电平非空时换成琥珀变体「后台运行中：<命令> · 可直接说」，
+/// 右侧 `▣ N`；整行可点 → 活动抽屉（2026-12-01 与原型 §8 对齐）。
 class WorkStatusLine extends StatefulWidget {
-  const WorkStatusLine({super.key, required this.live});
+  const WorkStatusLine({
+    super.key,
+    required this.live,
+    this.backgroundTasks = const [],
+    this.onActivityTap,
+    this.canSpeak = false,
+  });
 
   final LiveTurn live;
+
+  /// 正在跑的后台作业（`/running` 的 background_tasks 电平）。
+  final List<BackgroundTaskInfo> backgroundTasks;
+
+  /// 点工作行 → 活动抽屉（后台作业 / 子代理 / 留档）。
+  final VoidCallback? onActivityTap;
+
+  /// 模型只在等后台（background-wait）—— 输入不锁，标「可直接说」。
+  final bool canSpeak;
 
   @override
   State<WorkStatusLine> createState() => _WorkStatusLineState();
@@ -1309,13 +1327,144 @@ class _WorkStatusLineState extends State<WorkStatusLine> {
 
   @override
   Widget build(BuildContext context) {
+    final tasks = widget.backgroundTasks;
+    final elapsed = _elapsed.inSeconds;
+    final spin = workSpinGlyph(_elapsed.inMilliseconds / 1000);
+    final line = tasks.isEmpty
+        ? _WorkLine(
+            phase: _livePhase(widget.live),
+            elapsed: elapsed,
+            spin: spin,
+            seed: widget.live.startedAt?.millisecondsSinceEpoch ?? 0,
+          )
+        : _BackgroundWorkLine(
+            tasks: tasks,
+            elapsed: elapsed,
+            spin: spin,
+            canSpeak: widget.canSpeak,
+          );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: _WorkLine(
-        phase: _livePhase(widget.live),
-        elapsed: _elapsed.inSeconds,
-        spin: workSpinGlyph(_elapsed.inMilliseconds / 1000),
-        seed: widget.live.startedAt?.millisecondsSinceEpoch ?? 0,
+      child: widget.onActivityTap == null || tasks.isEmpty
+          ? line
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onActivityTap,
+              child: line,
+            ),
+    );
+  }
+}
+
+/// 后台等待的工作行变体（原型 D1）：琥珀底，右侧挂 `▣ N`。
+///
+/// 文案与桌面同一口径：`后台运行中：<description / description +N>`；
+/// 「可直接说」提示输入不锁（⏎ 走 inject，不打断后台）。
+class _BackgroundWorkLine extends StatelessWidget {
+  const _BackgroundWorkLine({
+    required this.tasks,
+    required this.elapsed,
+    required this.spin,
+    required this.canSpeak,
+  });
+
+  final List<BackgroundTaskInfo> tasks;
+  final int elapsed;
+  final String spin;
+  final bool canSpeak;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = tasks.length <= 2
+        ? tasks.map((t) => t.description).join(' / ')
+        : '${tasks.take(2).map((t) => t.description).join(' / ')} '
+              '+${tasks.length - 2}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Octo.amber.withValues(alpha: .34)),
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Octo.amber.withValues(alpha: .1), const Color(0x7A100D28)],
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 12,
+            child: Text(
+              spin,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 12,
+                height: 1,
+                color: Octo.amber,
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              '后台运行中：$label',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 10.5,
+                height: 1,
+                color: Color(0xE6EDEBFA),
+              ),
+            ),
+          ),
+          if (canSpeak) ...[
+            const SizedBox(width: 7),
+            const Text(
+              '· 可直接说',
+              style: TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 10.5,
+                height: 1,
+                fontWeight: FontWeight.w700,
+                color: Octo.green,
+              ),
+            ),
+          ],
+          const SizedBox(width: 7),
+          Text(
+            formatWorkElapsed(elapsed),
+            style: const TextStyle(
+              fontFamily: Octo.mono,
+              fontSize: 10.5,
+              height: 1,
+              letterSpacing: .4,
+              fontFeatures: [FontFeature.tabularFigures()],
+              color: Octo.amber,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Octo.teal.withValues(alpha: .42)),
+              color: Octo.teal.withValues(alpha: .08),
+            ),
+            child: Text(
+              '▣ ${tasks.length}',
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 9.5,
+                height: 1,
+                letterSpacing: .3,
+                fontWeight: FontWeight.w800,
+                color: Octo.teal,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
