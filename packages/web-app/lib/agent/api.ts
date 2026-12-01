@@ -114,6 +114,11 @@ export function getSessionRunning(id: string) {
     partial: boolean
     background_tasks?: BackgroundTaskInfo[]
     phase?: TurnPhase | null
+    /** 本轮真实起点（服务端内存流）。 */
+    started_at?: string | null
+    /** 会话最后一条消息的落库时间 —— 桌面空闲时拿它当「别的设备说过话」的
+     *  轻量版本号（2026-12-01：手机起的回合在 running 采样之间收口就看不到）。 */
+    last_message_at?: string | null
   }>(`/sessions/${id}/running`)
 }
 
