@@ -135,6 +135,28 @@ class OctopusApi {
     return ChatSession.fromAgentJson(data.cast<String, dynamic>());
   }
 
+  /// 会话当前是否还有服务端生成流（桌面「关掉再打开接着看」同一条探针）。
+  Future<SessionRunning> agentSessionRunning(String sessionId) async {
+    final data = await _getJson('/api/agent/sessions/$sessionId/running');
+    if (data is! Map) throw ApiException('运行态返回格式不对', kind: 'parse');
+    return SessionRunning.fromJson(data.cast<String, dynamic>());
+  }
+
+  /// 全机器在跑的 agent 会话（舱列表「作战中」/ 编队会话行）。
+  Future<List<RunningAgentSession>> runningAgentSessions({int limit = 100}) async {
+    final data = await _getJson(
+      '/api/agent/sessions/running',
+      query: {'limit': '$limit'},
+    );
+    final list = data is Map ? data['items'] : data;
+    if (list is! List) return const [];
+    return list
+        .whereType<Map>()
+        .map((e) => RunningAgentSession.fromJson(e.cast<String, dynamic>()))
+        .where((e) => e.id.isNotEmpty)
+        .toList(growable: false);
+  }
+
   Future<ChatSession> createAgentSession(String workspaceId) async {
     final data = await _postJson(
       '/api/agent/sessions',

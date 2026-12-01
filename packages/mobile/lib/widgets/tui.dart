@@ -470,6 +470,9 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
         .length;
     final steps = thinkingRows.length + toolRows.length + texts;
     final interrupted = widget.messages.any((m) => m.interrupted);
+    // 服务端还在写这一行（partial 带 metadata.streaming）：行头画「进行中」。
+    // 手机尾随别人跑的那一轮时，正文随 1.5s 一次的快照长出来，不能冒充「已完成」。
+    final streaming = widget.messages.any((m) => m.streaming);
     final error = widget.messages
         .map((m) => m.errorMessage)
         .whereType<String>()
@@ -522,7 +525,7 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _MetaLine(
-          done: true,
+          done: !streaming,
           interrupted: interrupted,
           steps: steps,
           tools: toolRows.length,

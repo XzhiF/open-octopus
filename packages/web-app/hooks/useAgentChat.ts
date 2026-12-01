@@ -972,6 +972,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         streamingSessionRef.current = null
         setBackgroundTasks([])
         setWaitPhase(null)
+        setStatusMessage('')
         // Transport died without a terminal frame: the server may still have
         // finalized a partial row before the socket dropped. Re-read once so a
         // reload-after-crash shows whatever was actually produced (and the

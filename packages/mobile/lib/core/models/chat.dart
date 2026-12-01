@@ -40,6 +40,21 @@ class ChatSession {
     return t.replaceFirst(RegExp(r'^undefined\s*·\s*'), '');
   }
 
+  /// 换一份消息列表（残留 streaming 行的归一化用；其余字段原样保留）。
+  ChatSession withMessages(List<ChatMessage> next) => ChatSession(
+        id: id,
+        workspaceId: workspaceId,
+        title: title,
+        isActive: isActive,
+        provider: provider,
+        providerSessionId: providerSessionId,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        messages: next,
+        totalMessageCount: totalMessageCount,
+        contextUsage: contextUsage,
+      );
+
   factory ChatSession.fromJson(Map<String, dynamic> json) {
     final rawMessages = json['messages'];
     return ChatSession(
@@ -308,6 +323,25 @@ class ChatMessage {
   /// 本轮被「停止」截断（服务端 metadata.interrupted）。
   bool get interrupted => meta?['interrupted'] == true;
 
+  /// 服务端这一轮还在生成（partial 行的 metadata.streaming）—— 手机端在
+  /// 尾随别人跑的那一轮时，整块要画成「进行中」而不是「已完成」。
+  bool get streaming => meta?['streaming'] == true;
+
+  /// 冷加载时服务端已不在跑、行却还挂着 streaming：按「本轮被截断」收口，
+  /// 不再画成进行中（桌面的 2026-11-30 同款判定）。
+  ChatMessage asInterrupted() {
+    if (!streaming) return this;
+    return ChatMessage(
+      id: id,
+      sessionId: sessionId,
+      role: role,
+      type: type,
+      content: content,
+      createdAt: createdAt,
+      meta: {...?meta, 'interrupted': true}..remove('streaming'),
+    );
+  }
+
   /// 本轮运行失败（服务端 metadata.error = { code, message }）。
   String? get errorMessage {
     final error = meta?['error'];
@@ -500,4 +534,74 @@ class LiveProcessItem {
   final String kind;
   String text;
   final String? toolId;
+}
+
+// ── 服务端运行态（`GET /api/agent/sessions/:id/running`）─────────────────
+//
+// 手机点进会话时 agent 可能正在电脑上跑：手机没有那条 SSE，只能靠探测 +
+// 快照轮询接上尾巴（桌面的 resume 尾随同款口径）。partial 行每 500ms 落一次库，
+// 所以轮询快照就能看到正在增长的正文。
+
+/// 一个会话当前这一轮的服务端状态。
+class SessionRunning {
+  const SessionRunning({
+    this.running = false,
+    this.partial = false,
+    this.phase,
+    this.startedAt,
+    this.backgroundTasks = 0,
+  });
+
+  /// 内存里仍有生成流。
+  final bool running;
+
+  /// DB 里还有 metadata.streaming 的行（服务端重启后 running 会丢，partial 不会）。
+  final bool partial;
+
+  /// `generating` / `background-wait`。
+  final String? phase;
+
+  /// 本轮真实起点（服务端流的 startedAt）。
+  final DateTime? startedAt;
+
+  final int backgroundTasks;
+
+  bool get backgroundWait => phase == 'background-wait';
+
+  factory SessionRunning.fromJson(Map<String, dynamic> json) => SessionRunning(
+        running: json['running'] == true,
+        partial: json['partial'] == true,
+        phase: json['phase'] as String?,
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        backgroundTasks: (json['background_tasks'] as List?)?.length ?? 0,
+      );
+}
+
+/// 全机器在跑的 agent 会话（`GET /api/agent/sessions/running`）—— 舱列表
+/// 「作战中」与编队会话行的数据源。
+class RunningAgentSession {
+  const RunningAgentSession({
+    required this.id,
+    this.cabinId,
+    this.title = '',
+    this.startedAt,
+    this.phase,
+  });
+
+  final String id;
+
+  /// 归属舱（会话写一次不跨舱；舱外会话为 null）。
+  final String? cabinId;
+  final String title;
+  final DateTime? startedAt;
+  final String? phase;
+
+  factory RunningAgentSession.fromJson(Map<String, dynamic> json) =>
+      RunningAgentSession(
+        id: (json['id'] as String?) ?? '',
+        cabinId: json['cabin_id'] as String?,
+        title: (json['title'] as String?) ?? '',
+        startedAt: DateTime.tryParse((json['started_at'] as String?) ?? ''),
+        phase: json['phase'] as String?,
+      );
 }

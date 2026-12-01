@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Actions 快速入门 · Octopus 工程手册</title>
+<style>
+  :root{
+    --bg:#f6f8fb;
+    --card:#ffffff;
+    --ink:#1f2328;
+    --muted:#59626f;
+    --faint:#8b95a3;
+    --line:#e5e9f0;
+    --line-strong:#d5dbe5;
+    --teal:#0e7c86;
+    --teal-soft:#e6f4f5;
+    --indigo:#4f46e5;
+    --indigo-soft:#eceafd;
+    --amber:#9a6700;
+    --amber-soft:#fff6e0;
+    --red:#b42318;
+    --red-soft:#fdecea;
+    --green:#137a3f;
+    --green-soft:#e9f6ee;
+    --code-bg:#f6f8fa;
+    --radius:14px;
+    --mono:"Cascadia Code","JetBrains Mono",Consolas,"SFMono-Regular",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 420px at 15% -10%, #e8f3f6 0%, rgba(232,243,246,0) 60%),
+      radial-gradient(900px 380px at 95% -5%, #eceae9 0%, rgba(236,234,233,0) 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:15px;
+    line-height:1.75;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--teal);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* ── 顶部 ── */
+  .hero{
+    max-width:1180px;margin:0 auto;padding:56px 28px 26px;
+  }
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;
+    color:var(--teal);background:var(--teal-soft);
+    border:1px solid #cfe7e9;border-radius:999px;padding:5px 12px;
+  }
+  .eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--teal);display:inline-block}
+  .hero h1{
+    font-size:38px;line-height:1.25;margin:18px 0 10px;letter-spacing:-.01em;font-weight:800;
+  }
+  .hero h1 em{font-style:normal;color:var(--teal)}
+  .hero p.lede{max-width:720px;color:var(--muted);font-size:16px;margin:0 0 18px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    font-family:var(--mono);font-size:11px;color:var(--muted);
+    background:var(--card);border:1px solid var(--line);border-radius:999px;
+    padding:4px 11px;
+  }
+
+  /* ── 布局 ── */
+  .layout{
+    max-width:1180px;margin:0 auto;padding:8px 28px 80px;
+    display:grid;grid-template-columns:230px minmax(0,1fr);gap:40px;align-items:start;
+  }
+  .toc{
+    position:sticky;top:24px;font-size:13px;
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px 10px 14px;
+  }
+  .toc .toc-title{
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;color:var(--faint);
+    padding:0 12px 8px;
+  }
+  .toc a{
+    display:flex;gap:8px;align-items:baseline;
+    padding:5px 12px;border-radius:8px;color:var(--muted);
+  }
+  .toc a:hover{background:#f2f5f9;text-decoration:none;color:var(--ink)}
+  .toc a b{font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--faint);min-width:18px}
+
+  main{min-width:0}
+  section{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:26px 30px 28px;margin:0 0 22px;
+    box-shadow:0 1px 2px rgba(24,39,75,.03);
+  }
+  section h2{
+    display:flex;align-items:baseline;gap:12px;
+    font-size:21px;margin:0 0 14px;letter-spacing:-.01em;
+  }
+  section h2 .num{
+    font-family:var(--mono);font-size:12px;color:var(--teal);
+    background:var(--teal-soft);border:1px solid #d3e9eb;border-radius:7px;
+    padding:1px 8px;font-weight:600;position:relative;top:-2px;
+  }
+  h3{font-size:15.5px;margin:24px 0 8px}
+  h3:first-of-type{margin-top:4px}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  strong{font-weight:650}
+  code:not(pre code){
+    font-family:var(--mono);font-size:.86em;background:var(--code-bg);
+    border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:#0b5f68;
+    white-space:nowrap;
+  }
+
+  /* ── 代码块 ── */
+  .code{
+    margin:14px 0;border:1px solid var(--line);border-radius:11px;overflow:hidden;
+    background:var(--code-bg);
+  }
+  .code .bar{
+    display:flex;align-items:center;gap:8px;
+    padding:8px 14px;border-bottom:1px solid var(--line);
+    background:#eef2f6;
+    font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.03em;
+  }
+  .code .bar .dot{width:8px;height:8px;border-radius:50%;background:#cfd6df}
+  .code .bar .dot.t1{background:#f0b3ae}
+  .code .bar .dot.t2{background:#f2d49b}
+  .code .bar .dot.t3{background:#a9d9b6}
+  .code pre{
+    margin:0;padding:14px 16px;overflow-x:auto;
+    font-family:var(--mono);font-size:12.5px;line-height:1.72;color:#243040;
+    tab-size:2;
+  }
+  .c{color:#7e8a99;font-style:italic}
+  .k{color:#0b5f68;font-weight:600}
+  .v{color:var(--indigo);background:var(--indigo-soft);border-radius:4px;padding:0 2px}
+
+  /* ── 提示块 ── */
+  .callout{
+    display:grid;grid-template-columns:auto 1fr;gap:12px;
+    border:1px solid var(--line);border-left-width:3px;border-radius:10px;
+    padding:12px 16px;margin:14px 0;font-size:14px;
+    background:#fbfcfe;
+  }
+  .callout .ic{
+    font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.08em;
+    border-radius:6px;padding:2px 8px;height:fit-content;margin-top:2px;white-space:nowrap;
+  }
+  .callout p{margin:2px 0}
+  .callout.note{border-left-color:#8fb8dd}
+  .callout.note .ic{background:#eaf3fb;color:#2c6da8}
+  .callout.tip{border-left-color:#8fc7b0}
+  .callout.tip .ic{background:var(--green-soft);color:var(--green)}
+  .callout.warn{border-left-color:#e0b96a}
+  .callout.warn .ic{background:var(--amber-soft);color:var(--amber)}
+  .callout.danger{border-left-color:#e29a93}
+  .callout.danger .ic{background:var(--red-soft);color:var(--red)}
+
+  /* ── 表格 ── */
+  .tbl-wrap{overflow-x:auto;margin:14px 0}
+  table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--card)}
+  th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:650;font-size:12.5px;color:#3c4654;white-space:nowrap}
+  td code{white-space:nowrap}
+  tbody tr:nth-child(even){background:#fbfcfe}
+
+  /* ── 层级图 ── */
+  .anatomy{
+    display:grid;gap:10px;margin:18px 0 6px;
+    font-family:var(--mono);font-size:12.5px;
+  }
+  .anatomy .box{
+    border:1px solid var(--line-strong);border-radius:10px;background:#fff;
+    padding:10px 14px;
+  }
+  .anatomy .lvl1{border-left:4px solid var(--teal);background:#f7fcfc}
+  .anatomy .lvl2{border-left:4px solid #7fb3d9;margin-left:22px}
+  .anatomy .lvl3{border-left:4px solid #c9b8f0;margin-left:44px}
+  .anatomy .lab{
+    font-size:10px;letter-spacing:.13em;color:var(--faint);display:block;margin-bottom:2px;
+  }
+  .anatomy b{font-weight:650;color:#0b5f68}
+  .anatomy .side{
+    margin-left:22px;border-left:4px solid #e4c980;background:#fffdf6;
+  }
+
+  /* ── 卡片网格 ── */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+  .mini{
+    border:1px solid var(--line);border-radius:11px;padding:14px 16px;background:#fbfcfe;
+  }
+  .mini b{display:block;font-size:13.5px;margin-bottom:4px}
+  .mini span{font-size:12.8px;color:var(--muted)}
+
+  /* ── 步骤条 ── */
+  .steps{counter-reset:s;margin:14px 0;padding:0;list-style:none}
+  .steps li{
+    counter-increment:s;position:relative;padding:2px 0 14px 42px;margin:0;
+  }
+  .steps li::before{
+    content:counter(s,decimal-leading-zero);
+    position:absolute;left:0;top:0;
+    font-family:var(--mono);font-size:11px;color:var(--teal);
+    background:var(--teal-soft);border:1px solid #d3e9eb;border-radius:8px;
+    width:28px;height:24px;display:grid;place-items:center;font-weight:600;
+  }
+  .steps li::after{
+    content:"";position:absolute;left:14px;top:28px;bottom:0;width:1px;background:var(--line);
+  }
+  .steps li:last-child::after{display:none}
+
+  kbd{
+    font-family:var(--mono);font-size:11.5px;background:#fff;border:1px solid var(--line-strong);
+    border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--muted);
+  }
+
+  footer{
+    max-width:1180px;margin:0 auto;padding:0 28px 60px;
+    color:var(--faint);font-size:12.5px;font-family:var(--mono);
+  }
+
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr;gap:18px}
+    .toc{position:static;order:-1;display:grid;grid-template-columns:repeat(2,1fr)}
+    .toc .toc-title{grid-column:1/-1}
+    .hero h1{font-size:30px}
+    .grid2{grid-template-columns:1fr}
+    section{padding:22px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <span class="eyebrow"><i></i>OCTOPUS · 工程手册 · 2026-11-30</span>
+  <h1>GitHub Actions <em>快速入门</em><br>从「这是什么」到「改动手边的流水线」</h1>
+  <p class="lede">
+    你以前没用过 Actions 也没关系。这一页从零讲起，并且全程用<strong>本仓库自己的两条流水线</strong>
+    （打包 Android APK、打包桌面端）当例子 —— 读完你就能看懂它们、改它们、再写一条新的。
+  </p>
+  <div class="chips">
+    <span class="chip">淡色系 · 单文件 HTML</span>
+    <span class="chip">无外部依赖 · 离线可读</span>
+    <span class="chip">约 15 分钟读完</span>
+    <span class="chip">示例：package-android.yml / package-desktop.yml</span>
+  </div>
+</header>
+
+<div class="layout">
+
+  <nav class="toc">
+    <div class="toc-title">目 录</div>
+    <a href="#tldr"><b>00</b>一分钟结论</a>
+    <a href="#model"><b>01</b>心智模型</a>
+    <a href="#where"><b>02</b>文件放哪</a>
+    <a href="#hello"><b>03</b>最小例子逐行读</a>
+    <a href="#real"><b>04</b>本仓库的两条线</a>
+    <a href="#dict"><b>05</b>词汇表</a>
+    <a href="#ui"><b>06</b>网页上怎么用</a>
+    <a href="#cost"><b>07</b>费用与额度</a>
+    <a href="#pitfalls"><b>08</b>十个坑</a>
+    <a href="#next"><b>09</b>下一步</a>
+    <a href="#cheat"><b>10</b>速查卡</a>
+  </nav>
+
+  <main>
+
+  <!-- 00 -->
+  <section id="tldr">
+    <h2><span class="num">00</span>一分钟结论</h2>
+    <ul>
+      <li><strong>GitHub Actions = 仓库自带的云端流水线。</strong>你在仓库里放一个 YAML 文件，GitHub 在指定事件发生时（推送、打 tag、点按钮、定时）临时开一台虚拟机，按你写的步骤跑命令。</li>
+      <li><strong>没有服务器要管。</strong>虚拟机每次都是全新的，跑完就销毁；构建产物（APK、zip）通过 Artifacts 下载。</li>
+      <li><strong>文件都在 <code>.github/workflows/</code> 下。</strong>一个 YAML 文件 = 一条 workflow；本仓库现在只剩两条：APK 和桌面端。</li>
+      <li><strong>触发方式写在 <code>on:</code>。</strong>本仓库两条都是「手动点运行」+「打 <code>v*</code> 开头的 tag 自动出包」。</li>
+      <li><strong>密钥不进仓库。</strong>签名密码、keystore 这类东西放仓库的 Secrets 里，workflow 用 <code>${{ secrets.X }}</code> 读。</li>
+    </ul>
+  </section>
+
+  <!-- 01 -->
+  <section id="model">
+    <h2><span class="num">01</span>先建立心智模型：五个词</h2>
+    <p>Actions 的官方术语就那么几个，先混个脸熟，后面的 YAML 就是这五个词拼起来的：</p>
+
+    <div class="grid2">
+      <div class="mini"><b>Workflow · 工作流</b><span>一个 YAML 文件就是一条流水线，有名字、有触发条件、有若干任务。</span></div>
+      <div class="mini"><b>Event · 事件</b><span>什么情况下启动：<code>push</code>、打 tag、<code>workflow_dispatch</code>（手动按钮）、<code>schedule</code>（定时）、PR 等。</span></div>
+      <div class="mini"><b>Job · 任务</b><span>一条流水线里的一个阶段，跑在一台虚拟机上；多个 job 默认并行，可以用 <code>needs</code> 排队。</span></div>
+      <div class="mini"><b>Step · 步骤</b><span>job 里的顺序执行单元：要么 <code>run:</code> 跑 shell 命令，要么 <code>uses:</code> 调用现成的 Action。</span></div>
+    </div>
+    <p>加上第五个词 <strong>Runner · 运行机</strong>（执行 job 的那台虚拟机），层级关系长这样：</p>
+
+    <div class="anatomy">
+      <div class="box lvl1">
+        <span class="lab">WORKFLOW · 一个 YAML 文件</span>
+        <b>name:</b> Package Android APK
+      </div>
+      <div class="box lvl2">
+        <span class="lab">EVENT · 什么时候跑</span>
+        <b>on:</b> workflow_dispatch · push tags v*
+      </div>
+      <div class="box lvl2">
+        <span class="lab">JOB · 一个阶段（跑在一台 runner 上）</span>
+        <b>jobs:</b> apk → <b>runs-on:</b> ubuntu-latest
+      </div>
+      <div class="box lvl3">
+        <span class="lab">STEP · 顺序步骤</span>
+        <b>uses:</b> actions/checkout@v4
+      </div>
+      <div class="box lvl3">
+        <span class="lab">STEP</span>
+        <b>run:</b> flutter build apk …
+      </div>
+      <div class="box lvl3">
+        <span class="lab">STEP</span>
+        <b>uses:</b> actions/upload-artifact@v4
+      </div>
+      <div class="box side">
+        <span class="lab">旁边的两样东西（不属于层级，但到处都用）</span>
+        <b>secrets</b> · 密钥　　<b>artifacts</b> · 构建产物
+      </div>
+    </div>
+
+    <div class="callout note">
+      <span class="ic">说法</span>
+      <div>
+        <p>「Action」这个词有两层意思，看上下文：<strong>大写 Actions</strong> = 整个功能；<strong>小写 action</strong>（<code>uses:</code> 后面的那个）= 别人写好的可复用步骤，比如 <code>actions/checkout</code>。中文一般把后者叫「动作」或直接叫 action。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 -->
+  <section id="where">
+    <h2><span class="num">02</span>文件放在哪、怎么命名</h2>
+    <p>只有一个规定：</p>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>路径约定</div>
+      <pre><code class="yaml">仓库根/
+└── .github/
+    └── workflows/          ← 只有这里的 *.yml 才算 workflow
+        ├── package-android.yml
+        └── package-desktop.yml</code></pre>
+    </div>
+    <ul>
+      <li>文件名随意，但一般用小写连字符，和「显示名」无关。</li>
+      <li>顶层 <code>name:</code> 才是你在 GitHub 页面上看到的名字。</li>
+      <li>一个文件一条流水线；同一仓库可以有很多条，互不干扰。</li>
+      <li>支持的格式是 <code>.yml</code> 或 <code>.yaml</code>，内容必须是合法 YAML（缩进敏感，空格缩进，不要用 Tab）。</li>
+    </ul>
+    <div class="callout tip">
+      <span class="ic">TIP</span>
+      <div><p>写错缩进是新手最高频的错误。编辑器装一个 YAML 插件，或者在 VS Code 里打开文件时看右下角是不是「YAML」语言模式，冒号后面记得留一个空格。</p></div>
+    </div>
+  </section>
+
+  <!-- 03 -->
+  <section id="hello">
+    <h2><span class="num">03</span>一个最小例子，逐行读</h2>
+    <p>假设新建 <code>.github/workflows/hello.yml</code>，内容如下 —— 这是能跑通的最小骨架：</p>
+
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>.github/workflows/hello.yml</div>
+      <pre><code class="yaml">name: Hello          # ① 显示在 GitHub 页面上的名字
+
+on:                  # ② 什么时候跑
+  workflow_dispatch: #    手动点「Run workflow」才跑
+
+jobs:                # ③ 任务们
+  greet:             #    任务 id，随便起名
+    runs-on: ubuntu-latest   # ④ 用哪种运行机
+    steps:                   # ⑤ 步骤，从上到下顺序执行
+      - name: 打个招呼
+        run: echo "hello from Actions"
+
+      - name: 看看环境
+        run: |
+          node --version
+          pwd
+          ls -la</code></pre>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>位置</th><th>含义</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td><code>name</code></td><td>这条 workflow 的显示名</td><td>Actions 侧栏、运行列表里都显示它</td></tr>
+          <tr><td><code>on</code></td><td>触发事件</td><td>可以写多个事件，如 <code>push</code> + <code>workflow_dispatch</code></td></tr>
+          <tr><td><code>jobs</code></td><td>任务集合</td><td>默认并行；用 <code>needs: [greet]</code> 指定先后</td></tr>
+          <tr><td><code>runs-on</code></td><td>运行机类型</td><td><code>ubuntu-latest</code> / <code>windows-latest</code> / <code>macos-14</code></td></tr>
+          <tr><td><code>steps[].run</code></td><td>执行 shell 命令</td><td>默认 shell：Linux 是 bash、Windows 是 pwsh</td></tr>
+          <tr><td><code>steps[].uses</code></td><td>调用现成 action</td><td>格式 <code>owner/repo@版本</code>，如 <code>actions/checkout@v4</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>两个值得先记住的写法：</p>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>多行命令 / 传参</div>
+      <pre><code class="yaml">      - name: 多行脚本（竖线表示保留换行）
+        run: |
+          echo "第一行"
+          echo "第二行"
+
+      - name: 给 action 传参数
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21</code></pre>
+    </div>
+  </section>
+
+  <!-- 04 -->
+  <section id="real">
+    <h2><span class="num">04</span>读懂本仓库的两条流水线</h2>
+    <p>本仓库 <code>.github/workflows/</code> 下现在只有两条，都是「打包产物」型的：</p>
+
+    <div class="grid2">
+      <div class="mini">
+        <b>Package Android APK</b>
+        <span>ubuntu 上装 Java 21 + Flutter 3.50.1，同步素材，构建三个架构的 split APK，上传 Artifacts。</span>
+      </div>
+      <div class="mini">
+        <b>Package Desktop</b>
+        <span>windows 上装 pnpm 10 + Node 22，构建 monorepo，跑 <code>desktop:pack</code>，压成 zip 上传。</span>
+      </div>
+    </div>
+
+    <h3>① APK：package-android.yml</h3>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>.github/workflows/package-android.yml（节选）</div>
+      <pre><code class="yaml">on:
+  workflow_dispatch:      # 手动可跑
+  push:
+    tags: ['v*']          # 推 v1.0.0 这类 tag 时自动跑
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45   # 超过 45 分钟强制结束，防止卡死烧额度
+    env:                  # 把 secrets 注成环境变量，供步骤里用
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4        # 把仓库拉进虚拟机
+      - uses: actions/setup-java@v4      # 装 JDK
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@v2 # 第三方 action：装 Flutter
+        with:
+          flutter-version: '3.50.1'
+      - name: Sync mobile assets
+        run: node packages/mobile/scripts/sync-assets.mjs
+      - name: Configure release signing (optional)
+        if: env.ANDROID_KEYSTORE_BASE64 != ''   # 没配 secrets 就跳过
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.jks
+      - name: Build split APKs
+        working-directory: packages/mobile     # 这一步在子目录里跑
+        run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: octopus-android-apk
+          path: packages/mobile/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14                    # Artifacts 保留 14 天</code></pre>
+    </div>
+
+    <h3>② 桌面端：package-desktop.yml</h3>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>.github/workflows/package-desktop.yml（节选）</div>
+      <pre><code class="yaml">jobs:
+  desktop:
+    runs-on: windows-latest          # 桌面端只能在 Windows 上打
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10                # 必须和 lockfile 的 pnpm 大版本一致
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm                # 缓存 pnpm 下载，第二次快很多
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm desktop:pack
+      - name: Zip app
+        shell: pwsh                  # Windows runner 上明确用 PowerShell
+        run: Compress-Archive -Path packages/desktop/release/win-unpacked/* -DestinationPath Octopus-desktop-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: octopus-desktop-windows-x64
+          path: Octopus-desktop-windows-x64.zip</code></pre>
+    </div>
+
+    <div class="callout note">
+      <span class="ic">看懂了吗</span>
+      <div>
+        <p>两条线套路一样：<strong> checkout 拉代码 → 装环境 → 构建 → 上传产物</strong>。以后想加「打包 Web」「跑测试」，照这个模子改就行。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 -->
+  <section id="dict">
+    <h2><span class="num">05</span>词汇表：会这几个就够改 90% 的活</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>写法</th><th>中文说法</th><th>干什么的</th></tr></thead>
+        <tbody>
+          <tr><td><code>on:</code></td><td>触发</td><td>决定什么时候跑：<code>push</code> / <code>pull_request</code> / <code>schedule</code> / <code>workflow_dispatch</code></td></tr>
+          <tr><td><code>workflow_dispatch</code></td><td>手动触发</td><td>在网页上出现「Run workflow」按钮；文件必须在<strong>默认分支</strong>上才会出现（见坑 ⑧）</td></tr>
+          <tr><td><code>push.tags</code></td><td>按 tag 触发</td><td><code>tags: ['v*']</code> = 推 <code>v1.0.0</code> 这类 tag 就自动出包</td></tr>
+          <tr><td><code>jobs.&lt;id&gt;</code></td><td>任务</td><td>一个任务一个 id，默认并行</td></tr>
+          <tr><td><code>needs</code></td><td>依赖</td><td><code>needs: build</code> = 等 build 成功再跑</td></tr>
+          <tr><td><code>runs-on</code></td><td>运行机</td><td><code>ubuntu-latest</code> / <code>windows-latest</code> / <code>macos-14</code></td></tr>
+          <tr><td><code>steps</code></td><td>步骤</td><td>顺序执行；一步失败，后面不跑（除非 <code>if: always()</code>）</td></tr>
+          <tr><td><code>run:</code></td><td>跑命令</td><td>shell 命令，多行用 <code>|</code></td></tr>
+          <tr><td><code>uses:</code></td><td>用现成 action</td><td>如 <code>actions/checkout@v4</code>；在 Marketplace 里搜</td></tr>
+          <tr><td><code>with:</code></td><td>参数</td><td>给 action 传输入</td></tr>
+          <tr><td><code>env:</code></td><td>环境变量</td><td>可写在 workflow / job / step 三级</td></tr>
+          <tr><td><code>secrets</code></td><td>密钥</td><td>仓库设置里存，日志里自动打码；用 <code>${{ secrets.名称 }}</code> 读</td></tr>
+          <tr><td><code>if:</code></td><td>条件</td><td>如 <code>if: env.X != ''</code>、<code>if: failure()</code>、<code>if: always()</code></td></tr>
+          <tr><td><code>timeout-minutes</code></td><td>超时</td><td>单 job / 单步最长运行时间，默认 360 分钟</td></tr>
+          <tr><td><code>concurrency</code></td><td>并发组</td><td>同一组只跑一个，<code>cancel-in-progress: true</code> 时新推的取消旧的</td></tr>
+          <tr><td><code>permissions</code></td><td>令牌权限</td><td>收窄 <code>GITHUB_TOKEN</code> 权限，如 <code>contents: read</code></td></tr>
+          <tr><td><code>artifacts</code></td><td>构件</td><td>构建产物打包上传，运行页可下载；默认保留 90 天，可设 1–90</td></tr>
+          <tr><td><code>matrix</code></td><td>矩阵</td><td>一份配置跑多组合，如 Node 18 / 20 / 22 各跑一遍</td></tr>
+          <tr><td><code>working-directory</code></td><td>工作目录</td><td>其中一步在子目录里跑（monorepo 常用）</td></tr>
+          <tr><td><code>shell:</code></td><td>指定 shell</td><td>如 Windows 上用 <code>pwsh</code>、Linux 上 <code>bash</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>表达式与上下文</h3>
+    <p><code>${{ … }}</code> 是模板表达式，能在 <code>env</code>、<code>if</code>、<code>with</code>、<code>run</code> 里取值：</p>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>常用上下文</div>
+      <pre><code class="yaml">${{ secrets.MY_TOKEN }}        # 仓库 Secrets
+${{ github.ref }}             # 当前 ref，如 refs/tags/v1.0.0
+${{ github.sha }}             # 提交哈希
+${{ env.MY_VAR }}             # 环境变量
+${{ matrix.node }}            # 矩阵值
+${{ runner.os }}              # Linux / Windows / macOS
+${{ job.status }}             # success / failure / cancelled</code></pre>
+    </div>
+  </section>
+
+  <!-- 06 -->
+  <section id="ui">
+    <h2><span class="num">06</span>网页上怎么用</h2>
+    <ol class="steps">
+      <li>
+        <strong>打开 Actions 页</strong><br>
+        仓库首页 → 顶部 <kbd>Actions</kbd>。左侧是 workflow 列表，右侧是所有运行记录。
+      </li>
+      <li>
+        <strong>手动跑一次</strong><br>
+        点左侧某个 workflow → 右上角 <kbd>Run workflow</kbd> → 选分支 → <kbd>Run</kbd>。
+        <em>只有带 <code>workflow_dispatch</code> 的才有这个按钮；按钮只出现在默认分支的版本上。</em>
+      </li>
+      <li>
+        <strong>看日志</strong><br>
+        点进某次运行 → 左侧选 job → 点开每个步骤看输出。红色 ✗ 就是失败的那一步，日志能逐行展开。
+      </li>
+      <li>
+        <strong>下载产物</strong><br>
+        运行页面底部 <strong>Artifacts</strong> 区域，比如 <code>octopus-android-apk</code>，点一下下载 zip（注意 14 天后会过期消失）。
+      </li>
+      <li>
+        <strong>发版就是打个 tag</strong><br>
+        <code>git tag v1.2.3 &amp;&amp; git push origin v1.2.3</code> —— 两条流水线都会因为 <code>tags: ['v*']</code> 自动开跑。
+      </li>
+      <li>
+        <strong>（可选）README 挂徽章</strong><br>
+        <code>https://github.com/XzhiF/open-octopus/actions/workflows/package-android.yml/badge.svg</code>
+      </li>
+    </ol>
+
+    <div class="callout tip">
+      <span class="ic">TIP</span>
+      <div><p>设置入口：仓库 <kbd>Settings</kbd> → <kbd>Secrets and variables</kbd> → <kbd>Actions</kbd>。Secret 一旦保存就再也看不到原值，只能覆盖；所以 keystore、密码这类东西务必在本地留一份备份。</p></div>
+    </div>
+  </section>
+
+  <!-- 07 -->
+  <section id="cost">
+    <h2><span class="num">07</span>费用与额度：会不会烧钱</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>仓库类型</th><th>标准 runner 额度</th><th>倍率</th></tr></thead>
+        <tbody>
+          <tr><td>公开仓库</td><td>免费、不限分钟数</td><td>—</td></tr>
+          <tr><td>私有仓库（Free 计划）</td><td>2,000 分钟 / 月</td><td>Linux 1× · Windows 2× · macOS 10×</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>本仓库是公开仓库，APK 和桌面端两条流水线<strong>不额外花钱</strong>。真正要留意的只有三点：</p>
+    <ul>
+      <li>单 job 默认最多跑 360 分钟，卡死的任务会一直占着 runner —— 所以两条流水线都设了 <code>timeout-minutes</code>。</li>
+      <li>Artifacts 和日志占存储，也计入账单（公开仓库目前免费）；我们设了 14 天保留期，自动清理。</li>
+      <li>如果以后转私有仓库，macOS 构建 10 倍扣分钟，最贵。</li>
+    </ul>
+  </section>
+
+  <!-- 08 -->
+  <section id="pitfalls">
+    <h2><span class="num">08</span>十个坑（前两个是今天真踩过的）</h2>
+
+    <h3>① workflow 列表以「默认分支」为准</h3>
+    <p>Actions 左侧栏和 <kbd>Run workflow</kbd> 下拉，展示的是<strong>默认分支（main）上</strong>的 workflow 文件。特性分支上新写的 workflow 不会出现在那里，直到它合进 main。</p>
+
+    <h3>② 文件删了，侧栏可能还挂着「幽灵」条目</h3>
+    <p>今天删 <code>ci.yml</code>、<code>pi-compat-check.yml</code> 时主分支一删就消失；但另外两条（<code>Test Suite</code>、<code>Typecheck Ratchet</code>）怎么删都不走 —— 因为它们<strong>从来没进过默认分支</strong>，只在一条 9 月的旧分支上跑过几次，GitHub 一直保留着注册记录。</p>
+    <p>而 REST 的「删除 workflow」接口已经被 GitHub 下线（调用返回 404）。最后能清掉的办法，是让它们先在默认分支上「出现一次再消失」：把同名占位文件推到 main，再删掉，GitHub 就会注销记录。知道有这回事就行，真遇到再照做。</p>
+
+    <h3>③ 删掉 workflow 文件 ≠ 删掉历史运行记录</h3>
+    <p>旧运行记录仍能通过链接访问、也仍占存储。真要清理，得在运行页面逐条删除（或随上面的记录注销一起消失）。</p>
+
+    <h3>④ pnpm 版本必须和 lockfile 对得上</h3>
+    <p><code>pnpm/action-setup</code> 里写的 <code>version</code> 要和生成 lockfile 的 pnpm 大版本一致。pnpm 10 生成的 <code>pnpm-workspace.yaml</code>（带 overrides），拿 pnpm 9 装会报 <code>LOCKFILE_CONFIG_MISMATCH</code>。</p>
+
+    <h3>⑤ Windows runner 默认 shell 是 PowerShell</h3>
+    <p>在 <code>windows-latest</code> 上用 <code>Compress-Archive</code> 这类 PowerShell 命令没问题，但写成 bash 语法会挂。保险起见显式写 <code>shell: pwsh</code>。</p>
+
+    <h3>⑥ 第三方 action 有供应链风险</h3>
+    <p><code>uses:</code> 引用的 action 是别人仓库里的代码。长期做法是锁定到 commit SHA，而不是浮动的大版本标签；至少也要用官方（<code>actions/…</code>）或可信发布者的。</p>
+
+    <h3>⑦ secrets 不能直接写在 <code>if:</code> 里</h3>
+    <p><code>if: secrets.X != ''</code> 不合法。先把它注成 <code>env</code>，再判断 <code>if: env.X != ''</code>（本仓库 APK 流水线就是这么写的）。</p>
+
+    <h3>⑧ 别在日志里打印 secrets</h3>
+    <p>GitHub 会对已知的 secret 值打码，但那只是兜底。用 <code>[secure]</code> 之类的掩码技巧，或干脆不 echo。</p>
+
+    <h3>⑨ 缓存要显式接</h3>
+    <p>每次都是全新虚拟机，依赖默认不会缓存。<code>setup-node</code> 写 <code>cache: pnpm</code>、<code>flutter-action</code> 写 <code>cache: true</code>，第二次构建能省掉大半下载时间。</p>
+
+    <h3>⑩ Artifacts 不是网盘</h3>
+    <p>默认 90 天、最长也就是这个量级，过期就没了。要长期保存的安装包应该传到 Release（用 <code>softprops/action-gh-release</code> 之类），而不是指望 Artifacts。</p>
+  </section>
+
+  <!-- 09 -->
+  <section id="next">
+    <h2><span class="num">09</span>下一步可以学什么</h2>
+    <div class="grid2">
+      <div class="mini"><b>matrix 矩阵</b><span>一次配置、多环境并行：Node 18/20/22，或三个平台各打一次包。</span></div>
+      <div class="mini"><b>reusable workflow</b><span>把公共步骤抽成 <code>workflow_call</code>，多条流水线共用，改一处全生效。</span></div>
+      <div class="mini"><b>environment 环境保护</b><span>给生产发布加审批人、限定分支，防止误触发。</span></div>
+      <div class="mini"><b>Release 自动发布</b><span>tag 触发构建后直接创建 Release 并附上 APK / zip，用户从 Releases 页下载。</span></div>
+      <div class="mini"><b>required status checks</b><span>在分支保护里把流水线设为「必须通过才能合并」，回到 CI 的初心。</span></div>
+      <div class="mini"><b>OIDC 免密钥部署</b><span>云端部署时用 GitHub 的临时身份令牌，不再长期保存云厂商密钥。</span></div>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section id="cheat">
+    <h2><span class="num">10</span>速查卡：直接偷走的两个模板</h2>
+
+    <h3>手动 + tag 触发的打包流水线</h3>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>模板 · 打包产物</div>
+      <pre><code class="yaml">name: 我的打包任务
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建
+        run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-artifact
+          path: dist/*
+          retention-days: 14</code></pre>
+    </div>
+
+    <h3>最小可跑骨架</h3>
+    <div class="code">
+      <div class="bar"><span class="dot t1"></span><span class="dot t2"></span><span class="dot t3"></span>模板 · hello</div>
+      <pre><code class="yaml">name: Hello
+on: workflow_dispatch
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "hello"</code></pre>
+    </div>
+
+    <div class="callout tip">
+      <span class="ic">最后一句</span>
+      <div>
+        <p>遇到不确定的写法，直接去 GitHub Marketplace 搜现成的 action，或者看别人公开仓库的 <code>.github/workflows/</code> —— 这是这个生态里最常见的学法。本仓库只剩两条流水线，改它们之前先记住一句话：<strong>先把改动放到特性分支上推一次，确认 Actions 里能跑绿，再合进 main。</strong></p>
+      </div>
+    </div>
+  </section>
+
+  </main>
+</div>
+
+<footer>
+  C:\xzf\ai\open-octopus\docs\github-actions-quickstart.html · 单文件、离线可读 · Octopus 工程手册
+</footer>
+
+<script>
+(function () {
+  function esc(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  // 找出行内注释起点（# 在行首或前面是空白，且不在引号里）
+  function commentIndex(line) {
+    var q = null;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (q) { if (ch === q) q = null; continue; }
+      if (ch === '"' || ch === "'") { q = ch; continue; }
+      if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) return i;
+    }
+    return -1;
+  }
+  function highlight(src) {
+    return src.split('
+').map(function (line) {
+      var ci = commentIndex(line);
+      var code = ci >= 0 ? line.slice(0, ci) : line;
+      var comment = ci >= 0 ? line.slice(ci) : '';
+
+      // 先把 ${{ … }} 挖成占位符，避免被「键: 值」规则误伤
+      var tokens = [];
+      code = code.replace(/${{[^}]*}}/g, function (m) {
+        tokens.push('<span class="v">' + esc(m) + '</span>');
+        return '@@T' + (tokens.length - 1) + '@@';
+      });
+
+      code = esc(code);
+      // 行首的 key（允许列表项的 "- " 前缀）
+      code = code.replace(/^(s*(?:- )?)([A-Za-z_][w./-]*)(:)/, function (m, pre, key, colon) {
+        return pre + '<span class="k">' + key + '</span>' + colon;
+      });
+      code = code.replace(/@@T(d+)@@/g, function (m, i) {
+        return tokens[+i] || '';
+      });
+
+      return code + (comment ? '<span class="c">' + esc(comment) + '</span>' : '');
+    }).join('
+');
+  }
+  document.querySelectorAll('pre code.yaml').forEach(function (el) {
+    el.innerHTML = highlight(el.textContent);
+  });
+})();
+</script>
+</body>
+</html>

@@ -141,12 +141,19 @@ class ChatPaneState extends ConsumerState<ChatPane>
   }
 
   /// 切后台断流后回来：先拉一次快照（流里丢的帧以服务端为准）。
+  /// 后台期间停掉运行态看门狗（省电），回前台由 load() 立刻补探一轮。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
     final chat = _chat;
-    if (chat == null || chat.sending) return;
-    chat.load();
+    if (chat == null) return;
+    if (state == AppLifecycleState.resumed) {
+      chat.setForeground(true);
+      if (chat.sending) return;
+      chat.load();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      chat.setForeground(false);
+    }
   }
 
   /// 键盘弹起 / 收起会改视口高度：本来贴着底就继续贴着底。
@@ -300,7 +307,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
               ? widget.placeholder
               : widget.quotePlaceholder,
           helper: quote == null ? null : widget.quoteHelper,
-          sending: chat?.sending ?? false,
+          sending: chat?.active ?? false,
           enabled: chat != null && !_bootError,
           // 身份已经在顶栏了：这里只在挂了技能 / 一次性委派时临时冒一行贴纸。
           controls:
@@ -357,19 +364,22 @@ class ChatPaneState extends ConsumerState<ChatPane>
       );
     }
     final live = chat.live;
-    final showEmpty = messages.isEmpty && !live.hasAnything;
+    final showEmpty = messages.isEmpty && !live.hasAnything && !chat.remoteRunning;
 
     // 运行态工作行（转字 / 短语 / 计时）钉在面板底部、输入框上面 ——
     // 不跟着消息流滚，跑多久都能一眼看到它此刻在干什么。
-    final running = live.started && !live.done;
+    // 远端尾随（agent 在电脑上跑）用快照里的 streaming 行投出阶段。
+    final running = (live.started && !live.done) || chat.remoteRunning;
     Widget panel = showEmpty
         ? _emptyPanel(videoEnabled)
         : _transcriptPanel(chat, messages, live);
     if (running) {
+      final statusLive =
+          (live.started && !live.done) ? live : chat.remoteStatusTurn();
       panel = Column(
         children: [
           Expanded(child: panel),
-          WorkStatusLine(live: live),
+          WorkStatusLine(live: statusLive),
         ],
       );
     }
@@ -444,7 +454,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
                     sessionId: chat.sessionId,
                     api: chat.api,
                     onAskAnswer: (text) => unawaited(_sendCommand(text)),
-                    askEnabled: !chat.sending,
+                    askEnabled: !chat.active,
                     anchor: _anchor,
                   ),
                   // 跑动中的提示已经由面板底部的工作行给出，不再额外挂「流式输出中」。

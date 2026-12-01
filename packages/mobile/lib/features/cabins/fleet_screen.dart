@@ -90,6 +90,10 @@ class _FleetScreenState extends ConsumerState<FleetScreen>
 
     final sessionsAsync = ref.watch(cabinSessionsProvider(widget.cabinId));
     final tasksAsync = ref.watch(cabinTasksProvider(widget.cabinId));
+    // 哪几条会话此刻有 agent 在跑（桌面编队同款运行态；点进会话即可看实时输出）。
+    final runningAgents =
+        ref.watch(runningAgentsProvider).value ?? const <RunningAgentSession>[];
+    final runningIds = <String>{for (final agent in runningAgents) agent.id};
 
     final attention = detail?.attentionList ?? const <AttentionItem>[];
     final sessions = sessionsAsync.value ?? const <SessionRef>[];
@@ -158,6 +162,7 @@ class _FleetScreenState extends ConsumerState<FleetScreen>
                       CabinTab.sessions => _SessionsList(
                           workspaceId: workspaceId,
                           sessions: sessions,
+                          runningIds: runningIds,
                           loading: sessionsAsync.isLoading,
                           error: sessionsAsync.error,
                           onRetry: () {
@@ -448,6 +453,7 @@ class _SessionsList extends StatelessWidget {
   const _SessionsList({
     required this.workspaceId,
     required this.sessions,
+    required this.runningIds,
     required this.loading,
     required this.error,
     required this.onRetry,
@@ -457,6 +463,9 @@ class _SessionsList extends StatelessWidget {
 
   final String? workspaceId;
   final List<SessionRef> sessions;
+
+  /// 有 agent 正在跑的会话 id —— 行尾标「作战中」。
+  final Set<String> runningIds;
   final bool loading;
   final Object? error;
   final VoidCallback onRetry;
@@ -507,66 +516,106 @@ class _SessionsList extends StatelessWidget {
           )
         else
           for (final entry in sessions) ...[
-            RoundedPanel(
-              padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-              gradient: Octo.cardGradient,
+            _SessionRow(
+              entry: entry,
+              live: runningIds.contains(entry.session.id),
               onTap: () => onOpen(entry.session),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: Octo.teal.withValues(alpha: .25)),
-                      color: Octo.teal.withValues(alpha: .06),
-                    ),
-                    child: const Text(
-                      '❯',
-                      style: TextStyle(
-                        fontFamily: Octo.mono,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Octo.pink,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          entry.session.displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${formatStamp(entry.session.updatedAt)} · ${entry.session.totalMessageCount} 条',
-                          style: const TextStyle(
-                            fontFamily: Octo.mono,
-                            fontSize: 9.5,
-                            color: Octo.dim,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right, size: 17, color: Octo.metal2),
-                ],
-              ),
             ),
             const SizedBox(height: 10),
           ],
       ],
+    );
+  }
+}
+
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({
+    required this.entry,
+    required this.live,
+    required this.onTap,
+  });
+
+  final SessionRef entry;
+
+  /// 这条会话有 agent 正在跑：点进去能看到实时输出。
+  final bool live;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return RoundedPanel(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      gradient: Octo.cardGradient,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: Octo.teal.withValues(alpha: live ? .55 : .25),
+              ),
+              color: Octo.teal.withValues(alpha: live ? .14 : .06),
+            ),
+            child: const Text(
+              '❯',
+              style: TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: Octo.pink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  entry.session.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      if (live)
+                        const TextSpan(
+                          text: '● 作战中 · ',
+                          style: TextStyle(
+                            color: Octo.teal,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      TextSpan(
+                        text:
+                            '${formatStamp(entry.session.updatedAt)} · ${entry.session.totalMessageCount} 条',
+                      ),
+                    ],
+                  ),
+                  style: const TextStyle(
+                    fontFamily: Octo.mono,
+                    fontSize: 9.5,
+                    color: Octo.dim,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, size: 17, color: Octo.metal2),
+        ],
+      ),
     );
   }
 }

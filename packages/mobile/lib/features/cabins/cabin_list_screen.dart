@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
 import '../../core/format.dart';
+import '../../core/models/chat.dart';
 import '../../core/models/device.dart';
 import '../../core/providers.dart';
 import '../../widgets/octo_bar.dart';
@@ -60,6 +61,13 @@ class CabinListScreen extends ConsumerWidget {
     final statusAsync = ref.watch(deviceStatusProvider(device.id));
     final status = statusAsync.value ?? DeviceStatus.unknown;
     final cabinsAsync = ref.watch(cabinsProvider);
+    // 全机器在跑的 agent 会话 → 哪些舱此刻「作战中」（桌面编队同一份数据）。
+    final runningAgents =
+        ref.watch(runningAgentsProvider).value ?? const <RunningAgentSession>[];
+    final runningCabinIds = <String>{
+      for (final agent in runningAgents)
+        if (agent.cabinId != null && agent.cabinId!.isNotEmpty) agent.cabinId!,
+    };
 
     return Scaffold(
       backgroundColor: Octo.screen,
@@ -124,7 +132,10 @@ class CabinListScreen extends ConsumerWidget {
                           )
                         else
                           for (final card in cabins) ...[
-                            _CabinRow(card: card),
+                            _CabinRow(
+                              card: card,
+                              live: runningCabinIds.contains(card.cabin.id),
+                            ),
                             const SizedBox(height: 10),
                           ],
                       ],
@@ -223,9 +234,12 @@ class _NewSessionCard extends StatelessWidget {
 }
 
 class _CabinRow extends StatelessWidget {
-  const _CabinRow({required this.card});
+  const _CabinRow({required this.card, this.live = false});
 
   final CabinCard card;
+
+  /// 这个舱里有 agent 正在跑（舱主会话 / 委派 / 人自开会话任一条在流式）。
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
@@ -277,16 +291,36 @@ class _CabinRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  pathTail(cabin.path),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: Octo.mono,
-                    fontSize: 10,
-                    height: 1.5,
-                    color: Octo.dim,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        pathTail(cabin.path),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: Octo.mono,
+                          fontSize: 10,
+                          height: 1.5,
+                          color: Octo.dim,
+                        ),
+                      ),
+                    ),
+                    if (live) ...[
+                      const SizedBox(width: 8),
+                      const Text(
+                        '● 作战中',
+                        style: TextStyle(
+                          fontFamily: Octo.mono,
+                          fontSize: 10,
+                          height: 1.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .3,
+                          color: Octo.teal,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),

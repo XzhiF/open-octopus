@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
@@ -549,6 +552,45 @@ final cabinEventsProvider = StreamProvider.autoDispose.family<SseEvent, String>(
     }
   },
 );
+
+/// 全机器在跑的 agent 会话（2.5s 一轮）。舱列表的「作战中」与编队会话行共用；
+/// 页面 autoDispose 后自动停，App 在后台时跳过请求（回到前台立刻补一轮）。
+final runningAgentsProvider =
+    StreamProvider.autoDispose<List<RunningAgentSession>>((ref) async* {
+  final api = ref.watch(apiProvider);
+  if (api == null) return;
+  var cancelled = false;
+  // 用可取消的 Timer 等待：autoDispose 时把等待掐掉，不给测试 / 页面留悬空定时器。
+  Timer? pause;
+  Completer<void>? wake;
+  ref.onDispose(() {
+    cancelled = true;
+    pause?.cancel();
+    final pending = wake;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  });
+  var last = const <RunningAgentSession>[];
+  while (!cancelled) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
+      try {
+        last = await api.runningAgentSessions();
+      } catch (_) {
+        // 掉线保留上一份；下一轮再试（服务端那轮不会因为手机掉线停下）。
+      }
+    }
+    if (cancelled) return;
+    yield last;
+    wake = Completer<void>();
+    pause = Timer(const Duration(milliseconds: 2500), () {
+      final pending = wake;
+      if (pending != null && !pending.isCompleted) pending.complete();
+    });
+    await wake.future;
+    wake = null;
+    pause = null;
+  }
+});
 
 /// 舱自己的会话：主会话（`cabins.main_session_id`）+ 舱里登记过的会话
 /// （委派 / 用户自开）。旧的 chat/sessions 域在舱里没有行，不能用。
