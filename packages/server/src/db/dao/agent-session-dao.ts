@@ -208,6 +208,26 @@ export class AgentSessionDAO extends BaseDAO {
     return this.stmt(`UPDATE messages SET ${sets.join(", ")} WHERE id = ?`).run(...vals)
   }
 
+  deleteMessage(id: string): Database.RunResult {
+    return this.stmt("DELETE FROM messages WHERE id = ?").run(id)
+  }
+
+  /** 回溯撤销用 rowid 判定「之后有没有新消息」——同毫秒时间戳不可靠。 */
+  countMessagesAfterRow(sessionId: string, messageId: string): number {
+    const row = this.stmt(`
+      SELECT COUNT(*) AS n FROM messages
+       WHERE session_id = ? AND rowid > (SELECT rowid FROM messages WHERE id = ?)
+    `).get(sessionId, messageId) as { n: number }
+    return row.n
+  }
+
+  latestMessageAt(sessionId: string): string | null {
+    const row = this.stmt(
+      "SELECT MAX(created_at) AS last_at FROM messages WHERE session_id = ?"
+    ).get(sessionId) as { last_at: string | null } | undefined
+    return row?.last_at ?? null
+  }
+
   // ── session_memory_fts ──────────────────────────────────────────
 
   searchSessionMemory(query: string, limit: number = 3, source?: string): Array<{

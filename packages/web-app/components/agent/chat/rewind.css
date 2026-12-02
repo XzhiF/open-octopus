@@ -1,0 +1,186 @@
+/* /rewind —— 分隔线 / 归档段 / 选择器 / 状态条。舱系暗色与 classic 浅色共用，
+   颜色走半透明中性 + 琥珀强调，避免写死两套主题。 */
+
+.octo-rw-arch {
+  opacity: 0.48;
+  transition: opacity 0.15s ease;
+}
+.octo-rw-arch:hover {
+  opacity: 0.95;
+}
+.octo-rw-arch-2 {
+  opacity: 0.28;
+}
+.octo-rw-arch-2:hover {
+  opacity: 0.9;
+}
+
+.octo-rw-archtag {
+  margin: 8px 0 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(186, 160, 96, 0.9);
+}
+
+.octo-rw-line {
+  margin: 10px 0;
+  border-top: 1px dashed rgba(214, 158, 46, 0.5);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #cfa03a;
+}
+.octo-rw-line-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 2px;
+  cursor: pointer;
+  user-select: none;
+}
+.octo-rw-line-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.octo-rw-line-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 4px;
+  font-size: 10px;
+  color: rgba(186, 160, 96, 0.75);
+}
+.octo-rw-line-act {
+  margin-left: auto;
+  border: 1px solid rgba(214, 158, 46, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: transparent;
+  color: #cfa03a;
+  cursor: pointer;
+  font: inherit;
+}
+.octo-rw-line-act:hover {
+  background: rgba(214, 158, 46, 0.14);
+}
+.octo-rw-detail {
+  max-height: 200px;
+  overflow: auto;
+  padding: 2px 0 6px;
+}
+.octo-rw-detail-row {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: rgba(210, 196, 160, 0.8);
+}
+.octo-rw-detail-time {
+  flex: none;
+  opacity: 0.7;
+}
+.octo-rw-detail-role {
+  flex: none;
+  width: 3.2em;
+  opacity: 0.85;
+}
+.octo-rw-detail-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.octo-rw-detail-tok {
+  flex: none;
+  opacity: 0.7;
+}
+
+.octo-rw-pick {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  max-height: min(56vh, 420px);
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(214, 158, 46, 0.4);
+  border-radius: 12px;
+  background: rgba(18, 20, 28, 0.97);
+  color: #e8e4f7;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(14px);
+}
+.octo-rw-pick-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid rgba(214, 158, 46, 0.22);
+}
+.octo-rw-pick-h b {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #e9c46a;
+}
+.octo-rw-pick-h span {
+  font-size: 10px;
+  color: rgba(200, 192, 220, 0.6);
+}
+.octo-rw-pick-list {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 0;
+}
+.octo-rw-pick-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.octo-rw-pick-row:hover,
+.octo-rw-pick-row[data-sel='true'] {
+  background: rgba(233, 196, 106, 0.14);
+}
+.octo-rw-pick-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(233, 196, 106, 0.8);
+}
+.octo-rw-pick-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+.octo-rw-pick-meta {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: rgba(200, 192, 220, 0.55);
+}
+.octo-rw-pick-f {
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(214, 158, 46, 0.22);
+  font-size: 10px;
+  line-height: 1.6;
+  color: rgba(200, 192, 220, 0.65);
+}

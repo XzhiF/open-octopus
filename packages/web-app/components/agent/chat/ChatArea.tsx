@@ -35,6 +35,12 @@ import { ReviewCard } from '../knowledge/cards/ReviewCard'
 import { MentionAutocomplete } from './MentionAutocomplete'
 import type { ChatSubagentRef } from '@/hooks/useAgentChat'
 import { SlashCommandAutocomplete, type SlashCommand } from './SlashCommandAutocomplete'
+import { RewindPicker } from './RewindPicker'
+import { RewindDivider } from './RewindDivider'
+import {
+  deriveRewindLayout, latestRewindSummary, rewindMovedOut, summarizeMovedOut,
+} from '@/lib/chat-rewind'
+import './rewind.css'
 import { ComposerModelPopover } from './composer-model-popover'
 import { ComposerAttachPopover, type ComposerExpertRef, type ComposerSkillRef, type ComposerIdentityControls } from './composer-attach-popover'
 import { ComposerIdentityPicker } from './composer-identity-picker'
@@ -208,6 +214,12 @@ interface ChatAreaProps {
   attachSlot?: HTMLElement | null
   /** 索引面板的定位主机选择器：通讯台 = .ck12-comms，独立窗 = .ck12-cwin。 */
   chromeHostSelector?: string
+  /** /rewind 回溯：仅全舱主对话先开；开启后 composer 支持 `/rewind`。 */
+  rewindEnabled?: boolean
+  /** 执行回溯（服务端换 provider 指针）；true = 成功。 */
+  onRewind?: (messageId: string) => Promise<boolean> | boolean
+  /** 撤销最近一次回溯（其后必须没有新消息）。 */
+  onUndoRewind?: (markerId: string) => Promise<void> | void
 }
 
 /** ChatArea 暴露给宿主的 composer 能力（只增不减，避免宿主另写 send）。 */
@@ -299,10 +311,12 @@ export function ChatArea({
   composerSlot, composerVariant = 'full', onQueueDepthChange, composerBridgeRef,
   composerHidden, composerHiddenHint, composerEnableLabel, onEnableComposer,
   assistantLabel, inlineChrome, indexSlot, attachSlot, chromeHostSelector,
+  rewindEnabled = false, onRewind, onUndoRewind,
 }: ChatAreaProps) {
   const [input, setInput] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
   const [mentionOpen, setMentionOpen] = useState(false)
+  const [rewindOpen, setRewindOpen] = useState(false)
   const [contextExpanded, setContextExpanded] = useState(false)
   const [attachedSkill, setAttachedSkill] = useState<ComposerSkillRef | null>(null)
   const [attachedExpert, setAttachedExpert] = useState<ComposerExpertRef | null>(null)
@@ -405,6 +419,14 @@ export function ChatArea({
     })
   }, [messages, liveInjectIds])
 
+  // /rewind 布局：历史行都在，只按标记推导哪些行已不在上下文里。
+  const rewindRows = useMemo(() => renderMessages.map((r) => r.msg), [renderMessages])
+  const rewindLayout = useMemo(() => deriveRewindLayout(rewindRows), [rewindRows])
+  const rewindSummary = useMemo(
+    () => latestRewindSummary(rewindRows, rewindLayout),
+    [rewindRows, rewindLayout],
+  )
+
   // 🎪 状态色带（Memphis）：running/waiting/done/error 一眼可辨 —— 从既有
   // props 派生，无新数据链路。aborted 不单列（气泡内已有「中断」印记）。
   const hasAssistant = useMemo(() => messages.some((m) => m.role === 'assistant'), [messages])
@@ -502,6 +524,16 @@ export function ChatArea({
   const handleSend = () => {
     if (!input.trim()) return
     const raw = input.trim()
+    // /rewind 是客户端命令：打开选择器，不发给模型、不落库。
+    if (rewindEnabled && /^\/rewind(\s|$)/.test(raw)) {
+      if (streaming) {
+        toast('本轮回复还在生成，结束后再回溯')
+        return
+      }
+      setInput('')
+      setRewindOpen(true)
+      return
+    }
     const { text, opts, expert } = takeComposerAttachments(raw)
     const meta = seedMetaNow()
     // 后台等待期（#8）：注进同一条 provider 查询 —— 与 TUI 变体同语义。
@@ -623,6 +655,22 @@ export function ChatArea({
 
   const focusDockInput = () => {
     dockRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+  }
+
+  // 回溯确认：服务端换上下文指针 → 这条原文放回输入框，人改完再发（不自动发送）。
+  const applyRewind = async (target: AgentMessage) => {
+    setRewindOpen(false)
+    if (!onRewind) return
+    const ok = await onRewind(target.id)
+    if (!ok) return
+    clearSeedItems()
+    setInput(target.content)
+    stickBottomRef.current = true
+    requestAnimationFrame(() => focusDockInput())
+  }
+
+  const handleUndoRewind = (markerId: string) => {
+    if (onUndoRewind) void Promise.resolve(onUndoRewind(markerId))
   }
   const pushQueue = (text: string, expert: ComposerExpertRef | null, meta?: ChatSendMeta) => {
     if (queueRef.current.length >= TUI_QUEUE_MAX) {
@@ -1042,34 +1090,68 @@ export function ChatArea({
                 {loadingOlderMessages ? '加载更早的消息…' : '↑ 加载更早的消息'}
               </button>
             )}
-            {renderMessages.map(({ msg, compactEvent }) => (
-              <Fragment key={msg.id}>
-                {tui ? (
-                  isCockpitVariant ? (
-                    // 2026-11-20 用户 #10（C 版 · classic TUI）：去掉左侧标签列与
-                    // 时间 gutter。用户行 `❯ YOU` 与正文同行；助手 `✦ 汐音` 并入
-                    // 统计行；正文 / thinking / tool 贴同一条左缘；时间 + 复制常显
-                    // 在首行最右（用户行浮在首行右侧，助手行走 TuiMeta 的 trail）。
-                    <div className="ck12-tui-msg" data-tui-row={msg.role}>
-                      {msg.role === 'user' && !msg.roleSwitch && msg.displayType !== 'event' && (
-                        <CockpitMessageActs message={msg} />
-                      )}
-                      <TuiMessage
-                        message={msg}
-                        compactEvent={compactEvent}
-                        docLinks
-                        lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
-                        userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
-                        trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
-                          ? <CockpitMessageActs message={msg} />
-                          : undefined}
-                      />
+            {renderMessages.map(({ msg, compactEvent }, index) => {
+              // 回溯标记：分隔线 + 可展开「移出了什么」。
+              if (msg.displayType === 'rewind' && msg.rewind) {
+                const moved = rewindMovedOut(rewindRows, rewindLayout, msg.id)
+                return (
+                  <Fragment key={msg.id}>
+                    <RewindDivider
+                      marker={msg}
+                      moved={moved}
+                      stats={summarizeMovedOut(moved)}
+                      undoable={rewindSummary?.marker.id === msg.id && rewindSummary.undoable}
+                      onUndo={() => handleUndoRewind(msg.id)}
+                    />
+                    {messageExtras?.(msg)}
+                  </Fragment>
+                )
+              }
+              const depth = rewindLayout.depth.get(msg.id) ?? 0
+              const prevDepth = index > 0
+                ? (rewindLayout.depth.get(renderMessages[index - 1]!.msg.id) ?? 0)
+                : 0
+              const body = (
+                <>
+                  {tui ? (
+                    isCockpitVariant ? (
+                      // 2026-11-20 用户 #10（C 版 · classic TUI）：去掉左侧标签列与
+                      // 时间 gutter。用户行 `❯ YOU` 与正文同行；助手 `✦ 汐音` 并入
+                      // 统计行；正文 / thinking / tool 贴同一条左缘；时间 + 复制常显
+                      // 在首行最右（用户行浮在首行右侧，助手行走 TuiMeta 的 trail）。
+                      <div className="ck12-tui-msg" data-tui-row={msg.role}>
+                        {msg.role === 'user' && !msg.roleSwitch && msg.displayType !== 'event' && (
+                          <CockpitMessageActs message={msg} />
+                        )}
+                        <TuiMessage
+                          message={msg}
+                          compactEvent={compactEvent}
+                          docLinks
+                          lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
+                          userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
+                          trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
+                            ? <CockpitMessageActs message={msg} />
+                            : undefined}
+                        />
+                      </div>
+                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
+                  ) : <ChatBubble message={msg} />}
+                  {messageExtras?.(msg)}
+                </>
+              )
+              return (
+                <Fragment key={msg.id}>
+                  {depth > 0 && prevDepth === 0 && (
+                    <div className="octo-rw-archtag">
+                      {depth > 1 ? '归档 · 第二层' : '已归档 · 不在上下文'}
                     </div>
-                  ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
-                ) : <ChatBubble message={msg} />}
-                {messageExtras?.(msg)}
-              </Fragment>
-            ))}
+                  )}
+                  {depth > 0
+                    ? <div className={depth > 1 ? 'octo-rw-arch octo-rw-arch-2' : 'octo-rw-arch'}>{body}</div>
+                    : body}
+                </Fragment>
+              )
+            })}
             {transcriptTail}
 
             {/* Streaming: interleaved timeline (2026-08-19 UX fix) — thinking /
@@ -1366,6 +1448,15 @@ export function ChatArea({
                 commands={commands}
                 onSelect={handleSlashSelect}
                 onOpenChange={setSlashOpen}
+              />
+            )}
+            {rewindEnabled && (
+              <RewindPicker
+                open={rewindOpen}
+                messages={rewindRows}
+                layout={rewindLayout}
+                onPick={(m) => void applyRewind(m)}
+                onClose={() => setRewindOpen(false)}
               />
             )}
             {queue.length > 0 && (
@@ -1714,7 +1805,15 @@ export function ChatArea({
               onOpenChange={setSlashOpen}
             />
           )}
-
+          {rewindEnabled && (
+            <RewindPicker
+              open={rewindOpen}
+              messages={rewindRows}
+              layout={rewindLayout}
+              onPick={(m) => void applyRewind(m)}
+              onClose={() => setRewindOpen(false)}
+            />
+          )}
           {/* 方案 2（2026-09-12 拍板）：输入 + 工具 = 一个整体贴纸块。
               上格打字；框内虚线底行左侧挂工具 chip（composerLeading 槽 = 专家
               咨询…），右侧发送/停止。模型选择与上下文计数从框外状态行搬进底行。 */}

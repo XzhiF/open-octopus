@@ -112,6 +112,19 @@ export interface ToolCallRecord {
   result?: unknown
 }
 
+// ===== Chat rewind =====
+/** `/rewind` 标记行 metadata（role=system, type=rewind）。历史不删，只换上下文指针。 */
+export interface ChatRewindMeta {
+  targetMessageId: string
+  /** 目标消息的本地 id 同时是它在 SDK transcript 里的 user uuid。 */
+  targetUuid: string
+  targetText: string
+  targetAt: string
+  prevProviderSessionId: string | null
+  forkProviderSessionId: string
+  createdAt: string
+}
+
 // ===== Memory =====
 
 export interface MemoryContent {

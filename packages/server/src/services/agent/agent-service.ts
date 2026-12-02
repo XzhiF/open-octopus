@@ -69,7 +69,7 @@ interface StreamEntry {
   phase: StreamPhase
   /** 后台等待期的追加输入通道（provider `onInputChannel`）；未就绪 / 已关闭
    * 时为 null。返回 false = 通道已关，调用方回退普通新回合。 */
-  inject: ((text: string) => boolean) | null
+  inject: ((text: string, uuid?: string) => boolean) | null
   /** 后台作业运行时控制（provider `onBackgroundControl`）：输出尾读取 /
    *  单作业停止（2026-11-24 用户 #1）。续轮会覆盖成最新的 query。 */
   control: BackgroundTaskControl | null
@@ -128,7 +128,7 @@ export function registerActiveStream(sessionId: string, abort: () => void): stri
 export function attachActiveStreamInput(
   sessionId: string,
   streamId: string,
-  inject: (text: string) => boolean,
+  inject: (text: string, uuid?: string) => boolean,
 ): void {
   const entry = activeStreams.get(sessionId)?.get(streamId)
   if (!entry) return
@@ -192,7 +192,7 @@ export function getActiveStreamPhase(sessionId: string): StreamPhase | null {
  */
 export function findBackgroundWaitStream(
   sessionId: string,
-): { streamId: string; inject: (text: string) => boolean } | null {
+): { streamId: string; inject: (text: string, uuid?: string) => boolean } | null {
   const sessionStreams = activeStreams.get(sessionId)
   if (!sessionStreams || sessionStreams.size !== 1) return null
   const [entry] = sessionStreams.values()
