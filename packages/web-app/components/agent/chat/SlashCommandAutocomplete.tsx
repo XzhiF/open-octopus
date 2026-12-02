@@ -12,12 +12,11 @@
 // arrow-key navigation, Escape to close) but with a static command list
 // from props instead of a fetched clone list.
 //
-// 键盘语义（2026-09-24 用户改判「不要必然从列表抓一个命令」）：
-//   - Enter：仅当输入「精确等于」某个命令名时提交该命令；否则只收起下拉、
-//     原样保留用户敲的字（我输入什么就是什么），再按一次 Enter 才发送。
-//   - Tab：补全当前高亮的命令（与点击同义，2026-11-19 用户追加）。
+// 键盘语义（2026-12-02 用户再改判）：Enter 与 Tab 同义 —— 补全当前高亮项。
+//   - Tab / Enter：补全当前高亮的命令（与点击同义）。
 //   - 点击某行：插入该命令（保留的显式选择路径）。
-//   - Alt+Enter：换行（由宿主 ChatArea 消费，不进本组件）。
+//   - Alt+Enter / Shift+Enter：换行（由宿主 ChatArea 消费，不进本组件）。
+//   - 输入法组合中（isComposing）不拦键，避免选候选时误插命令。
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { cn } from '@/lib/utils'
@@ -171,6 +170,8 @@ export function SlashCommandAutocomplete({
     if (!visible || order.length === 0) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 输入法候选确认也会发 Enter / 方向键：放行给 IME，不抢来选命令。
+      if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'ArrowDown') {
         e.preventDefault()
         setSelectedIndex((prev) => Math.min(prev + 1, order.length - 1))
@@ -190,14 +191,11 @@ export function SlashCommandAutocomplete({
         if (picked) onSelect(picked.name)
         notifyOpen(false)
       } else if (e.key === 'Enter' && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-        // 不再「必然选中高亮项」。以 inputValue（受控事实源，query state 可能
-        // 慢一拍）解析出已敲partial：精确等于某命令名才补全它；否则只收起
-        // 下拉、原样保留输入（我输入什么就是什么）。
-        const typed = (matchSlashTrigger(inputValue) ?? '').toLowerCase()
-        const exact = typed ? order.find((c) => c.name.toLowerCase() === typed) : undefined
+        // 2026-12-02 用户：Enter 与 Tab 同义 —— 直接补全高亮项，不发送。
+        const picked = order[selectedIndex]
         e.preventDefault()
         e.stopPropagation()
-        if (exact) onSelect(exact.name)
+        if (picked) onSelect(picked.name)
         notifyOpen(false)
       }
     }
@@ -242,7 +240,7 @@ export function SlashCommandAutocomplete({
       )}
     >
       <div className="px-3 py-1.5 text-[10px] text-muted-foreground border-b">
-        / 调用命令 — 点击 / Tab 插入 · ↑↓ 浏览 · Enter 保留输入 · Esc 取消
+        / 调用命令 — 点击 / Tab / Enter 插入 · ↑↓ 浏览 · Esc 取消
       </div>
       {builtins.length > 0 && (
         <>

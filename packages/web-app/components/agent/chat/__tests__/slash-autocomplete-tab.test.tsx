@@ -24,7 +24,7 @@ function renderAutocomplete(onSelect = vi.fn()) {
   return onSelect
 }
 
-describe("斜杠命令 Tab 补全（2026-11-19 用户追加）", () => {
+describe("斜杠命令补全（Tab / Enter）", () => {
   it("Tab 插入当前高亮项，与点击同义", () => {
     const onSelect = renderAutocomplete()
     fireEvent.keyDown(document, { key: "Tab" })
@@ -38,9 +38,22 @@ describe("斜杠命令 Tab 补全（2026-11-19 用户追加）", () => {
     expect(onSelect).toHaveBeenCalledWith("octo-guide")
   })
 
-  it("Enter 仍只认精确命令：partial 不补全，保留输入", () => {
+  it("Enter 与 Tab 同义：补全当前高亮项（2026-12-02 用户）", () => {
     const onSelect = renderAutocomplete()
     fireEvent.keyDown(document, { key: "Enter" })
+    expect(onSelect).toHaveBeenCalledWith("octo-wiki")
+  })
+
+  it("↓ 换高亮后 Enter 插入第二项", () => {
+    const onSelect = renderAutocomplete()
+    fireEvent.keyDown(document, { key: "ArrowDown" })
+    fireEvent.keyDown(document, { key: "Enter" })
+    expect(onSelect).toHaveBeenCalledWith("octo-guide")
+  })
+
+  it("输入法组合中的 Enter 不触发补全", () => {
+    const onSelect = renderAutocomplete()
+    fireEvent.keyDown(document, { key: "Enter", isComposing: true })
     expect(onSelect).not.toHaveBeenCalled()
   })
 })
