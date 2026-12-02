@@ -273,6 +273,10 @@ export function useAgentChat(sessionId: string | null, options?: {
   // rowId（2026-11-30 用户）：那条乐观行要留在转录里显示「排队中」，补发时
   // 先撤掉它再走正常发送，避免出现两条一样的消息。
   const pendingSendRef = useRef<{ message: string; opts?: ChatSendOptions; rowId?: string } | null>(null)
+  // 已吸收的同步水位：last_message_at 比最新行 created_at 新，不 ACK 会反复补拉。
+  const lastSyncedWatermarkRef = useRef<string>('')
+  // 已发出但服务端可能还没落库的乐观行：更早的快照不能覆盖它。
+  const inflightSendRef = useRef<{ rowId: string; at: string } | null>(null)
   // 后台等待期追加发送（#8）：定义在 sendMessage 之后，409 分支经 ref 调用。
   // optimisticId：调用方已经有一条乐观行（409 弹回的那条）时复用它，不再加一行。
   type InterjectFn = (message: string, opts?: { optimisticId?: string }) => Promise<boolean>
@@ -340,6 +344,8 @@ export function useAgentChat(sessionId: string | null, options?: {
     setLoadingOlderMessages(false)
     setError(null)
     pendingSendRef.current = null
+    lastSyncedWatermarkRef.current = ''
+    inflightSendRef.current = null
     setStatusMessage('')
     setBackgroundTasks([])
     setWaitPhase(null)
@@ -435,6 +441,22 @@ export function useAgentChat(sessionId: string | null, options?: {
       if (opts?.onlyWhenIdle && (streamingRef.current || resumeModeRef.current)) return
       const items = res.messages.items
       if (opts?.expectMessageId && !items.some((m) => m.id === opts.expectMessageId)) return
+      // 发送前的旧快照会冲掉 temp- 乐观行，而本轮流在跑、探针不再补拉：跳过。
+      const inflight = inflightSendRef.current
+      if (inflight) {
+        const newestAt = items.length > 0 ? items[items.length - 1].created_at : ''
+        if (!newestAt || newestAt <= inflight.at) return
+      }
+      // 记下服务端水位（主路由平铺、clone 路由嵌在 session 下都认）。
+      const rawSession = res as unknown as {
+        last_message_at?: unknown
+        session?: { last_message_at?: unknown } | null
+      }
+      const serverWatermark = [rawSession.last_message_at, rawSession.session?.last_message_at]
+        .find((v): v is string => typeof v === 'string' && v.length > 0)
+      const newestItemAt = items.length > 0 ? items[items.length - 1].created_at : ''
+      const acked = serverWatermark ?? newestItemAt
+      if (acked && acked > lastSyncedWatermarkRef.current) lastSyncedWatermarkRef.current = acked
       // 分页游标：这一页之外还有更早的消息 → 转录顶部允许上翻加载。
       const more = !!(res.messages as { has_more?: boolean }).has_more
       hasMoreMessagesRef.current = more
@@ -690,6 +712,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         }
         const remote = r.last_message_at
         if (!remote) return
+        if (remote <= lastSyncedWatermarkRef.current) return // 已由补拉吸收
         const newest = messagesRef.current.reduce(
           (max, m) => (m.created_at > max ? m.created_at : max), '')
         if (remote <= newest) return
@@ -737,6 +760,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         : {}),
     }
     setMessages(prev => [...prev, userMsg])
+    inflightSendRef.current = { rowId: userMsg.id, at: userMsg.created_at }
     setStreaming(true)
     setStreamingSessionId(sessionId)
     setTurnStartedAt(Date.now())
@@ -926,6 +950,7 @@ export function useAgentChat(sessionId: string | null, options?: {
       onDone: (data) => {
         // Guard against cross-session contamination: only process if session matches
         if (data.session_id !== streamingSessionRef.current) return
+        inflightSendRef.current = null
 
         const finalToolCalls = toolCallsRef.current.length > 0 ? [...toolCallsRef.current] : undefined
         // Persistable timeline (chronological process for the completed
@@ -983,6 +1008,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         // and resent). Don't surface an error: drop the (never-persisted)
         // optimistic send and tail the live turn instead.
         if (data.code === 'STREAM_IN_PROGRESS' && apiOverrideRef.current?.checkRunning) {
+          inflightSendRef.current = null // 改由注入 / pendingSend 接管
           // 后台等待期（#8）：这条消息该注进同一条 provider 查询，不是「被弹回」。
           // 本地状态可能过期（刚好错过 turn_phase），服务端 409 的 phase 是权威。
           const details = data.details as { phase?: string } | undefined
@@ -1022,6 +1048,7 @@ export function useAgentChat(sessionId: string | null, options?: {
           startResumePolling(sessionId)
           return
         }
+        inflightSendRef.current = null
         setError(data.message)
         setStreaming(false)
         setStreamingSessionId(null)
@@ -1121,6 +1148,7 @@ export function useAgentChat(sessionId: string | null, options?: {
     setTurnStartedAt(null)
     streamingRef.current = false
     streamingSessionRef.current = null
+    inflightSendRef.current = null
 
     // Preserve ANY content the agent produced before the abort — text,
     // tool calls, or thinking. Previously only text was saved; tool calls
