@@ -9,6 +9,9 @@ import { LayoutGrid, Maximize2, Minus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useCabinContext } from './cabin-provider'
 import { CABIN_MODULE_PHASE, CABIN_WIN_TITLE } from './cabin-meta'
+import type { CockpitChatApi } from '@/components/cockpit/state/cockpit-state'
+import type { ChatPaneShared } from '@/components/agent/chat/ChatPane'
+import { CabinTalkBody } from './CabinTalkBody'
 import { CabinOverview } from './CabinOverview'
 import { CabinQueue } from './modules/CabinQueue'
 import { CabinEngineering } from './modules/CabinEngineering'
@@ -20,8 +23,16 @@ import { CabinUsage } from './modules/CabinUsage'
 import { CabinMissions } from './modules/CabinMissions'
 import { CabinTuning } from './modules/CabinTuning'
 import { CabinGallery } from './modules/CabinGallery'
+import { CabinItems } from './modules/CabinItems'
+import { CabinChanges } from './modules/CabinChanges'
 
-function ModuleBody({ id, onNewTask }: { id: string; onNewTask?: () => void }) {
+function ModuleBody({ id, onNewTask, chatApi, focusComposer, shared }: {
+  id: string
+  onNewTask?: () => void
+  chatApi?: CockpitChatApi | null
+  focusComposer?: () => void
+  shared?: ChatPaneShared
+}) {
   switch (id) {
     case 'overview': return <CabinOverview />
     case 'queue': return <CabinQueue />
@@ -29,11 +40,14 @@ function ModuleBody({ id, onNewTask }: { id: string; onNewTask?: () => void }) {
     case 'records': return <CabinRecords />
     case 'tasks': return <CabinTasks onNewTask={onNewTask} />
     case 'job': return <CabinJobDetail />
+    case 'talk': return shared ? <CabinTalkBody shared={shared} /> : null
     case 'knowledge': return <CabinKnowledge />
     case 'usage': return <CabinUsage />
     case 'missions': return <CabinMissions />
     case 'tuning': return <CabinTuning />
     case 'gallery': return <CabinGallery />
+    case 'items': return <CabinItems chat={chatApi ?? null} focusComposer={focusComposer} />
+    case 'changes': return <CabinChanges />
     default:
       return (
         <div className="grid h-full min-h-40 place-items-center text-center" data-testid="cabin-module-placeholder">
@@ -57,7 +71,12 @@ interface DragState {
   oy: number
 }
 
-export function CabinModulesLayer({ onNewTask }: { onNewTask?: () => void }) {
+export function CabinModulesLayer({ onNewTask, chatApi, focusComposer, shared }: {
+  onNewTask?: () => void
+  chatApi?: CockpitChatApi | null
+  focusComposer?: () => void
+  shared?: ChatPaneShared
+}) {
   const {
     cabin, openWindows, windows, focusedWindow,
     closeModule, minimizeModule, focusModule, toggleMaxModule,
@@ -205,8 +224,11 @@ export function CabinModulesLayer({ onNewTask }: { onNewTask?: () => void }) {
                 </b>
               </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid={`cabin-win-body-${id}`}>
-              <ModuleBody id={id} onNewTask={onNewTask} />
+            <div
+              className={cn('min-h-0 flex-1', id === 'talk' ? 'overflow-hidden' : 'overflow-y-auto p-4')}
+              data-testid={`cabin-win-body-${id}`}
+            >
+              <ModuleBody id={id} onNewTask={onNewTask} chatApi={chatApi} focusComposer={focusComposer} shared={shared} />
             </div>
             {!w.max && (
               <div

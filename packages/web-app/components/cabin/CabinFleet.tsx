@@ -1,14 +1,15 @@
 'use client'
 
-// classic-v3 编队面板（原型 .v3-fleet → v6）：右侧悬浮列表，≥1321px 显示。
-// 行 = cabin_jobs（派发事实 + 派生 status），点一行开「作业详情」。
-// v6（2026-11-17）：**只放作战实体**（任务 / 工作流 / 分身）。「要我处理」
-// （待你定 / 待验收 / 受阻）已拆到编队上方的独立 inbox（CabinInbox），
-// 这里不再混入提问行 —— 编队点行 = 看详情，inbox 点行 = 去处理。
-// 历史舱没有 job 时回退为「运行中 / 待验收的任务」合成行（点击回任务线程）。
+// classic-v3 编队面板（原型 .v3-fleet → v6 → v7）：右侧悬浮列表，≥1321px 显示。
+// 行 = cabin_jobs（派发事实 + 派生 status）。
+// v7（2026-12-02 用户）：行最左两枚快捷按钮 —— 💬 对话（与主 chat 同实现的
+// 对话浮窗，纯 chat）/ ▦ 详情；**行体单击默认也是对话**，详情走 ▦。
+// v6（2026-11-17）：「要我处理」（待你定 / 待验收 / 受阻）拆到编队上方的独立
+// inbox（CabinInbox），这里只放作战实体。
+// 历史舱没有 job 时回退为「运行中 / 待验收的任务」合成行。
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, GitBranch, ListTodo } from 'lucide-react'
+import { Bot, GitBranch, LayoutGrid, ListTodo, MessageSquare } from 'lucide-react'
 import { listCabinJobs, type CabinJobView } from '@/lib/cabin-api'
 import { cn } from '@/lib/utils'
 import { useCabinContext } from './cabin-provider'
@@ -47,7 +48,7 @@ function taskPct(task: CabinTaskRow | undefined): number {
 }
 
 export function CabinFleet() {
-  const { cabinId, cabin, openJobDetail } = useCabinContext()
+  const { cabinId, cabin, openJobDetail, openTalk } = useCabinContext()
   const { tasks } = useCabinTasks(cabinId)
   const [jobs, setJobs] = useState<CabinJobView[]>([])
   const prevIdsRef = useRef<Set<string> | null>(null)
@@ -144,6 +145,25 @@ export function CabinFleet() {
 
   const runningCount = rows.filter((r) => r.live || (!isEndedJob(r.status) && jobTone(r.status) === 'run')).length
 
+  const openDetail = (row: FleetRow) => {
+    if (row.job) openJobDetail(row.job.id)
+    else if (row.task) openTaskInChat(row.task.id)
+  }
+  // classic-v7：💬 = 这行的对话浮窗（主 chat 同款，纯 chat）；行体仍是详情。
+  const openChat = (row: FleetRow) => {
+    const status = row.task ? taskDisplayStatus(row.task) : row.status
+    openTalk({
+      kind: 'job',
+      title: row.title,
+      jobId: row.job?.id ?? null,
+      taskId: row.task?.id ?? null,
+      sessionId: row.job?.session_id ?? row.task?.doer_session_id ?? null,
+      identity: status === 'draft'
+        ? '作者 · task-author'
+        : isEndedJob(status) ? '主 Agent' : '执行者 · task-doer',
+    })
+  }
+
   return (
     <aside className="ck-fleet" data-testid="cabin-fleet" aria-label="编队">
       <div className="ck-fleet-h">
@@ -163,19 +183,43 @@ export function CabinFleet() {
           // 作者在写方案 / 澄清时，执行进度还没开始：不画 0% 的假进度。
           const showPct = !isLive
           return (
-            <button
+            <div
               key={row.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               data-testid={`cabin-fleet-row-${row.id}`}
               data-tone={tone}
               data-live={row.live ? 'true' : undefined}
-              title={`${row.title} · ${statusText}${showPct ? ` · ${row.pct}%` : ''}`}
-              onClick={() => {
-                if (row.job) openJobDetail(row.job.id)
-                else if (row.task) openTaskInChat(row.task.id)
+              title={`${row.title} · ${statusText}${showPct ? ` · ${row.pct}%` : ''} · 点行 = 对话`}
+              onClick={() => openChat(row)}
+              onKeyDown={(event) => {
+                if ((event.target as HTMLElement).closest('button')) return
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                openChat(row)
               }}
               className={cn('ck-frow', tone, popped.has(row.id) && 'pop')}
             >
+              <span className="ck-facts">
+                <button
+                  type="button"
+                  className="ck-fb chat"
+                  data-testid={`cabin-fleet-chat-${row.id}`}
+                  title="对话 · 弹窗，不切主线程"
+                  onClick={(event) => { event.stopPropagation(); openChat(row) }}
+                >
+                  <MessageSquare className="size-[11px]" strokeWidth={1.9} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ck-fb"
+                  data-testid={`cabin-fleet-detail-${row.id}`}
+                  title="详情"
+                  onClick={(event) => { event.stopPropagation(); openDetail(row) }}
+                >
+                  <LayoutGrid className="size-[11px]" strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              </span>
               <span className="g"><Icon className="size-[13px]" strokeWidth={1.8} /></span>
               <span className="n">{row.title}</span>
               <span className="s">
@@ -183,11 +227,11 @@ export function CabinFleet() {
                 {statusText}{showPct ? ` · ${row.pct}%` : ''}
               </span>
               {showPct && <span className="bar"><i style={{ width: `${row.pct}%` }} /></span>}
-            </button>
+            </div>
           )
         })}
       </div>
-      <div className="ck-fleet-foot">点行 = 详情 · 不作答</div>
+      <div className="ck-fleet-foot">点行 = 对话（弹窗）· ▦ = 详情</div>
     </aside>
   )
 }

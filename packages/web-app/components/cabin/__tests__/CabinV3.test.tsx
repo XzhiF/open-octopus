@@ -38,7 +38,8 @@ import { CabinProvider, useCabinContext } from '../cabin-provider'
 import { CabinOverview } from '../CabinOverview'
 import { CabinFleet } from '../CabinFleet'
 import { CabinInbox } from '../CabinInbox'
-import { AskWindowsProvider, useAskWindows } from '../asks/ask-windows-provider'
+import { CabinModulesLayer } from '../CabinModulesLayer'
+import { AskWindowsProvider } from '../asks/ask-windows-provider'
 import { CabinEngineering } from '../modules/CabinEngineering'
 import { CabinRecords } from '../modules/CabinRecords'
 
@@ -85,9 +86,16 @@ function job(id: string, over: Record<string, unknown> = {}) {
 }
 
 function WindowProbe() {
-  const { openWindows, taskIter } = useCabinContext()
-  return <div data-testid="window-probe">{openWindows.join(',')}|{taskIter ?? ''}</div>
+  const { openWindows, taskIter, talkTarget } = useCabinContext()
+  return <div data-testid="window-probe">{openWindows.join(',')}|{taskIter ?? ''}|{talkTarget?.title ?? ''}</div>
 }
+
+/** 对话浮窗的 ChatPane 接线替身（start 卡不渲染 ChatPane，只要形状对）。 */
+const MOCK_SHARED = {
+  sessions: [], sessionsLoading: false, createNewSession: vi.fn(), updateSessionTitle: vi.fn(),
+  refreshSessions: vi.fn(), chatTasks: [], chatTasksLoading: false, refreshChatTasks: vi.fn(),
+  runningAgents: [], appOrgs: [], workspaces: [], preferredOrg: '', sidebarWidth: 0,
+} as never
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -102,28 +110,22 @@ beforeEach(() => {
   vi.mocked(listTasks).mockResolvedValue({ items: [] })
 })
 
-describe('CabinOverview — classic-v3 三入口', () => {
-  it('只有任务/工程/记录三张门卡；点门卡开对应窗', async () => {
+describe('CabinOverview — classic-v7 概览', () => {
+  it('任务/工程/记录入口已收进作业坞，概览不再摆门卡；统计与需要你保留', async () => {
     mockCabin(makeView())
     vi.mocked(listCabinWorktrees).mockResolvedValue([
       { repo: 'aurora', worktrees: [{ path: '/w1', head: 'h1', branch: 'feat-x' }] },
     ])
-    vi.mocked(listTasks).mockResolvedValue({ items: [task('t1'), task('t2')] as never })
 
     render(
       <CabinProvider cabinId="cabin-1">
         <CabinOverview />
-        <WindowProbe />
       </CabinProvider>,
     )
-    await screen.findByTestId('cabin-hub-doors')
-    expect(screen.getAllByTestId(/^cabin-hub-door-/)).toHaveLength(3)
-    expect(screen.getByTestId('cabin-hub-door-tasks').textContent).toContain('任务')
-    expect(screen.getByTestId('cabin-hub-door-engineering').textContent).toContain('工程')
-    expect(screen.getByTestId('cabin-hub-door-records').textContent).toContain('记录')
-
-    fireEvent.click(screen.getByTestId('cabin-hub-door-engineering'))
-    await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('engineering'))
+    await screen.findByTestId('cabin-overview')
+    expect(screen.queryByTestId('cabin-hub-doors')).toBeNull()
+    expect(screen.queryAllByTestId(/^cabin-hub-door-/)).toHaveLength(0)
+    expect(screen.getByTestId('cabin-statgrid')).toBeTruthy()
   })
 })
 
@@ -183,7 +185,7 @@ describe('CabinRecords — 归档 / Trace 两标签', () => {
 })
 
 describe('CabinFleet — 编队面板', () => {
-  it('行 = live 在前；点行开作业详情', async () => {
+  it('行 = live 在前；点行开对话浮窗，▦ 开作业详情', async () => {
     mockCabin(makeView())
     vi.mocked(listCabinJobs).mockResolvedValue([
       job('j1', { title: '接入支付宝', status: 'running' }),
@@ -203,7 +205,13 @@ describe('CabinFleet — 编队面板', () => {
     expect(rows[0].textContent).toContain('接入支付宝')
     expect(rows[1].textContent).toContain('对账流')
 
+    // 2026-12-02 用户：行体默认 = 对话。
     fireEvent.click(rows[0])
+    await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('talk'))
+    expect(screen.getByTestId('window-probe').textContent).toContain('接入支付宝')
+
+    // ▦ = 详情。
+    fireEvent.click(screen.getByTestId('cabin-fleet-detail-j1'))
     await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('job'))
   })
 
@@ -300,11 +308,6 @@ const START_ATTENTION: CabinAttentionItem = {
 }
 const ALL_ATTENTION = [...ASK_ATTENTION, REVIEW_ATTENTION, BLOCKED_ATTENTION]
 
-function AskWindowsProbe() {
-  const { windows } = useAskWindows()
-  return <div data-testid="ask-probe">{windows.map((w) => w.askId).join(',')}</div>
-}
-
 function captureTaskOpens() {
   const opened: Array<{ taskId: string; view?: string }> = []
   const onOpen = (event: Event) => {
@@ -315,13 +318,13 @@ function captureTaskOpens() {
 }
 
 describe('CabinInbox · 要我处理', () => {
-  it('chip 给总数 + 三色计数；点开在左侧出分组列表，点待你定开问答窗', async () => {
+  it('chip 给总数 + 三色计数；点开在左侧出分组列表，点行直接开对话窗', async () => {
     mockCabin(makeView({ attention: ALL_ATTENTION }))
     render(
       <CabinProvider cabinId="cabin-1">
         <AskWindowsProvider attention={ALL_ATTENTION}>
           <CabinInbox />
-          <AskWindowsProbe />
+          <WindowProbe />
         </AskWindowsProvider>
       </CabinProvider>,
     )
@@ -341,11 +344,13 @@ describe('CabinInbox · 要我处理', () => {
     expect(screen.getByTestId('cabin-inbox-row-blocked-t9').textContent).toContain('收银台回归')
 
     fireEvent.click(screen.getByTestId('cabin-inbox-row-ask-a1'))
-    await waitFor(() => expect(screen.getByTestId('ask-probe').textContent).toBe('a1'))
+    // 2026-12-02 用户：点行 = 打开对话窗（没有「详情 / 对话」二级选择）。
+    await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('talk'))
+    expect(screen.getByTestId('window-probe').textContent).toContain('接入支付宝')
     expect(screen.queryByTestId('cabin-inbox-pop')).toBeNull()
   })
 
-  it('待验收开验收视图，受阻开对应任务', async () => {
+  it('待验收 / 受阻也直开对话窗，不跳任务线程', async () => {
     mockCabin(makeView({ attention: ALL_ATTENTION }))
     const capture = captureTaskOpens()
     try {
@@ -353,23 +358,26 @@ describe('CabinInbox · 要我处理', () => {
         <CabinProvider cabinId="cabin-1">
           <AskWindowsProvider attention={ALL_ATTENTION}>
             <CabinInbox />
+            <WindowProbe />
           </AskWindowsProvider>
         </CabinProvider>,
       )
 
       fireEvent.click(screen.getByTestId('cabin-inbox-chip'))
       fireEvent.click(screen.getByTestId('cabin-inbox-row-review-t2'))
-      expect(capture.opened[0]).toEqual({ taskId: 't2', view: 'acceptance' })
+      await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('talk'))
+      expect(screen.getByTestId('window-probe').textContent).toContain('结算台 UI')
 
       fireEvent.click(screen.getByTestId('cabin-inbox-chip'))
       fireEvent.click(screen.getByTestId('cabin-inbox-row-blocked-t9'))
-      expect(capture.opened[1]).toEqual({ taskId: 't9' })
+      await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('收银台回归'))
+      expect(capture.opened).toHaveLength(0)
     } finally {
       capture.dispose()
     }
   })
 
-  it('待放行：计入待你定，点行直接开放行窗，确认触发后消项（不跳任务线程）', async () => {
+  it('待放行：计入待你定，点行在对话窗里开放行卡，确认触发后消项', async () => {
     mockCabin(makeView({ attention: [START_ATTENTION] }))
     vi.mocked(triggerTask).mockResolvedValue({} as never)
     vi.mocked(readyTask).mockResolvedValue({} as never)
@@ -380,6 +388,7 @@ describe('CabinInbox · 要我处理', () => {
         <CabinProvider cabinId="cabin-1">
           <AskWindowsProvider attention={[START_ATTENTION]}>
             <CabinInbox />
+            <CabinModulesLayer shared={MOCK_SHARED} />
           </AskWindowsProvider>
         </CabinProvider>,
       )
@@ -395,28 +404,28 @@ describe('CabinInbox · 要我处理', () => {
       expect(row.textContent).toContain('放行 →')
       fireEvent.click(row)
 
-      // 不再跳任务线程：浮窗里由汐音总结 + 选项。
+      // 不跳任务线程：对话窗里的放行卡由汐音总结 + 选项。
       expect(capture.opened).toHaveLength(0)
-      const win = screen.getByTestId('cabin-start-window-start-t3')
-      expect(win.textContent).toContain('汐音')
-      expect(win.textContent).toContain('立即触发')
-      expect(win.textContent).toContain('已入列，等你触发执行')
+      const card = await screen.findByTestId('cabin-talk-start-card')
+      expect(card.textContent).toContain('汐音')
+      expect(card.textContent).toContain('立即触发')
+      expect(card.textContent).toContain('已入列，等你触发执行')
 
-      fireEvent.click(screen.getByTestId('cabin-start-window-exec'))
+      fireEvent.click(screen.getByTestId('cabin-talk-start-exec'))
       await waitFor(() => expect(triggerTask).toHaveBeenCalledWith('t3'))
       expect(readyTask).not.toHaveBeenCalled()
-      expect(screen.getByTestId('cabin-start-window-receipt').textContent).toContain('已触发执行')
+      expect(screen.getByTestId('cabin-talk-start-receipt').textContent).toContain('已触发执行')
 
       // 乐观消项：重开列表已经看不到这条。
       fireEvent.click(screen.getByTestId('cabin-inbox-chip'))
-      expect(screen.queryByTestId('cabin-inbox-row-start-t3')).toBeNull()
+      await waitFor(() => expect(screen.queryByTestId('cabin-inbox-row-start-t3')).toBeNull())
       expect(screen.getByTestId('cabin-inbox-empty').textContent).toContain('都处理完了')
     } finally {
       capture.dispose()
     }
   })
 
-  it('待入列：窗里默认立即开跑 = ready → trigger；也可只入列', async () => {
+  it('待入列：对话窗的放行卡默认立即开跑 = ready → trigger；也可只入列', async () => {
     const enqueueAttn: CabinAttentionItem = {
       ...START_ATTENTION,
       id: 'start-t4',
@@ -434,14 +443,16 @@ describe('CabinInbox · 要我处理', () => {
       <CabinProvider cabinId="cabin-1">
         <AskWindowsProvider attention={[enqueueAttn]}>
           <CabinInbox />
+          <CabinModulesLayer shared={MOCK_SHARED} />
         </AskWindowsProvider>
       </CabinProvider>,
     )
 
     fireEvent.click(screen.getByTestId('cabin-inbox-chip'))
     fireEvent.click(screen.getByTestId('cabin-inbox-row-start-t4'))
-    expect(screen.getByTestId('cabin-start-window-start-t4').textContent).toContain('立即开跑')
-    fireEvent.click(screen.getByTestId('cabin-start-window-exec'))
+    const card = await screen.findByTestId('cabin-talk-start-card')
+    expect(card.textContent).toContain('立即开跑')
+    fireEvent.click(screen.getByTestId('cabin-talk-start-exec'))
     await waitFor(() => expect(triggerTask).toHaveBeenCalledWith('t4'))
     expect(readyTask).toHaveBeenCalledWith('t4', { silentCard: true })
   })
@@ -464,7 +475,7 @@ describe('CabinInbox · 要我处理', () => {
 })
 
 describe('CabinFleet · 只放作战实体', () => {
-  it('提问行不再混进编队；编队行点开作业详情', async () => {
+  it('提问行不再混进编队；编队行点开对话浮窗，▦ 开详情', async () => {
     mockCabin(makeView({ attention: ALL_ATTENTION }))
     vi.mocked(listCabinJobs).mockResolvedValue([job('j1', { title: '接入支付宝' })] as never)
     vi.mocked(listTasks).mockResolvedValue({ items: [task('t1')] as never })
@@ -484,6 +495,9 @@ describe('CabinFleet · 只放作战实体', () => {
     expect(screen.queryByTestId('cabin-fleet-ask-a1')).toBeNull()
 
     fireEvent.click(rows[0])
+    await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('talk'))
+
+    fireEvent.click(screen.getByTestId('cabin-fleet-detail-j1'))
     await waitFor(() => expect(screen.getByTestId('window-probe').textContent).toContain('job'))
   })
 

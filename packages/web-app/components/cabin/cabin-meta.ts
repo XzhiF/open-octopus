@@ -38,11 +38,15 @@ export const CABIN_WIN_TITLE: Record<string, string> = {
   tasks: '任务',
   // 2026-11-19 用户：classic 作业窗跟全域面同一叫法 —— 「作战详情」。
   job: '作战详情',
+  // classic-v7（2026-12-02 用户）：编队 / 要我处理的对话浮窗。
+  talk: '对话',
   missions: '作战清单',
   run: '运行',
   tuning: '舱面调校',
   gallery: '汐音立绘',
   usage: '消耗',
+  items: '事项',
+  changes: '变更',
 }
 
 /** 模块落地阶段（仅占位窗使用；当前可达模块均已实装）。 */
@@ -60,8 +64,9 @@ export const CABIN_MODULE_PHASE: Record<string, string> = {
   usage: 'P4',
 }
 
-/** classic-v3：作业坞只留「概览」一个舱模块 —— 任务/工程/记录从概览三入口进入。 */
-export const CABIN_DOCK_PRIMARY = ['overview'] as const
+/** classic-v7（2026-12-02 用户）：坞里舱模块补回 任务 / 工程 / 记录 / 事项，
+ *  与概览并列（原型 DOCK_MOD）。运行 / 验收仍在作业详情里。 */
+export const CABIN_DOCK_PRIMARY = ['overview', 'tasks', 'engineering', 'records', 'items'] as const
 
 /** 舱主对话的固定身份（只读）：classic composer 与全域舰桥共用同一词表。 */
 export const CABIN_MAIN_IDENTITY = '汐音舰长'
@@ -77,11 +82,15 @@ export const CABIN_WIN_SIZE: Record<string, [number, number]> = {
   records: [860, 620],
   tasks: [960, 620],
   job: [900, 700],
+  // 2026-12-02 用户：对话窗比作战详情小一档（900×700 太大）。
+  talk: [740, 600],
   missions: [620, 560],
   run: [900, 640],
   tuning: [560, 660],
   gallery: [780, 660],
   usage: [680, 560],
+  items: [900, 620],
+  changes: [760, 560],
 }
 
 /** 门禁 deep_link（模块 key）→ 舱浮窗 id。未知 key 不开窗（回对话）。 */

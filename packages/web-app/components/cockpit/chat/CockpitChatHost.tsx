@@ -125,6 +125,7 @@ export function CockpitChatHost({ entryCabinId }: CockpitChatHostProps) {
       onBackToCabinMain={backToCabinMain}
       composerSlot={composerSlot}
       composerVariant="cockpit"
+      rewindEnabled
       onTelemetry={reportChat}
       hideDock
     />

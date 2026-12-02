@@ -1,21 +1,20 @@
 'use client'
 
-// classic-v3 概览 = 原型 wbOverview 收敛版：
-//   头部（舱名 + 状态 + 目录 + 生命周期）→ 四 stat → 三入口（任务/工程/记录）
-//   → 需要你 → 迭代（点一行到任务窗并按该迭代筛）。
+// classic-v7 概览 = 原型 wbOverview 收敛版：
+//   头部（舱名 + 状态 + 目录 + 生命周期）→ 四 stat → 需要你 → 迭代
+//   （任务/工程/记录入口收进作业坞，概览不再摆门卡）。
 // 数据：view（attention/health）由服务端派生；工作树数走 worktrees 端点；
-// 任务计数走 listTasks（不取 derived，避免 N+1）；消耗走 C7 舱级聚合。
+// 消耗走 C7 舱级聚合。
 
 import { useEffect, useState } from 'react'
 import {
-  Archive, ChevronRight, ClipboardCheck, FolderTree, GitBranch, LayoutGrid, Loader2, Pause, Play, RefreshCw,
+  Archive, ChevronRight, LayoutGrid, Loader2, Pause, Play, RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CabinAttentionItem } from '@octopus/shared'
 import {
   archiveCabin, dormantCabin, getCabinUsage, initCabin, listCabinWorktrees, reopenCabin, wakeCabin,
 } from '@/lib/cabin-api'
-import { listTasks, type TaskView } from '@/lib/tasks-api'
 import { formatCost } from '@/lib/format'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { cn } from '@/lib/utils'
@@ -32,7 +31,6 @@ export function CabinOverview() {
   const [busy, setBusy] = useState<string | null>(null)
   const [worktreeStats, setWorktreeStats] = useState<{ trees: number; repos: number } | null>(null)
   const [grandCost, setGrandCost] = useState<{ usd: number | null; complete: boolean } | null>(null)
-  const [tasks, setTasks] = useState<TaskView[]>([])
 
   useEffect(() => {
     let alive = true
@@ -47,18 +45,6 @@ export function CabinOverview() {
       .catch(() => { if (alive) setWorktreeStats(null) })
     return () => { alive = false }
   }, [cabinId, cabin?.status])
-
-  useEffect(() => {
-    let alive = true
-    const loadTasks = () => {
-      listTasks({ cabin_id: cabinId })
-        .then(({ items }) => { if (alive) setTasks(items) })
-        .catch(() => { /* keep last snapshot */ })
-    }
-    loadTasks()
-    const timer = window.setInterval(loadTasks, 10_000)
-    return () => { alive = false; window.clearInterval(timer) }
-  }, [cabinId])
 
   useEffect(() => {
     let alive = true
@@ -124,29 +110,6 @@ export function CabinOverview() {
     </button>
   )
 
-  const door = (
-    id: 'tasks' | 'engineering' | 'records',
-    Icon: typeof LayoutGrid,
-    title: string,
-    sub: string,
-  ) => (
-    <button
-      type="button"
-      data-testid={`cabin-hub-door-${id}`}
-      onClick={() => openModule(id)}
-      className="group flex items-center gap-2.5 rounded-xl border-[1.5px] border-pop-bd bg-pop-idle px-3 py-3 text-left transition-all hover:-translate-y-px hover:border-pop-pink hover:bg-pop-paper"
-    >
-      <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-pop-cyan/12 text-pop-cyan">
-        <Icon className="size-4" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <b className="block text-[12.5px] text-pop-ink">{title}</b>
-        <span className="mt-0.5 block truncate text-[10px] text-pop-dim">{sub}</span>
-      </span>
-      <ChevronRight className="size-3.5 shrink-0 text-pop-dim transition-transform group-hover:translate-x-0.5" />
-    </button>
-  )
-
   return (
     <div className="flex flex-col gap-3.5" data-testid="cabin-overview">
       <div className="flex items-center gap-2">
@@ -194,12 +157,6 @@ export function CabinOverview() {
           </div>
           <div className="mt-0.5 text-[9.5px] text-pop-dim">chat+任务+子代理</div>
         </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2 max-[900px]:grid-cols-1" data-testid="cabin-hub-doors">
-        {door('tasks', ClipboardCheck, '任务', `${tasks.length} 条 · 四列看板`)}
-        {door('engineering', GitBranch, '工程', worktreeStats ? `${worktreeStats.repos} 仓库 · ${worktreeStats.trees} 工作树` : '读取中')}
-        {door('records', FolderTree, '记录', '归档 · 通信 Trace')}
       </div>
 
       <section>

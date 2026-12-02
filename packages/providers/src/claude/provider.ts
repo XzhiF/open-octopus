@@ -1,4 +1,4 @@
-import { query, type Options, type AgentDefinition, type CanUseTool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { query, forkSession, type Options, type AgentDefinition, type CanUseTool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IAgentProvider, SendQueryOptions, MessageChunk, OctopusAgentDef, GoalTerminalReason, SystemInitData, BackgroundTaskInfo, SubagentEvent, SubagentLogBlock, ContextUsageData } from '../types'
 import type { ModelUsage, TokenUsage, TokenUsageDelta } from '@octopus/shared'
 import { mergeModelUsages } from '@octopus/shared'
@@ -416,6 +416,12 @@ export class ClaudeSDKProvider implements IAgentProvider {
     return 'claude'
   }
 
+  /** 按本地消息 uuid 把 transcript 截到该条（含），新 session 只保留回溯点之前的内容。 */
+  async forkProviderSessionAt(sessionId: string, cwd: string, upToMessageId: string): Promise<{ sessionId: string }> {
+    const res = await forkSession(sessionId, { dir: cwd, upToMessageId })
+    return { sessionId: res.sessionId }
+  }
+
   async *sendQuery(
     prompt: string,
     cwd: string,
@@ -563,20 +569,21 @@ export class ClaudeSDKProvider implements IAgentProvider {
     // （真机 SDK 0.3.318 实测：首轮 result 期间注入 → 第二轮回复 → 后台结束
     // 再唤醒一轮，三条 result 走同一个 query）。
     let releaseInput: (() => void) | undefined
-    let pushInput: (text: string) => boolean = () => false
+    let pushInput: (text: string, uuid?: string) => boolean = () => false
     let promptInput: string | AsyncIterable<SDKUserMessage> = prompt
     if (interruptible) {
-      const inputQueue: string[] = []
+      const inputQueue: Array<{ text: string; uuid?: string }> = []
       let wakeInput: (() => void) | null = null
       let inputClosed = false
-      const toUserMessage = (text: string): SDKUserMessage => ({
+      const toUserMessage = (text: string, uuid?: string): SDKUserMessage => ({
         type: 'user',
         message: { role: 'user', content: text },
         parent_tool_use_id: null,
+        ...(uuid ? { uuid } : {}),
       } as SDKUserMessage)
-      pushInput = (text) => {
+      pushInput = (text, uuid) => {
         if (inputClosed || !text.trim()) return false
-        inputQueue.push(text)
+        inputQueue.push({ text, uuid })
         wakeInput?.()
         wakeInput = null
         return true
@@ -587,7 +594,7 @@ export class ClaudeSDKProvider implements IAgentProvider {
         wakeInput = null
       }
       promptInput = (async function* () {
-        yield toUserMessage(prompt)
+        yield toUserMessage(prompt, options?.messageUuid)
         for (;;) {
           if (inputQueue.length === 0 && !inputClosed) {
             await new Promise<void>((resolve) => { wakeInput = resolve })
@@ -595,7 +602,7 @@ export class ClaudeSDKProvider implements IAgentProvider {
           if (inputClosed) return
           const next = inputQueue.shift()
           if (next == null) continue
-          yield toUserMessage(next)
+          yield toUserMessage(next.text, next.uuid)
         }
       })()
     }

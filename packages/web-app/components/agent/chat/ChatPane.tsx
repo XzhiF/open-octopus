@@ -156,6 +156,10 @@ export interface ChatPaneProps {
    *  只在舱主对话上给：舱内点开任务线程时由舱壳传 undefined，坞退回原样。 */
   dockCabinModules?: CabinDockModule[]
   dockCabinMoreModules?: CabinDockModule[]
+  /** 舱只读面段（classic-v7）：文件之后插入的常驻入口（变更 = 本舱 cwd 改动）。 */
+  dockCabinResources?: CabinDockModule[]
+  /** 文件入口显示名：classic 舱传「目录」。 */
+  dockFilesLabel?: string
   /** 舱壳：坞层级压在舱浮窗层之上（舱内任何线程都成立，与坞内容无关）。 */
   dockElevated?: boolean
   /** 舱壳注入（Cabin P3）：舱内新建任务绑 cabin_id + 复用舱 workspace。 */
@@ -169,6 +173,8 @@ export interface ChatPaneProps {
   onTelemetry?: (api: CockpitChatApi | null) => void
   /** 全域座舱：隐藏右侧竖排作业坞（浮窗里只留 transcript，坞的功能在作业面上）。 */
   hideDock?: boolean
+  /** /rewind：打开回溯能力（v1 只开全舱主对话）。 */
+  rewindEnabled?: boolean
   /** 舱主会话 id（CockpitChatHost 注入）。当前看的是任务线程时，顶部常驻
    *  「← 回主对话」——用户从任务对话里答完题后不用再绕作业面找入口。 */
   cabinMainSessionId?: string | null
@@ -239,6 +245,8 @@ export function ChatPane({
   canSwap,
   dockCabinModules,
   dockCabinMoreModules,
+  dockCabinResources,
+  dockFilesLabel,
   dockElevated,
   cabinId,
   cabinWorkspaceId,
@@ -254,6 +262,7 @@ export function ChatPane({
   indexSlot,
   attachSlot,
   chromeHostSelector,
+  rewindEnabled = false,
   newSessionOptions,
   onSessionCreated,
   defaultCwd,
@@ -385,7 +394,38 @@ export function ChatPane({
   })
   // Composer `/` menu — the CLI's advertised set (skills included), rebuilt
   // into grouped rows. Empty until the first turn of this server process.
-  const slashCommandList = useMemo(() => buildSlashCommands(slashCommands), [slashCommands])
+  // /rewind 是客户端命令（不经过 CLI），开启时固定补在最前。
+  const slashCommandList = useMemo(() => {
+    const list = buildSlashCommands(slashCommands)
+    if (!rewindEnabled || list.some((cmd) => cmd.name === 'rewind')) return list
+    return [
+      { name: 'rewind', description: '回溯到之前的某条消息（只改上下文，历史保留）', kind: 'builtin' as const },
+      ...list,
+    ]
+  }, [slashCommands, rewindEnabled])
+
+  // /rewind：服务端换上下文指针后重载转录（历史行仍在，只是归档渲染）。
+  const handleRewind = useCallback(async (messageId: string) => {
+    if (!sessionId) return false
+    try {
+      await agentApi.rewindSession(sessionId, messageId)
+      await loadMessages()
+      return true
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '回溯失败')
+      return false
+    }
+  }, [sessionId, loadMessages])
+
+  const handleUndoRewind = useCallback(async (markerId: string) => {
+    if (!sessionId) return
+    try {
+      await agentApi.undoRewind(sessionId, markerId)
+      await loadMessages()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '撤销回溯失败')
+    }
+  }, [sessionId, loadMessages])
   // One ledger fetch serves both the composer token chip (aggregates) and the
   // per-turn timing/token stats in the transcript (calls).
   const { aggregates: sessionUsage, calls: sessionLedgerCalls } = useSessionLedger(sessionId, streaming)
@@ -464,6 +504,9 @@ export function ChatPane({
   const seedFromComposer = useCallback((text: string, meta?: ChatSeedMeta) => {
     composerBridgeRef.current?.seed(text, meta)
   }, [])
+  const focusComposer = useCallback(() => {
+    composerBridgeRef.current?.focus()
+  }, [])
   const stopFromComposer = useCallback(() => {
     void composerApiRef.current.stopGenerate()
   }, [])
@@ -489,13 +532,14 @@ export function ChatPane({
     usage: sessionUsage ?? null,
     submit: submitFromComposer,
     seed: seedFromComposer,
+    focus: focusComposer,
     stop: stopFromComposer,
     setModel: setModelStable,
     setEffort: setEffortStable,
     setContext: setContextStable,
   }), [
     model, effort, maxContext, modelPresets, streaming, queueDepth, sessionId, contextUsage, sessionUsage,
-    submitFromComposer, seedFromComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
+    submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
 
@@ -1836,6 +1880,9 @@ export function ChatPane({
             indexSlot={indexSlot}
             attachSlot={attachSlot}
             chromeHostSelector={chromeHostSelector}
+            rewindEnabled={rewindEnabled}
+            onRewind={handleRewind}
+            onUndoRewind={handleUndoRewind}
             onQueueDepthChange={reportQueueDepth}
             composerBridgeRef={composerBridgeRef}
           />
@@ -1887,6 +1934,8 @@ export function ChatPane({
         taskProject={dockProject}
         cabinModules={dockCabinModules}
         cabinMoreModules={dockCabinMoreModules}
+        cabinResources={dockCabinResources}
+        filesLabel={dockFilesLabel}
         elevated={dockElevated}
         taskWindows={activeTask ? (taskWindows[activeTask.id] ?? {}) : {}}
         usageWindow={activeTask ? (taskWindows[activeTask.id]?.usage ?? null) : (sessionUsageWindows.usage ?? null)}

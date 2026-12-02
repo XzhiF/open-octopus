@@ -77,7 +77,12 @@ export interface SendQueryOptions {
    * 返回 false = 通道已关闭（本轮正在收尾 / 已 abort），调用方应回退到
    * 普通的新回合路径。
    */
-  onInputChannel?: (push: (text: string) => boolean) => void
+  onInputChannel?: (push: (text: string, uuid?: string) => boolean) => void
+  /**
+   * 本轮首条用户消息的 SDK uuid（回溯 checkpoints）。宿主直接把本地 messages.id
+   * 传下来，transcript 里就能按它定位回溯点（forkSession upToMessageId）。
+   */
+  messageUuid?: string
   /**
    * 后台作业运行时控制（2026-11-24 用户 #1）：`get_task_output` / `stopTask`。
    * 查询建立时回调一次；宿主持有到本轮结束（续轮会重新回调，以最新一次为准）。
@@ -368,6 +373,8 @@ export interface IAgentProvider {
     options?: SendQueryOptions
   ): AsyncGenerator<MessageChunk>
   getType(): string
+  /** 在 provider transcript 里把会话 fork 到某条消息（含）为止，返回新 session id。 */
+  forkProviderSessionAt?(sessionId: string, cwd: string, upToMessageId: string): Promise<{ sessionId: string }>
   getLLMCalls?(): LLMCallRecord[]
   testConnectivity?(model?: string): Promise<{ success: boolean; latency?: number; error?: string }>
 }

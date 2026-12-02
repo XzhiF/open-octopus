@@ -1,4 +1,8 @@
 // ===== Enums =====
+import type { ChatRewindMeta } from '@octopus/shared'
+
+export type { ChatRewindMeta }
+
 export type SessionType = 'main' | 'delegate' | 'clone_direct'
 export type CloneStatus = 'active' | 'idle' | 'executing'
 export type MemoryLayer = 'long-term' | 'daily' | 'session'
@@ -138,6 +142,10 @@ export interface AgentMessage {
     revision: number
     card: string
   }
+  /** /rewind：这条用户消息在 provider transcript 里有检查点，可作回溯目标。 */
+  checkpoint?: boolean
+  /** /rewind 标记行的内容（displayType='rewind'）。 */
+  rewind?: ChatRewindMeta
   /** True when the user interrupted (stopped) this response mid-stream.
    *  The message contains whatever the agent produced before the abort. */
   interrupted?: boolean

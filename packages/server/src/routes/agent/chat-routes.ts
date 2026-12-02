@@ -22,6 +22,7 @@ import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
 import { isResumeFailureMessage, migrateProviderTranscript, usableResumeId } from '../../services/agent/resume'
+import { RewindError, RewindService } from '../../services/agent/rewind-service'
 import type { AgentSessionDAO, SafetyDAO, ScheduleConfigDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { resolveSessionExpertRoster } from '../../services/agent/session-expert-roster'
@@ -408,15 +409,17 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (!body.ephemeral) {
       // metadata：wake 事件卡带 displayType/activity；事项投递带来源（via + items），
       // 其余普通消息不写 metadata —— 转录行据此渲染「☑ 事项」来源签。
+      // checkpoint=true 的用户消息可作 /rewind 目标：它的 id 同时被盖成 SDK uuid。
+      const checkpoint = !body.wake
       const userMeta = body.wake
         ? { displayType: 'event', activity: body.activity ?? null }
         : viaItems
-          ? { via: 'items', items: itemIds }
-          : null
+          ? { via: 'items', items: itemIds, checkpoint }
+          : { checkpoint }
       sessionDao.insertMessage({
         id: userMsgId, session_id: id, role: 'user',
         content: userContent, created_at: now,
-        ...(userMeta ? { metadata: JSON.stringify(userMeta) } : {}),
+        metadata: JSON.stringify(userMeta),
       })
       sessionDao.updateLastMessageAt(id, now)
       // 投递 = 事项 todo → delivered（幂等）。落点写回事项，便于排障 / 回执对账。
@@ -751,6 +754,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         const llmResult = await tryClaudeSDK(userContent, systemPrompt, turnStream, id, org, sessionDao, undefined, undefined, model, effort, {
           streamId,
           resumeSessionId,
+          // checkpoint：本轮用户消息 id 作为 SDK user uuid，transcript 里可按它 fork。
+          messageUuid: !body.wake && !body.ephemeral ? userMsgId : undefined,
           providerMessage,
           agents,
           cwd: effectiveCwd,
@@ -886,14 +891,17 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       )
     }
     // 先注入再落库：通道已关（回合正好收尾）时，这条消息不该进转录。
-    if (!target.inject(message)) {
+    // id 同时作为 SDK uuid 注入，注入消息也能成为 /rewind 目标。
+    const injectedId = crypto.randomUUID()
+    if (!target.inject(message, injectedId)) {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '上一轮正在收尾，请稍后重试'), 409)
     }
 
     const now = new Date().toISOString()
     sessionDao.insertMessage({
-      id: crypto.randomUUID(), session_id: id, role: 'user',
+      id: injectedId, session_id: id, role: 'user',
       content: message, created_at: now,
+      metadata: JSON.stringify({ checkpoint: true }),
     })
     sessionDao.updateLastMessageAt(id, now)
     if (session.cabin_id) {
@@ -908,6 +916,91 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
     return c.json({ injected: true, session_id: id }, 202)
   })
+
+  // ── /rewind 回溯（2026-12-02 用户）────────────────────────────────────
+  // 只倒上下文：历史 / 账本原样保留，provider 指针换到 fork 出来的短转录。
+  // 目标 user 消息的本地 id 就是它在 SDK transcript 里的 uuid（checkpoint）。
+  app.post('/sessions/:id/rewind', async (c) => {
+    const id = c.req.param('id')
+    let body: { messageId?: string }
+    try {
+      body = await c.req.json()
+    } catch {
+      return c.json(createAgentError('INVALID_PARAM', 'Invalid JSON body'), 400)
+    }
+    const messageId = typeof body.messageId === 'string' ? body.messageId.trim() : ''
+    if (!messageId) return c.json(createAgentError('INVALID_PARAM', 'messageId is required'), 400)
+
+    const session = sessionDao.findSessionById(id)
+    if (!session || session.is_deleted) {
+      return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+    if (isStreamActive(id)) {
+      return c.json(
+        createAgentError('STREAM_IN_PROGRESS', '本轮回复仍在生成中，结束后再回溯', {
+          phase: getActiveStreamPhase(id),
+        }),
+        409,
+      )
+    }
+
+    // cwd 解析与发送路径一致（任务线程会切目录，转录也要先搬过去）。
+    const sessionCwd = session.cwd
+      ? path.resolve(session.cwd.replace(/^~/, os.homedir()))
+      : getAgentDir()
+    const thread = taskThread?.resolveForSession({
+      id,
+      clone_name: session.clone_name ?? null,
+    }) ?? null
+    const effectiveCwd = thread?.cwd ?? sessionCwd
+    if (thread && session.provider_session_id && path.resolve(sessionCwd) !== path.resolve(effectiveCwd)) {
+      migrateProviderTranscript(sessionCwd, effectiveCwd, session.provider_session_id)
+    }
+
+    try {
+      const result = await new RewindService({ sessionDao, provider: getProvider('claude') })
+        .performRewind({ sessionId: id, targetMessageId: messageId, cwd: effectiveCwd })
+      // fork 出来的转录切掉了目标之后的回合：角色卡 / playbook 可能不在其中，
+      // 让下一轮重发一次（一次性投递账本，重复一次无害，缺失会丢身份约束）。
+      try {
+        const cacheCtx = new SessionCacheContextDAO(sessionDao.getDb())
+        cacheCtx.resetRoleDelivery(id)
+        cacheCtx.resetPlaybook(id)
+      } catch { /* 投递账本重置失败不影响回溯本身 */ }
+      return c.json({ success: true, session_id: id, ...result })
+    } catch (err) {
+      return respondRewindError(c, err)
+    }
+  })
+
+  // 撤销只允许最近一次回溯，且其后没有任何消息（rowid 判定，避免同毫秒误判）。
+  app.post('/sessions/:id/rewind/:markerId/undo', async (c) => {
+    const id = c.req.param('id')
+    const markerId = c.req.param('markerId')
+    const session = sessionDao.findSessionById(id)
+    if (!session || session.is_deleted) {
+      return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+    if (isStreamActive(id)) {
+      return c.json(createAgentError('STREAM_IN_PROGRESS', '本轮回复仍在生成中，结束后再撤销'), 409)
+    }
+    try {
+      new RewindService({ sessionDao, provider: getProvider('claude') })
+        .undoRewind({ sessionId: id, markerId })
+      return c.json({ success: true, session_id: id })
+    } catch (err) {
+      return respondRewindError(c, err)
+    }
+  })
+
+  function respondRewindError(c: any, err: unknown) {
+    if (err instanceof RewindError) {
+      const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'INVALID_PARAM' ? 400 : 409
+      return c.json(createAgentError(err.code, err.message), status)
+    }
+    const msg = err instanceof Error ? err.message : String(err)
+    return c.json(createAgentError('INTERNAL_ERROR', msg), 500)
+  }
 
   // ── Stop generation ──────────────────────────────────────────────────
   app.post('/sessions/:id/stop', async (c) => {
@@ -973,6 +1066,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       /** The owning active-stream id (phase / injection registry key). */
       streamId?: string
       resumeSessionId?: string
+      /** 本轮用户消息 id —— 盖成 SDK user uuid，供 /rewind 定位转录切点。 */
+      messageUuid?: string
       /** Message actually sent to the provider (raw + role card/@ reminder). */
       providerMessage?: string
       /** Stable SDK agents map (full expert roster) — never changes per turn. */
@@ -1182,6 +1277,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           systemPrompt: { type: 'preset', preset: 'claude_code', append: systemPrompt },
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
+          ...(extra?.messageUuid ? { messageUuid: extra.messageUuid } : {}),
           ...(extra?.env ? { env: extra.env } : {}),
           ...(extra?.agents ? { agents: extra.agents } : {}),
           ...(extra?.mcpServers ? { mcpServers: extra.mcpServers } : {}),
@@ -1197,8 +1293,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           // 这条线程里说话了 → 下一轮 message_start 换新的 assistant 行。
           onInputChannel: (push) => {
             if (!extra?.streamId) return
-            attachActiveStreamInput(sessionId, extra.streamId, (text) => {
-              if (!push(text)) return false
+            attachActiveStreamInput(sessionId, extra.streamId, (text, uuid) => {
+              if (!push(text, uuid)) return false
               // 注入前把当前这一行立刻落库：行还没到 500ms 的增量 flush 时，
               // 等到下一轮 message_start 才落会让它的 created_at 晚于用户消息
               // —— 重载后转录顺序变成「用户(追加) → 助手(前半)」。这里落库时

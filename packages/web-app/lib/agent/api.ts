@@ -44,6 +44,8 @@ export function parseMessageMetadata(msg: any): AgentMessage {
       roleSwitch: meta.role_switch ?? normalized.roleSwitch,
       via: meta.via ?? normalized.via,
       items: meta.items ?? normalized.items,
+      checkpoint: meta.checkpoint ?? normalized.checkpoint,
+      rewind: meta.rewind ?? normalized.rewind,
     }
   } catch {
     return normalized
@@ -178,6 +180,29 @@ export function injectChat(id: string, message: string) {
 /** Slash commands the CLI advertised for this session (empty until a turn ran). */
 export function getSessionSlashCommands(id: string) {
   return request<{ commands: string[] }>(`/sessions/${id}/slash-commands`)
+}
+
+// ── /rewind 回溯（2026-12-02）────────────────────────────────────────
+// 只换 provider 上下文指针：消息行 / 账本 / 文件都不动。
+export function rewindSession(id: string, messageId: string) {
+  return request<{
+    success: boolean
+    session_id: string
+    markerId: string
+    targetMessageId: string
+    prevProviderSessionId: string | null
+    forkProviderSessionId: string
+  }>(`/sessions/${id}/rewind`, {
+    method: 'POST',
+    body: JSON.stringify({ messageId }),
+  })
+}
+
+export function undoRewind(id: string, markerId: string) {
+  return request<{ success: boolean; session_id: string }>(
+    `/sessions/${id}/rewind/${encodeURIComponent(markerId)}/undo`,
+    { method: 'POST' },
+  )
 }
 export interface RunningAgentSession {
   id: string

@@ -81,6 +81,11 @@ export interface WorkspaceExplorerDockProps {
    *  溢出 grid。缺省 = 桌面原样，不渲染舱段。 */
   cabinModules?: CabinDockModule[]
   cabinMoreModules?: CabinDockModule[]
+  /** 舱只读面段（classic-v7，原型 DOCK_RES）：文件之后、活动之前插入的常驻入口
+   *  （当前只有「变更」= 本舱 cwd 工作区改动）。 */
+  cabinResources?: CabinDockModule[]
+  /** 文件入口的显示名：classic 舱里叫「目录」。 */
+  filesLabel?: string
   /** 舱壳：坞压在舱浮窗层之上（原型 dock z-65 > win-layer z-60）。只影响层级，
    *  不改变坞里有什么 —— 舱内看任务线程时坞内容退回原样、但仍在舱浮窗上面。 */
   elevated?: boolean
@@ -224,6 +229,8 @@ export function WorkspaceExplorerDock({
   taskWindows,
   cabinModules,
   cabinMoreModules,
+  cabinResources,
+  filesLabel,
   elevated,
   usageWindow,
   onOpenUsage,
@@ -899,13 +906,23 @@ export function WorkspaceExplorerDock({
             <StatusIcon className="size-3" strokeWidth={2.6} />
           </span>
         )}
-        {dockButton('pane:files', '文件', FolderTree, {
+        {dockButton('pane:files', filesLabel ?? '文件', FolderTree, {
           active: pane === 'files',
           onClick: () => togglePane('files'),
           pane: 'files',
           testId: 'dock-files',
+          shortLabel: filesLabel ?? '文件',
           disabled: !workspaceId,
         })}
+        {cabinResources?.map((m) => dockButton(`cabin-res:${m.id}`, m.label, m.icon, {
+          active: m.active,
+          attention: m.attention,
+          badge: m.badge,
+          badgeTone: m.badgeTone,
+          marker: m.marker,
+          onClick: m.onClick,
+          testId: `dock-cabin-res-${m.id}`,
+        }))}
         {dockButton('pane:activity', '后台活动', Activity, {
           active: pane === 'activity',
           onClick: () => togglePane('activity'),

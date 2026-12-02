@@ -7,7 +7,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react'
-import type { CabinInitState, CabinView } from '@octopus/shared'
+import type { CabinAttentionItem, CabinInitState, CabinView } from '@octopus/shared'
 import { useCabin } from '@/hooks/use-cabin'
 import { pingCabinActivity, type CabinDetail } from '@/lib/cabin-api'
 import { CABIN_WIN_SIZE } from './cabin-meta'
@@ -21,6 +21,19 @@ export interface CabinWinGeo {
   max: boolean
   /** 首帧由层按容器居中+级联落位（原型 openWin）。 */
   placed: boolean
+}
+
+/** classic-v7 对话窗目标（一扇窗换目标，不叠窗）。编队行直接带会话；
+ *  要我处理的提问优先作者线程，其次按 job / task / 委派会话兜底。 */
+export interface CabinTalkTarget {
+  kind: 'job' | 'attention'
+  title: string
+  jobId?: string | null
+  attentionId?: string | null
+  taskId?: string | null
+  sessionId?: string | null
+  identity?: string | null
+  item?: CabinAttentionItem | null
 }
 
 export interface CabinContextValue {
@@ -51,6 +64,9 @@ export interface CabinContextValue {
   selectedJobId: string | null
   /** 打开作业详情窗并选中该作业。 */
   openJobDetail: (jobId: string) => void
+  /** classic-v7：对话窗目标（编队 💬 / 要我处理点行）；纯 chat，不开详情。 */
+  talkTarget: CabinTalkTarget | null
+  openTalk: (target: CabinTalkTarget) => void
 }
 
 const CabinContext = createContext<CabinContextValue | null>(null)
@@ -61,6 +77,7 @@ export function CabinProvider({ cabinId, children }: { cabinId: string; children
   const [windows, setWindows] = useState<Record<string, CabinWinGeo>>({})
   const [traceJobId, setTraceJob] = useState<string | null>(null)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const [talkTarget, setTalkTarget] = useState<CabinTalkTarget | null>(null)
 
   const focusModule = useCallback((id: string) => {
     setOpenWindows((prev) => [...prev.filter((w) => w !== id), id])
@@ -90,6 +107,12 @@ export function CabinProvider({ cabinId, children }: { cabinId: string; children
   const openJobDetail = useCallback((jobId: string) => {
     setSelectedJobId(jobId)
     openModule('job')
+  }, [openModule])
+
+  /** classic-v7：编队 / 要我处理的「对话」—— 同一扇 talk 窗换目标。 */
+  const openTalk = useCallback((target: CabinTalkTarget) => {
+    setTalkTarget(target)
+    openModule('talk')
   }, [openModule])
 
   const minimizeModule = useCallback((id: string) => {
@@ -163,6 +186,7 @@ export function CabinProvider({ cabinId, children }: { cabinId: string; children
     setWindows({})
     setTraceJob(null)
     setSelectedJobId(null)
+    setTalkTarget(null)
   }, [cabinId])
 
   const minimizedWindows = useMemo(
@@ -181,6 +205,7 @@ export function CabinProvider({ cabinId, children }: { cabinId: string; children
     placeModule, moveModule, resizeModule, toggleMaxModule,
     traceJobId, setTraceJob,
     selectedJobId, openJobDetail,
+    talkTarget, openTalk,
   }), [
     cabinId, cabin, view, initState, loading, error, refresh,
     openWindows, minimizedWindows, focusedWindow, windows,
@@ -188,6 +213,7 @@ export function CabinProvider({ cabinId, children }: { cabinId: string; children
     placeModule, moveModule, resizeModule, toggleMaxModule,
     traceJobId,
     selectedJobId, openJobDetail,
+    talkTarget, openTalk,
   ])
 
   return <CabinContext.Provider value={value}>{children}</CabinContext.Provider>
