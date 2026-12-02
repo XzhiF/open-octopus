@@ -5,12 +5,11 @@
 //   「要我处理」单独一个悬浮，挂在编队上方：
 //     · 常驻 chip：「要我处理 N」+ 待你定 / 待验收 / 受阻 三色计数；
 //     · 点开在**图标左边**出一列待办（带分组计数）；
-//     · 选一条才打开对应入口：待你定 → 问答窗（无票据时回任务线程），
-//       待验收 → 任务验收视图，受阻 / 裁决 → 对应任务 / 记录。
+//     · v7（2026-12-02 用户）：点行**直接开对话窗**（主 chat 同款，纯 chat），
+//       没有「详情还是对话」的二次选择，也不再切主线程；待放行的执行卡就在
+//       那扇窗里（执行成功经 octopus:cabin-start-decided 乐观消项）。
 // 数据仍是 CabinProvider.view.attention（唯一事实源）+ 问答窗 Provider 的
 // 乐观已答集合；这里不新造状态，也不重排 attention。
-// 2026-11-17 用户口径：待放行不再跳任务线程 —— 点行直接开**放行窗**（汐音总结 +
-// 选项 + 当场 ready/trigger/resume），执行成功即乐观消项。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Inbox as InboxIcon } from 'lucide-react'
@@ -19,8 +18,7 @@ import { cn } from '@/lib/utils'
 import { useCabinContext } from './cabin-provider'
 import { useAskWindows } from './asks/ask-windows-provider'
 import { askWindowTitle } from './asks/ask-window-model'
-import { StartWindow, startDecisionKey } from './asks/start-window'
-import { openTaskInChat } from './modules/ui'
+import { startDecisionKey } from './asks/start-window'
 
 type InboxType = 'ask' | 'start' | 'review' | 'blocked'
 
@@ -67,11 +65,9 @@ function askName(item: CabinAttentionItem): string {
 }
 
 export function CabinInbox() {
-  const { cabin, view, refresh, openModule, openJobDetail } = useCabinContext()
-  const { asks, open: openAsk } = useAskWindows()
+  const { cabin, view, refresh, openModule, openTalk } = useCabinContext()
+  const { asks } = useAskWindows()
   const [open, setOpen] = useState(false)
-  /** 打开中的放行窗（快照 attention 项，刷新不腾空窗内选项）。 */
-  const [startItem, setStartItem] = useState<CabinAttentionItem | null>(null)
   /** 已执行成功的 start 项：服务端 view 刷新前先把它从列表里拿掉。 */
   const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set())
   const rootRef = useRef<HTMLElement>(null)
@@ -133,19 +129,21 @@ export function CabinInbox() {
 
   const route = useCallback((item: InboxItem) => {
     setOpen(false)
-    if (item.askId) { openAsk(item.askId); return }
     const attn = item.attn
     if (!attn) return
-    // 待放行：不跳任务线程，直接在浮窗里放行（2026-11-17 用户口径）。
-    if (attn.stage === 'start') { setStartItem(attn); return }
+    // 记录类阻塞没有会话可聊：仍去记录面。
     if (attn.deep_link?.startsWith('finding:')) { openModule('records'); return }
-    if (attn.task_id) {
-      openTaskInChat(attn.task_id, attn.stage === 'review' ? 'acceptance' : undefined)
-      return
-    }
-    if (attn.job_id) { openJobDetail(attn.job_id); return }
-    openModule('queue')
-  }, [openAsk, openModule, openJobDetail])
+    // classic-v7（2026-12-02 用户）：点行直开对话窗，不再问「详情还是对话」，
+    // 也不再切主线程。待放行的执行卡就在这扇窗里。
+    openTalk({
+      kind: 'attention',
+      title: item.name,
+      attentionId: attn.id,
+      jobId: attn.job_id,
+      taskId: attn.task_id,
+      item: attn,
+    })
+  }, [openModule, openTalk])
 
   const handleStartDecided = useCallback((decisionKey: string) => {
     setDecided((prev) => {
@@ -156,6 +154,16 @@ export function CabinInbox() {
     })
     void refresh()
   }, [refresh])
+
+  // 对话浮窗里的放行卡执行成功 → 本列表乐观消项（同一窗口事件协议）。
+  useEffect(() => {
+    const onDecided = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key
+      if (key) handleStartDecided(key)
+    }
+    window.addEventListener('octopus:cabin-start-decided', onDecided)
+    return () => window.removeEventListener('octopus:cabin-start-decided', onDecided)
+  }, [handleStartDecided])
 
   // 点空白 / Esc 收起左侧列表；ask 窗与其它浮窗的 Esc 各自处理。
   useEffect(() => {
@@ -250,18 +258,10 @@ export function CabinInbox() {
               )
             })}
           </div>
-          {!zero && <div className="ck-inboxpop-foot">Esc 收起 · 待放行可直接在浮窗处理</div>}
+          {!zero && <div className="ck-inboxpop-foot">Esc 收起 · 点行直接开对话窗</div>}
         </div>
       )}
       </aside>
-      {startItem && (
-        <StartWindow
-          key={startItem.id}
-          item={startItem}
-          onClose={() => setStartItem(null)}
-          onDecided={handleStartDecided}
-        />
-      )}
     </>
   )
 }

@@ -401,9 +401,10 @@ body.float-holo [data-testid="cabin-window"]::after {
 .ck-fleet-h b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--pop-ink) }
 .ck-fleet-list { overflow-y: auto; padding: 4px }
 .ck-frow {
-  display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 7px; align-items: center;
+  position: relative;
+  display: grid; grid-template-columns: auto 16px minmax(0, 1fr); gap: 2px 7px; align-items: center;
   width: 100%; padding: 6px 7px; border-radius: 8px; text-align: left;
-  transition: background .15s, box-shadow .15s; color: var(--pop-dim);
+  transition: background .15s, box-shadow .15s; color: var(--pop-dim); cursor: pointer;
 }
 .ck-frow:hover { background: var(--w6); box-shadow: inset 2px 0 0 rgba(79, 209, 217, .55) }
 .ck-frow.run { color: var(--pop-green) }
@@ -411,7 +412,20 @@ body.float-holo [data-testid="cabin-window"]::after {
 .ck-frow.blocked { color: var(--pop-red) }
 .ck-frow.done { color: var(--pop-green) }
 .ck-frow.ended { opacity: .45 }
-.ck-frow .g { grid-row: 1 / span 2; display: grid; place-items: center; line-height: 1; color: var(--pop-cyan) }
+/* classic-v7：行最左两枚快捷按钮（对话 / 详情）。 */
+.ck-frow .ck-facts {
+  grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 2px;
+  align-self: center; opacity: .78; transition: opacity .12s;
+}
+.ck-frow:hover .ck-facts, .ck-frow:focus-within .ck-facts { opacity: 1 }
+.ck-fb {
+  width: 20px; height: 17px; border-radius: 4px; display: grid; place-items: center;
+  border: 1px solid var(--w10); background: rgba(255, 255, 255, .03);
+  color: rgba(150, 152, 163, .85); cursor: pointer; transition: background .12s, color .12s;
+}
+.ck-fb:hover { background: var(--w8); color: var(--pop-ink) }
+.ck-fb.chat { color: var(--pop-green) }
+.ck-frow .g { grid-column: 2; grid-row: 1 / span 2; display: grid; place-items: center; line-height: 1; color: var(--pop-cyan) }
 .ck-frow .n {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 11px; line-height: 1.3; color: rgba(245, 245, 242, .92); font-family: var(--font-ui, inherit);
@@ -773,4 +787,88 @@ body.float-holo [data-testid="cabin-window"]::after {
   border-style: solid;
   border-color: color-mix(in srgb, var(--pop-violet) 34%, transparent);
   box-shadow: inset 2px 0 0 var(--pop-violet);
+}
+
+/* ════════════ classic 舱 · 事项回执（2026-12-02）════════════════════════
+   ChatPane 对所有 cabinId 都渲染 CockpitItemReceipt（同一份 DOM）；
+   items.css 只在全舱路由加载，这里按 pop token 给 classic 舱补同一套皮肤。 */
+[data-cabin-thread='true'] .ck12-items-rcpt {
+  display: flex; flex-direction: column; margin: 4px 0;
+  border: 1px solid rgba(126, 231, 135, .28);
+  border-left: 2px solid var(--pop-green);
+  border-radius: 9px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(126, 231, 135, .07), rgba(19, 19, 24, .5));
+}
+[data-cabin-thread='true'] .ck12-items-rcpt.closed {
+  border-color: var(--w10); border-left-color: var(--pop-dim);
+  background: rgba(255, 255, 255, .03);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-h {
+  display: flex; align-items: center; gap: 7px; padding: 5px 10px;
+  border-bottom: 1px solid rgba(126, 231, 135, .18);
+  font-family: var(--font-mono); font-size: 9px; font-weight: 800; letter-spacing: .08em;
+  color: var(--pop-green);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt.closed .rcpt-h {
+  color: var(--pop-dim); border-color: var(--w8);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-h .rh { color: var(--pop-green); }
+[data-cabin-thread='true'] .ck12-items-rcpt.closed .rcpt-h .rh { color: var(--pop-dim); }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px;
+  border-bottom: 1px solid var(--w6); font-size: 10.5px;
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row .ri {
+  flex: none; font-family: var(--font-mono); font-size: 9px; font-weight: 700; color: var(--pop-purple);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row .rt {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--pop-ink); font-family: var(--font-ui);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row .rs {
+  flex: none; padding: 0 6px; line-height: 15px; border-radius: 4px;
+  font-family: var(--font-mono); font-size: 8px; font-weight: 800; letter-spacing: .06em;
+  background: rgba(79, 209, 217, .14); color: var(--pop-cyan);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row .rs.done { background: rgba(126, 231, 135, .16); color: var(--pop-green); }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-row .rs.dropped { background: var(--w8); color: var(--pop-dim); }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-acts {
+  display: flex; align-items: center; gap: 7px; padding: 6px 10px;
+  font-family: var(--font-ui); font-size: 9.5px; color: var(--pop-dim);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-acts .rk { flex: 1; min-width: 0; }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-btn {
+  height: 22px; padding: 0 9px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--pop-bd); background: rgba(255, 255, 255, .05);
+  font-size: 9.5px; font-weight: 700; color: var(--pop-dim);
+  transition: color .15s, border-color .15s, background .15s;
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-btn:hover { color: var(--pop-ink); border-color: var(--pop-dim); }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-btn:disabled { opacity: .45; cursor: not-allowed; }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-btn.ok {
+  color: var(--pop-green); border-color: rgba(126, 231, 135, .45); background: rgba(126, 231, 135, .1);
+}
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-btn.ok:hover:not(:disabled) { background: rgba(126, 231, 135, .2); }
+[data-cabin-thread='true'] .ck12-items-rcpt .rcpt-done {
+  padding: 6px 10px; font-family: var(--font-mono); font-size: 9.5px;
+  color: var(--pop-dim); letter-spacing: .04em;
+}
+
+/* ════════════ classic-v7 · 对话浮窗（主 chat 同款 ChatPane 装进舱窗） ════════════
+   ChatPane 作为 flex item 缺省 min-height:auto，会按转录内容撑高 —— 转录不滚、
+   输入行被推出窗外（实测 textarea 落在 y≈4817）。与全域独立窗同一口径压 0。 */
+[data-testid='cabin-win-body-talk'] > div,
+[data-testid='cabin-win-body-talk'] [data-chat-pane] { min-height: 0; }
+
+/* 对话窗是窗内的独立 chat，不吃舱主对话的立绘 / 编队让位列 —— 那些规则把
+   转录列压到 756px / 100%-284，窗里看起来像缩在左边。这里让内容随窗宽铺满。 */
+[data-testid='cabin-window'][data-win='talk'] [data-tui-col]:not([data-tui-hero='true']) {
+  max-width: none; margin-left: 0; margin-right: 0;
+  padding-left: 20px; padding-right: 20px; padding-top: 16px;
+}
+[data-testid='cabin-window'][data-win='talk'] [data-tui-dock]:not([data-tui-hero='true']) {
+  margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0;
+}
+[data-testid='cabin-window'][data-win='talk'] [data-tui-dock]:not([data-tui-hero='true']) [data-tui-composer] {
+  max-width: none; margin-left: 0; margin-right: 0;
 }

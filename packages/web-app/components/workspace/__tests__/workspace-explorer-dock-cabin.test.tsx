@@ -101,4 +101,32 @@ describe('WorkspaceExplorerDock — 舱模块段只在舱内出现', () => {
     expect(onJobs).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('dock-cabin-more-grid')).toBeNull()
   })
+
+  it('classic-v7：只读面段插在文件之后、活动之前；文件入口可改名「目录」', async () => {
+    const onChanges = vi.fn()
+    await act(async () => {
+      render(
+        <WorkspaceExplorerDock
+          workspaceId="ws-1"
+          task={draftTask}
+          activity={activity}
+          filesLabel="目录"
+          cabinResources={[{ id: 'changes', label: '变更', icon: Boxes, onClick: onChanges }]}
+        />,
+      )
+    })
+
+    const dock = screen.getByTestId('workspace-explorer-dock')
+    expect(screen.getByTestId('dock-files').getAttribute('aria-label')).toBe('目录')
+    const ids = [...dock.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'))
+    const filesAt = ids.indexOf('dock-files')
+    const changesAt = ids.indexOf('dock-cabin-res-changes')
+    const activityAt = ids.indexOf('dock-activity')
+    expect(filesAt).toBeGreaterThanOrEqual(0)
+    expect(changesAt).toBeGreaterThan(filesAt)
+    expect(activityAt).toBeGreaterThan(changesAt)
+
+    fireEvent.click(screen.getByTestId('dock-cabin-res-changes'))
+    expect(onChanges).toHaveBeenCalledTimes(1)
+  })
 })

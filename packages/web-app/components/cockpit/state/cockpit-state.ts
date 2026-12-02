@@ -99,6 +99,8 @@ export interface CockpitChatApi {
   submit(text: string, meta?: ChatSendMeta): void
   /** 预填输入框（事项「带到输入框」）；发出去才算交付。 */
   seed(text: string, meta?: ChatSeedMeta): void
+  /** 把焦点落到输入框（classic 舱没有浮窗可开时用；全舱走 chatWindow）。 */
+  focus?(): void
   stop(): void
   setModel(id: string): void
   setEffort(effort: ComposerEffort): void

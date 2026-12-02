@@ -156,6 +156,10 @@ export interface ChatPaneProps {
    *  只在舱主对话上给：舱内点开任务线程时由舱壳传 undefined，坞退回原样。 */
   dockCabinModules?: CabinDockModule[]
   dockCabinMoreModules?: CabinDockModule[]
+  /** 舱只读面段（classic-v7）：文件之后插入的常驻入口（变更 = 本舱 cwd 改动）。 */
+  dockCabinResources?: CabinDockModule[]
+  /** 文件入口显示名：classic 舱传「目录」。 */
+  dockFilesLabel?: string
   /** 舱壳：坞层级压在舱浮窗层之上（舱内任何线程都成立，与坞内容无关）。 */
   dockElevated?: boolean
   /** 舱壳注入（Cabin P3）：舱内新建任务绑 cabin_id + 复用舱 workspace。 */
@@ -239,6 +243,8 @@ export function ChatPane({
   canSwap,
   dockCabinModules,
   dockCabinMoreModules,
+  dockCabinResources,
+  dockFilesLabel,
   dockElevated,
   cabinId,
   cabinWorkspaceId,
@@ -464,6 +470,9 @@ export function ChatPane({
   const seedFromComposer = useCallback((text: string, meta?: ChatSeedMeta) => {
     composerBridgeRef.current?.seed(text, meta)
   }, [])
+  const focusComposer = useCallback(() => {
+    composerBridgeRef.current?.focus()
+  }, [])
   const stopFromComposer = useCallback(() => {
     void composerApiRef.current.stopGenerate()
   }, [])
@@ -489,13 +498,14 @@ export function ChatPane({
     usage: sessionUsage ?? null,
     submit: submitFromComposer,
     seed: seedFromComposer,
+    focus: focusComposer,
     stop: stopFromComposer,
     setModel: setModelStable,
     setEffort: setEffortStable,
     setContext: setContextStable,
   }), [
     model, effort, maxContext, modelPresets, streaming, queueDepth, sessionId, contextUsage, sessionUsage,
-    submitFromComposer, seedFromComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
+    submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
 
@@ -1887,6 +1897,8 @@ export function ChatPane({
         taskProject={dockProject}
         cabinModules={dockCabinModules}
         cabinMoreModules={dockCabinMoreModules}
+        cabinResources={dockCabinResources}
+        filesLabel={dockFilesLabel}
         elevated={dockElevated}
         taskWindows={activeTask ? (taskWindows[activeTask.id] ?? {}) : {}}
         usageWindow={activeTask ? (taskWindows[activeTask.id]?.usage ?? null) : (sessionUsageWindows.usage ?? null)}

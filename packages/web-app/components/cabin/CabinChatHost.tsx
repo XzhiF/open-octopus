@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  LayoutGrid, PanelLeft, Search, SquarePen,
+  Archive, GitBranch, GitCompare, LayoutGrid, ListChecks, ListTodo, PanelLeft, Search, SquarePen,
 } from 'lucide-react'
 import { useCabins } from '@/hooks/use-cabins'
 import type { TaskView } from '@/lib/tasks-api'
@@ -43,12 +43,20 @@ import { CabinAtmosphere } from './CabinAtmosphere'
 import { CabinCrew } from './CabinCrew'
 import { CabinFleet } from './CabinFleet'
 import { CabinInbox } from './CabinInbox'
+import { CabinItemsQueue } from './CabinItemsQueue'
+import { useCabinItems } from '@/components/cockpit/items/items-store'
+import type { CockpitChatApi } from '@/components/cockpit/state/cockpit-state'
 import { useCockpitEntry } from '@/components/cockpit/entry/use-cockpit-entry'
 import { useCockpit } from './CockpitProvider'
 import { CABIN_DOCK_PRIMARY } from './cabin-meta'
 
-const DOCK_ICONS: Record<string, typeof LayoutGrid> = {
-  overview: LayoutGrid,
+/** classic-v7 坞里舱模块的词表（原型 DOCK_MOD：概览/任务/工程/记录/事项）。 */
+const DOCK_MODULES: Record<string, { label: string; icon: typeof LayoutGrid }> = {
+  overview: { label: '概览', icon: LayoutGrid },
+  tasks: { label: '任务', icon: ListTodo },
+  engineering: { label: '工程', icon: GitBranch },
+  records: { label: '记录', icon: Archive },
+  items: { label: '事项', icon: ListChecks },
 }
 
 export interface CabinChatHostProps {
@@ -128,18 +136,37 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
   // 右侧显示的不是舱自己的 chat —— 立绘不出现，也不排主动搭话。
   useEffect(() => { setPresenceActive(showingCabinThread) }, [showingCabinThread, setPresenceActive])
 
-  // classic-v3：坞里舱模块只留「概览」—— 任务/工程/记录都从概览三入口进，
-  // 运行/变更/验收在作业详情里。
-  const dockModules = useMemo<CabinDockModule[]>(() => CABIN_DOCK_PRIMARY.map((id) => ({
-    id,
-    label: '概览',
-    icon: DOCK_ICONS[id],
-    ...moduleState(id),
-    attention: id === 'overview' && personCount > 0 && !openWindows.includes(id),
-    badge: id === 'overview' ? attentionCount : undefined,
-    badgeTone: 'amber' as const,
-    onClick: () => openModule(id),
-  })), [moduleState, openModule, personCount, attentionCount, openWindows])
+  // classic-v7：坞里舱模块 = 概览 / 任务 / 工程 / 记录 / 事项（原型 DOCK_MOD）；
+  // 概览徽标 = attention，事项徽标 = 未决条数（todo + delivered）。
+  const itemsState = useCabinItems(cabinId)
+  const dockModules = useMemo<CabinDockModule[]>(() => CABIN_DOCK_PRIMARY.map((id) => {
+    const meta = DOCK_MODULES[id] ?? { label: id, icon: LayoutGrid }
+    const badge = id === 'overview' ? attentionCount : id === 'items' ? itemsState.open : 0
+    return {
+      id,
+      label: meta.label,
+      icon: meta.icon,
+      ...moduleState(id),
+      attention: id === 'overview' && personCount > 0 && !openWindows.includes(id),
+      badge: badge > 0 ? badge : undefined,
+      badgeTone: 'amber' as const,
+      onClick: () => openModule(id),
+    }
+  }), [moduleState, openModule, personCount, attentionCount, openWindows, itemsState.open])
+
+  // classic-v7 只读面段：变更 = 本舱 cwd 工作区改动（原型坞位固定；cwd 不是
+  // git 仓时窗内说明——入口不藏，和原型一致）。
+  const dockResources = useMemo<CabinDockModule[]>(() => [{
+    id: 'changes',
+    label: '变更',
+    icon: GitCompare,
+    ...moduleState('changes'),
+    onClick: () => openModule('changes'),
+  }], [moduleState, openModule])
+
+  // 主对话能力上报（ChatPane.onTelemetry）：事项投递 / 排队条走同一条 composer 管线。
+  const [chatApi, setChatApi] = useState<CockpitChatApi | null>(null)
+  const focusComposer = useCallback(() => { chatApi?.focus?.() }, [chatApi])
 
   // ── 左栏舱行：重命名 / 删除（2026-11-15 用户要求，跟任务行同一套手感）──
   // 写库与列表刷新在 useCabinRowActions；这里只补「当前舱」两件事：
@@ -315,11 +342,14 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
           shared={shared}
           onFocus={noop}
           onStreamingChange={(sid) => setStreaming(sid !== null)}
+          onTelemetry={showingCabinThread ? setChatApi : undefined}
           onOpenSidebar={() => setMobileSidebarOpen(true)}
           onExitSplit={noop}
           onSwapPanes={noop}
           canSwap={false}
           dockCabinModules={showingCabinThread ? dockModules : undefined}
+          dockCabinResources={showingCabinThread ? dockResources : undefined}
+          dockFilesLabel={showingCabinThread ? '目录' : undefined}
           dockElevated
           cabinId={cabinId}
           cabinWorkspaceId={cabin?.workspace_id ?? null}
@@ -327,7 +357,13 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
         {showingCabinThread && <CabinInbox />}
         {showingCabinThread && <CabinFleet />}
         {showingCabinThread && <CabinCrew />}
-        <CabinModulesLayer onNewTask={() => issueCommand({ type: 'new-task' })} />
+        {showingCabinThread && <CabinItemsQueue cabinId={cabinId} chat={chatApi} />}
+        <CabinModulesLayer
+          onNewTask={() => issueCommand({ type: 'new-task' })}
+          chatApi={showingCabinThread ? chatApi : null}
+          focusComposer={focusComposer}
+          shared={shared}
+        />
       </div>
     </div>
     <AskWindowLayer mode="classic" />
