@@ -298,13 +298,10 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
       </>
     )
   }
-  const presetOf = (id: string) => DEFAULT_MODEL_PRESETS[id] ?? DEFAULT_MODEL_PRESETS.pro
-  const apply = (id: string) => {
-    const preset = presetOf(id)
-    chat.setModel(id)
-    chat.setEffort(preset.effort)
-    chat.setContext(preset.context)
-  }
+  const presetOf = (id: string) =>
+    chat.presets?.[id] ?? DEFAULT_MODEL_PRESETS[id] ?? DEFAULT_MODEL_PRESETS.pro
+  // 只切模型；思考强度 / 上下文跟随该模型自己保存的预设（与 classic 弹层同口径）。
+  const apply = (id: string) => chat.setModel(id)
 
   return (
     <>

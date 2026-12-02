@@ -481,6 +481,7 @@ export function ChatPane({
     model,
     effort,
     contextWindow: maxContext,
+    presets: modelPresets,
     streaming,
     queueDepth,
     canSend: !!sessionId,
@@ -493,7 +494,7 @@ export function ChatPane({
     setEffort: setEffortStable,
     setContext: setContextStable,
   }), [
-    model, effort, maxContext, streaming, queueDepth, sessionId, contextUsage, sessionUsage,
+    model, effort, maxContext, modelPresets, streaming, queueDepth, sessionId, contextUsage, sessionUsage,
     submitFromComposer, seedFromComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)

@@ -30,6 +30,22 @@ export function applyContextVariant(
   return context === '1m' ? `${base}[1m]` : base
 }
 
+const CONTEXT_WINDOW_TOKENS: Record<ComposerContext, number> = {
+  '200k': 200_000,
+  '1m': 1_000_000,
+}
+
+/**
+ * 把 Composer 的上下文档钉成 SDK 的有效窗口（env 优先级高于 CLI 的远端默认，
+ * 否则 SDK 入口默认 400K 会盖掉用户在对话窗里的 200K / 1M 选择）。
+ */
+export function contextWindowEnv(
+  context: ComposerContext | undefined,
+): Record<string, string> | undefined {
+  if (context === undefined) return undefined
+  return { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(CONTEXT_WINDOW_TOKENS[context]) }
+}
+
 /**
  * UI 的 pro-max / pro / se 是别名，Claude SDK/网关只认真实模型 ID。
  * 先按 models.yaml（org 覆盖 → 全局）解析别名，再拼上下文变体。
