@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import {
   applyContextVariant,
+  contextWindowEnv,
   parseComposerContext,
   parseComposerEffort,
   resolveChatModel,
@@ -65,5 +66,11 @@ describe('composer options', () => {
     expect(resolveChatModel('pro', '200k')).toBe('E2E_TEST_pro')
     expect(resolveChatModel('qwen3.8-flash', '1m')).toBe('qwen3.8-flash[1m]')
     expect(resolveChatModel(undefined, '1m')).toBeUndefined()
+  })
+
+  it('上下文档钉成 SDK 有效窗口 env（200K / 1M）', () => {
+    expect(contextWindowEnv('200k')).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' })
+    expect(contextWindowEnv('1m')).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000' })
+    expect(contextWindowEnv(undefined)).toBeUndefined()
   })
 })

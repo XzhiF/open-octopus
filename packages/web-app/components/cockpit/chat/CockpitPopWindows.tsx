@@ -34,6 +34,8 @@ import { useWindowMaximize } from './use-window-maximize'
 import { setActiveWin, useActiveWin } from './active-win'
 import { RenameInput } from './RenameInput'
 import { useSessionRename } from './use-session-rename'
+import { CockpitGateWindow } from '../gate/CockpitGateWindow'
+import { useGateWins } from '../gate/gate-store'
 
 const WIN_LAYER_PRIORITY = 62
 
@@ -730,13 +732,16 @@ function CockpitSessionWinView({
 
 export function CockpitPopWindows() {
   const { wins } = useCockpitState()
+  const gates = useGateWins()
   // 无窗不挂接线：useCabinChatWiring 会拉会话/任务/运行态，别为了空列表白轮询。
-  if (!wins.windows.length) return null
+  // 2026-12-01：时空隧道的异地舱窗也复用这一份接线（同一套 ChatPane 管线）。
+  if (!wins.windows.length && !gates.length) return null
   return <CockpitPopWindowsBody />
 }
 
 function CockpitPopWindowsBody() {
   const { wins } = useCockpitState()
+  const gates = useGateWins()
   // 接线（会话 / 任务 / 运行态 / 共享 shared）只跑一份：每扇窗各自调
   // useCabinChatWiring 会按窗数重复轮询并重复注册事件监听。
   const { shared } = useCabinChatWiring({ sidebarWidth: 0 })
@@ -746,6 +751,9 @@ function CockpitPopWindowsBody() {
         win.threadKey
           ? <CockpitPopWinView key={win.id} win={win} shared={shared} />
           : <CockpitSessionWinView key={win.id} win={win} shared={shared} />
+      ))}
+      {gates.map((gate) => (
+        <CockpitGateWindow key={gate.id} gate={gate} shared={shared} />
       ))}
     </>
   )

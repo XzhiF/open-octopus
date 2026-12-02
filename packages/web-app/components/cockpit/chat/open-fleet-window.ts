@@ -34,8 +34,9 @@ function readConsoleRect(): CockpitRect | null {
 }
 
 /** 优先用状态里的几何：state.rect 量到之前恒为 null，DOM 此时还只是 CSS
- *  min-size（320×47）—— 首帧点开会开出 320×260 的小窗（实测）。 */
-function consoleRectOf(view: ConsoleView | null | undefined): CockpitRect | null {
+ *  min-size（320×47）—— 首帧点开会开出 320×260 的小窗（实测）。
+ *  v22 · 时空隧道也走这一口：通道窗默认与主对话框同尺寸。 */
+export function consoleRectOf(view: ConsoleView | null | undefined): CockpitRect | null {
   if (!view) return readConsoleRect()
   if (!view.open || view.mini || view.docked) return null
   if (!view.rect || view.rect.h <= CHAT_MINI_HEIGHT + 4) return null
@@ -44,7 +45,7 @@ function consoleRectOf(view: ConsoleView | null | undefined): CockpitRect | null
 
 /** 通讯台量不到时（首帧 / 收起 / 停靠）也不能退成小窗：直接按通讯台自己的
  *  默认几何算一份（与 CockpitChatWindow 的 computeDefaultRect 同口径）。 */
-function defaultConsoleRect(): CockpitRect | null {
+export function defaultConsoleRect(): CockpitRect | null {
   if (typeof window === 'undefined') return null
   return cockpitConsoleRect({
     viewport: { width: window.innerWidth, height: window.innerHeight },

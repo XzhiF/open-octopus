@@ -66,6 +66,7 @@ export function CockpitConsoleTelemetry({
   chat: chatFromProp,
   hostSelector = '.ck12-comms',
   scope = 'con',
+  cabinId,
 }: {
   /** 外部遥测源（v22 #5 编队独立 chat 窗用它自己那一份）；缺省读 CockpitState.chat。 */
   chat?: CockpitChatApi | null
@@ -73,10 +74,12 @@ export function CockpitConsoleTelemetry({
   hostSelector?: string
   /** data-testid / 层栈 id 的域（con / win-w1 …），多实例同时挂时不互撞。 */
   scope?: string
+  /** 本舱按主体 / 账本的舱 id；时空隧道窗传目标舱（缺省 = 入口舱）。 */
+  cabinId?: string | null
 } = {}) {
   const { chat: stateChat, entryCabinId, openPanel, layer } = useCockpitState()
   const chat = chatFromProp !== undefined ? chatFromProp : stateChat
-  const { usage, stale } = useCabinUsage(entryCabinId)
+  const { usage, stale } = useCabinUsage(cabinId ?? entryCabinId)
   const currency = useBillingCurrency()
   const tid = useCallback((part: string) => `cockpit-${scope}-${part}`, [scope])
 
@@ -295,13 +298,10 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
       </>
     )
   }
-  const presetOf = (id: string) => DEFAULT_MODEL_PRESETS[id] ?? DEFAULT_MODEL_PRESETS.pro
-  const apply = (id: string) => {
-    const preset = presetOf(id)
-    chat.setModel(id)
-    chat.setEffort(preset.effort)
-    chat.setContext(preset.context)
-  }
+  const presetOf = (id: string) =>
+    chat.presets?.[id] ?? DEFAULT_MODEL_PRESETS[id] ?? DEFAULT_MODEL_PRESETS.pro
+  // 只切模型；思考强度 / 上下文跟随该模型自己保存的预设（与 classic 弹层同口径）。
+  const apply = (id: string) => chat.setModel(id)
 
   return (
     <>

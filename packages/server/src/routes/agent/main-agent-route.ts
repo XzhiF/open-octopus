@@ -13,7 +13,7 @@ import crypto from 'crypto'
 import type { MessageChunk } from '@octopus/providers'
 import { getProvider } from '@octopus/providers'
 import type { EffortLevel } from '@octopus/shared'
-import { parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
+import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
 import type { AgentSessionDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { CloneRuntime } from '../../services/agent/clone-runtime'
@@ -237,7 +237,8 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
     }
 
     const effort = parseComposerEffort(body.effort)
-    const model = resolveChatModel(body.model, parseComposerContext(body.maxContext), org)
+    const maxContext = parseComposerContext(body.maxContext)
+    const model = resolveChatModel(body.model, maxContext, org)
 
     // Resolve or create session
     let sessionId = body.session_id
@@ -306,6 +307,7 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
           systemPrompt: { type: 'preset', preset: 'claude_code', append: systemPrompt },
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
+          ...(maxContext ? { env: contextWindowEnv(maxContext) } : {}),
           abortSignal: abortController.signal,
           interruptible: true,
           // AskUserQuestion 交互接管（2026-11-02）：与 clone / 主对话路由同构。

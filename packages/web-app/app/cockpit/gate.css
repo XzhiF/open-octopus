@@ -1,0 +1,739 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   时空隧道（design 37 · 2026-12-01 用户）
+   —— 不退出本舱，开一扇异地舱主对话窗。
+
+   ① HUD 入口：「绑定项目」左侧的 ⌁ chip（2026-12-02 用户：去掉常驻计数徽标）；
+   ② 星门选择器：portal 到 body（出了 .ck12-app 的 token 作用域，这里补齐）；
+   ③ 通道窗：直接复用 .ck12-cwin 壳（与本地编队窗同一套 2px 描边 / 顶条 /
+      窗头 / 输入），只多目标舱主色、周边持续流动的双光束、一行路由标注。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── ① HUD 入口 ─────────────────────────────────────────────────────── */
+.ck12-gatechip {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--ck12-violet, #7b4dff) 28%, transparent),
+    color-mix(in srgb, var(--ck12-sky) 13%, transparent)
+  );
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(123, 77, 255, 0.55);
+  color: #e2d9ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: var(--font-ui);
+  white-space: nowrap;
+  transition: 0.15s;
+}
+.ck12-gatechip svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex: none;
+}
+.ck12-gatechip .ck12-gring {
+  transform-origin: 7.5px 7.5px;
+  animation: ck12-gate-spin 9s linear infinite;
+}
+.ck12-gatechip:hover,
+.ck12-gatechip.on {
+  color: #fff;
+  border-color: #b7a4ff;
+  box-shadow: 0 0 18px rgba(123, 77, 255, 0.48);
+  background: linear-gradient(100deg, rgba(123, 77, 255, 0.48), rgba(53, 199, 240, 0.26));
+}
+.ck12-gatechip-l { color: #fff; }
+@keyframes ck12-gate-spin { to { transform: rotate(360deg); } }
+
+/* ── ② 星门选择器（portal 到 body）────────────────────────────────── */
+.ck12-gatepop {
+  --gp-ink: var(--pop-ink);
+  --gp-dim: var(--pop-dim);
+  --gp-bd: color-mix(in srgb, var(--pop-ink) 12%, transparent);
+  --gp-violet: var(--pop-violet, #8b7cf6);
+  --gp-sky: #35c7f0;
+  --gp-pink: #ff5c8a;
+  --gp-green: var(--pop-green, #3ddc97);
+  --gp-red: var(--pop-red, #ff6b81);
+  --gp-amber: var(--pop-amber, #ffb020);
+
+  display: flex;
+  flex-direction: column;
+  width: min(468px, calc(100vw - 20px));
+  max-height: min(620px, calc(100vh - 84px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(123, 77, 255, 0.55);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 80% at 82% 0%, rgba(123, 77, 255, 0.2), transparent 58%),
+    linear-gradient(180deg, rgba(22, 17, 50, 0.97), rgba(9, 7, 22, 0.98));
+  box-shadow: 0 24px 64px rgba(6, 4, 18, 0.7), 0 0 36px rgba(123, 77, 255, 0.18);
+  color: var(--gp-ink);
+  font-family: var(--font-ui);
+}
+.ck12-gp-h {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--gp-bd);
+}
+.ck12-gp-orb {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(183, 164, 255, 0.7);
+  background:
+    radial-gradient(circle at 50% 50%, #fff 0 8%, rgba(183, 164, 255, 0.9) 9% 18%, transparent 24%),
+    conic-gradient(from 20deg, rgba(123, 77, 255, 0.9), rgba(53, 199, 240, 0.55), rgba(255, 92, 138, 0.7), rgba(123, 77, 255, 0.9));
+  box-shadow: 0 0 18px rgba(123, 77, 255, 0.55), inset 0 0 10px rgba(8, 4, 24, 0.8);
+}
+.ck12-gp-tt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ck12-gp-tt b {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.ck12-gp-tt span {
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.16em;
+  color: color-mix(in srgb, var(--gp-violet) 55%, #fff);
+}
+.ck12-gp-near {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--gp-dim);
+  white-space: nowrap;
+}
+.ck12-gp-near b { color: #d9d1ff; font-weight: 800; }
+.ck12-gp-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--gp-bd);
+  color: var(--gp-dim);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 10px;
+  cursor: pointer;
+}
+.ck12-gp-x:hover { color: #fff; border-color: var(--gp-pink); background: rgba(255, 92, 138, 0.14); }
+
+.ck12-gp-route {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--gp-bd);
+  background: linear-gradient(90deg, rgba(123, 77, 255, 0.1), transparent 70%);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--gp-dim);
+}
+.ck12-gp-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.ck12-gp-node .sig {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid rgba(183, 164, 255, 0.45);
+  background: rgba(123, 77, 255, 0.18);
+  color: #e2d9ff;
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  border-radius: 3px;
+}
+.ck12-gp-node.is-pick { color: #fff; }
+.ck12-gp-wire {
+  flex: 1;
+  height: 1px;
+  min-width: 40px;
+  position: relative;
+  overflow: hidden;
+  background: repeating-linear-gradient(90deg, rgba(123, 77, 255, 0.55) 0 3px, transparent 3px 7px);
+}
+.ck12-gp-wire i {
+  position: absolute;
+  top: -1px;
+  width: 5px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px rgba(53, 199, 240, 0.9);
+  animation: ck12-gp-wire 1.8s linear infinite;
+}
+.ck12-gp-wire i:nth-child(2) { animation-delay: 0.6s; }
+.ck12-gp-wire i:nth-child(3) { animation-delay: 1.2s; }
+@keyframes ck12-gp-wire {
+  0% { left: -6px; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { left: 100%; opacity: 0; }
+}
+
+.ck12-gp-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 12px 4px;
+  padding: 0 10px;
+  height: 30px;
+  border: 1px solid var(--gp-bd);
+  border-radius: 8px;
+  background: rgba(8, 6, 20, 0.6);
+  color: var(--gp-dim);
+  font-size: 11px;
+}
+.ck12-gp-search:focus-within {
+  border-color: var(--gp-violet);
+  box-shadow: 0 0 0 1px rgba(123, 77, 255, 0.35);
+}
+.ck12-gp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.ck12-gp-search input::placeholder { color: color-mix(in srgb, var(--gp-dim) 70%, transparent); }
+
+.ck12-gp-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+  scrollbar-width: thin;
+}
+.ck12-gp-empty {
+  padding: 26px 12px;
+  text-align: center;
+  color: var(--gp-dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.ck12-gp-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.ck12-gp-row:hover,
+.ck12-gp-row.sel {
+  background: color-mix(in srgb, var(--gc, #8b7cf6) 10%, rgba(255, 255, 255, 0.03));
+  border-color: color-mix(in srgb, var(--gc, #8b7cf6) 42%, transparent);
+}
+.ck12-gp-row.is-off { opacity: 0.62; }
+.ck12-gp-orb2 {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--gc, #8b7cf6) 62%, transparent);
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--gc, #8b7cf6) 22%, transparent), rgba(8, 6, 20, 0.6));
+  position: relative;
+}
+.ck12-gp-orb2::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--gc, #8b7cf6) 62%, transparent);
+  animation: ck12-gate-spin 10s linear infinite;
+}
+.ck12-gp-row:hover .ck12-gp-orb2::before { animation-duration: 3.2s; }
+.ck12-gp-orb2 b {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.ck12-gp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ck12-gp-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ck12-gp-name b {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck12-gp-name em {
+  flex: none;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--gc, #8b7cf6) 70%, #fff);
+  border: 1px solid color-mix(in srgb, var(--gc, #8b7cf6) 46%, transparent);
+  padding: 0 4px;
+  line-height: 12px;
+}
+.ck12-gp-st {
+  flex: none;
+  margin-left: auto;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  color: var(--gp-dim);
+  white-space: nowrap;
+}
+.ck12-gp-st.run { color: var(--gp-sky); border-color: rgba(53, 199, 240, 0.5); background: rgba(53, 199, 240, 0.1); }
+.ck12-gp-st.review { color: var(--gp-pink); border-color: rgba(255, 92, 138, 0.5); background: rgba(255, 92, 138, 0.1); }
+.ck12-gp-st.wait { color: var(--gp-amber); border-color: rgba(255, 176, 32, 0.5); background: rgba(255, 176, 32, 0.1); }
+.ck12-gp-st.blocked { color: var(--gp-red); border-color: rgba(255, 59, 92, 0.55); background: rgba(255, 59, 92, 0.12); }
+.ck12-gp-st.idle { color: var(--gp-dim); }
+.ck12-gp-path,
+.ck12-gp-last {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--gp-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck12-gp-last { color: color-mix(in srgb, var(--gp-ink) 62%, transparent); }
+.ck12-gp-right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 64px;
+}
+.ck12-gp-need {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--gp-pink);
+  color: #fff;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 900;
+}
+.ck12-gp-open {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--gc, #8b7cf6) 72%, #fff);
+  opacity: 0;
+  transform: translateX(4px);
+  transition: 0.14s;
+}
+.ck12-gp-row:hover .ck12-gp-open,
+.ck12-gp-row.sel .ck12-gp-open { opacity: 1; transform: none; }
+.ck12-gp-row.is-open .ck12-gp-open { opacity: 1; transform: none; color: var(--gp-green); }
+.ck12-gp-row.is-off .ck12-gp-open { opacity: 1; transform: none; color: var(--gp-red); }
+
+.ck12-gp-f {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-top: 1px solid var(--gp-bd);
+  background: rgba(8, 6, 20, 0.55);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--gp-dim);
+}
+.ck12-gp-f .sp { flex: 1; }
+.ck12-gp-f b { color: #b7a4ff; }
+.ck12-gp-err { color: var(--gp-red); }
+
+/* ── ③ 通道窗：复用 .ck12-cwin 壳，只加跨舱身份 ───────────────────── */
+/* 通道窗默认和主对话框同尺寸、直接盖在它上面 —— 底再压一层近黑，
+   否则两段转录会隔着半透明背景互相透字（最大化时最明显）。 */
+.ck12-gwin {
+  background:
+    radial-gradient(
+      120% 80% at 82% 0%,
+      color-mix(in srgb, var(--waccent, var(--ck12-teal)) 18%, transparent),
+      transparent 58%
+    ),
+    linear-gradient(180deg, #14102e, #0a0818 38%, #070512);
+}
+.ck12-gwin .ck12-cwin-body {
+  background:
+    radial-gradient(
+      120% 70% at 50% 0%,
+      color-mix(in srgb, var(--waccent, var(--ck12-teal)) 7%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(color-mix(in srgb, var(--waccent, var(--ck12-teal)) 3.5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--waccent, var(--ck12-teal)) 3.5%, transparent) 1px, transparent 1px),
+    #060510;
+  background-size: auto, 32px 32px, 32px 32px;
+}
+
+/* 持续流动的双光束：贴着 2px 边框跑，提示「这扇窗接的是另一个舱」。 */
+@property --ck12-gfa {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.ck12-gwin .ck12-gflow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  pointer-events: none;
+  z-index: 9;
+  background: conic-gradient(
+    from var(--ck12-gfa),
+    transparent 0deg 6deg,
+    color-mix(in srgb, var(--gc, #35c7f0) 34%, #fff) 20deg,
+    #fff 29deg,
+    color-mix(in srgb, var(--gc, #35c7f0) 55%, #fff) 36deg,
+    transparent 54deg 186deg,
+    color-mix(in srgb, var(--gc, #35c7f0) 34%, #fff) 200deg,
+    #fff 209deg,
+    color-mix(in srgb, var(--gc, #35c7f0) 55%, #fff) 216deg,
+    transparent 234deg 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--gc, #35c7f0) 72%, transparent));
+  animation: ck12-gfa-spin 5.6s linear infinite;
+}
+@keyframes ck12-gfa-spin { to { --ck12-gfa: 360deg; } }
+.ck12-gwin.is-opening .ck12-gflow { animation-duration: 1.6s; }
+
+/* 开窗动效：窗口穿出 + 星门环 + 斜向扫描 + 来源标注 + 消息逐条落下。 */
+.ck12-gwin.is-opening { animation: ck12-gate-in 0.64s cubic-bezier(0.18, 0.9, 0.22, 1) both; }
+@keyframes ck12-gate-in {
+  0% { opacity: 0; transform: perspective(900px) translateY(20px) scale(0.84); filter: blur(12px) brightness(1.9); }
+  55% { opacity: 1; filter: blur(0) brightness(1.12); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+.ck12-gwin .ck12-gfx {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ck12-gwin .ck12-gfx::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--gc, #35c7f0) 70%, #fff);
+  border-radius: 50%;
+  box-shadow:
+    0 0 30px color-mix(in srgb, var(--gc, #35c7f0) 55%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--gc, #35c7f0) 40%, transparent);
+  transform: translate(-50%, -50%);
+  animation: ck12-gate-ring 1s ease-out forwards;
+}
+@keyframes ck12-gate-ring {
+  0% { width: 14px; height: 14px; opacity: 0; border-width: 2px; }
+  12% { opacity: 0.7; }
+  100% { width: 640px; height: 640px; opacity: 0; border-width: 1px; }
+}
+.ck12-gwin .ck12-gsweep {
+  position: absolute;
+  inset: -30% -40%;
+  background: linear-gradient(
+    105deg,
+    transparent 44%,
+    color-mix(in srgb, var(--gc, #35c7f0) 32%, transparent) 50%,
+    transparent 56%
+  );
+  animation: ck12-gate-sweep 0.78s ease-out both;
+}
+@keyframes ck12-gate-sweep {
+  0% { transform: translateX(-45%); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(45%); opacity: 0; }
+}
+.ck12-gwin .ck12-gfx[data-label]::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: color-mix(in srgb, var(--gc, #35c7f0) 42%, #fff);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--gc, #35c7f0) 72%, transparent);
+  white-space: nowrap;
+  animation: ck12-gate-label 1.5s ease forwards;
+}
+@keyframes ck12-gate-label {
+  0% { opacity: 0; letter-spacing: 0.42em; }
+  22% { opacity: 1; }
+  72% { opacity: 1; }
+  100% { opacity: 0; letter-spacing: 0.08em; }
+}
+.ck12-gwin.is-opening [data-tui-msg] { animation: ck12-gmsg-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ck12-gwin.is-opening [data-tui-msg]:nth-of-type(2) { animation-delay: 0.08s; }
+.ck12-gwin.is-opening [data-tui-msg]:nth-of-type(3) { animation-delay: 0.14s; }
+.ck12-gwin.is-opening [data-tui-msg]:nth-of-type(4) { animation-delay: 0.2s; }
+.ck12-gwin.is-opening [data-tui-msg]:nth-of-type(5) { animation-delay: 0.26s; }
+.ck12-gwin.is-opening [data-tui-msg]:nth-of-type(n + 6) { animation-delay: 0.32s; }
+@keyframes ck12-gmsg-in {
+  0% { opacity: 0; transform: translateY(9px); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* 窗头：⌁ 身份标 + 目标舱状态芯片。 */
+.ck12-gwin-head { z-index: 6; }
+.ck12-gtun {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  border: 1px solid color-mix(in srgb, var(--gc, #35c7f0) 52%, transparent);
+  background: color-mix(in srgb, var(--gc, #35c7f0) 12%, transparent);
+  color: color-mix(in srgb, var(--gc, #35c7f0) 62%, #fff);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--gc, #35c7f0) 60%, transparent);
+}
+.ck12-gtele {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: default;
+  font-family: var(--font-mono);
+}
+.ck12-gtele i {
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--ck12-metal2);
+}
+.ck12-gtele b {
+  font-size: 9px;
+  font-weight: 800;
+  color: #fff;
+}
+.ck12-gtele.is-run b { color: var(--ck12-sky); text-shadow: 0 0 10px rgba(53, 199, 240, 0.7); }
+.ck12-gtele.is-review b { color: var(--ck12-pink); text-shadow: 0 0 10px rgba(255, 92, 138, 0.7); }
+.ck12-gtele.is-wait b { color: var(--ck12-amber); text-shadow: 0 0 10px rgba(255, 176, 32, 0.7); }
+.ck12-gtele.is-blocked b { color: var(--ck12-red); text-shadow: 0 0 10px rgba(255, 59, 92, 0.7); }
+.ck12-gtitle { cursor: default; }
+
+/* 路由 / 汇报标注行：窗头下一道 22px 细带。 */
+.ck12-gmark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--gc, #35c7f0) 26%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--gc, #35c7f0) 10%, transparent), transparent 72%);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--ck12-metal2);
+  white-space: nowrap;
+  overflow: hidden;
+  position: relative;
+  z-index: 6;
+}
+.ck12-gm-st {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  letter-spacing: 0.02em;
+  color: var(--ck12-metal2);
+}
+.ck12-gm-st.run { color: var(--ck12-sky); border-color: rgba(53, 199, 240, 0.5); background: rgba(53, 199, 240, 0.1); }
+.ck12-gm-st.review { color: var(--ck12-pink); border-color: rgba(255, 92, 138, 0.5); background: rgba(255, 92, 138, 0.1); }
+.ck12-gm-st.wait { color: var(--ck12-amber); border-color: rgba(255, 176, 32, 0.5); background: rgba(255, 176, 32, 0.1); }
+.ck12-gm-st.blocked { color: var(--ck12-red); border-color: rgba(255, 59, 92, 0.55); background: rgba(255, 59, 92, 0.12); }
+.ck12-gm-route {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: 0.04em;
+  color: var(--ck12-metal2);
+}
+.ck12-gm-route b { font-weight: 800; color: #fff; }
+.ck12-gm-route b:last-child { color: color-mix(in srgb, var(--gc, #35c7f0) 55%, #fff); }
+.ck12-gw {
+  width: 22px;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, var(--gc, #35c7f0) 0 3px, transparent 3px 6px);
+  animation: ck12-gw-flow 1.2s linear infinite;
+}
+@keyframes ck12-gw-flow { to { background-position: 6px 0; } }
+.ck12-gm-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ck12-ink2);
+  letter-spacing: 0.02em;
+}
+.ck12-gm-lbl {
+  flex: none;
+  padding-left: 8px;
+  border-left: 1px solid rgba(185, 179, 217, 0.22);
+  color: var(--ck12-metal2);
+  letter-spacing: 0.12em;
+}
+.ck12-gm-tag {
+  flex: none;
+  height: 16px;
+  padding: 0 7px;
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  border-radius: 999px;
+  color: var(--ck12-metal2);
+  font-family: var(--font-ui);
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 15px;
+  letter-spacing: 0;
+  transition: 0.14s;
+  cursor: pointer;
+}
+.ck12-gm-tag:hover {
+  color: #fff;
+  border-color: var(--gc, #35c7f0);
+  background: color-mix(in srgb, var(--gc, #35c7f0) 12%, transparent);
+}
+.ck12-gm-tag.on {
+  color: #0a0618;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--gc, #35c7f0) 82%, #fff), var(--gc, #35c7f0));
+  border-color: transparent;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--gc, #35c7f0) 40%, transparent);
+}
+
+/* 最大化：照主对话框 / 编队窗同一口径（cockpitMaxRect），右下角缩放柄收起。 */
+.ck12-gwin.is-max .ck12-cwin-resize { display: none; }
+
+/* ── WINDOWS 条：通道 chip（舱名 · 汇报类型）────────────────────────── */
+.ck12-wbchip.is-gate {
+  border-color: color-mix(in srgb, var(--waccent, #35c7f0) 58%, rgba(185, 179, 217, 0.22));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--waccent, #35c7f0) 18%, transparent),
+    rgba(255, 255, 255, 0.04)
+  );
+}
+.ck12-wbchip.is-gate > span[aria-hidden='true'] {
+  color: color-mix(in srgb, var(--waccent, #35c7f0) 75%, #fff);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--waccent, #35c7f0) 60%, transparent);
+}
+.ck12-wbchip.is-gate:not(.is-min) {
+  border-color: var(--waccent, #35c7f0);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--waccent, #35c7f0) 34%, transparent);
+}
+
+/* ── 响应式 ─────────────────────────────────────────────────────────── */
+@media (max-width: 1260px) {
+  .ck12-gatechip-l { display: none; }
+  .ck12-gatechip { padding: 0 9px; }
+}
+@media (max-width: 900px) {
+  .ck12-gatepop { min-width: min(440px, calc(100vw - 20px)); }
+  .ck12-gtele i { display: none; }
+  .ck12-gmark .ck12-gm-src { display: none; }
+  .ck12-gmark .ck12-gm-route b:first-child,
+  .ck12-gmark .ck12-gw { display: none; }
+}
+@media (max-width: 560px) {
+  .ck12-gp-near { display: none; }
+  .ck12-gp-tt span { display: none; }
+  .ck12-gmark { padding: 0 10px; gap: 6px; }
+  .ck12-gmark .ck12-gm-lbl { display: none; }
+  .ck12-gm-tag { padding: 0 6px; }
+  .ck12-gwin-head { gap: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck12-gwin .ck12-gflow,
+  .ck12-gatechip .ck12-gring,
+  .ck12-gp-wire i,
+  .ck12-gw { animation: none; }
+  .ck12-gwin.is-opening { animation-duration: 0.01ms; }
+}

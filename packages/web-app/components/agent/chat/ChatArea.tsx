@@ -339,7 +339,13 @@ export function ChatArea({
   // 贴底跟随（原型 v4.3 拍板）：离底 >40px 视为用户在回看，流式不再强制拉底；
   // 滚回底部 40px 内自动恢复跟随。发送自己消息时重置为跟随。
   const stickBottomRef = useRef(true)
+  // 程序化落位后，浏览器可能等内容又长高才派发 scroll 事件：按位置算会误判
+  // 「用户滚开了」而永久退出跟随（2026-12-01 复现：长回答流式中跟随中途停住，
+  // scrollTop 停在离底 440px 处）。记住自己刚设的值，命中那次 scroll 不翻转
+  // stickBottom；用户真的滚开时位置不同，照常退出。
+  const expectedScrollTopRef = useRef<{ value: number; at: number } | null>(null)
   const scrollObserverRef = useRef<ResizeObserver | null>(null)
+  const stickToBottomRef = useRef<() => void>(() => {})
   // 浮窗常驻挂载：隐藏（display:none / 47px 收起）时容器的 scrollHeight 恒为 0，
   // 贴底 effect 即使跑过也只会停在顶部；重新开窗不会改 messages，effect 不重跑。
   // 观察容器本身：0 → 有尺寸时（开窗/展开/拖大），只要还在跟随态就重新贴底。
@@ -350,7 +356,7 @@ export function ChatArea({
     scrollRef.current = node
     if (!node || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (stickBottomRef.current) node.scrollTop = node.scrollHeight
+      if (stickBottomRef.current) stickToBottomRef.current()
       autoFillRef.current()
     })
     observer.observe(node)
@@ -362,12 +368,27 @@ export function ChatArea({
   }, [])
   const unansweredAsk = useMemo(() => findUnansweredAsk(messages), [messages])
 
+  // 直播区已经按到达位置画了注入行（streamTimeline kind='inject'，2026-12-01）：
+  // 历史区那条同 id 的乐观行在直播期不再重复画 —— 它会被本轮已很高的直播块
+  // 顶到视口上方，用户看不到；回合收口 timeline 清空、历史重拉后自然归位。
+  // `streaming` 兜底：任何路径留下的旧注入项都不该在空闲态把历史行藏掉。
+  const liveInjectIds = useMemo(
+    () => streaming
+      ? new Set((streamTimeline ?? [])
+          .filter((it): it is Extract<StreamTimelineItem, { kind: 'inject' }> => it.kind === 'inject')
+          .map((it) => it.id))
+      : new Set<string>(),
+    [streaming, streamTimeline],
+  )
+
   // 同一 execution 的运行卡只画一次完整节点摘要（2026-11-14）：暂停/继续、
   // 历史重复卡等都带同一个 executionId，后到的降级成轻量转场卡 —— 否则 chat 里
   // 会出现两张一模一样的「本轮执行失败 / 执行中」运行卡。
   const renderMessages = useMemo(() => {
     const seenExec = new Set<string>()
-    return Array.from(new Map(messages.map((m) => [m.id, m])).values()).map((msg) => {
+    return Array.from(new Map(messages.map((m) => [m.id, m])).values())
+      .filter((m) => !liveInjectIds.has(m.id))
+      .map((msg) => {
       const a = msg.activity
       const payload = a?.payload as { workflowRun?: boolean; acceptanceCheck?: boolean } | undefined
       const isRunCard = msg.displayType === 'event'
@@ -382,7 +403,7 @@ export function ChatArea({
       }
       return { msg, compactEvent }
     })
-  }, [messages])
+  }, [messages, liveInjectIds])
 
   // 🎪 状态色带（Memphis）：running/waiting/done/error 一眼可辨 —— 从既有
   // props 派生，无新数据链路。aborted 不单列（气泡内已有「中断」印记）。
@@ -409,10 +430,18 @@ export function ChatArea({
     setDoneFlash(false)
   }, [chatState])
 
+  // 贴底落位。落位后记下真实值（可能被最大滚动量夹住），供 onScroll 识别
+  // 「这次 scroll 是我自己滚的」，不据此退出跟随。
+  const stickToBottom = () => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    expectedScrollTopRef.current = { value: el.scrollTop, at: Date.now() }
+  }
+  stickToBottomRef.current = stickToBottom
+
   useEffect(() => {
-    if (scrollRef.current && stickBottomRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
+    if (stickBottomRef.current) stickToBottomRef.current()
     // streamTimeline / streamThinking in deps: thinking deltas (not just text)
     // should follow-scroll, in both timeline and legacy layouts.
   }, [messages, streamContent, toolCalls, streamTimeline, streamThinking])
@@ -967,7 +996,13 @@ export function ChatArea({
           data-testid="chat-transcript-scroll"
           onScroll={(e) => {
             const el = e.currentTarget
-            stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+            const expected = expectedScrollTopRef.current
+            if (expected && Date.now() - expected.at < 400 && Math.abs(el.scrollTop - expected.value) < 2) {
+              // 自己刚落的位（贴底）：位置命中即程序化滚动，不翻转 stickBottom。
+              expectedScrollTopRef.current = null
+            } else {
+              stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+            }
             if (el.scrollTop < 80) requestOlder()
           }}
           className="flex-1 overflow-y-auto"
@@ -1056,6 +1091,25 @@ export function ChatArea({
                 {streamTimeline.map((item) => {
                   if (item.kind === 'thinking') {
                     return <StreamingThinkingCard key={item.id} text={item.text} active={item.active} />
+                  }
+                  // 注入的用户消息（2026-12-01）：非 TUI 变体也画成用户气泡，
+                  // 否则会掉进下面的助手正文分支、被当成 Agent 说的话。
+                  if (item.kind === 'inject') {
+                    return (
+                      <ChatBubble
+                        key={item.id}
+                        message={{
+                          id: item.id,
+                          session_id: '',
+                          role: 'user',
+                          content: item.text,
+                          created_at: new Date().toISOString(),
+                          is_summary: false,
+                          is_compressed: false,
+                          is_edited: false,
+                        }}
+                      />
+                    )
                   }
                   if (item.kind === 'tool') {
                     const tc = toolCalls.find((t) => t.id === item.id)

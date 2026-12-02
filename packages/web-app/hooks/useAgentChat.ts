@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta } from '@/lib/agent/types'
+import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, MessageTimelineEntry } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort } from '@/lib/agent/composer-settings'
 import * as api from '@/lib/agent/api'
 import { useSSEConnection, type SSEHandlers } from '@/lib/agent/sse'
@@ -14,6 +14,22 @@ export type StreamTimelineItem =
   | { kind: 'thinking'; id: string; text: string; active: boolean }
   | { kind: 'text'; id: string; text: string }
   | { kind: 'tool'; id: string }
+  /** 后台等待期注入的用户消息（/chat/inject，2026-12-01 用户）：注入行原来只
+   *  append 进历史区末尾，被本轮已经很高的直播块顶出视口 —— 用户看不到自己
+   *  的输入。这里按到达顺序进流里画；id = 历史区那条乐观行的 id，ChatArea
+   *  在直播期据此抑制重复。 */
+  | { kind: 'inject'; id: string; text: string }
+
+/** 收口时落给助手消息的 timeline（只含 thinking / text / tool）：注入行是
+ *  用户的话，不属于「本轮的步骤」，持久化前剔除。 */
+function persistableTimeline(timeline: StreamTimelineItem[]): MessageTimelineEntry[] | undefined {
+  const entries = timeline.flatMap((it): MessageTimelineEntry[] => {
+    if (it.kind === 'inject') return []
+    if (it.kind === 'tool') return [{ kind: 'tool', id: it.id }]
+    return [{ kind: it.kind, text: it.text }]
+  })
+  return entries.length > 0 ? entries : undefined
+}
 
 /** A subagent (expert) to register for a single chat turn — resolved server-side
  *  into the Claude SDK `agents` option so the main agent can invoke it. */
@@ -257,6 +273,10 @@ export function useAgentChat(sessionId: string | null, options?: {
   // rowId（2026-11-30 用户）：那条乐观行要留在转录里显示「排队中」，补发时
   // 先撤掉它再走正常发送，避免出现两条一样的消息。
   const pendingSendRef = useRef<{ message: string; opts?: ChatSendOptions; rowId?: string } | null>(null)
+  // 已吸收的同步水位：last_message_at 比最新行 created_at 新，不 ACK 会反复补拉。
+  const lastSyncedWatermarkRef = useRef<string>('')
+  // 已发出但服务端可能还没落库的乐观行：更早的快照不能覆盖它。
+  const inflightSendRef = useRef<{ rowId: string; at: string } | null>(null)
   // 后台等待期追加发送（#8）：定义在 sendMessage 之后，409 分支经 ref 调用。
   // optimisticId：调用方已经有一条乐观行（409 弹回的那条）时复用它，不再加一行。
   type InterjectFn = (message: string, opts?: { optimisticId?: string }) => Promise<boolean>
@@ -324,6 +344,8 @@ export function useAgentChat(sessionId: string | null, options?: {
     setLoadingOlderMessages(false)
     setError(null)
     pendingSendRef.current = null
+    lastSyncedWatermarkRef.current = ''
+    inflightSendRef.current = null
     setStatusMessage('')
     setBackgroundTasks([])
     setWaitPhase(null)
@@ -419,6 +441,22 @@ export function useAgentChat(sessionId: string | null, options?: {
       if (opts?.onlyWhenIdle && (streamingRef.current || resumeModeRef.current)) return
       const items = res.messages.items
       if (opts?.expectMessageId && !items.some((m) => m.id === opts.expectMessageId)) return
+      // 发送前的旧快照会冲掉 temp- 乐观行，而本轮流在跑、探针不再补拉：跳过。
+      const inflight = inflightSendRef.current
+      if (inflight) {
+        const newestAt = items.length > 0 ? items[items.length - 1].created_at : ''
+        if (!newestAt || newestAt <= inflight.at) return
+      }
+      // 记下服务端水位（主路由平铺、clone 路由嵌在 session 下都认）。
+      const rawSession = res as unknown as {
+        last_message_at?: unknown
+        session?: { last_message_at?: unknown } | null
+      }
+      const serverWatermark = [rawSession.last_message_at, rawSession.session?.last_message_at]
+        .find((v): v is string => typeof v === 'string' && v.length > 0)
+      const newestItemAt = items.length > 0 ? items[items.length - 1].created_at : ''
+      const acked = serverWatermark ?? newestItemAt
+      if (acked && acked > lastSyncedWatermarkRef.current) lastSyncedWatermarkRef.current = acked
       // 分页游标：这一页之外还有更早的消息 → 转录顶部允许上翻加载。
       const more = !!(res.messages as { has_more?: boolean }).has_more
       hasMoreMessagesRef.current = more
@@ -674,6 +712,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         }
         const remote = r.last_message_at
         if (!remote) return
+        if (remote <= lastSyncedWatermarkRef.current) return // 已由补拉吸收
         const newest = messagesRef.current.reduce(
           (max, m) => (m.created_at > max ? m.created_at : max), '')
         if (remote <= newest) return
@@ -721,6 +760,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         : {}),
     }
     setMessages(prev => [...prev, userMsg])
+    inflightSendRef.current = { rowId: userMsg.id, at: userMsg.created_at }
     setStreaming(true)
     setStreamingSessionId(sessionId)
     setTurnStartedAt(Date.now())
@@ -910,16 +950,13 @@ export function useAgentChat(sessionId: string | null, options?: {
       onDone: (data) => {
         // Guard against cross-session contamination: only process if session matches
         if (data.session_id !== streamingSessionRef.current) return
+        inflightSendRef.current = null
 
         const finalToolCalls = toolCallsRef.current.length > 0 ? [...toolCallsRef.current] : undefined
         // Persistable timeline (chronological process for the completed
-        // message's collapsible meta) — strip streaming-only fields.
-        const finalTimeline = timelineRef.current.length > 0
-          ? timelineRef.current.map((it) =>
-              it.kind === 'tool'
-                ? { kind: 'tool' as const, id: it.id }
-                : { kind: it.kind, text: it.text })
-          : undefined
+        // message's collapsible meta) — strip streaming-only fields; 注入行是
+        // 用户的话，不是本轮步骤，不写进助手 timeline（2026-12-01）。
+        const finalTimeline = persistableTimeline(timelineRef.current)
         const assistantMsg: AgentMessage = {
           id: data.message_id ?? `done-${Date.now()}`,
           session_id: data.session_id,
@@ -971,6 +1008,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         // and resent). Don't surface an error: drop the (never-persisted)
         // optimistic send and tail the live turn instead.
         if (data.code === 'STREAM_IN_PROGRESS' && apiOverrideRef.current?.checkRunning) {
+          inflightSendRef.current = null // 改由注入 / pendingSend 接管
           // 后台等待期（#8）：这条消息该注进同一条 provider 查询，不是「被弹回」。
           // 本地状态可能过期（刚好错过 turn_phase），服务端 409 的 phase 是权威。
           const details = data.details as { phase?: string } | undefined
@@ -1010,6 +1048,7 @@ export function useAgentChat(sessionId: string | null, options?: {
           startResumePolling(sessionId)
           return
         }
+        inflightSendRef.current = null
         setError(data.message)
         setStreaming(false)
         setStreamingSessionId(null)
@@ -1065,6 +1104,17 @@ export function useAgentChat(sessionId: string | null, options?: {
     try {
       const res = await injectFn(sessionId, message)
       if (!res?.injected) throw new Error('not injected')
+      // 直播期把注入行按到达位置画进流里（2026-12-01 用户）：历史区那条乐观
+      // 行会被本轮已经很高的直播块顶到视口上方，用户看不到自己的输入。
+      // ChatArea 按同一个 id 抑制历史区重复；回合收口 timeline 清空后，历史
+      // 重拉自然把行放回它自己的位置。
+      if (streamingRef.current) {
+        const rowId = ownRowId ?? opts?.optimisticId
+        if (rowId) {
+          timelineRef.current = [...timelineRef.current, { kind: 'inject', id: rowId, text: message }]
+          setStreamTimeline([...timelineRef.current])
+        }
+      }
       return true
     } catch {
       if (ownRowId) setMessages((prev) => prev.filter((m) => m.id !== ownRowId))
@@ -1098,6 +1148,7 @@ export function useAgentChat(sessionId: string | null, options?: {
     setTurnStartedAt(null)
     streamingRef.current = false
     streamingSessionRef.current = null
+    inflightSendRef.current = null
 
     // Preserve ANY content the agent produced before the abort — text,
     // tool calls, or thinking. Previously only text was saved; tool calls
@@ -1114,12 +1165,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         })
       : undefined
     const partialThinking = streamThinkingRef.current || undefined
-    const partialTimeline = timelineRef.current.length > 0
-      ? timelineRef.current.map((it) =>
-          it.kind === 'tool'
-            ? { kind: 'tool' as const, id: it.id }
-            : { kind: it.kind, text: it.text })
-      : undefined
+    const partialTimeline = persistableTimeline(timelineRef.current)
 
     const hasAnyContent = partialText || partialTools || partialThinking
 

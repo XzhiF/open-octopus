@@ -343,6 +343,8 @@ export class CloneRuntime {
     /** Per-turn transient context appended to the user message (role card,
      *  @ expert dispatch reminder). Never touches the system prompt. */
     extraReminder?: string,
+    /** 追加进 SDK 子进程的 env（Composer 的上下文档在此钉成有效窗口）。 */
+    envOverride?: Record<string, string>,
   ): AsyncGenerator<MessageChunk> {
     const cloneSystemPrompt = systemPromptOverride ?? this.assembleContext()
     const effectiveCwd = cwd || this.getDefaultCwd()
@@ -362,6 +364,7 @@ export class CloneRuntime {
         subagents,
         effort,
         extraReminder,
+        envOverride,
       )
       yield* stream
       return
@@ -387,6 +390,7 @@ export class CloneRuntime {
             subagents,
             effort,
             extraReminder,
+            envOverride,
           )
           yield* stream
           return
@@ -430,6 +434,8 @@ export class CloneRuntime {
     subagents?: Record<string, OctopusAgentDef>,
     effort?: EffortLevel,
     extraReminder?: string,
+    /** 追加进 SDK 子进程的 env（Composer 的上下文档在此钉成有效窗口）。 */
+    envOverride?: Record<string, string>,
   ): AsyncGenerator<MessageChunk> {
     const provider = getProvider('claude')
 
@@ -456,6 +462,7 @@ export class CloneRuntime {
       interruptible: true,
       model: modelOverride ?? this.cloneDef.config.model,
       ...(effort ? { effort } : {}),
+      ...(envOverride ? { env: envOverride } : {}),
       agents: subagents,
       plugins: this.getPlugins(taskHomePath),
       ...(cloneKitServers ? { mcpServers: cloneKitServers } : {}),

@@ -47,7 +47,7 @@ import { expandItemDelivery } from '../../services/cabin/cabin-item-delivery'
 import { getSlashCommands, rememberSlashCommands } from '../../services/chat/slash-commands'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import type { EffortLevel } from '@octopus/shared'
-import { parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
+import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
 import type { TaskThreadService } from '../../services/tasks/task-thread-service'
 import { commitWorkspaceEdits, quickEditMarkerFor } from '../../services/tasks/quick-edit'
 
@@ -122,6 +122,9 @@ const RETRYABLE_ERROR_CODES = new Set([
   'network_error',
   'overloaded',
 ])
+
+/** 会话最后一次的 Composer 上下文档：内部唤醒轮不带这些参数，沿用用户的选择。 */
+const lastSessionContext = new Map<string, ComposerContext>()
 
 function isRetryableErrorCode(code: string | undefined): boolean {
   if (!code) return false
@@ -347,13 +350,16 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const viaItems = !body.wake && !body.ephemeral && body.meta?.via === 'items' && itemIds.length > 0
 
     const effort = parseComposerEffort(body.effort)
-    const model = resolveChatModel(body.model, parseComposerContext(body.maxContext))
+    const requestedContext = parseComposerContext(body.maxContext)
+    const model = resolveChatModel(body.model, requestedContext)
 
     // Verify session exists
     const session = sessionDao.findSessionById(id)
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
     }
+    if (requestedContext) lastSessionContext.set(id, requestedContext)
+    const maxContext = requestedContext ?? lastSessionContext.get(id)
 
     // C11 重做：舱里发消息 = 人来了 —— 打盹中的舱静默叫醒 + 重置空闲计时。
     // 只认真实用户消息；服务端 wake turn / 事件卡不算人。失败不影响本轮对话。
@@ -755,6 +761,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           turnDebug,
           isAborted: () => aborted,
           abortSignal: abortController.signal,
+          env: maxContext ? contextWindowEnv(maxContext) : undefined,
           onContextInvalidated: () => { contextInvalidated = true },
           onResult: roleCard || playbookReminder?.full
             ? () => {
@@ -992,6 +999,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       isAborted?: () => boolean
       /** Hard-abort the provider query (stop button) — ends the SDK iterator now. */
       abortSignal?: AbortSignal
+      /** 追加进 SDK 子进程的 env（Composer 的上下文档钉成有效窗口）。 */
+      env?: Record<string, string>
     },
   ): Promise<TryClaudeSDKOutcome> {
     const resumeSessionId = extra?.resumeSessionId
@@ -1173,6 +1182,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           systemPrompt: { type: 'preset', preset: 'claude_code', append: systemPrompt },
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
+          ...(extra?.env ? { env: extra.env } : {}),
           ...(extra?.agents ? { agents: extra.agents } : {}),
           ...(extra?.mcpServers ? { mcpServers: extra.mcpServers } : {}),
           ...(extra?.plugins ? { plugins: extra.plugins } : {}),

@@ -27,6 +27,7 @@ import { CockpitProjectsPopover } from '../projects/CockpitProjectsPopover'
 import { CockpitRepoBinder } from '../projects/CockpitRepoBinder'
 import { HudClock } from './HudClock'
 import { useCabinProjects } from '../projects/use-cabin-projects'
+import { CockpitGateEntry } from '../gate/CockpitGateEntry'
 import { openCockpitKnowledge } from '../face/CockpitKnowledgeWindow'
 import { useCabinUsage } from '../bridge/use-cabin-usage'
 import { SCENES } from '../scene/scene-model'
@@ -137,6 +138,10 @@ export function CockpitHud() {
           </i>
         )}
       </button>
+
+      {/* 2026-12-02 用户：时空隧道 —— 放在「绑定项目」左边（不退出本舱就能开
+          其他作战舱的主对话）。 */}
+      <CockpitGateEntry />
 
       <CockpitProjectsPopover
         cabinId={entryCabinId}

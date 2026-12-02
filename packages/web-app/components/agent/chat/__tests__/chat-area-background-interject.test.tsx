@@ -7,7 +7,7 @@
 import { render, fireEvent, waitFor } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
 import { ChatArea } from "../ChatArea"
-import type { ToolCallRecord } from "@/lib/agent/types"
+import type { AgentMessage, ToolCallRecord } from "@/lib/agent/types"
 
 const baseProps = {
   messages: [],
@@ -180,5 +180,55 @@ describe("ChatArea — 后台等待期可以直接说话（#8）", () => {
       const ta = container.querySelector("textarea") as HTMLTextAreaElement
       expect(ta.value).toBe("服务起来了吗？")
     })
+  })
+
+  // 2026-12-01 用户：后台等待期注入的输入（/compact / 进度）看不见 —— 注入行
+  // 只进历史区末尾，被本轮已很高的直播块顶出视口。现在按到达位置画进直播流；
+  // 历史区同 id 行在直播期抑制，收口 timeline 清空后恢复正常。
+  const injectedRow = {
+    id: "temp-inject-1",
+    session_id: "s-bg",
+    role: "user",
+    content: "/compact",
+    created_at: "2026-12-01T08:39:47.000Z",
+    is_summary: false,
+    is_compressed: false,
+    is_edited: false,
+  } as AgentMessage
+
+  it("注入行画在直播区（按到达位置），历史区同 id 行直播期不重复", () => {
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        tui
+        streaming
+        messages={[injectedRow]}
+        streamTimeline={[
+          { kind: "text", id: "tx-1", text: "构建中…" },
+          { kind: "inject", id: "temp-inject-1", text: "/compact" },
+        ]}
+      />,
+    )
+    // 用户行只画一条：直播区里那一条（历史区被抑制）。
+    expect(container.querySelectorAll('[data-tui-msg="user"]')).toHaveLength(1)
+    const live = container.querySelector('[data-tui-inject="temp-inject-1"]')
+    expect(live).toBeTruthy()
+    expect(live!.textContent).toContain("/compact")
+    expect(live!.textContent).toContain("已注入本轮")
+  })
+
+  it("回合收口（timeline 清空）后，历史区的注入行恢复正常显示", () => {
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        tui
+        streaming={false}
+        messages={[injectedRow]}
+        streamTimeline={[]}
+      />,
+    )
+    const row = container.querySelector('[data-tui-msg="user"]')
+    expect(row).toBeTruthy()
+    expect(row!.textContent).toContain("/compact")
   })
 })

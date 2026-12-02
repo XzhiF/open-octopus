@@ -40,6 +40,7 @@ import { CockpitChatHost } from '../chat/CockpitChatHost'
 import { CockpitChatWindow } from '../chat/CockpitChatWindow'
 import { CockpitDock } from '../chat/CockpitDock'
 import { CockpitPopWindows } from '../chat/CockpitPopWindows'
+import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
 import { CockpitWinBar } from '../chat/CockpitWinBar'
 import { CockpitThreadActivity } from '../chat/CockpitThreadActivity'
@@ -141,6 +142,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
         包住右栏与详情窗 —— 按钮徽标 / 列表 / 详情共用同一次轮询。 */}
     <CockpitActivityProvider>
     <CockpitAskDeepLink />
+    {/* 2026-12-01 · 时空隧道：一份异地舱目录喂 HUD 入口 / 星门选择器 / 通道窗路由行。 */}
+    <GateCabinProvider entryCabinId={entryCabinId}>
     <div className="ck12-app" data-testid="cockpit-shell">
       {/* 2026-11-30 用户：任务模块窗（计划 / 运行 / 验收）必须与聊天浮窗在**同一个
           层叠上下文**里比 z —— .ck12-app 是 isolation:isolate 的独立上下文，挂在
@@ -242,6 +245,7 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <div className="ck12-vignette" aria-hidden="true" />
       </CockpitTaskWindows>
     </div>
+    </GateCabinProvider>
     </CockpitActivityProvider>
     {/* 问答窗 portal 到 body；Esc 走 CockpitLayerStack（priority 75）。 */}
     <AskWindowLayer mode="cockpit" escLayer={layer} />

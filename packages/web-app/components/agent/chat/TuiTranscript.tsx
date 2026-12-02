@@ -952,6 +952,30 @@ export function TuiLive({ items, toolCalls }: {
           const tc = toolCalls.find((t) => t.id === item.id)
           return tc ? <ToolLine key={item.id} tc={tc} /> : null
         }
+        // 后台等待期注入的用户消息（2026-12-01 用户）：按到达顺序画在流里，
+        // 不再只留在历史区被上面的直播块顶出视口。历史区同 id 行由 ChatArea
+        // 在直播期抑制 —— 这里带 data-message-id，右侧轮次跳转仍能命中。
+        if (item.kind === 'inject') {
+          return (
+            <div
+              key={item.id}
+              data-tui-msg="user"
+              data-tui-inject={item.id}
+              data-message-id={item.id}
+              className="mt-1 scroll-mt-6 rounded-md bg-pop-paper px-3 py-1.5 shadow-[inset_0_0_0_1px_var(--pop-bd)]"
+            >
+              <span className="font-bold text-pop-pink">❯ </span>
+              <span className="break-words whitespace-pre-wrap">{item.text}</span>
+              <span
+                className="ck12-tui-via"
+                title="后台等待期追加 · 已注入本轮同一条查询，回复接着往下走"
+                data-testid="tui-inject-tag"
+              >
+                ⇢ 已注入本轮
+              </span>
+            </div>
+          )
+        }
         return (
           <div key={item.id} className="break-words whitespace-pre-wrap">
             <TuiMark />

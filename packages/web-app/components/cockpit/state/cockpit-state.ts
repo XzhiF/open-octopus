@@ -9,7 +9,7 @@
 
 import type { LlmUsageAggregates } from '@octopus/shared'
 import type { ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
-import type { ComposerContext, ComposerEffort } from '@/lib/agent/composer-settings'
+import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
 import type { MoodKey } from '@/components/cabin/cockpit'
 
 /** 面上要显示哪一条：job / task / delegation / attention / project。
@@ -87,6 +87,8 @@ export interface CockpitChatApi {
   model: string
   effort: ComposerEffort
   contextWindow: ComposerContext
+  /** 每个模型各自保存的预设（切模型不重置用户的思考强度 / 上下文）。 */
+  presets?: Record<string, ModelPreset>
   streaming: boolean
   queueDepth: number
   /** 无主会话 → false（输入框禁用、发送无效）。 */
