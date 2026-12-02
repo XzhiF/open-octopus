@@ -142,8 +142,11 @@ pnpm kill:port <n>    # 杀占用端口的进程
 
 ## 汇报约定（用户偏好 · 记忆）
 
-- **原型类 / 文档类 / 产物类输出，面向用户汇报时一律给 Windows 绝对全路径**（盘符开头）。
-  例：`C:\xzf\ai\open-octopus\docs\cabin-design\cockpit-v22.html`。
+- **原型类 / 文档类 / 产物类输出，面向用户汇报时给「用户要打开文件的那台机器」上的绝对全路径**。
+  用户会同时在 Windows 与 macOS 上开发；当前 Claude 会话可能跑在 cloud / 远程沙箱，**不要用会话所在系统去推断用户机器**。
+  - Windows 例：`C:\xzf\ai\open-octopus\docs\cabin-design\cockpit-v22.html`
+  - macOS 例：`/Users/xzf/Projects/ai/XzhiF/open-octopus/docs/cabin-design/cockpit-v22.html`
+  - 不确定用户在哪边时：**两种路径都给**，或先问一句，不要只给一边。
 - 需要打开时直接用全路径打开（浏览器 / 资源管理器），并在回复里复述该全路径。
 - 此约定只约束面向用户的汇报文本；代码内部引用与 git 操作仍可用相对路径。
 - 舱系原型（cockpit / cabin / classic）为暗色舰桥科幻风，沿用 `docs/cabin-design/` 既有 token 与

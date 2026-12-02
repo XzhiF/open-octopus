@@ -10,6 +10,7 @@
 //   ⌥F  打开 / 收起本舱目录窗（当前 cwd 只读树）
 //   ⌥X  打开 / 收起汐音设置（HUD「◐ 汐音」同一个开关）
 //   ⌥A  开合通讯台标题栏「星核」挂载面板（技能 / 分身 / MCP）
+//   ⌥T  开合「时空隧道」星门选择器（跨舱主对话）
 //   ⌥G  打开 / 收起本舱变更窗（cwd 工作区改动；仅 cwd 是独立 git 仓库时生效）
 //   ⌥V  开合右栏「活动」（有运行中的子代理 / 后台作业时才有按钮）
 //   ↑↓  不在这里 —— S3 的 CockpitFleetRail 已在可见行内处理。
@@ -27,6 +28,7 @@ import { getChatSlot } from '../chat/chat-slots'
 import { toggleCrewSettings } from '../crew/crew-settings'
 import { toggleCabinTree } from '../face/cabin-tree-store'
 import { toggleChanges } from '../face/changes-store'
+import { toggleGatePicker } from '../gate/gate-store'
 import { candidatesOf } from './cockpit-candidates'
 import { resolveDefaultRef } from './cockpit-url'
 import { useOptionalIsActiveRoute } from './safe-navigation'
@@ -38,7 +40,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /** Alt + 哪个键（不认识返回 null）。兼容 event.code 缺失的合成事件与测试。 */
-function altKeyOf(event: KeyboardEvent): '1' | '2' | 'w' | 'x' | 'c' | 'd' | 'f' | 'g' | 'v' | 'a' | null {
+function altKeyOf(event: KeyboardEvent): '1' | '2' | 'w' | 'x' | 'c' | 'd' | 'f' | 'g' | 'v' | 'a' | 't' | null {
   if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return null
   if (event.code === 'Digit1' || event.code === 'Numpad1' || event.key === '1') return '1'
   if (event.code === 'Digit2' || event.code === 'Numpad2' || event.key === '2') return '2'
@@ -50,6 +52,7 @@ function altKeyOf(event: KeyboardEvent): '1' | '2' | 'w' | 'x' | 'c' | 'd' | 'f'
   if (event.code === 'KeyG' || event.key.toLowerCase() === 'g') return 'g'
   if (event.code === 'KeyV' || event.key.toLowerCase() === 'v') return 'v'
   if (event.code === 'KeyA' || event.key.toLowerCase() === 'a') return 'a'
+  if (event.code === 'KeyT' || event.key.toLowerCase() === 't') return 't'
   return null
 }
 
@@ -100,11 +103,15 @@ export function CockpitShortcuts() {
       }
 
       if (isEditableTarget(event.target)) {
-        // ⌥A 是唯一的例外（原型口径：面板搜索框里再按一次也能收起）；
-        // Alt+A 不是打字键，AltGr 组合（带 ctrl）已在 altKeyOf 里排除。
-        if (altKeyOf(event) === 'a') {
+        // ⌥A / ⌥T 是例外（原型口径：搜索框里再按一次也能收起；⌥T 开合时空隧道）。
+        // Alt+A / Alt+T 不是打字键，AltGr 组合（带 ctrl）已在 altKeyOf 里排除。
+        const typingKey = altKeyOf(event)
+        if (typingKey === 'a') {
           event.preventDefault()
           window.dispatchEvent(new Event('octopus:composer-attach'))
+        } else if (typingKey === 't') {
+          event.preventDefault()
+          toggleGatePicker()
         }
         return
       }
@@ -184,6 +191,13 @@ export function CockpitShortcuts() {
       if (key === 'a') {
         event.preventDefault()
         window.dispatchEvent(new Event('octopus:composer-attach'))
+        return
+      }
+
+      // 2026-12-01 用户：⌥T 开合时空隧道星门选择器（HUD 入口同源）。
+      if (key === 't') {
+        event.preventDefault()
+        toggleGatePicker()
         return
       }
     }

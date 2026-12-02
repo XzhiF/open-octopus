@@ -1903,6 +1903,211 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 .wbchip.wacc.on{background:rgba(16,13,40,.78);color:#fff;border-color:var(--waccent,var(--teal));box-shadow:0 0 12px color-mix(in srgb,var(--waccent,var(--teal)) 30%,transparent)}
 .wbchip .un{min-width:13px;height:13px;padding:0 3px;border-radius:999px;background:var(--dot);color:#fff;font-size:8px;font-weight:800;display:grid;place-items:center}
 
+/* ═══ 时空隧道（2026-12-01 用户）：不退出本舱，直接开其他作战舱的主对话。 ═══
+   入口 = 左上 HUD「绑定项目」之后「⌁ 时空隧道」；选择器 = 星门列表；
+   开出的窗复制主对话框的壳与版式，只靠目标舱主色 + 周边流动光线 + 路由标注区分异地身份。 */
+.gatechip{position:relative;display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:10px;background:linear-gradient(100deg,color-mix(in srgb,var(--violet) 28%,transparent),color-mix(in srgb,var(--sky) 13%,transparent));backdrop-filter:blur(10px);border:1px solid rgba(123,77,255,.55);color:#E2D9FF;font-size:10.5px;font-weight:800;font-family:var(--font-ui);white-space:nowrap;transition:.15s}
+.gatechip svg{width:15px;height:15px;display:block;flex:none}
+.gatechip .gring{transform-origin:7.5px 7.5px;animation:gateSpin 9s linear infinite}
+.gatechip:hover,.gatechip[aria-expanded="true"]{color:#fff;border-color:#B7A4FF;box-shadow:0 0 18px rgba(123,77,255,.48);background:linear-gradient(100deg,rgba(123,77,255,.48),rgba(53,199,240,.26))}
+.gatechip b{color:#fff}
+@keyframes gateSpin{to{transform:rotate(360deg)}}
+/* 星门选择器 */
+.gatepop{position:fixed;z-index:57;width:min(468px,calc(100vw - 20px));max-height:min(590px,calc(100vh - 84px));display:flex;flex-direction:column;min-height:0;border-radius:var(--wrad);overflow:hidden;opacity:var(--winop,1);
+  background:radial-gradient(100% 70% at 88% -10%,rgba(123,77,255,.32),transparent 58%),radial-gradient(80% 60% at 0% 110%,rgba(53,199,240,.16),transparent 60%),linear-gradient(180deg,rgba(20,16,48,.97),rgba(9,7,24,.985));
+  border:1px solid rgba(123,77,255,.5);box-shadow:0 28px 80px rgba(4,3,12,.75),0 0 44px rgba(123,77,255,.18),inset 0 1px 0 rgba(255,255,255,.08)}
+.gatepop[hidden]{display:none}
+.gatepop::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--violet),var(--pink),var(--sky));box-shadow:0 0 18px rgba(123,77,255,.7);z-index:2}
+.gatepop::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.05;background:repeating-linear-gradient(180deg,var(--violet) 0 1px,transparent 1px 4px)}
+.gp-h{position:relative;z-index:1;display:flex;align-items:center;gap:9px;padding:11px 13px 8px}
+.gp-orb{position:relative;flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 50% 45%,#fff 0 9%,rgba(53,199,240,.9) 12%,rgba(123,77,255,.65) 38%,rgba(16,13,40,.2) 70%);box-shadow:0 0 18px rgba(123,77,255,.65);animation:gpPulse 2.6s ease-in-out infinite}
+.gp-orb::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px dashed rgba(123,77,255,.55);animation:gateSpin 8s linear infinite}
+@keyframes gpPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
+.gp-tt{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.gp-tt b{font-size:13.5px;font-family:var(--font-ui);font-weight:800;color:#fff;letter-spacing:.02em}
+.gp-tt span{font-size:8px;letter-spacing:.18em;color:#B7A4FF;font-weight:800;font-family:var(--font-mono)}
+.gp-near{margin-left:auto;font-size:8.5px;color:var(--metal2);font-family:var(--font-mono);border:1px solid rgba(185,179,217,.24);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.gp-near b{color:var(--teal)}
+.gp-x{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(185,179,217,.26);color:var(--ink2);font-size:10px}
+.gp-x:hover{color:#fff;border-color:var(--pink);background:rgba(255,92,138,.16)}
+.gp-route{position:relative;z-index:1;display:flex;align-items:center;gap:8px;margin:0 13px 9px;padding:8px 11px;border:1px solid rgba(123,77,255,.24);background:linear-gradient(90deg,rgba(46,230,214,.09),rgba(123,77,255,.12),rgba(255,92,138,.07));clip-path:var(--btncut)}
+.gp-node{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;font-family:var(--font-ui);white-space:nowrap;color:#fff}
+.gp-node .sig{width:18px;height:20px;clip-path:var(--hex);display:grid;place-items:center;background:linear-gradient(160deg,var(--teal),var(--sky));color:#04121c;font-size:8px;font-weight:900;font-family:var(--font-mono)}
+.gp-node.pick{color:#B7A4FF}
+.gp-node.pick .sig{background:linear-gradient(160deg,#B7A4FF,var(--pink));color:#1a0b2e}
+.gp-wire{flex:1;position:relative;height:1px;min-width:40px;background:linear-gradient(90deg,var(--teal),rgba(123,77,255,.85),var(--pink));opacity:.7}
+.gp-wire i{position:absolute;top:-2px;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 8px #fff;animation:gpRun 2.4s linear infinite}
+.gp-wire i:nth-child(2){animation-delay:.8s}.gp-wire i:nth-child(3){animation-delay:1.6s}
+@keyframes gpRun{0%{left:0;opacity:0}10%{opacity:1}90%{opacity:1}100%{left:calc(100% - 5px);opacity:0}}
+.gp-search{position:relative;z-index:1;display:flex;align-items:center;gap:7px;margin:0 13px 7px;padding:0 10px;height:30px;border:1px solid rgba(185,179,217,.24);background:rgba(6,5,16,.55)}
+.gp-search span{color:var(--violet);font-size:12px}
+.gp-search input{flex:1;min-width:0;border:0;background:none;outline:none;color:#fff;font:500 11.5px var(--font-mono)}
+.gp-search input::placeholder{color:var(--metal2)}
+.gp-search:focus-within{border-color:rgba(123,77,255,.7);box-shadow:0 0 0 1px rgba(123,77,255,.28)}
+.gp-list{position:relative;z-index:1;flex:1;min-height:0;overflow:auto;padding:2px 8px 8px;display:flex;flex-direction:column;gap:5px}
+.gp-empty{padding:24px 12px;text-align:center;color:var(--metal2);font-size:10.5px}
+.grow{position:relative;display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;text-align:left;border:1px solid rgba(185,179,217,.14);background:linear-gradient(90deg,color-mix(in srgb,var(--gc) 8%,rgba(255,255,255,.035)),rgba(255,255,255,.02));transition:.15s;overflow:hidden}
+.grow::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--gc);opacity:.55;box-shadow:0 0 10px var(--gc)}
+.grow:hover,.grow.sel{border-color:color-mix(in srgb,var(--gc) 62%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--gc) 20%,rgba(255,255,255,.04)),rgba(255,255,255,.03));transform:translateX(2px)}
+.gro{position:relative;flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;border:1px solid color-mix(in srgb,var(--gc) 55%,transparent);background:radial-gradient(circle at 50% 45%,color-mix(in srgb,var(--gc) 34%,transparent),rgba(6,5,16,.4) 68%)}
+.gro::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px dashed color-mix(in srgb,var(--gc) 62%,transparent);animation:gateSpin 10s linear infinite}
+.gro b{font-size:9px;font-weight:900;font-family:var(--font-mono);color:#fff;letter-spacing:.03em}
+.grow:hover .gro::before{animation-duration:3.2s}
+.gmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.gname{display:flex;align-items:center;gap:6px;min-width:0}
+.gname b{font-size:12px;font-family:var(--font-ui);font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gname em{font-style:normal;font-size:7.5px;font-weight:800;letter-spacing:.14em;color:color-mix(in srgb,var(--gc) 70%,#fff);border:1px solid color-mix(in srgb,var(--gc) 46%,transparent);padding:0 4px;line-height:12px}
+.gst{flex:none;margin-left:auto;font-size:8px;font-weight:800;font-family:var(--font-mono);padding:1px 6px;border-radius:999px;border:1px solid rgba(185,179,217,.24);color:var(--metal2);white-space:nowrap}
+.gst.run{color:var(--sky);border-color:rgba(53,199,240,.5);background:rgba(53,199,240,.1)}
+.gst.review{color:var(--pink);border-color:rgba(255,92,138,.5);background:rgba(255,92,138,.1)}
+.gst.blocked{color:var(--red);border-color:rgba(255,59,92,.55);background:rgba(255,59,92,.12);animation:gpBlink 1.8s infinite}
+.gst.idle{color:var(--metal2)}
+@keyframes gpBlink{0%,100%{opacity:.72}50%{opacity:1}}
+.gpath{font-size:8.5px;font-family:var(--font-mono);color:var(--metal2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glast{font-size:9.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glast b{color:color-mix(in srgb,var(--gc) 60%,#fff);font-weight:700;font-size:8px;margin-left:5px;font-family:var(--font-mono)}
+.gright{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:64px}
+.gun{min-width:15px;height:15px;padding:0 4px;display:grid;place-items:center;border-radius:999px;background:var(--dot);color:#fff;font-size:8px;font-weight:900;font-family:var(--font-mono)}
+.gopen{font-size:8px;font-weight:800;font-family:var(--font-mono);letter-spacing:.06em;color:color-mix(in srgb,var(--gc) 72%,#fff);opacity:0;transform:translateX(4px);transition:.14s}
+.grow:hover .gopen,.grow.sel .gopen{opacity:1;transform:none}
+.grow.isopen .gopen{opacity:1;transform:none;color:var(--green)}
+.gp-f{position:relative;z-index:1;flex:none;display:flex;align-items:center;gap:8px;padding:7px 13px;border-top:1px solid rgba(185,179,217,.16);font-size:8.5px;color:var(--metal2);font-family:var(--font-mono)}
+.gp-f .sp{flex:1}
+.gp-f b{color:#B7A4FF}
+/* 异地舱 chat 窗（2026-12-01 用户 #3）：窗壳 / 窗头 / 消息 / 输入 与主对话框同一套语言
+   （与 .cwin 同底色、同圆角、同 2px 顶线、同投影、共用 .cwh / .cwl / .cwi 版式），
+   身份只靠三样：目标舱主色 --gc、周边持续流动的光线、窗头一行「⌁ 时空隧道」路由。
+   左 ✕ 关闭、右一组小按钮，和本地会话窗完全一致。 */
+#gateLayer{position:absolute;inset:0;z-index:44;pointer-events:none}
+@property --gfa{syntax:"<angle>";inherits:false;initial-value:0deg}
+.gwin{position:absolute;pointer-events:auto;display:flex;flex-direction:column;min-height:0;opacity:var(--winop,1);
+  background:
+    radial-gradient(120% 80% at 82% 0%,color-mix(in srgb,var(--gc) 22%,transparent),transparent 58%),
+    linear-gradient(180deg,rgba(22,17,50,.8),rgba(11,8,26,.9) 38%,rgba(8,6,20,.92));
+  backdrop-filter:blur(16px) saturate(1.2);border:2px solid color-mix(in srgb,var(--gc) 78%,rgba(10,8,24,.9));border-radius:var(--wrad);overflow:hidden;
+  box-shadow:0 22px 64px rgba(16,13,40,.6),0 0 36px color-mix(in srgb,var(--gc) 26%,transparent),inset 0 1px 0 rgba(255,255,255,.08)}
+.gwin::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--gc),color-mix(in srgb,var(--gc) 55%,#fff));box-shadow:0 0 16px color-mix(in srgb,var(--gc) 55%,transparent);z-index:5}
+.gwin::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.035;background:repeating-linear-gradient(180deg,var(--gc) 0 1px,transparent 1px 4px);z-index:3}
+.gwin.focus{border-color:var(--gc);box-shadow:0 22px 64px rgba(16,13,40,.6),0 0 44px color-mix(in srgb,var(--gc) 42%,transparent),inset 0 1px 0 rgba(255,255,255,.08)}
+/* 周边流动光线：一圈贴着边框跑的双光束 —— 持续体征，提示这扇窗接的是别的作战舱。 */
+.gwin .gflow{position:absolute;inset:0;border-radius:calc(var(--wrad) - 2px);padding:2px;pointer-events:none;z-index:9;
+  background:conic-gradient(from var(--gfa),
+    transparent 0deg 6deg,
+    color-mix(in srgb,var(--gc) 34%,#fff) 20deg,
+    #fff 29deg,
+    color-mix(in srgb,var(--gc) 55%,#fff) 36deg,
+    transparent 54deg 186deg,
+    color-mix(in srgb,var(--gc) 34%,#fff) 200deg,
+    #fff 209deg,
+    color-mix(in srgb,var(--gc) 55%,#fff) 216deg,
+    transparent 234deg 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  filter:drop-shadow(0 0 4px color-mix(in srgb,var(--gc) 72%,transparent));
+  animation:gfaSpin 5.6s linear infinite}
+@keyframes gfaSpin{to{--gfa:360deg}}
+.gwin.opening .gflow{animation-duration:1.6s}
+.gwin .gsp{flex:1}
+/* 开窗动效：通道扫描 + 星门爆环 + 消息逐条落下 */
+.gwin.opening{animation:gateWinIn .64s cubic-bezier(.18,.9,.22,1) both}
+@keyframes gateWinIn{0%{opacity:0;transform:perspective(900px) translateY(20px) scale(.84);filter:blur(12px) brightness(1.9)}55%{opacity:1;filter:blur(0) brightness(1.12)}100%{opacity:1;transform:none;filter:none}}
+.gwin .gfx{position:absolute;inset:0;z-index:8;pointer-events:none;overflow:hidden;display:none}
+.gwin.opening .gfx{display:block}
+.gwin .gfx::before{content:"";position:absolute;left:50%;top:38%;width:16px;height:16px;border:2px solid color-mix(in srgb,var(--gc) 70%,#fff);border-radius:50%;box-shadow:0 0 30px color-mix(in srgb,var(--gc) 55%,transparent),inset 0 0 14px color-mix(in srgb,var(--gc) 40%,transparent);transform:translate(-50%,-50%);animation:gateRing 1s ease-out forwards}
+@keyframes gateRing{0%{width:14px;height:14px;opacity:0;border-width:2px}12%{opacity:.7}100%{width:640px;height:640px;opacity:0;border-width:1px}}
+.gwin .gfx .gsweep{position:absolute;inset:-30% -40%;background:linear-gradient(105deg,transparent 44%,color-mix(in srgb,var(--gc) 32%,transparent) 50%,transparent 56%);animation:gateSweep .78s ease-out both}
+@keyframes gateSweep{0%{transform:translateX(-45%);opacity:0}20%{opacity:1}100%{transform:translateX(45%);opacity:0}}
+.gwin .gfx[data-label]::after{content:attr(data-label);position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:800 10px var(--font-mono);letter-spacing:.16em;color:color-mix(in srgb,var(--gc) 42%,#fff);text-shadow:0 0 18px color-mix(in srgb,var(--gc) 72%,transparent);white-space:nowrap;animation:gateLabel 1.5s ease forwards}
+@keyframes gateLabel{0%{opacity:0;letter-spacing:.42em}22%{opacity:1}72%{opacity:1}100%{opacity:0;letter-spacing:.08em}}
+.gwin.opening .glog .gmsg{animation:gmsgIn .42s cubic-bezier(.2,.8,.2,1) both}
+.gwin.opening .glog .gmsg:nth-child(1){animation-delay:.12s}
+.gwin.opening .glog .gmsg:nth-child(2){animation-delay:.18s}
+.gwin.opening .glog .gmsg:nth-child(3){animation-delay:.24s}
+.gwin.opening .glog .gmsg:nth-child(4){animation-delay:.3s}
+.gwin.opening .glog .gmsg:nth-child(5){animation-delay:.36s}
+.gwin.opening .glog .gmsg:nth-child(6){animation-delay:.42s}
+.gwin.opening .glog .gmsg:nth-child(n+7){animation-delay:.46s}
+@keyframes gmsgIn{0%{opacity:0;transform:translateY(9px)}100%{opacity:1;transform:none}}
+/* 汇报标注 + 路由：窗头下的一行细带 —— 哪个舱 / 哪个编队 / 哪类汇报，一眼可读。 */
+.gmark{flex:none;display:flex;align-items:center;gap:6px;height:22px;padding:0 12px;border-bottom:1px solid color-mix(in srgb,var(--gc) 26%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--gc) 10%,transparent),transparent 72%);font:800 8px/1 var(--font-mono);letter-spacing:.08em;color:var(--metal2);white-space:nowrap;overflow:hidden;position:relative;z-index:6}
+.gmark .gm-st{flex:none;display:inline-flex;align-items:center;gap:4px;height:16px;padding:0 7px;border-radius:999px;border:1px solid rgba(185,179,217,.24);letter-spacing:.02em;color:var(--metal2)}
+.gmark .gm-st.run{color:var(--sky);border-color:rgba(53,199,240,.5);background:rgba(53,199,240,.1)}
+.gmark .gm-st.review{color:var(--pink);border-color:rgba(255,92,138,.5);background:rgba(255,92,138,.1)}
+.gmark .gm-st.blocked{color:var(--red);border-color:rgba(255,59,92,.55);background:rgba(255,59,92,.12)}
+.gmark .gm-route{display:flex;align-items:center;gap:6px;letter-spacing:.04em;color:var(--metal2)}
+.gmark .gm-route b{font-weight:800;color:#fff}
+.gmark .gm-route b:last-child{color:color-mix(in srgb,var(--gc) 55%,#fff)}
+.gmark .gw{width:22px;height:1px;background:repeating-linear-gradient(90deg,var(--gc) 0 3px,transparent 3px 6px);animation:gwFlow 1.2s linear infinite}
+@keyframes gwFlow{to{background-position:6px 0}}
+.gmark .gm-src{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink2);letter-spacing:.02em}
+.gmark .gm-lbl{flex:none;padding-left:8px;border-left:1px solid rgba(185,179,217,.22);color:var(--metal2);letter-spacing:.12em}
+.gmark .gm-tag{flex:none;font:800 8px var(--font-ui);height:16px;padding:0 7px;line-height:15px;border:1px solid rgba(185,179,217,.24);color:var(--metal2);border-radius:999px;transition:.14s;letter-spacing:0}
+.gmark .gm-tag:hover{color:#fff;border-color:var(--gc);background:color-mix(in srgb,var(--gc) 12%,transparent)}
+.gmark .gm-tag.on{color:#0a0618;background:linear-gradient(160deg,color-mix(in srgb,var(--gc) 82%,#fff),var(--gc));border-color:transparent;box-shadow:0 0 10px color-mix(in srgb,var(--gc) 40%,transparent)}
+.gmsg.gate{align-self:center;justify-content:center;width:100%;font-size:8.5px;letter-spacing:.08em;color:color-mix(in srgb,var(--gc) 58%,#fff);text-align:center;padding:1px 0;opacity:.9}
+/* 窗头直接复用 .cwh 版式：左 ✕、中间遥测、右边小按钮。颜色挂到目标舱主色。 */
+.gh{z-index:6}
+.gh .gtun{flex:none;font-size:15px;font-weight:900;line-height:1;border-color:color-mix(in srgb,var(--gc) 52%,transparent);background:color-mix(in srgb,var(--gc) 12%,transparent);color:color-mix(in srgb,var(--gc) 62%,#fff);text-shadow:0 0 12px color-mix(in srgb,var(--gc) 60%,transparent)}
+.gh .gt-state{flex:none;font-size:11px;line-height:1}
+.gh .gt-state.run{color:var(--sky);text-shadow:0 0 10px rgba(53,199,240,.7)}
+.gh .gt-state.review{color:var(--pink);text-shadow:0 0 10px rgba(255,92,138,.7)}
+.gh .gt-state.blocked{color:var(--red);text-shadow:0 0 10px rgba(255,59,92,.7)}
+.gh .gt-state.idle{color:var(--metal2)}
+.gh .gttl{cursor:default;max-width:26%}
+.gh .telem button b.gs-run{color:var(--sky)}
+.gh .telem button b.gs-review{color:var(--pink)}
+.gh .telem button b.gs-blocked{color:var(--red)}
+.gh .telem button b.gs-idle{color:var(--metal2)}
+/* 消息：与主对话 .tline 同一套排版（❯ 你 / ✦ 汐音 / ▸ tool / sys 居中）。 */
+.glog{gap:7px;padding:12px 18px}
+.gmsg{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.6;color:#fff;font-family:var(--font-mono);word-break:break-word;animation:mi .3s ease}
+.gmsg .gtx{flex:1;min-width:0;white-space:pre-wrap}
+.gmsg .gtm{margin-left:auto;flex:none;padding-top:3px;font-size:8.5px;color:rgba(141,134,184,.55);font-variant-numeric:tabular-nums}
+.gmsg.sys{align-self:center;justify-content:center;text-align:center;width:100%;font-size:9.5px;color:var(--metal2);letter-spacing:.08em}
+.gmsg.me .gp{flex:none;color:var(--gold);font-weight:800;font-size:12.5px;text-shadow:0 0 10px rgba(245,197,66,.45)}
+.gmsg.me .gtx{padding:1px 10px;border-left:2px solid rgba(245,197,66,.5)}
+.gmsg .gwho{display:inline-flex;align-items:center;vertical-align:-1px;margin-left:6px;padding:0 5px;line-height:14px;font:800 7.5px var(--font-mono);letter-spacing:.06em;color:var(--gc);border:1px solid color-mix(in srgb,var(--gc) 42%,transparent);background:color-mix(in srgb,var(--gc) 10%,transparent);white-space:nowrap}
+.gmsg.me .gwho{color:var(--teal);border-color:rgba(46,230,214,.4);background:rgba(46,230,214,.09)}
+.gmsg.xy .mark{flex:none;color:color-mix(in srgb,var(--gc) 78%,#fff);font-weight:800;font-size:12px;padding-top:1px;text-shadow:0 0 10px color-mix(in srgb,var(--gc) 55%,transparent)}
+.gmsg.tool{font-size:11.5px;color:var(--ink2)}
+.gmsg.tool .ar{flex:none;color:var(--gc);font-weight:800}
+.gmsg.tool .gnm{flex:none;color:color-mix(in srgb,var(--gc) 55%,#fff);font-weight:700;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gmsg.tool .gtx{color:var(--ink2)}
+.gtyping{display:flex;align-items:center;gap:5px;padding:3px 0;font-size:9px;color:var(--metal2);letter-spacing:.06em}
+.gtyping i{width:5px;height:5px;border-radius:50%;background:color-mix(in srgb,var(--gc) 70%,#fff);animation:tb 1s infinite}
+.gtyping i:nth-child(2){animation-delay:.15s}.gtyping i:nth-child(3){animation-delay:.3s}
+/* 输入区复用 .cwi（同一 ❯ + ⌘ 发送按钮）；这里只补 z-index 与抖动态。 */
+.gin{z-index:6}
+.gin.shake{animation:sh .3s}
+.gres{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;z-index:7;background:linear-gradient(135deg,transparent 50%,color-mix(in srgb,var(--gc) 70%,transparent) 50%);opacity:.6}
+.gres:hover{opacity:1}
+.wbchip.gate{border-color:color-mix(in srgb,var(--gc) 58%,rgba(185,179,217,.22));background:linear-gradient(90deg,color-mix(in srgb,var(--gc) 18%,transparent),rgba(255,255,255,.04))}
+.wbchip.gate .te{color:color-mix(in srgb,var(--gc) 75%,#fff);text-shadow:0 0 8px color-mix(in srgb,var(--gc) 60%,transparent)}
+.wbchip.gate.on{border-color:var(--gc);box-shadow:0 0 12px color-mix(in srgb,var(--gc) 34%,transparent)}
+@media (max-width:1260px){
+  .gatechip .gl{display:none}
+  .gatechip{padding:0 9px}
+}
+@media (max-width:900px){
+  .gatechip .gl{display:none}
+  .gatechip{padding:0 9px}
+  .gatepop{left:8px!important;right:8px;width:auto;max-height:calc(100vh - 76px)}
+  .gh .cwid,.gh .gt-state{display:none}
+  .gh .gttl{max-width:34%}
+  .gmark .gm-src{display:none}
+  .gmark .gm-route b:first-child,.gmark .gw{display:none}
+  #app.gates-open #winBar{bottom:10px}
+}
+@media (max-width:560px){
+  .gh{padding:8px 10px 6px;gap:6px}
+  .gh .cwidx,.gh .gttl,.gh [data-gland]{display:none}
+  .gh .cwbtn{padding:0 7px;font-size:9px}
+  .gmark{padding:0 10px;gap:6px}
+  .gmark .gm-lbl{display:none}
+  .gmark .gm-tag{padding:0 6px}
+  .gatepop{max-height:calc(100vh - 64px)}
+}
+
 /* ═══ 响应式 ═══ */
 @media (max-width:1320px){
   :root{--railw:186px;--railr:104px;--charh:70vh}
@@ -2194,6 +2399,7 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
     <button class="backchip" id="btnClassic" title="返回 classic 模式（作战舱）"><span class="pg2">←</span><b>经典模式</b></button>
     <button class="backchip kcchip" id="btnKc" title="知识中心 · 星空知识库（全局 wiki · 只读）" aria-expanded="false" aria-haspopup="dialog"><span class="pg2">⚛</span><b>知识中心</b></button>
     <button class="backchip itchip" id="btnItems" title="事项 · 舱内小待办（投递给主对话 · 完成留记录）" aria-expanded="false" aria-haspopup="dialog"><span class="pg2">☑</span><b>事项</b><i class="itn" id="itemBadge" hidden>0</i></button>
+    <button class="gatechip" id="conGate" title="时空隧道 · 不退出本舱，直接开其他作战舱的编队汇报（⌥T）" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 15 15" aria-hidden="true"><g class="gring" fill="none" stroke="currentColor" stroke-width="1.1"><ellipse cx="7.5" cy="7.5" rx="6.2" ry="2.6"/><ellipse cx="7.5" cy="7.5" rx="6.2" ry="2.6" transform="rotate(60 7.5 7.5)"/><ellipse cx="7.5" cy="7.5" rx="6.2" ry="2.6" transform="rotate(120 7.5 7.5)"/></g><circle cx="7.5" cy="7.5" r="1.7" fill="currentColor"/></svg><span class="gl">时空隧道</span></button>
     <button class="projchip" id="btnProj" title="舱籍 · 绑定项目"><span class="pg2">⧉</span><span class="pn2">账务中台 · <b>4</b> 项目</span></button>
     <div class="sceneread" id="sceneRead" role="group" aria-label="舱景与当前时间">
       <span class="sr-k" aria-hidden="true">SCENE</span>
@@ -2316,6 +2522,23 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 
   <button id="conDock" hidden><span class="dl"></span>💬 <b id="dockThread">主对话</b><span class="un" id="dockUn" hidden>0</span>通讯停靠 · 点击展开</button>
   <div id="winLayer"></div>
+  <div id="gateLayer"></div>
+  <div class="gatepop" id="gatePop" hidden role="dialog" aria-label="时空隧道 · 选择其他作战舱">
+    <div class="gp-h">
+      <span class="gp-orb" aria-hidden="true"></span>
+      <span class="gp-tt"><b>时空隧道</b><span>SPACETIME TUNNEL · 跨舱编队汇报</span></span>
+      <span class="gp-near">当前锚点 · <b id="gateHome">账务中台</b></span>
+      <button class="gp-x" id="gateClose" title="收起（Esc）">✕</button>
+    </div>
+    <div class="gp-route" aria-hidden="true">
+      <span class="gp-node"><span class="sig" id="gateHomeSig">FIN</span><span id="gateHomeName">账务中台</span></span>
+      <span class="gp-wire"><i></i><i></i><i></i></span>
+      <span class="gp-node pick"><span class="sig" id="gatePickSig">···</span><span id="gatePickName">选择目标舱</span></span>
+    </div>
+    <label class="gp-search"><span aria-hidden="true">⌕</span><input id="gateQ" placeholder="搜舱名 / 代号 / 路径…" autocomplete="off" spellcheck="false" aria-label="搜索作战舱"/></label>
+    <div class="gp-list" id="gateList"></div>
+    <div class="gp-f"><span>↵ 开启隧道 · Esc 收起</span><span class="sp"></span><span>已开 <b id="gateOpenN">0</b> / 4</span></div>
+  </div>
   <div id="winBar" hidden></div>
 </div>
 
@@ -2532,6 +2755,56 @@ const ARC_FILES={
 const KW={'j-m1':'退款','j-m2g':'限流','j-m2':'对账','j-arch':'归档','j-ext':'审计','j-s1':'收银台','j-m2x':'迁移','j-m3':'风控','j-m2a':'幂等','j-m7':'导出','j-edge':'灰度'};
 const SAY=[['指挥官，舰桥一切正常，编队在跑。','idle'],['我在。您说。','wink'],['要拍板的都在「决断」里，点一条就地回我。','thinking'],['跃迁可以换场景，星空巡航和星云门都准备好了。','happy'],['别担心，阻塞那条我先停住现场了。','worried'],['右边「要我处理」亮起来是有新回传，点进去就地处理。','alert']];
 const PROGRESS=['探针正常 · 推进到下一节点。','单测绿 · 继续 impl。','已写 round-report · 进入 verify。','缓存命中 82% · 成本低于预估。','worktree 干净 · 无越权改动。','第 2 阶段完成 · 进入第 3 阶段。'];
+/* ── 时空隧道（2026-12-01 用户）：跨舱主对话的演示数据 ──
+   一个目录一个舱；这里列的是「别的舱」，当前锚点固定为本舱（账务中台）。
+   打开通道 = 把这扇窗接到该舱的主对话；只转写，不切舱。
+   窗上信息（代号 / 主色 / 路径 / 状态 / 未读 / 最近一句）全部来自这条舱记录。 */
+const GATE_HOME={name:'账务中台',code:'FIN',path:WS_ROOT};
+const GATE_CABINS=[
+ {id:'obs',name:'观测站',code:'OBS',color:'#35C7F0',path:'D:/octopus-ws/observability',desc:'指标 · 链路追踪 · 告警基线',team:'编队 B · 探针组',
+  state:'run',stateText:'在跑 2',attention:1,unread:3,last:'第 3 个节点探针抖了一下，我先停住没有回退。',lastAt:'09:56',
+  msgs:[
+   {who:'sys',text:'—— 09:31 · 观测站舱 · 汐音接管 ——'},
+   {who:'you',text:'告警基线先按 5 分钟窗口收，别被毛刺带着走。',t:'09:41'},
+   {who:'xy',text:'收到。5 分钟窗口已挂上，灰度 2/5 的毛刺压掉了；全量曲线 09:56 出。',t:'09:42'},
+   {who:'doer',name:'obs-2',text:'灰度 3/5 · P99 抬升 40ms · 已自动暂停',t:'09:55'},
+   {who:'xy',text:'第 3 个节点探针抖了一下，我先停住没有回退。你定了我继续。',t:'09:56'}],
+  replies:['收到。这条已进观测站主对话，我先看探针和 P99 —— 有结论直接在通道里回你。','明白。观测站先按这个执行，灰度每一步都同步过来。','好，我让 obs-2 把证据摊开，停在安全点等你下一句。']},
+ {id:'mobile',name:'移动端',code:'MOB',color:'#FF5C8A',path:'D:/octopus-ws/octopus-mobile',desc:'Flutter 安卓端 · 设备 / 舱 / chat',team:'编队 A · 真机组',
+  state:'review',stateText:'待验收 1',attention:1,unread:2,last:'安全区偏移修完，给你一张真机验收单。',lastAt:'09:47',
+  msgs:[
+   {who:'sys',text:'—— 09:31 · 移动端舱 · 汐音接管 ——'},
+   {who:'you',text:'三屏 chat 的可视化先上真机，别只跑模拟器。',t:'09:36'},
+   {who:'xy',text:'收到，真机三屏已跑：chat / 舱 / 设备。后台作业和子代理的等待态都能直接说话不打断。',t:'09:41'},
+   {who:'doer',name:'mob-1',text:'真机截图 9 张 · 2 处安全区偏移',t:'09:45'},
+   {who:'xy',text:'两处偏移我修完了，验收单已经摊好，等你看一眼真机。',t:'09:47'}],
+  replies:['收到。移动端这边先记进主对话，我按真机口径回归一遍再回你。','明白，我把这轮改动压到当前分支，真机截图一起放上来。','好，我停在验收前，不自动归档，等你确认。']},
+ {id:'wiki',name:'知识中枢',code:'WIKI',color:'#F5C542',path:'D:/octopus-ws/octopus-wiki',desc:'编译型 wiki · 索引进化',team:'编队 C · 编译组',
+  state:'idle',stateText:'待命',attention:0,unread:0,last:'「幂等键」新旧两种口径还并存，等你定。',lastAt:'昨天 22:10',
+  msgs:[
+   {who:'sys',text:'—— 昨天 22:10 · 知识中枢 · 汐音 ——'},
+   {who:'you',text:'索引重建完把术语冲突列出来。',t:'22:02'},
+   {who:'xy',text:'重建完了：1 处冲突，「幂等键」新旧两种口径还并存。你定覆盖还是留双口径。',t:'22:08'},
+   {who:'xy',text:'其余 42 页已编译，检索命中率 91%。',t:'22:10'}],
+  replies:['收到。这条会进知识中枢主对话；冲突页我先不改，等你定口径。','明白，我按 wiki 的引用纪律处理，结论回写到对应页。','好，我把相关页面和溯源一起摊开，等你拍板。']},
+ {id:'sched',name:'调度中枢',code:'SCHD',color:'#7B4DFF',path:'D:/octopus-ws/scheduler',desc:'cron · 作业队列 · 审计',team:'编队 A · 调度组',
+  state:'blocked',stateText:'待你 2',attention:2,unread:5,last:'回滚到昨晚快照，还是补跑缺的 2 个作业？',lastAt:'02:58',
+  msgs:[
+   {who:'sys',text:'—— 02:58 · 调度中枢 · 汐音 ——'},
+   {who:'you',text:'凌晨对账作业先别自动重试。',t:'02:51'},
+   {who:'xy',text:'收到，已把重试关掉，作业停在安全点。',t:'02:52'},
+   {who:'doer',name:'sched-3',text:'03:00 对账闸住 · 2 个依赖作业排队',t:'02:57'},
+   {who:'xy',text:'要你选：回滚到昨晚快照，还是补跑缺的 2 个作业？',t:'02:58'}],
+  replies:['收到。调度这边先不自动重试，我按你说的走，闸门保持住。','明白，我列一下依赖和快照点，再回你一个最小动作方案。','好，这条进主对话了；作业仍在安全点，不会自己动。']},
+ {id:'proto',name:'协议层',code:'PROTO',color:'#2EE6D6',path:'D:/octopus-ws/protocol',desc:'共享 schema · 事件协议',team:'编队 B · Schema 组',
+  state:'idle',stateText:'待命',attention:0,unread:0,last:'v4 事件 schema 周五冻结点不变，38 个全绿。',lastAt:'昨天 18:20',
+  msgs:[
+   {who:'sys',text:'—— 昨天 18:20 · 协议层 · 汐音 ——'},
+   {who:'you',text:'v4 事件 schema 周五冻结点别动。',t:'18:12'},
+   {who:'xy',text:'记下了，冻结前只做兼容性补丁。当前 38 个 schema 全绿。',t:'18:20'}],
+  replies:['收到。协议层这边先按冻结口径处理，不动破坏性字段。','明白，我跑一遍 38 个 schema 的兼容性检查再回你。','好，这条进主对话；有 schema 变动我会先举上来。']}
+];
+
 /* 便签配色（与 classic 快速便签同一组）。 */
 const NOTE_COLORS=['#FFC857','#FF855C','#7EE787','#A78BFA','#4FD1D9'];
 const NOTES_SEED=[
@@ -2577,7 +2850,9 @@ const state={sound:true,theme:0,winAlpha:1,thread:'main',panel:null,detailJob:nu
  items:ITEMS_SEED.map(i=>({...i})),itemsOpen:false,itemSel:'it12',itemQ:'',itTab:'open',itemPicks:[],itemsMax:false,itemsGeo:null,itemUndo:null,itemSeq:16,attItems:null,msgQueue:[],
  kcOpen:false,kcMax:false,kcGeo:null,kcSel:'con-compiled-rag',kcQ:'',
  kcDirs:['knowledge','knowledge/wiki','knowledge/wiki/concepts','knowledge/wiki/topics','knowledge/wiki/cases'],
- conTurns:false,conTurnSel:0};
+ conTurns:false,conTurnSel:0,
+ gates:[],gateThreads:{},gateReplyIdx:{},gateSeq:0,gateZ:0,gateFocus:null,
+ gatePop:false,gateQ:'',gatePick:null};
 let conMsgs=[];
 const jobOf=id=>state.jobs.find(j=>j.id===id);
 const opOf=id=>state.ops.find(o=>o.id===id);
@@ -5170,7 +5445,7 @@ function openWin(jid){const ex=state.wins.find(w=>w.job===jid);if(ex){focusWin(e
    w:ww,h:hh,z:31,min:false};
  state.wins.push(w);bumpZ(w);
  state.unread[jid]=0;renderWins();renderBar();Audio.sfx('open');toast('已开独立窗口 · '+jobOf(jid).title);}
-function focusWin(id){const w=state.wins.find(x=>x.id===id);if(!w)return;bumpZ(w);w.min=false;state.unread[w.job]=0;renderWins();renderBar();}
+function focusWin(id){const w=state.wins.find(x=>x.id===id);if(!w)return;bumpZ(w);w.min=false;state.unread[w.job]=0;gateFront(false);renderWins();renderBar();}
 function closeWin(id){state.wins=state.wins.filter(w=>w.id!==id);renderWins();renderBar();settleWinZ();Audio.sfx('close');}
 function minWin(id){const w=state.wins.find(x=>x.id===id);if(w){w.min=true;renderWins();renderBar();settleWinZ();Audio.sfx('close');}}
 /* 2026-11-30 用户：会话改名 —— 窗头 ✎ 或编队行 ✎（会话行才有）进入就地编辑。
@@ -5317,7 +5592,7 @@ function renderWins(){const L=$('#winLayer');const top=state.wins.reduce((m,w)=>
  renderFleetRail();
  bindWins();}
 function bindWins(){const L=$('#winLayer');
- $$('.cwin',L).forEach(el=>{el.addEventListener('pointerdown',()=>{const w=state.wins.find(x=>x.id===el.dataset.win);if(w&&w.z!==state.zTop){bumpZ(w);
+ $$('.cwin',L).forEach(el=>{el.addEventListener('pointerdown',()=>{const w=state.wins.find(x=>x.id===el.dataset.win);if(!w)return;gateFront(false);if(w.z!==state.zTop){bumpZ(w);
   $$('.cwin',L).forEach(x=>{const ww=state.wins.find(y=>y.id===x.dataset.win);if(ww){x.style.zIndex=ww.z;x.classList.toggle('focus',ww.z===state.zTop);}});
   renderBar();}});});
  $$('[data-wdrag]',L).forEach(h=>{h.addEventListener('pointerdown',e=>{if(e.target.closest('button,input,textarea,select,a'))return;const w=state.wins.find(x=>x.id===h.dataset.wdrag);if(!w||w.max)return;e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=w.x,oy=w.y;
@@ -5343,13 +5618,179 @@ function bindWins(){const L=$('#winLayer');
   const mv=ev=>{w.w=clamp(ow+ev.clientX-sx,300,innerWidth-16);w.h=clamp(oh+ev.clientY-sy,260,Math.max(260,innerHeight-70));const el=$(`[data-win="${w.id}"]`);if(el){el.style.width=w.w+'px';el.style.height=w.h+'px';}};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});});}
-function renderBar(){const bar=$('#winBar');$('#app').classList.toggle('has-wins',state.wins.length>0);if(!state.wins.length){bar.hidden=true;bar.innerHTML='';return;}
+function renderBar(){const bar=$('#winBar');const any=state.wins.length+state.gates.length;$('#app').classList.toggle('has-wins',any>0);$('#app').classList.toggle('gates-open',state.gates.length>0);if(!any){bar.hidden=true;bar.innerHTML='';return;}
  bar.hidden=false;const top=state.wins.reduce((m,w)=>Math.max(m,w.z),0);
+ const gates=state.gates.map(g=>{const c=gateCabin(g.cabin);return `<button class="wbchip gate${state.gateFocus===g.id&&!g.min?' on':''}${g.min?' min':''}" data-gb="${g.id}" style="--gc:${c.color}" title="时空隧道 · ${esc(c.name)} / ${esc(c.team)} · ${esc(g.mark)}${g.min?'（已收起）':''}"><span class="te">⌁</span><span class="tt2">${esc(c.name)} · ${esc(g.mark)}</span>${g.unread?`<span class="un">${g.unread}</span>`:''}</button>`;}).join('');
  bar.innerHTML=`<span class="wl">WINDOWS</span><button class="wbchip${!state.conMin?' on':''}" data-wb="main"><span class="te">⬢</span><span class="tt2">主通讯</span></button>`+state.wins.map(w=>{if(w.isNew)return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:var(--sky)" title="新会话 · 尚未创建"><span class="te">✚</span><span class="tt2">新会话</span></button>`;
-const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.title)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('');
- $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){setConMin(false);if(state.conMax)raiseConsoleMax();}else focusWin(id);}));}
+const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.title)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('')+gates;
+ $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){gateFront(false);setConMin(false);if(state.conMax)raiseConsoleMax();}else focusWin(id);}));
+ $$('[data-gb]',bar).forEach(b=>b.addEventListener('click',()=>focusGate(b.dataset.gb)));}
+
+/* ═══ 时空隧道（2026-12-01 用户）═══
+   全屏作战时想跟别的舱说句话，不必退出再找舱：左上 HUD「⌁ 时空隧道」→ 选目标舱 →
+   在当前桌面上多出一扇「异地舱主对话」窗。窗本身就是主对话窗（同一套 .cwh / .cwl / .cwi），
+   只靠三样认出它来自别的作战舱：目标舱主色、周边持续流动的光线、窗头路由 + 汇报标注；
+   关窗不丢消息，回窗续聊。 */
+const gateCabin=id=>GATE_CABINS.find(c=>c.id===id);
+function gateThreadOf(id){if(!state.gateThreads[id]){const c=gateCabin(id);state.gateThreads[id]=(c?c.msgs:[]).map(m=>({...m}));}return state.gateThreads[id];}
+function bumpGateZ(g){g.z=++state.gateZ;}
+/* 2026-12-01 用户 #4：通道窗默认与主对话框同尺寸，会整扇盖住通讯台。
+   点到本舱（主通讯 chip / 通讯台 / 本地会话）时把整个通道层压到通讯台下面
+   （6 < console 10）；再点通道窗 / 通道 chip 时抬回 44。这样两边能互相让位。 */
+function gateFront(on){const L=$('#gateLayer');if(L)L.style.zIndex=on?'44':'6';}
+function gateGeo(g){return g.max?{x:4,y:52,w:Math.max(320,innerWidth-8),h:Math.max(260,innerHeight-56)}:{x:g.x,y:g.y,w:clamp(g.w,300,Math.max(300,innerWidth-16)),h:clamp(g.h,260,Math.max(260,innerHeight-56))};}
+function openGate(cid){
+ const c=gateCabin(cid);if(!c)return;
+ const ex=state.gates.find(g=>g.cabin===cid);if(ex){focusGate(ex.id);closeGatePop();return;}
+ if(state.gates.length>=4){toast('时空隧道最多同时开 4 扇 · 先关一扇');Audio.sfx('deny');return;}
+ const n=state.gates.length,con=$('#console'),cr=con&&!con.hidden?con.getBoundingClientRect():null;
+ /* 2026-12-01 用户 #4：与生产 `cascadeFromConsole` 同口径 —— 弹出来的对话窗
+    默认和主对话框一样大，直接盖在它上面；第 N 扇错开 18px。量不到通讯台
+    （收起 / 停靠）时按 560×520 兜底。 */
+ if(cr)lastConRect={x:Math.round(cr.left),y:Math.round(cr.top),w:Math.round(cr.width),h:Math.round(cr.height)};
+ const base=cr?{x:Math.round(cr.left),y:Math.round(cr.top),w:Math.round(cr.width),h:Math.round(cr.height)}:lastConRect;
+ const dw=base?base.w:Math.min(560,innerWidth-24);
+ const dh=base?base.h:Math.min(520,innerHeight-140);
+ const ww=clamp(dw,300,innerWidth-16);
+ const hh=clamp(dh,260,innerHeight-70);
+ const shift=n*18;
+ const g={id:'g'+(++state.gateSeq),cabin:cid,x:clamp((base?base.x:120)+shift,8,Math.max(8,innerWidth-ww-8)),y:clamp((base?base.y:66)+shift,54,Math.max(54,innerHeight-hh-8)),w:ww,h:hh,z:0,min:false,max:false,unread:0,latency:6+Math.floor(Math.random()*18),mark:'编队汇报',fresh:true,typing:false,replyT:null};
+ c.unread=0;state.gates.push(g);state.gateFocus=g.id;bumpGateZ(g);gateFront(true);
+ const th=gateThreadOf(cid);
+ if(!th._linked){th.push({who:'gate',text:`⌁ 隧道建立 · ${GATE_HOME.name} → ${c.name} / ${c.team} · ${g.latency}ms`,t:nowHM()});th._linked=true;}
+ renderGates();g.fresh=false;renderBar();closeGatePop();
+ setTimeout(()=>{const el=$(`[data-gate="${g.id}"]`);if(el)el.classList.remove('opening');},2600);
+ Audio.sfx('warp');flash(c.color);
+}
+function focusGate(id){const g=state.gates.find(x=>x.id===id);if(!g)return;g.min=false;g.unread=0;state.gateFocus=id;bumpGateZ(g);gateFront(true);renderGates();renderBar();}
+function closeGate(id){const g=state.gates.find(x=>x.id===id);if(g)clearTimeout(g.replyT);state.gates=state.gates.filter(x=>x.id!==id);if(state.gateFocus===id)state.gateFocus=state.gates.length?state.gates[state.gates.length-1].id:null;renderGates();renderBar();Audio.sfx('close');}
+function minGate(id){const g=state.gates.find(x=>x.id===id);if(!g)return;g.min=true;if(state.gateFocus===id)state.gateFocus=null;renderGates();renderBar();Audio.sfx('close');}
+function maxGate(id){const g=state.gates.find(x=>x.id===id);if(!g)return;g.max=!g.max;g.min=false;state.gateFocus=id;bumpGateZ(g);renderGates();renderBar();Audio.sfx('click');}
+function gateMsgHTML(m,c){
+ if(m.who==='sys')return `<div class="gmsg sys">${esc(m.text)}</div>`;
+ if(m.who==='gate')return `<div class="gmsg gate">${esc(m.text)}</div>`;
+ const tm=`<span class="gtm">${esc(m.t||nowHM())}</span>`;
+ if(m.who==='you')return `<div class="gmsg me"><span class="gp">❯</span><span class="gtx">${esc(m.text)}<span class="gwho" title="这条消息写入 ${esc(c.name)} 主对话；你是从 ${GATE_HOME.name} 舱发的">来自 ${GATE_HOME.code}</span></span>${tm}</div>`;
+ if(m.who==='doer')return `<div class="gmsg tool"><span class="ar">▸</span><span class="gnm">${esc(m.name||'tool')}</span><span class="gtx">${esc(m.text)}</span>${tm}</div>`;
+ return `<div class="gmsg xy"><span class="mark">✦</span><span class="gtx">${esc(m.text)}</span><span class="gwho">${esc(c.name)}</span>${tm}</div>`;
+}
+function gateHTML(g){
+ const c=gateCabin(g.cabin),th=gateThreadOf(g.cabin),geo=gateGeo(g),turns=th.filter(m=>m.who==='you').length;
+ const log=th.map(m=>gateMsgHTML(m,c)).join('')+(g.typing?`<div class="gtyping"><i></i><i></i><i></i>${esc(c.name)} · 汐音 正在回应…</div>`:'');
+ const markTags=['编队汇报','任务汇报','问询'].map(k=>`<button class="gm-tag${g.mark===k?' on':''}" data-gmark-kind="${k}" data-gmark-win="${g.id}" title="把这条通道标成：${k}">${k}</button>`).join('');
+ const st=c.state||'idle',dot=st==='run'?'◉':st==='review'?'◆':st==='blocked'?'⚠':'○';
+ return `<div class="gwin${state.gateFocus===g.id?' focus':''}${g.max?' maxed':''}${g.fresh?' opening':''}" data-gate="${g.id}" style="left:${geo.x}px;top:${geo.y}px;width:${geo.w}px;height:${geo.h}px;z-index:${g.z};--gc:${c.color};--waccent:${c.color}">
+  <span class="gflow" aria-hidden="true"></span>
+  <span class="gfx" data-label="⌁ 隧道建立 · ${esc(c.name)} / ${esc(c.team)}" aria-hidden="true"><i class="gsweep"></i></span>
+  <div class="cwh gh" data-gdrag="${g.id}"><button class="cwbtn" data-gclose="${g.id}" title="关闭通道（消息留在该舱主对话）">✕</button><span class="cwadd gtun" title="时空隧道 · 这扇窗接的是其他作战舱" aria-hidden="true">⌁</span>${geo.w>=640?`<span class="telem" title="目标舱状态 / 隧道链路"><button class="tc" title="目标舱当前状态：${esc(c.stateText)}"><i>STATUS</i><b class="gs-${st}">${esc(c.stateText)}</b></button><button class="tc" title="隧道链路时延"><i>LINK</i><b>${g.latency}ms</b></button></span>`:''}<span class="cwidx" title="用户输入历史 · 这条通道的轮次">≡ <b>${turns}</b> 轮</span><span class="csp"></span><span class="te gt-state ${st}" title="${esc(c.stateText)}">${dot}</span>${geo.w>=480?`<span class="cwid" title="对话对象 · 目标舱的汐音">汐音 · ${esc(c.code)}</span>`:''}${geo.w>=430?`<span class="cwtitle gttl" style="cursor:default" title="${esc(c.name)} · ${esc(c.team)} · ${esc(g.mark)}"><span class="tt">${esc(c.name)} · ${esc(g.mark)}</span></span>`:''}${geo.w>=480?`<button class="cwbtn" data-gland="${g.id}" title="跃迁进入该舱（会离开本舱 · 原型只提示）">落地 ↗</button>`:''}<button class="cwbtn" data-gmax="${g.id}" title="${g.max?'还原窗口':'最大化窗口'}">${geo.w>=520?(g.max?'⤡ 还原':'⛶ 最大化'):(g.max?'⤡':'⛶')}</button><button class="cwbtn" data-gmin="${g.id}" title="收起窗口 · 底部窗口条展开">${geo.w>=520?'⌄ 收起':'⌄'}</button></div>
+  <div class="gmark" data-gmark="${g.id}" title="这里的发言直接进 ${esc(c.name)} 主对话 · 仅转写，不切舱"><span class="gm-st ${st}">● ${esc(c.stateText)}</span><span class="gm-route"><b>${GATE_HOME.name}</b><i class="gw"></i><b>${esc(c.name)}</b></span><span class="gm-src">${esc(c.team)}</span><span class="gsp"></span><span class="gm-lbl">汇报标注</span>${markTags}</div>
+  <div class="cwl glog" data-glog="${g.id}">${log}</div>
+  <div class="cwi gin" data-ginwrap="${g.id}"><span class="pr">❯</span><textarea data-ginput="${g.id}" rows="1" placeholder="对「${esc(c.name)} · 汐音」说…（经时空隧道转达）"></textarea><button class="send" data-gsend="${g.id}" title="送达该舱主对话">⏎</button></div>
+  <span class="gres" data-gres="${g.id}" title="拖拽调大小"></span>
+ </div>`;
+}
+function renderGates(){
+ const L=$('#gateLayer');if(!L)return;
+ L.innerHTML=state.gates.filter(g=>!g.min).map(g=>gateHTML(g)).join('');
+ $$('.gwin',L).forEach(el=>el.addEventListener('pointerdown',()=>{
+  const g=state.gates.find(x=>x.id===el.dataset.gate);if(!g)return;
+  state.gateFocus=g.id;bumpGateZ(g);gateFront(true);
+  $$('.gwin',L).forEach(x=>{const gg=state.gates.find(y=>y.id===x.dataset.gate);if(gg){x.style.zIndex=gg.z;x.classList.toggle('focus',gg.id===state.gateFocus);}});
+  renderBar();},true));
+ $$('[data-gclose]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeGate(b.dataset.gclose);}));
+ $$('[data-gmin]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();minGate(b.dataset.gmin);}));
+ $$('[data-gmax]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();maxGate(b.dataset.gmax);}));
+ $$('[data-gmark-kind]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const g=state.gates.find(x=>x.id===b.dataset.gmarkWin);if(!g)return;g.mark=b.dataset.gmarkKind;renderGates();renderBar();Audio.sfx('click');}));
+ $$('[data-gland]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const g=state.gates.find(x=>x.id===b.dataset.gland);if(g&&gateCabin(g.cabin)){const c=gateCabin(g.cabin);Audio.sfx('warp');flash(c.color);toast('原型：将跃迁并聚焦「'+c.name+'」· 真实实现会切舱（不退出本舱是通道的用途）');}}));
+ $$('[data-gsend]',L).forEach(b=>b.addEventListener('click',()=>{const ta=$(`[data-ginput="${b.dataset.gsend}"]`);if(ta)sendGate(b.dataset.gsend,ta);}));
+ $$('[data-ginput]',L).forEach(t=>{
+  t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendGate(t.dataset.ginput,t);}});
+  t.addEventListener('input',()=>autoGrowEl(t));});
+ $$('[data-gdrag]',L).forEach(h=>h.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,textarea,input'))return;
+  const g=state.gates.find(x=>x.id===h.dataset.gdrag);if(!g||g.max)return;
+  e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=g.x,oy=g.y;
+  const mv=ev=>{g.x=clamp(ox+ev.clientX-sx,8,Math.max(8,innerWidth-g.w-8));g.y=clamp(oy+ev.clientY-sy,52,Math.max(52,innerHeight-g.h-8));const el=$(`[data-gate="${g.id}"]`);if(el){el.style.left=g.x+'px';el.style.top=g.y+'px';}};
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);}));
+ $$('[data-gres]',L).forEach(h=>h.addEventListener('pointerdown',e=>{
+  e.preventDefault();e.stopPropagation();const g=state.gates.find(x=>x.id===h.dataset.gres);if(!g||g.max)return;
+  const sx=e.clientX,sy=e.clientY,ow=g.w,oh=g.h;
+  const mv=ev=>{g.w=clamp(ow+ev.clientX-sx,300,Math.max(300,innerWidth-g.x-8));g.h=clamp(oh+ev.clientY-sy,260,Math.max(260,innerHeight-g.y-8));const el=$(`[data-gate="${g.id}"]`);if(el){el.style.width=g.w+'px';el.style.height=g.h+'px';}};
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);}));
+ state.gates.forEach(g=>{const el=$(`[data-glog="${g.id}"]`);if(el)el.scrollTop=el.scrollHeight;});
+}
+function sendGate(gid,ta){
+ const g=state.gates.find(x=>x.id===gid);if(!g)return;const c=gateCabin(g.cabin);if(!c)return;
+ const text=ta.value.trim();
+ if(!text){const box=ta.closest('.gin');if(box){box.classList.remove('shake');void box.offsetWidth;box.classList.add('shake');}Audio.sfx('deny');return;}
+ ta.value='';autoGrowEl(ta);
+ const th=gateThreadOf(g.cabin);th.push({who:'you',text,t:nowHM()});
+ const idx=state.gateReplyIdx[g.cabin]||0;state.gateReplyIdx[g.cabin]=idx+1;
+ const reply=c.replies[idx%c.replies.length];
+ c.last=reply;c.lastAt=nowHM();
+ g.typing=true;g.unread=0;
+ renderGates();renderBar();Audio.sfx('send');
+ clearTimeout(g.replyT);
+ g.replyT=setTimeout(()=>{
+  if(!state.gates.some(x=>x.id===g.id))return;
+  g.typing=false;th.push({who:'xy',text:reply,t:nowHM()});
+  if(state.gateFocus!==g.id||g.min)g.unread=(g.unread||0)+1;
+  renderGates();renderBar();Audio.sfx('arrive');
+  if(state.gatePop)renderGatePop();
+ },900+Math.round(Math.random()*700));
+}
+/* 星门选择器 */
+function toggleGatePop(force){
+ const open=force===undefined?!state.gatePop:force;state.gatePop=open;
+ const p=$('#gatePop');if(!p)return;p.hidden=!open;
+ $('#conGate').setAttribute('aria-expanded',String(open));$('#conGate').classList.toggle('on',open);
+ if(open){renderGatePop();positionGatePop();Audio.sfx('open');requestAnimationFrame(()=>{positionGatePop();if(innerWidth>560)$('#gateQ')?.focus();});}
+ else Audio.sfx('close');
+}
+function closeGatePop(){if(state.gatePop)toggleGatePop(false);}
+function positionGatePop(){const p=$('#gatePop'),b=$('#conGate');if(!p||!b||p.hidden)return;
+ const r=b.getBoundingClientRect();const w=p.offsetWidth||Math.min(468,innerWidth-20);const h=Math.min(p.offsetHeight||520,innerHeight-84);
+ /* 2026-12-01 用户 #2：入口在左上，选择器往右展开，不压立绘；右侧放不下再回退到左/视口对齐。 */
+ let left=r.right+8;
+ if(left+w>innerWidth-8)left=clamp(r.left-w-8,8,Math.max(8,innerWidth-w-8));
+ p.style.left=left+'px';
+ p.style.top=clamp(r.bottom+8,54,Math.max(54,innerHeight-h-8))+'px';
+}
+function gatePickPreview(c){
+ const name=$('#gatePickName'),sig=$('#gatePickSig');if(!name||!sig)return;
+ if(!c){name.textContent='选择目标舱';sig.textContent='···';name.parentElement.style.color='';sig.style.background='';return;}
+ name.textContent=c.name;sig.textContent=c.code;name.parentElement.style.color=c.color;
+ sig.style.background=`linear-gradient(160deg,${c.color},#FF5C8A)`;
+}
+function renderGatePop(){
+ const list=$('#gateList');if(!list)return;
+ const q=state.gateQ.trim().toLowerCase();
+ const rows=GATE_CABINS.filter(c=>!q||(c.name+' '+c.code+' '+c.path+' '+c.desc).toLowerCase().includes(q));
+ list.innerHTML=rows.length?rows.map(c=>{
+  const open=state.gates.find(g=>g.cabin===c.id);
+  return `<button class="grow${open?' isopen':''}${state.gatePick===c.id?' sel':''}" data-gate-cabin="${c.id}" style="--gc:${c.color}">
+   <span class="gro"><b>${esc(c.code)}</b></span>
+   <span class="gmain"><span class="gname"><b>${esc(c.name)}</b><em>${esc(c.code)}</em><i class="gst ${c.state}">${esc(c.stateText)}</i></span>
+    <span class="gpath">${esc(c.path)} · ${esc(c.team)}</span>
+    <span class="glast">${esc(c.last)}<b>${esc(c.lastAt)}</b></span></span>
+   <span class="gright">${c.unread?`<i class="gun">${c.unread>9?'9+':c.unread}</i>`:''}<span class="gopen">${open?'切到该窗':(state.gates.length>=4?'已满 4 扇':'开启隧道 ↵')}</span></span>
+  </button>`;}).join(''):'<div class="gp-empty">没有匹配的舱 · 换个关键词试试</div>';
+ $('#gateOpenN').textContent=String(state.gates.length);
+ $$('[data-gate-cabin]',list).forEach(b=>{
+  const c=gateCabin(b.dataset.gateCabin);
+  b.addEventListener('mouseenter',()=>{state.gatePick=c.id;gatePickPreview(c);});
+  b.addEventListener('focus',()=>{state.gatePick=c.id;gatePickPreview(c);});
+  b.addEventListener('click',()=>openGate(c.id));
+ });
+ if(rows.length&&!rows.some(c=>c.id===state.gatePick)){state.gatePick=rows[0].id;gatePickPreview(rows[0]);}
+ if(!rows.length)gatePickPreview(null);
+}
 /* ── 主对话窗口：标题栏拖动 / 四边缩放 / 双击复位（几何会话内保留） ── */
 function bindGrips(){const c=$('#console');
+ /* 点通讯台任意处 = 回到本舱：把同尺寸的时空隧道层压到本地窗下面。 */
+ c.addEventListener('pointerdown',()=>gateFront(false),true);
  const resize=(el,k)=>el.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();
   const r=c.getBoundingClientRect(),sx=e.clientX,sy=e.clientY;
   const mv=ev=>{const dx=ev.clientX-sx,dy=ev.clientY-sy;let x=r.left,y=r.top,w=r.width,h=r.height;
@@ -5704,14 +6145,15 @@ function closeXyPanel(){
 }
 
 /* ── 更多：向左横排展开（常驻之外的入口） ── */
-const FAN_ITEMS=[['lXiyin','♡','汐音'],['lPoses','✧','动作'],['lLog','≡','对话日志'],['lActLog','◳','活动日志'],['lWarp','⟳','跃迁'],['lSim','✦','模拟'],['lSet','⚙','设置'],['lFleet','⬡','编队']];
+const FAN_ITEMS=[['lGate','⌁','时空隧道'],['lXiyin','♡','汐音'],['lPoses','✧','动作'],['lLog','≡','对话日志'],['lActLog','◳','活动日志'],['lWarp','⟳','跃迁'],['lSim','✦','模拟'],['lSet','⚙','设置'],['lFleet','⬡','编队']];
 function renderFan(){const el=$('#fan');if(!el)return;
  el.innerHTML=FAN_ITEMS.map(([id,g,l],i)=>`<button id="${id}" class="fitem" data-fan="${id}" style="--d:${i*24}ms" title="${l}"><span class="ah">${g}</span><span class="al">${l}</span></button>`).join('');}
 let fanT=null;
 function openFan(){clearTimeout(fanT);state.fanOpen=true;$('#fanwrap').classList.add('on');$('#rMore').classList.add('on');$('#rMore').setAttribute('aria-expanded','true');}
 function closeFan(){clearTimeout(fanT);state.fanOpen=false;$('#fanwrap').classList.remove('on');$('#rMore').classList.remove('on');$('#rMore').setAttribute('aria-expanded','false');}
 function fanAction(k){
- if(k==='lXiyin'){toggleXyPanel();}
+ if(k==='lGate')toggleGatePop(true);
+ else if(k==='lXiyin'){toggleXyPanel();}
  else if(k==='lPoses')openPanel('poses');
  else if(k==='lLog')openPanel('log');
  else if(k==='lActLog')openActLog();
@@ -5744,6 +6186,12 @@ $('#rMore').addEventListener('click',e=>{e.stopPropagation();if(state.fanOpen)cl
 addEventListener('pointerdown',e=>{if(!state.fanOpen)return;if(e.target.closest('#morewrap'))return;closeFan();});
 renderFan();
 $('#fan').addEventListener('click',e=>{const b=e.target.closest('[data-fan]');if(!b)return;closeFan();fanAction(b.dataset.fan);});
+/* 时空隧道：窗头入口 + 星门选择器（2026-12-01 用户） */
+$('#conGate').addEventListener('click',e=>{e.stopPropagation();toggleGatePop();});
+$('#gateClose').addEventListener('click',e=>{e.stopPropagation();toggleGatePop(false);});
+$('#gateQ').addEventListener('input',()=>{state.gateQ=$('#gateQ').value;renderGatePop();});
+addEventListener('pointerdown',e=>{if(!state.gatePop)return;if(e.target.closest('#gatePop,#conGate'))return;toggleGatePop(false);},true);
+addEventListener('resize',()=>{if(state.gatePop)positionGatePop();if(state.gates.length)renderGates();});
 $('#setClose').addEventListener('click',closeSettings);
 $('#setwrap').addEventListener('pointerdown',e=>{if(e.target===$('#setwrap'))closeSettings();});
 addEventListener('resize',()=>{renderFan();});
@@ -5806,10 +6254,11 @@ addEventListener('keydown',e=>{const inIn=e.target.closest('textarea,input');
  if(e.altKey&&e.key.toLowerCase()==='v'){e.preventDefault();$('#rActivity').click();return;}
  if(e.altKey&&e.key.toLowerCase()==='g'){e.preventDefault();$('#rChanges').click();return;}
  if(e.altKey&&e.key.toLowerCase()==='a'){e.preventDefault();$('#conAdd').click();return;}
+ if(e.altKey&&e.key.toLowerCase()==='t'){e.preventDefault();toggleGatePop();return;}
  if(e.altKey&&e.key.toLowerCase()==='c'){e.preventDefault();setConMin(!state.conMin);return;}
  if(e.altKey&&e.key.toLowerCase()==='i'){e.preventDefault();toggleInbox();return;}
  if(e.altKey&&e.key==='1'){e.preventDefault();const f=[...openOps()].sort((a,b)=>OP_KIND[a.kind].pri-OP_KIND[b.kind].pri)[0];if(f){state.inboxOpen=true;state.inboxSel=f.id;state.inboxPick=null;renderInbox();Audio.sfx('open');}else toggleInbox(true);return;}
- if(e.key==='Escape'){if(state.archFile){closeArcFile();return;}if(state.archReport){closeArcReport();return;}if(!$('#stopConfirm').hidden){hideStopConfirm();return;}if(state.actLogOpen){closeActLog();return;}if(bindState.open){closeBind();return;}if(state.addOpen){openAdd(false);return;}if(state.settings){closeSettings();return;}if(state.kcOpen){toggleKc(false);return;}if(state.itemsOpen){toggleItemsWin(false);return;}if(state.doc){closeDocView();return;}if(state.notesOpen){toggleNotesWin(false);return;}if(state.twin){closeTree();return;}if(state.actOpen){if(state.actSel){state.actSel=null;renderActivityPop();}else toggleActPop(false);return;}if(state.conPop){closeConPop();return;}if(state.pjPop){state.pjPop=false;renderPjPop();return;}if(state.pop){closePops();return;}if(state.inboxOpen){if(state.inboxSel){state.inboxSel=null;state.inboxPick=null;renderInbox();}else toggleInbox(false);return;}if(state.brief){hideBanner();return;}if(state.relayJump){state.relayJump=false;renderPanel();return;}if(state.panel){closePanel();return;}if(!state.conMin){setConMin(true);return;}}
+ if(e.key==='Escape'){if(state.gatePop){toggleGatePop(false);return;}if(state.archFile){closeArcFile();return;}if(state.archReport){closeArcReport();return;}if(!$('#stopConfirm').hidden){hideStopConfirm();return;}if(state.actLogOpen){closeActLog();return;}if(bindState.open){closeBind();return;}if(state.addOpen){openAdd(false);return;}if(state.settings){closeSettings();return;}if(state.kcOpen){toggleKc(false);return;}if(state.itemsOpen){toggleItemsWin(false);return;}if(state.doc){closeDocView();return;}if(state.notesOpen){toggleNotesWin(false);return;}if(state.twin){closeTree();return;}if(state.actOpen){if(state.actSel){state.actSel=null;renderActivityPop();}else toggleActPop(false);return;}if(state.conPop){closeConPop();return;}if(state.pjPop){state.pjPop=false;renderPjPop();return;}if(state.pop){closePops();return;}if(state.inboxOpen){if(state.inboxSel){state.inboxSel=null;state.inboxPick=null;renderInbox();}else toggleInbox(false);return;}if(state.brief){hideBanner();return;}if(state.relayJump){state.relayJump=false;renderPanel();return;}if(state.panel){closePanel();return;}if(!state.conMin){setConMin(true);return;}}
  if(!inIn&&state.inboxOpen&&state.inboxSel&&state.inboxPick!=null&&e.key==='Enter'){e.preventDefault();submitInbox(false);return;}
  if(!inIn&&state.inboxOpen&&state.inboxSel&&/^[1-9]$/.test(e.key)){const o=opOf(state.inboxSel);if(o&&o.status==='open'){const i=+e.key-1;if(o.options[i]){e.preventDefault();state.inboxPick=i;renderInbox();Audio.sfx('click');}}return;}
  if(!inIn&&/^[1-9]$/.test(e.key)&&state.thread!=='main'){const o=opForJob(state.thread);if(o){const i=+e.key-1;if(o.options[i]){e.preventDefault();resolveOp(o.id,o.options[i].label);}}}});
@@ -5823,6 +6272,8 @@ CHARV.addEventListener('playing',()=>{if(!CHARV.currentSrc.endsWith(CLIPS[state.
 CHARV.addEventListener('error',()=>{CHARV.style.opacity=0;});
 playClip(0,{fx:false});
 bindGrips();bindPanelWin();bindTwinWin();bindDocDrag();bindArcWins();bindNotesFrame();bindKcFrame();renderBar();applyWinAlpha();
+/* 时空隧道：锚点名 / 徽标（待你处理的异地舱数） */
+$('#gateHome').textContent=GATE_HOME.name;$('#gateHomeName').textContent=GATE_HOME.name;$('#gateHomeSig').textContent=GATE_HOME.code;
 bindItemsFrame();renderItemBadge();renderQueue();
 /* 通讯台里点文档 chip → 打开文档查看器；点回执卡上的「完成 / 搁置」→ 关闭对应事项。
    都是事件委托，重渲染后仍然有效。 */

@@ -2,6 +2,7 @@
 
 // v20（design 29 §4）：WINDOWS 后台式切换条 —— 有弹出窗才出现（左下）。
 // 主通讯 chip + 每窗 chip（状态表情 + 短名 + 未读点 + 最小化虚线态）。
+// 2026-12-01：时空隧道的异地舱窗也在这里（⌁ 舱名 · 汇报类型）。
 // 点 chip = 恢复 + 聚焦；点主 chip = 展开主通讯台。无窗自动隐藏。
 
 import { useCockpitState } from '../state/CockpitStateProvider'
@@ -9,11 +10,15 @@ import { THREAD_EMO } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { openFleetChat } from './open-fleet-window'
+import { useGateCabins } from '../gate/gate-cabins'
+import { focusGate, useGateWins } from '../gate/gate-store'
 
 export function CockpitWinBar() {
   const { wins, chatWindow, threads: api } = useCockpitState()
   const { byKey } = useCockpitThreads()
-  if (!wins.windows.length) return null
+  const gates = useGateWins()
+  const { byId: gateCabins } = useGateCabins()
+  if (!wins.windows.length && !gates.length) return null
 
   const mainUnread = api.unread.main ?? 0
 
@@ -72,6 +77,32 @@ export function CockpitWinBar() {
                 （D1/D3 同形且认不出是谁）—— 宽度交给 CSS ellipsis。 */}
             <span className="ck12-wbchip-name">{thread.title}</span>
             {unread > 0 && <i className="ck12-wbchip-unread">{unread > 9 ? '9+' : unread}</i>}
+          </button>
+        )
+      })}
+      {/* 2026-12-01 用户：时空隧道窗也进 WINDOWS 条 —— 舱名 · 汇报类型，点回聚焦。 */}
+      {gates.map((gate) => {
+        const info = gateCabins.get(gate.cabinId)
+        const accent = info?.color ?? 'var(--ck12-sky)'
+        return (
+          <button
+            key={gate.id}
+            type="button"
+            className={`ck12-wbchip is-wacc is-gate${gate.min ? ' is-min' : ''}`}
+            style={{ ['--waccent' as string]: accent }}
+            data-testid={`cockpit-gate-chip-${gate.id}`}
+            title={info
+              ? `${gate.min ? '恢复' : '聚焦'} ${info.cabin.name} · ${gate.mark}`
+              : '时空隧道'}
+            onClick={() => focusGate(gate.id)}
+          >
+            <span aria-hidden="true">⌁</span>
+            <span className="ck12-wbchip-name">
+              {info?.cabin.name ?? '异地舱'} · {gate.mark}
+            </span>
+            {gate.unread > 0 && (
+              <i className="ck12-wbchip-unread">{gate.unread > 9 ? '9+' : gate.unread}</i>
+            )}
           </button>
         )
       })}
