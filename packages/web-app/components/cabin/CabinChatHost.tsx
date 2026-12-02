@@ -328,6 +328,7 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
           split={false}
           focused
           secondary={false}
+          rewindEnabled
           sessionId={sessionId}
           setSessionId={setSessionId}
           activeTask={activeTask}
