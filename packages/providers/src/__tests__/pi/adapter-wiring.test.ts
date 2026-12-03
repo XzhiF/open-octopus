@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { promptSession, ensureCustomProvidersRegistered } from '../../pi/pi-sdk-adapter'
+import { promptSession, ensureCustomProvidersRegistered, getContextBreakdown } from '../../pi/pi-sdk-adapter'
 import { createOctopusHooks } from '../../pi/extensions/octopus-hooks'
 
 // Regressions for the two pre-existing dead paths fixed during the 1.7.0 upgrade:
@@ -40,6 +40,27 @@ describe('adapter wiring (1.7.0 fixes)', () => {
     }
     await promptSession(sess as any, 'hi', { model: { id: 'm1' } as any, thinkingLevel: 'high' })
     expect(calls).toEqual(['setModel:m1', 'thinking:high', 'prompt:hi'])
+  })
+
+  it('getContextBreakdown estimates categories from the live session (chars/4)', () => {
+    const sess = {
+      systemPrompt: 'x'.repeat(8000), // 2000 tokens
+      getAllTools: () => [{ name: 'bash', description: 'run', parameters: {}, promptGuidelines: [] }],
+      resourceLoader: {
+        getSkills: () => ({ skills: [{ name: 'a', description: 'b', filePath: '/c' }] }),
+        getAgentsFiles: () => ({ agentsFiles: [{ path: 'AGENTS.md', content: 'y'.repeat(400) }] }),
+      },
+    }
+    const bd = getContextBreakdown(sess as any)
+    expect(bd).toBeTruthy()
+    expect(bd!.memoryTokens).toBe(100)
+    expect(bd!.systemTokens).toBe(2000 - bd!.skillTokens - 100)
+    expect(bd!.toolTokens).toBeGreaterThan(0)
+    expect(bd!.memoryFiles[0].path).toBe('AGENTS.md')
+  })
+
+  it('getContextBreakdown returns undefined for a bare session', () => {
+    expect(getContextBreakdown({} as any)).toBeUndefined()
   })
 
   it('promptSession with no model still just prompts', async () => {

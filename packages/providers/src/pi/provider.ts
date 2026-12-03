@@ -337,6 +337,10 @@ export class PiAgentProvider implements IAgentProvider {
 
       // Context-window usage (composer ctx chip) — Pi exposes it directly.
       mapperState.getContextUsage = () => PiSdk.getContextUsageRaw(sr.session)
+      // Per-category split is not in Pi's SDK; reconstruct an approximate one
+      // (system prompt / tools / skills / memory) so the ctx panel isn't a
+      // single opaque number like under Claude.
+      mapperState.getContextBreakdown = () => PiSdk.getContextBreakdown(sr.session)
 
       // Advertise the skills/prompts this session loaded so the composer `/`
       // menu behaves like under Claude (where it rides on `system:init`). Pi has

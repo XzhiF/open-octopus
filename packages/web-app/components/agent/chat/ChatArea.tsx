@@ -954,7 +954,7 @@ export function ChatArea({
     ? backgroundTitle
     : `${bgTasks.slice(0, 2).map((task) => task.description).join(' / ')} +${bgTasks.length - 2}`
   const contextUsageTitle = contextUsage
-    ? `上下文占用 · ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.percentage.toFixed(1)}%${contextUsage.estimated ? '（估算：据最后一轮 token 账本推算，下一轮对话后校准）' : ''}` // fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率
+    ? `上下文占用 · ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.percentage.toFixed(1)}%${contextUsage.estimated ? '（估算：按 chars/4 盘点，仅作量级参考）' : ''}` // fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率
     : ''
 
   // ── 用户输入历史（右侧时间线）────────────────────────────────────────

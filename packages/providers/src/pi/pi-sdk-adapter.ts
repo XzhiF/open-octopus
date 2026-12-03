@@ -387,6 +387,73 @@ export function getContextUsageRaw(
   }
 }
 
+/** Coarse token estimate using Pi's own heuristic (chars / 4). */
+function estimateChars(chars: number): number {
+  return Math.ceil(Math.max(0, chars) / 4)
+}
+
+/**
+ * Best-effort per-category context breakdown for Pi.
+ *
+ * Pi's SDK only exposes an aggregate `getContextUsage()` (tokens/window/percent) —
+ * it never reports how much the system prompt, tool schemas, skills or memory
+ * files take. Unlike Claude's SDK there is no control request for a real
+ * per-category token count, so we reconstruct one from what the live session
+ * *does* expose (`systemPrompt`, `getAllTools()`, the resource loader) using the
+ * same chars/4 heuristic Pi itself uses for its estimate. All values are
+ * approximate and callers must label them as estimated.
+ */
+export interface PiContextBreakdown {
+  systemTokens: number
+  toolTokens: number
+  skillTokens: number
+  memoryTokens: number
+  memoryFiles: { path: string; type: string; tokens: number }[]
+}
+
+export function getContextBreakdown(session: any): PiContextBreakdown | undefined {
+  try {
+    const systemPrompt = typeof session?.systemPrompt === 'string' ? session.systemPrompt : ''
+    const tools: any[] = session?.getAllTools?.() ?? []
+    const skills: any[] = session?.resourceLoader?.getSkills?.()?.skills ?? []
+    const agentsFiles: any[] = session?.resourceLoader?.getAgentsFiles?.()?.agentsFiles ?? []
+
+    if (!systemPrompt && tools.length === 0 && skills.length === 0 && agentsFiles.length === 0) {
+      return undefined
+    }
+
+    const skillChars = skills.reduce(
+      (n, s) => n + String(s?.name ?? '').length + String(s?.description ?? '').length + String(s?.filePath ?? '').length,
+      0,
+    )
+    const skillTokens = estimateChars(skillChars)
+
+    const memoryFiles = agentsFiles.map((f) => ({
+      path: String(f?.path ?? ''),
+      type: 'memory',
+      tokens: estimateChars(String(f?.content ?? '').length),
+    }))
+    const memoryTokens = memoryFiles.reduce((n, f) => n + f.tokens, 0)
+
+    const toolChars = tools.reduce((n, t) => n + JSON.stringify({
+      name: t?.name,
+      description: t?.description,
+      parameters: t?.parameters,
+      promptGuidelines: t?.promptGuidelines,
+    }).length, 0)
+    const toolTokens = estimateChars(toolChars)
+
+    // The system prompt already carries the skills + memory files (Pi inlines
+    // their name/description/path and the AGENTS.md bodies), so subtract those
+    // out to avoid double counting.
+    const systemTokens = Math.max(0, estimateChars(systemPrompt.length) - skillTokens - memoryTokens)
+
+    return { systemTokens, toolTokens, skillTokens, memoryTokens, memoryFiles }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Advertised slash commands for this session, mirroring what the interactive
  * Pi CLI paints: skills as `skill:<name>` plus prompt-template names. This is

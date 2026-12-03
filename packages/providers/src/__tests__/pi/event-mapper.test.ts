@@ -142,6 +142,29 @@ describe('EventMapper', () => {
     expect(usage.data).toMatchObject({ totalTokens: 5000, maxTokens: 100000, percentage: 5, model: 'qwen3.7-max' })
   })
 
+  it('message_end splits context into categories when a breakdown is available', () => {
+    const ctx = new MapperState()
+    ctx.messageId = 'm'
+    ctx.model = 'qwen3.7-max'
+    ctx.getContextUsage = () => ({ tokens: 10000, contextWindow: 100000, percent: 10 })
+    ctx.getContextBreakdown = () => ({
+      systemTokens: 2000,
+      toolTokens: 1000,
+      skillTokens: 500,
+      memoryTokens: 500,
+      memoryFiles: [{ path: 'AGENTS.md', type: 'memory', tokens: 500 }],
+    })
+    const chunks = mapPiEventToChunks({ type: 'message_end' }, ctx) as any[]
+    const usage = chunks.find((c) => c.type === 'context_usage')
+    expect(usage.data.totalTokens).toBe(10000)
+    expect(usage.data.estimated).toBe(true)
+    const names = usage.data.categories.map((c: any) => c.name)
+    expect(names).toEqual(['系统提示词', '技能', '记忆文件', '工具定义', '消息'])
+    const messages = usage.data.categories.find((c: any) => c.name === '消息')
+    expect(messages.tokens).toBe(6000)
+    expect(usage.data.memoryFiles).toHaveLength(1)
+  })
+
   it('tool_execution_end flattens pi content blocks to plain text', () => {
     const ctx = new MapperState()
     ctx.messageId = 'm'

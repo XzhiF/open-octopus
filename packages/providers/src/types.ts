@@ -343,6 +343,10 @@ export interface ContextUsageData {
   systemTools?: { name: string; tokens: number }[]
   agents?: { agentType: string; source: string; tokens: number }[]
   slashCommands?: { totalCommands: number; includedCommands: number; tokens: number }
+  /** true = at least part of this payload was reconstructed (e.g. Pi's
+   *  chars/4 estimate) rather than reported exactly by the provider. UI renders
+   *  it as `~N%` with an "estimated" note. */
+  estimated?: boolean
 }
 
 /** Normalized SDK `system:init` payload. Field names mirror the SDK's snake_case

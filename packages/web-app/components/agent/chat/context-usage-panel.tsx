@@ -18,7 +18,7 @@ export function ContextUsagePanel({ contextUsage }: { contextUsage: ContextUsage
       </div>
       {contextUsage.estimated && (
         <div className="mb-2 rounded-[7px] border border-dashed border-pop-bd/70 px-2 py-1 text-[10px] leading-relaxed text-pop-dim" data-tui-ctx-estimated>
-          估算值：该会话最后一轮早于 ctx 落库，这里按 token 账本推算；下一轮对话后自动换成精确值。
+          估算值：按 chars/4 口径推算（该 provider 未提供逐类精确 token），仅作量级参考。
         </div>
       )}
       <div className="space-y-1">
