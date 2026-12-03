@@ -104,6 +104,9 @@ describe('Session Resume — real factory (ticket 13: findSession → AgentSessi
     expect(typeof session.prompt).toBe('function')
     expect(typeof session.abort).toBe('function')
     expect(typeof session.dispose).toBe('function')
+    // 后台等待期注入（onInputChannel）走 sendUserMessage；SDK 升级删掉它会
+    // 让「直接说话」静默回到 409。
+    expect(typeof session.sendUserMessage).toBe('function')
 
     // sessionId preserved from the resumed SessionManager state.
     expect(restored!.sessionId).toBe(sessionId)

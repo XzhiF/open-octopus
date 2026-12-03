@@ -4,7 +4,7 @@
 //   2. 进入后台等待时，队里积压的消息自动注入队首；
 //   3. 非 TUI 变体输入框同样解锁，⏎ 走 onInterject。
 
-import { render, fireEvent, waitFor } from "@testing-library/react"
+import { render, fireEvent, waitFor, act } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
 import { ChatArea } from "../ChatArea"
 import type { AgentMessage, ToolCallRecord } from "@/lib/agent/types"
@@ -162,6 +162,32 @@ describe("ChatArea — 后台等待期可以直接说话（#8）", () => {
     rerender(<ChatArea {...props} canInterject />)
     expect(onInterject).toHaveBeenCalledWith("起来了吗？")
     await waitFor(() => expect(queuedText(container)).toContain("起来了吗？"))
+  })
+
+  // 2026-12-03 用户：相位一直停在 background-wait、服务端却没有注入通道
+  // （Pi provider 早期实现）时，队首「注入失败 → 放回 → 再注入」会 409 死循环，
+  // 转录里的乐观行跟着一闪一闪。失败必须落闸，等新一次后台等待再重试。
+  it("队首注入失败后不再无限重试；相位重新进入后台等待才再试一次", async () => {
+    const onInterject = vi.fn(async () => false)
+    const props = {
+      ...baseProps,
+      tui: true,
+      streaming: true,
+      backgroundTasks: bgTasks,
+      onInterject,
+    }
+    const { container, rerender } = render(<ChatArea {...props} />)
+    typeAndKey(container, "起来了吗？", "Enter", true)
+
+    rerender(<ChatArea {...props} canInterject />)
+    await waitFor(() => expect(onInterject).toHaveBeenCalledTimes(1))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)) })
+    expect(onInterject).toHaveBeenCalledTimes(1)
+    expect(queuedText(container)).toContain("起来了吗？")
+
+    rerender(<ChatArea {...props} />)
+    rerender(<ChatArea {...props} canInterject />)
+    await waitFor(() => expect(onInterject).toHaveBeenCalledTimes(2))
   })
 
   it("非 TUI 注入失败（没有排队区）→ 原文放回输入框", async () => {

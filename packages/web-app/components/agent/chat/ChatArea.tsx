@@ -603,6 +603,10 @@ export function ChatArea({
   const [queue, setQueueState] = useState<QueuedComposerMessage[]>([])
   const queueRef = useRef<QueuedComposerMessage[]>([])
   const setQueue = (next: QueuedComposerMessage[]) => { queueRef.current = next; setQueueState(next) }
+  // 自动注入失败一次就落闸：相位一直停在 background-wait（provider 没有注入
+  // 通道）时，恢复队列会再次触发本 effect —— 不落闸就是 409 死循环（2026-12-03）。
+  // 等 canInterject 翻一次 false→true（新一次后台等待）再放行。
+  const injectArmedRef = useRef(true)
   const [queueHint, setQueueHint] = useState<string | null>(null)
   // 停止整轮确认（2026-11-24 用户 #3）：有后台作业在跑时，红方块先弹确认 ——
   // 停止会一并结束那些后台程序（dev 服务等）。仅全域座舱变体。
@@ -655,14 +659,22 @@ export function ChatArea({
   // 注入后队列变短，effect 重跑继续注下一条；SDK 按顺序把它们当各自一轮处理。
   // 没有注入通道（canInterject=false）时维持原语义：等回合收口后 done-flush。
   useEffect(() => {
-    if (!tui || !canInterject || !onInterject) return
+    if (!canInterject) {
+      injectArmedRef.current = true
+      return
+    }
+    if (!tui || !onInterject) return
     if (steerActiveRef?.current) return
+    if (!injectArmedRef.current) return
     if (queueRef.current.length === 0) return
     const [head, ...rest] = queueRef.current
     setQueue(rest)
     // 注入失败（相位又翻回 generating）→ 队首放回去，消息不丢（用户 #2）。
     const restore = (ok: boolean | void) => {
-      if (ok === false) setQueue([head, ...queueRef.current])
+      if (ok === false) {
+        injectArmedRef.current = false
+        setQueue([head, ...queueRef.current])
+      }
     }
     try {
       const result = onInterject(head.text)
@@ -713,6 +725,8 @@ export function ChatArea({
     if (!onInterject) { pushQueue(text, expert); return }
     const fallback = (ok: boolean | void) => {
       if (ok !== false) return
+      // 失败也落闸：pushQueue 会改动 queue.length，不落闸就立刻再注一次。
+      injectArmedRef.current = false
       if (tui) {
         pushQueue(text, expert)
         setQueueHint('注入未成功 · 已转排队')

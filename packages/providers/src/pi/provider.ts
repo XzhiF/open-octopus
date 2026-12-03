@@ -461,6 +461,8 @@ export class PiAgentProvider implements IAgentProvider {
       let levelDirty = false
       let backgroundListenersDropped = false
       let scheduleQuiesce: (() => void) | null = null
+      /** sendUserMessage 在途计数：别让 quiescence 在注入轮起步前关流。 */
+      let injectionsPending = 0
 
       const emitBackgroundLevel = () => {
         const tasks = this.bgTasks.running(piSessionId).map(toTaskInfo)
@@ -495,6 +497,31 @@ export class PiAgentProvider implements IAgentProvider {
       this.bgTasks.on('ended', onBackgroundEnded)
       if (this.bgTasks.hasRunning(piSessionId)) emitBackgroundLevel()
 
+      // 后台等待期的追加输入（2026-11-23 用户 #8 的 Pi 侧补齐）：与 Claude 的
+      // onInputChannel 同契约 —— 起一轮新 prompt，事件仍走同一条 bridge / SSE。
+      options?.onInputChannel?.((text, uuid) => {
+        if (!text.trim() || typeof (sr.session as any)?.sendUserMessage !== 'function') return false
+        const startCount = PiSdk.getEntryCount(sr.session)
+        injectionsPending += 1
+        try {
+          void (sr.session as any)
+            .sendUserMessage(text, { deliverAs: 'followUp' })
+            // 与首轮同口径落 rewind 检查点（宿主给的 uuid = /chat/inject 的 DB 行 id）。
+            .then(() => PiSdk.recordUserMessageCheckpoint(sr.session, uuid, startCount))
+            .catch((err: unknown) => {
+              console.warn('[pi] injected message failed:', err instanceof Error ? err.message : String(err))
+            })
+            .finally(() => {
+              injectionsPending -= 1
+              scheduleQuiesce?.()
+            })
+          return true
+        } catch {
+          injectionsPending -= 1
+          return false
+        }
+      })
+
       // Once the prompt settles, keep the stream open until no task runs and no
       // (wake) turn is active. The grace window lets a queued wake turn start
       // before the bridge closes.
@@ -511,7 +538,7 @@ export class PiAgentProvider implements IAgentProvider {
         const tryFinish = () => {
           timer = null
           if (done) return
-          if (this.bgTasks.hasRunning(piSessionId) || turnActive || (sr.session as any)?.isStreaming) {
+          if (this.bgTasks.hasRunning(piSessionId) || turnActive || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
             return // still busy — a later change or agent_end re-checks
           }
           cleanup()
