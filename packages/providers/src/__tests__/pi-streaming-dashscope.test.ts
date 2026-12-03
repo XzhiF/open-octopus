@@ -235,11 +235,20 @@ describe('Pi Streaming Events × DashScope', () => {
 
     console.log(`\n→ pi-coding-agent AgentSession: ${model.id}`)
 
-    // 创建 ModelRegistry 并注册 DashScope 提供商（含 API Key）
-    const { ModelRegistry, AuthStorage } = await import('@earendil-works/pi-coding-agent')
+    // 创建 ModelRuntime + ModelRegistry 并注册 DashScope 提供商（含 API Key）
+    // 1.7.0: AuthStorage.inMemory()/ModelRegistry.inMemory() 已移除，改为
+    // ModelRuntime.create() + new ModelRegistry(runtime)。
+    const { ModelRegistry, ModelRuntime, DefaultResourceLoader } = await import('@earendil-works/pi-coding-agent')
+    const os = await import('node:os')
+    const path = await import('node:path')
 
-    const authStorage = AuthStorage.inMemory()
-    const modelRegistry = ModelRegistry.inMemory(authStorage)
+    // 隔离 authPath：不读用户真实 ~/.pi/agent/auth.json（与 providers 适配层一致）
+    const runtime = await ModelRuntime.create({
+      authPath: path.join(os.tmpdir(), `pi-test3-auth-${Date.now()}.json`),
+      modelsPath: null,
+      allowModelNetwork: false,
+    })
+    const modelRegistry = new ModelRegistry(runtime)
     modelRegistry.registerProvider('dashscope', {
       name: 'DashScope',
       baseUrl: DASHSCOPE_BASE_URL,
@@ -257,12 +266,23 @@ describe('Pi Streaming Events × DashScope', () => {
       }],
     })
 
-    // 创建 headless AgentSession（传入预配置的 modelRegistry）
+    // 创建 headless AgentSession。1.7.0：传 modelRuntime；模型通过 setModel 设置，
+    // resourceLoader 不扫磁盘上下文（与 providers 适配层一致）。
+    const registeredModel = modelRegistry.find('dashscope', MODEL_ID) ?? model
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: process.cwd(),
+      agentDir: `${process.cwd()}/.claude`,
+      noExtensions: true,
+      noSkills: true,
+      noContextFiles: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    })
+    await resourceLoader.reload()
     const { session } = await createAgentSession({
       cwd: process.cwd(),
-      model,
-      modelRegistry,
-      customTools: [],
+      modelRuntime: runtime,
+      resourceLoader,
     })
 
     // 收集 AgentSession 事件
@@ -289,7 +309,8 @@ describe('Pi Streaming Events × DashScope', () => {
       }
     })
 
-    // 运行
+    // 运行。1.7.0：先 setModel 再 prompt（直接 prompt 不设模型可能不走流式）。
+    await session.setModel(registeredModel)
     await session.prompt('用 bash 运行 date 命令，告诉我现在几点。简短回答。')
 
     const counts = collectEvents(events, 'pi-coding-agent AgentSessionEvent')

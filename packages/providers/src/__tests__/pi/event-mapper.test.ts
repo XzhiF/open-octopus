@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mapPiEventToChunks, MapperState } from '../../pi/event-mapper'
+import { mapPiEventToChunks, normalizeToolName, stringifyToolOutput, MapperState } from '../../pi/event-mapper'
 
 describe('EventMapper', () => {
   it('message_start generates messageId', () => {
@@ -80,5 +80,105 @@ describe('EventMapper', () => {
     const arr = Array.isArray(chunks) ? chunks : [chunks]
     const types = arr.map((c: any) => c.type)
     expect(types).toContain('result')
+  })
+
+  // ── Route 1 parity: tool names / compaction / context_usage ──────────
+
+  it('normalizeToolName maps pi lowercase built-ins to Claude casing, passes custom', () => {
+    expect(normalizeToolName('bash')).toBe('Bash')
+    expect(normalizeToolName('read')).toBe('Read')
+    expect(normalizeToolName('edit')).toBe('Edit')
+    expect(normalizeToolName('write')).toBe('Write')
+    expect(normalizeToolName('grep')).toBe('Grep')
+    expect(normalizeToolName('find')).toBe('Glob')
+    expect(normalizeToolName('delegate_to_expert')).toBe('delegate_to_expert')
+    expect(normalizeToolName(undefined)).toBe('unknown')
+  })
+
+  it('tool_execution_start normalizes toolName in both start + call chunks', () => {
+    const ctx = new MapperState()
+    ctx.messageId = 'm'
+    const chunks = mapPiEventToChunks({
+      type: 'tool_execution_start', id: 't1', toolName: 'bash', input: { command: 'ls' },
+    }, ctx) as any[]
+    expect(chunks[0]).toMatchObject({ type: 'tool_call_start', toolName: 'Bash' })
+    expect(chunks[1]).toMatchObject({ type: 'tool_call', toolName: 'Bash' })
+  })
+
+  it('compaction_end emits a compaction chunk with trigger + preTokens', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'compaction_end', reason: 'manual', aborted: false, result: { tokensBefore: 1234 },
+    }, ctx) as any[]
+    const compaction = chunks.find((c) => c.type === 'compaction')
+    expect(compaction).toMatchObject({ type: 'compaction', trigger: 'manual', preTokens: 1234 })
+    expect(chunks.some((c) => c.type === 'status' && c.status === null)).toBe(true)
+  })
+
+  it('compaction_end auto trigger for threshold/overflow', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'compaction_end', reason: 'threshold', aborted: false, result: { tokensBefore: 500 },
+    }, ctx) as any[]
+    expect(chunks.find((c) => c.type === 'compaction')).toMatchObject({ trigger: 'auto', preTokens: 500 })
+  })
+
+  it('aborted compaction emits no compaction chunk (status reset only)', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'compaction_end', reason: 'manual', aborted: true, result: undefined,
+    }, ctx) as any[]
+    expect(chunks.some((c) => c.type === 'compaction')).toBe(false)
+  })
+
+  it('message_end emits context_usage when the session reports it', () => {
+    const ctx = new MapperState()
+    ctx.messageId = 'm'
+    ctx.model = 'qwen3.7-max'
+    ctx.getContextUsage = () => ({ tokens: 5000, contextWindow: 100000, percent: 5 })
+    const chunks = mapPiEventToChunks({ type: 'message_end' }, ctx) as any[]
+    const usage = chunks.find((c) => c.type === 'context_usage')
+    expect(usage).toBeTruthy()
+    expect(usage.data).toMatchObject({ totalTokens: 5000, maxTokens: 100000, percentage: 5, model: 'qwen3.7-max' })
+  })
+
+  it('message_end splits context into categories when a breakdown is available', () => {
+    const ctx = new MapperState()
+    ctx.messageId = 'm'
+    ctx.model = 'qwen3.7-max'
+    ctx.getContextUsage = () => ({ tokens: 10000, contextWindow: 100000, percent: 10 })
+    ctx.getContextBreakdown = () => ({
+      systemTokens: 2000,
+      toolTokens: 1000,
+      skillTokens: 500,
+      memoryTokens: 500,
+      memoryFiles: [{ path: 'AGENTS.md', type: 'memory', tokens: 500 }],
+    })
+    const chunks = mapPiEventToChunks({ type: 'message_end' }, ctx) as any[]
+    const usage = chunks.find((c) => c.type === 'context_usage')
+    expect(usage.data.totalTokens).toBe(10000)
+    expect(usage.data.estimated).toBe(true)
+    const names = usage.data.categories.map((c: any) => c.name)
+    expect(names).toEqual(['系统提示词', '技能', '记忆文件', '工具定义', '消息'])
+    const messages = usage.data.categories.find((c: any) => c.name === '消息')
+    expect(messages.tokens).toBe(6000)
+    expect(usage.data.memoryFiles).toHaveLength(1)
+  })
+
+  it('tool_execution_end flattens pi content blocks to plain text', () => {
+    const ctx = new MapperState()
+    ctx.messageId = 'm'
+    const result = mapPiEventToChunks({
+      type: 'tool_execution_end', id: 't1', toolName: 'list_workflows', isError: false,
+      result: { content: [{ type: 'text', text: 'line-1' }, { type: 'text', text: 'line-2' }] },
+    }, ctx) as any
+    expect(result.type).toBe('tool_result')
+    expect(result.content).toBe('line-1\nline-2')
+  })
+
+  it('stringifyToolOutput handles strings, blocks, images, and bare objects', () => {
+    expect(stringifyToolOutput('plain')).toBe('plain')
+    expect(stringifyToolOutput({ content: [{ type: 'text', text: 'x' }, { type: 'image' }] })).toBe('x\n[image]')
+    expect(stringifyToolOutput({ foo: 1 })).toBe('{"foo":1}')
   })
 })

@@ -40,6 +40,8 @@ export function useAgentSessions() {
     cwd?: string
     workspace_id?: string
     identity_clone?: string
+    /** 'claude'（默认）或 'pi' —— 运行本会话的 agent provider。 */
+    provider?: 'claude' | 'pi'
   }) => {
     try {
       const session = await api.createSession(opts)

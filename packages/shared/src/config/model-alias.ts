@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'js-yaml'
 
@@ -11,6 +12,8 @@ const CustomModelSchema = z.object({
   context_window: z.number().default(32768),
   max_tokens: z.number().default(8192),
   reasoning: z.boolean().default(false),
+  /** 模型支持的思考强度档位（缺省 = 四档全给）；DeepSeek = low/high/max。 */
+  efforts: z.array(z.string()).optional(),
   cost: z.object({
     input: z.number().default(0),
     output: z.number().default(0),
@@ -27,6 +30,7 @@ export const ModelPresetSchema = z.object({
   context_window: z.number().optional(),
   max_tokens: z.number().optional(),
   reasoning: z.boolean().optional(),
+  efforts: z.array(z.string()).optional(),
   cost: z.object({
     input: z.number().optional(),
     output: z.number().optional(),
@@ -159,17 +163,29 @@ export function resolveModelAlias(
 export function loadModelAliasConfig(opts?: {
   orgDir?: string
   globalDir?: string
+  /** Override the home-dir candidates (tests isolate this to avoid real config). */
+  homeDirs?: string[]
 }): ModelAliasConfig {
+  // Consider BOTH the HOME env and the OS profile dir. Windows desktop processes
+  // often have no HOME (→ os.homedir()), while Git Bash sets a POSIX HOME
+  // (`/c/Users/…`) that Node-on-Windows resolves to a bogus `C:\c\…` path. Trying
+  // both lets the user-level ~/.octopus/models.yaml — where custom gateway
+  // providers live — load in either environment.
+  const homeDirs = opts?.homeDirs ?? Array.from(new Set(
+    [process.env.HOME, os.homedir()].filter((h): h is string => !!h),
+  ))
   const searchPaths = [
     opts?.orgDir && path.join(opts.orgDir, 'models.yaml'),
     opts?.globalDir && path.join(opts.globalDir, 'models.yaml'),
-    path.join(process.env.HOME ?? '~', '.octopus', 'models.yaml'),
+    ...homeDirs.map((h) => path.join(h, '.octopus', 'models.yaml')),
   ].filter(Boolean) as string[]
 
   for (const filePath of searchPaths) {
     const resolved = path.resolve(filePath)
-    const homeDir = process.env.HOME ?? '~'
-    if (!resolved.startsWith(homeDir) && !resolved.startsWith('/etc/') && !resolved.startsWith(process.cwd())) {
+    const trusted = homeDirs.some((h) => resolved.startsWith(h))
+      || resolved.startsWith('/etc/')
+      || resolved.startsWith(process.cwd())
+    if (!trusted) {
       console.warn(`[model-alias] Skipping suspicious path: ${resolved}`)
       continue
     }

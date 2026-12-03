@@ -21,6 +21,7 @@ import {
   subscribeQuickNotes, updateQuickNotes, type QuickNote,
 } from '@/lib/quick-notes'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { DossierWindowContext, type DossierWindowApi } from '../face/dossier-window'
 import { setCockpitNotesOpen, useCockpitNotesOpen } from './notes-store'
@@ -93,6 +94,7 @@ function noteLabel(note: QuickNote): string {
 export function CockpitNotesWindow() {
   const { layer } = useCockpitState()
   const open = useCockpitNotesOpen()
+  const { z, raise } = useFloatingZ(open)
   const notes = useSyncExternalStore(subscribeQuickNotes, getQuickNotes, getServerSnapshot)
 
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -576,12 +578,12 @@ export function CockpitNotesWindow() {
     <div
       ref={winRef}
       className={`ck12-treewin ck12-noteswin${maxed || geo ? ' is-geo' : ''}`}
-      style={panelStyle}
+      style={{ ...panelStyle, zIndex: z }}
       role="dialog"
       aria-label="便签 · 快速记事"
       data-testid="cockpit-noteswin"
       data-maximized={maxed ? '1' : undefined}
-      onPointerDownCapture={startDrag}
+      onPointerDownCapture={(event) => { raise(); startDrag(event) }}
       onDoubleClick={onHeaderDoubleClick}
     >
       <DossierWindowContext.Provider value={winApi}>

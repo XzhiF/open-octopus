@@ -94,3 +94,23 @@ export function usableResumeId(
   if (!sessionId) return undefined
   return hasLocalTranscript(cwd, sessionId) ? sessionId : undefined
 }
+
+/**
+ * Provider-aware resume check.
+ *
+ * Claude's SDK hard-fails when handed a dead session id, so its transcript is
+ * pre-validated against ~/.claude/projects. Pi rebuilds the AgentSession from
+ * its own session file and degrades to a fresh session when the id is gone (the
+ * new id is written back from the result chunk), so its stored id is trusted
+ * here — otherwise every pi turn would be treated as cold and the transcript
+ * pointer cleared.
+ */
+export function resumeIdForProvider(
+  provider: string | null | undefined,
+  cwd: string,
+  sessionId: string | null | undefined,
+): string | undefined {
+  if (!sessionId) return undefined
+  if (provider === 'pi') return sessionId
+  return usableResumeId(cwd, sessionId)
+}

@@ -24,6 +24,16 @@ export class AsyncEventBridge<TIn, TOut> {
     }
   }
 
+  /**
+   * Enqueue a chunk that did not come from a Pi event. Custom tools (e.g. the
+   * interaction tools) need to surface out-of-band chunks — `ask_user_question`
+   * / `complete_interaction` — while the agent loop is still running.
+   */
+  pushChunk(chunk: TOut): void {
+    if (this.ended) return
+    this.enqueue({ value: chunk, done: false })
+  }
+
   end(): void {
     if (this.ended) return
     this.ended = true

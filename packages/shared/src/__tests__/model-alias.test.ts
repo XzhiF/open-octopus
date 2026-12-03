@@ -68,7 +68,7 @@ describe('loadModelAliasConfig', () => {
     const originalHome = process.env.HOME
     process.env.HOME = '/nonexistent-home-for-test'
     try {
-      const config = loadModelAliasConfig({ orgDir: '/nonexistent', globalDir: '/nonexistent2' })
+      const config = loadModelAliasConfig({ orgDir: '/nonexistent', globalDir: '/nonexistent2', homeDirs: ['/nonexistent-home-for-test'] })
       expect(config).toEqual(DEFAULT_MODEL_ALIASES)
     } finally {
       if (originalHome === undefined) delete process.env.HOME

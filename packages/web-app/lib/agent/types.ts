@@ -36,6 +36,8 @@ export interface AgentSession {
   clone_name: string | null
   perspective_clone_name: string | null
   session_type: SessionType
+  /** Agent provider running this session: 'claude' (default) or 'pi'. */
+  provider?: 'claude' | 'pi'
   created_at: string
   updated_at: string
   last_message_at: string | null
@@ -91,6 +93,40 @@ export interface ChatSeedMeta extends ChatSendMeta {
   labels?: string[]
 }
 
+/** 引擎交接（displayType='handoff'）：旧引擎把上下文压成摘要后切到新引擎。
+ *  摘要正文同时是 system 消息的 content，刷新后仍可回看。 */
+export interface HandoffMeta {
+  from: 'claude' | 'pi'
+  to: 'claude' | 'pi'
+  /** 旧引擎摘要失败、走了确定性抽取（金色降级态）。 */
+  fallback: boolean
+  summary: string
+  /** 摘要真正跑在哪个模型。 */
+  model: string | null
+  tokens: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheCreationTokens: number
+  } | null
+  /** 摘要调用估算费用（USD）；旧卡 / 未定价为 null。 */
+  costUsd?: number | null
+  durationMs: number
+  messageCount: number
+}
+
+/** 引擎交接进行中（SSE handoff_start → handoff_done 之间）：转录里先画
+ *  「整理上下文中」的运行行，摘要正文边压边流；完成后由同位置的
+ *  EngineHandoffCard（displayType='handoff'）接替。 */
+export interface HandoffLive {
+  from: 'claude' | 'pi'
+  to: 'claude' | 'pi'
+  /** 已压出的摘要正文（逐段增长；空 = 还没吐字）。 */
+  text: string
+  /** 本地起算的运行起点（ms），用于秒表。 */
+  startedAt: number
+}
+
 export interface AgentMessage {
   id: string
   session_id: string
@@ -105,6 +141,8 @@ export interface AgentMessage {
   is_edited: boolean
   /** metadata.displayType — e.g. 'event' for server-originated activity cards. */
   displayType?: string
+  /** metadata.handoff — 引擎交接卡（displayType='handoff'）的载荷。 */
+  handoff?: HandoffMeta
   /** metadata.via — 'items' = 从「事项」窗投递（来源签据此渲染）。 */
   via?: 'items' | string
   /** metadata.items — 投递的事项 id 列表（舱内事项窗 / 回执卡用）。 */
@@ -378,6 +416,12 @@ export type AgentSSEEvent =
   | { event: 'status'; data: { status?: 'compacting' | 'requesting' | null; phase?: string; message: string } }
   | { event: 'confirm'; data: { event_id: string; type: 'dangerous_command' | 'evolution_major'; operation: string; detail: string } }
   | { event: 'context_usage'; data: ContextUsageData }
+  /** 引擎切换交接（2026-12-03 用户）：start 先到、done 带摘要与账。
+   *  done 之后才是新引擎的 text_delta —— 客户端按这个顺序渲染两步。 */
+  | { event: 'handoff_start'; data: { from: 'claude' | 'pi'; to: 'claude' | 'pi' } }
+  /** 摘要边压边流（节流后推）：text = 已累计的摘要正文。 */
+  | { event: 'handoff_progress'; data: { from: 'claude' | 'pi'; to: 'claude' | 'pi'; text: string } }
+  | { event: 'handoff_done'; data: HandoffMeta }
   /** CLI-advertised slash commands for this session (`system:init`). */
   | { event: 'slash_commands'; data: { sessionId?: string; commands: string[] } }
   | { event: 'done'; data: { session_id: string; message_id?: string; session_title?: string; token_usage?: { input: number; output: number }; model?: string } }

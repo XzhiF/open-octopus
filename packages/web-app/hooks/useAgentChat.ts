@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect } from 'react'
-import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, MessageTimelineEntry } from '@/lib/agent/types'
+import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, MessageTimelineEntry, HandoffLive } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort } from '@/lib/agent/composer-settings'
 import * as api from '@/lib/agent/api'
 import { useSSEConnection, type SSEHandlers } from '@/lib/agent/sse'
@@ -44,6 +44,8 @@ export type ChatSendOptions = {
   model?: string
   effort?: ComposerEffort
   maxContext?: ComposerContext
+  /** 本轮选择的引擎（与本会话当前 provider 不同 → 服务端先交接再切）。 */
+  provider?: 'claude' | 'pi'
   subagents?: ChatSubagentRef[]
   /** 事项投递来源（via='items' + itemIds）；服务端写进 user message metadata。 */
   meta?: ChatSendMeta
@@ -129,6 +131,7 @@ export interface UseAgentChatApiOverride {
     model?: string
     effort?: ComposerEffort
     maxContext?: ComposerContext
+    provider?: 'claude' | 'pi'
     subagents?: ChatSubagentRef[]
   }) => import('@/lib/agent/api').AgentSSEConnection
   /** Stop an in-progress chat stream */
@@ -235,6 +238,9 @@ export function useAgentChat(sessionId: string | null, options?: {
    *  `background-wait` = 模型空闲、只等后台任务唤醒 → 输入不锁定，可直接说话
    *  （经 /chat/inject 注进同一条 provider 查询，不打断后台）。 */
   const [waitPhase, setWaitPhase] = useState<api.TurnPhase | null>(null)
+  /** 引擎交接进行中（handoff_start → handoff_done）：转录里画「整理上下文中」
+   *  运行行并流式展示摘要。完成后清空，由同位置的交接卡接替。 */
+  const [handoffLive, setHandoffLive] = useState<HandoffLive | null>(null)
   /** Slash commands the CLI advertises for this session (`system:init`). The
    *  set is skills/plugins-dependent, so it cannot be hardcoded in the UI. */
   const [slashCommands, setSlashCommands] = useState<string[]>([])
@@ -773,6 +779,7 @@ export function useAgentChat(sessionId: string | null, options?: {
     setStatusMessage('')
     setBackgroundTasks([])
     setWaitPhase(null)
+    setHandoffLive(null)
     // contextUsage: NOT reset here — preserve the last known value so the
     // status bar stays populated between sends (and across dialog reopens).
     // The new value arrives via onContextUsage SSE handler during the stream.
@@ -787,6 +794,7 @@ export function useAgentChat(sessionId: string | null, options?: {
       model: opts?.model,
       effort: opts?.effort,
       maxContext: opts?.maxContext,
+      provider: opts?.provider,
       subagents: opts?.subagents,
       meta: opts?.meta,
     })
@@ -794,6 +802,45 @@ export function useAgentChat(sessionId: string | null, options?: {
     const handlers: SSEHandlers = {
       onContextUsage: (data) => {
         setContextUsage(data)
+      },
+      // 引擎交接：start 立刻把运行行画出来（摘要要跑几秒，不能让转录干等）；
+      // progress 更新已压出的正文；done 换成最终统计卡 + 切引擎分隔线。用 temp-
+      // 前缀 —— 轮末 loadMessages 会用服务端持久化的同名行替换，不重复。
+      onHandoffStart: (data) => {
+        setHandoffLive({ from: data.from, to: data.to, text: '', startedAt: Date.now() })
+      },
+      onHandoffProgress: (data) => {
+        setHandoffLive((prev) => (prev
+          ? { ...prev, text: data.text }
+          : { from: data.from, to: data.to, text: data.text, startedAt: Date.now() }))
+      },
+      onHandoffDone: (data) => {
+        setHandoffLive(null)
+        const at = new Date().toISOString()
+        const card: AgentMessage = {
+          id: `temp-handoff-${Date.now()}`,
+          session_id: sessionId,
+          role: 'system',
+          content: data.summary,
+          created_at: at,
+          is_summary: false,
+          is_compressed: false,
+          is_edited: false,
+          displayType: 'handoff',
+          handoff: data,
+        }
+        const divider: AgentMessage = {
+          id: `temp-engine-switch-${Date.now() + 1}`,
+          session_id: sessionId,
+          role: 'system',
+          content: `—— 引擎已切至 ${data.to === 'pi' ? 'Pi SDK' : 'Claude SDK'} ——`,
+          created_at: at,
+          is_summary: false,
+          is_compressed: false,
+          is_edited: false,
+          displayType: 'engine_switch',
+        }
+        setMessages((prev) => [...prev, card, divider])
       },
       onSlashCommands: (data) => {
         setSlashCommands(data.commands ?? [])
@@ -989,6 +1036,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         setStatusMessage('')
         setBackgroundTasks([])
         setWaitPhase(null)
+        setHandoffLive(null)
         // Server-side event cards appended during this turn (task tools:
         // launch proposal / action request / reflection…) never ride the SSE
         // stream — without a re-read the card stays invisible until a manual
@@ -1057,6 +1105,7 @@ export function useAgentChat(sessionId: string | null, options?: {
         streamingSessionRef.current = null
         setBackgroundTasks([])
         setWaitPhase(null)
+        setHandoffLive(null)
         setStatusMessage('')
         // Transport died without a terminal frame: the server may still have
         // finalized a partial row before the socket dropped. Re-read once so a
@@ -1200,6 +1249,7 @@ export function useAgentChat(sessionId: string | null, options?: {
     setStatusMessage('')
     setBackgroundTasks([])
     setWaitPhase(null)
+    setHandoffLive(null)
 
     // 中断的这一轮由 server 落成 interrupted 行（stopChat 等 finalize 完成才
     // 返回），这里重拉一遍让实录成为权威：本地的 partial 只是即时回显，服务端
@@ -1298,6 +1348,8 @@ export function useAgentChat(sessionId: string | null, options?: {
     backgroundTasks,
     /** 回合阶段（#8）：`background-wait` = 模型空闲等后台，输入不锁定。 */
     waitPhase,
+    /** 引擎交接进行中（非空时转录里画「整理上下文中」并流式展示摘要）。 */
+    handoffLive,
     /** Slash commands advertised by the CLI for the active session. */
     slashCommands,
     contextUsage,

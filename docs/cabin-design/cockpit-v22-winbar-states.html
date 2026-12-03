@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Octopus · 指挥舱 v22-winbar — WINDOWS 条会话状态标识</title>
+<style>
+:root{
+  --sun:#FF8A3D; --pink:#FF5C8A; --violet:#7B4DFF; --sky:#35C7F0; --teal:#2EE6D6;
+  --metal:#B9B3D9; --metal2:#8D86B8; --hazard:#FFB020; --dot:#FF3B5C;
+  --white:#FFFFFF; --ink:#EDEBFA; --ink2:#A9A3C8; --indigo:#100D28; --indigo2:#1B1638;
+  --gold:#F5C542; --green:#3DDC97; --amber:#FFB020; --red:#FF3B5C; --cyan:#2EE6D6;
+  --glass:rgba(16,13,40,.46); --glass2:rgba(20,16,48,.66); --edge:rgba(46,230,214,.38);
+  --font-ui:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --font-mono:'SF Mono','JetBrains Mono',Menlo,Consolas,ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%;margin:0}
+body{background:#0d0a1e;color:var(--ink);font-family:var(--font-mono);font-size:13px;line-height:1.55;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+input{font:inherit;color:inherit;outline:none}
+:focus-visible{outline:1px solid var(--teal);outline-offset:2px}
+
+/* ═══ 场景底 ═══ */
+.app{position:relative;height:100vh;height:100dvh;overflow:hidden;isolation:isolate;
+  background:
+    radial-gradient(120% 70% at 50% 108%,rgba(123,77,255,.34),transparent 62%),
+    radial-gradient(80% 50% at 18% 12%,rgba(53,199,240,.12),transparent 62%),
+    linear-gradient(180deg,#0a081a 0%,#0d0a1e 46%,#141033 100%);}
+.stars{position:absolute;inset:0;opacity:.5;background-image:
+  radial-gradient(1px 1px at 12% 24%,#fff,transparent),
+  radial-gradient(1px 1px at 28% 68%,#cfe9ff,transparent),
+  radial-gradient(1.5px 1.5px at 44% 18%,#fff,transparent),
+  radial-gradient(1px 1px at 58% 52%,#b9b3d9,transparent),
+  radial-gradient(1.5px 1.5px at 72% 30%,#fff,transparent),
+  radial-gradient(1px 1px at 84% 74%,#cfe9ff,transparent),
+  radial-gradient(1px 1px at 92% 46%,#fff,transparent),
+  radial-gradient(1px 1px at 6% 86%,#b9b3d9,transparent);}
+.horizon{position:absolute;left:-10%;right:-10%;bottom:-32vh;height:70vh;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(46,230,214,.2),rgba(123,77,255,.12) 55%,transparent 72%);
+  filter:blur(2px);}
+.grain{position:absolute;inset:0;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* ═══ 页头 ═══ */
+.proto-head{position:absolute;left:22px;top:18px;z-index:20;max-width:640px}
+.proto-head .tag{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 9px;border-radius:999px;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--violet) 34%,transparent),color-mix(in srgb,var(--sky) 16%,transparent));
+  border:1px solid rgba(123,77,255,.55);color:#E2D9FF;font-size:8.5px;font-weight:800;letter-spacing:.16em}
+.proto-head h1{margin:9px 0 3px;font-family:var(--font-ui);font-size:19px;letter-spacing:.01em}
+.proto-head h1 em{font-style:normal;color:var(--sky)}
+.proto-head p{margin:0;color:var(--ink2);font-size:10.5px;letter-spacing:.02em}
+
+/* ═══ 桌面（窗区）═══ */
+.desk{position:absolute;left:18px;right:356px;top:104px;bottom:74px;z-index:10}
+.desk-hint{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);text-align:center;color:var(--metal2);pointer-events:none}
+.desk-hint b{display:block;font-family:var(--font-ui);font-size:13px;color:var(--ink2);margin-bottom:6px}
+.desk-hint span{font-size:10px;letter-spacing:.08em}
+
+/* ═══ 会话窗 ═══ */
+.cwin{position:absolute;left:calc(18px + var(--i,0) * 24px);top:calc(10px + var(--i,0) * 18px);
+  width:min(560px,calc(100% - 48px));height:calc(100% - 28px);display:flex;flex-direction:column;
+  background:linear-gradient(180deg,rgba(19,15,46,.94),rgba(13,10,32,.96));
+  border:1px solid rgba(185,179,217,.28);border-radius:14px;overflow:hidden;
+  box-shadow:0 18px 60px rgba(0,0,0,.5);z-index:1}
+.cwin.focus{z-index:6;border-color:color-mix(in srgb,var(--accent,var(--sky)) 62%,transparent);
+  box-shadow:0 20px 70px rgba(0,0,0,.62),0 0 22px color-mix(in srgb,var(--accent,var(--sky)) 22%,transparent)}
+.cwin.gate{border-color:color-mix(in srgb,var(--accent,var(--violet)) 52%,transparent)}
+.cwin.gate::before{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--accent,var(--violet)) 10%,transparent) 48%,transparent 66%);
+  animation:gflow 5.5s linear infinite}
+@keyframes gflow{0%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+.cwh{position:relative;flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 9px 0 8px;
+  border-bottom:1px solid rgba(185,179,217,.16);background:rgba(10,8,24,.6)}
+.cwh .stat{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:8px;letter-spacing:.1em;color:var(--metal2);font-weight:800}
+.cwh .stat i{font-style:normal;font-size:7px;opacity:.75}
+.cwh .stat b{font-size:9.5px;letter-spacing:.04em}
+.cwh .stat.st-run b{color:var(--sky)}
+.cwh .stat.st-done b{color:var(--amber)}
+.cwh .stat.st-active b{color:var(--teal)}
+.cwh .stat.st-blocked b{color:var(--red)}
+.cwh .idx{flex:none;font-size:8.5px;color:var(--metal2);border:1px solid rgba(185,179,217,.22);border-radius:999px;padding:0 7px;line-height:17px}
+.cwh .idx b{color:#fff}
+.cwh .sp{flex:1}
+.cwh .kind{flex:none;font-size:8.5px;color:var(--metal2)}
+.cwh .title{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-ui);font-size:10.5px;font-weight:800;color:#fff}
+.cwh .wbtn{flex:none;height:22px;padding:0 8px;border-radius:6px;border:1px solid rgba(185,179,217,.26);font-size:9px;color:var(--ink2)}
+.cwh .wbtn:hover{color:#fff;border-color:var(--accent,var(--teal))}
+.cwh .tun{flex:none;color:color-mix(in srgb,var(--accent,var(--violet)) 80%,#fff);font-size:12px}
+.gmark{flex:none;display:flex;align-items:center;gap:8px;padding:5px 12px;border-bottom:1px solid rgba(185,179,217,.12);
+  font-size:8.5px;color:var(--metal2);letter-spacing:.04em;background:color-mix(in srgb,var(--accent,var(--violet)) 7%,transparent)}
+.gmark b{color:color-mix(in srgb,var(--accent,var(--violet)) 76%,#fff);font-weight:800}
+.gmark .mark{margin-left:auto;font-size:8px;color:var(--ink2);border:1px solid rgba(185,179,217,.22);border-radius:999px;padding:0 7px;line-height:15px}
+.log{flex:1;min-height:0;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+.mline{font-size:10.5px;line-height:1.6;display:flex;gap:7px;align-items:baseline}
+.mline .who{flex:none;font-size:9px;font-weight:800;letter-spacing:.04em}
+.mline.you .who{color:#fff}
+.mline.xy .who{color:var(--pink)}
+.mline.tool .who{color:var(--sky)}
+.mline.tool{color:var(--ink2)}
+.mline .txt{min-width:0;color:var(--ink)}
+.mline.tool .txt{font-family:var(--font-mono);font-size:9.5px;color:var(--metal2);background:rgba(255,255,255,.04);border:1px solid rgba(185,179,217,.14);border-radius:6px;padding:2px 7px}
+.mline .meta{flex:none;font-size:7.5px;color:var(--metal2);margin-left:4px}
+.work{flex:none;display:flex;align-items:center;gap:6px;padding:6px 12px;border-top:1px solid rgba(185,179,217,.1);
+  font-size:9px;color:var(--sky);font-family:var(--font-mono)}
+.work b{font-variant-numeric:tabular-nums;font-weight:800}
+.work.idle{color:var(--metal2)}
+.work.done{color:var(--amber)}
+.work.blocked{color:var(--red)}
+.composer{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid rgba(185,179,217,.16);background:rgba(8,6,20,.5)}
+.composer .pr{flex:none;color:var(--accent,var(--teal));font-weight:800}
+.composer input{flex:1;min-width:0;background:transparent;border:0;font-size:10.5px;color:#fff}
+.composer input::placeholder{color:color-mix(in srgb,var(--metal2) 78%,transparent)}
+.composer button{flex:none;width:30px;height:24px;border-radius:6px;border:1px solid color-mix(in srgb,var(--accent,var(--teal)) 55%,transparent);color:#fff;background:color-mix(in srgb,var(--accent,var(--teal)) 16%,transparent);font-size:11px}
+
+/* ═══ WINDOWS 条 ═══ */
+.winbar{position:fixed;left:10px;bottom:10px;z-index:60;display:flex;gap:6px;align-items:center;
+  padding:5px 8px;border-radius:12px;background:var(--glass2);backdrop-filter:blur(12px);
+  border:1px solid rgba(185,179,217,.3);max-width:min(720px,calc(100vw - 20px));overflow-x:auto;scrollbar-width:thin}
+.winbar .wl{flex:none;display:inline-flex;align-items:center;gap:5px;padding:0 2px;background:none;border:0;cursor:pointer;
+  font-size:8px;letter-spacing:.14em;color:var(--metal2);font-weight:800}
+.winbar .wl:hover{color:#fff}
+
+.chip{position:relative;flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:5px;height:25px;padding:0 9px;
+  clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);
+  background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.22);color:var(--ink2);
+  font-size:9.5px;font-weight:700;font-family:var(--font-ui);max-width:224px;transition:.15s}
+.chip .te{flex:none;font-size:10px;line-height:1}
+.chip .tt2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip .tail{flex:none;display:inline-flex;align-items:center;gap:3px;font-family:var(--font-mono);font-size:8.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap}
+.chip:hover{color:#fff;border-color:var(--teal)}
+.chip.gate .te{color:color-mix(in srgb,var(--gc,var(--violet)) 80%,#fff);text-shadow:0 0 8px color-mix(in srgb,var(--gc,var(--violet)) 60%,transparent)}
+
+/* 条上最多 3 个：主通讯 + 2 扇。多出来的进 ＋N，标题统一收窄省略。 */
+.winbar.is-dense .chip{height:23px;padding:0 7px;gap:4px;max-width:158px}
+.winbar.is-dense .chip .tt2{max-width:74px}
+.winbar.is-dense .chip.st-seen{max-width:112px}
+.winbar.is-dense .chip.st-seen .tt2{max-width:64px}
+
+/* 折叠溢出：条上最多 3 个，其余进 ＋N */
+.wmore{flex:none;display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 9px;
+  border-radius:999px;border:1px dashed rgba(185,179,217,.4);color:var(--ink2);font-size:8.5px;font-weight:800;font-family:var(--font-mono);white-space:nowrap}
+.wmore:hover{color:#fff;border-color:var(--sky);background:rgba(53,199,240,.08)}
+.wmore b{color:var(--sky)}
+/* 收起后只留一个状态点，不报数：受阻 > 待看 > 运行中 */
+.wl .dot{width:5px;height:5px;border-radius:50%}
+.wl .dot.d-blocked{background:var(--red);box-shadow:0 0 7px var(--red)}
+.wl .dot.d-done{background:var(--amber);box-shadow:0 0 7px var(--amber)}
+.wl .dot.d-run{background:var(--sky);box-shadow:0 0 7px var(--sky)}
+.winbar.is-collapsed{padding:4px 7px;gap:5px}
+
+/* 全部会话：按状态排序的浮层（＋N 点开） */
+.wpop{position:fixed;left:10px;bottom:64px;z-index:65;width:min(400px,calc(100vw - 20px));
+  max-height:min(52vh,380px);display:flex;flex-direction:column;border-radius:13px;overflow:hidden;
+  background:rgba(15,12,36,.96);backdrop-filter:blur(14px);border:1px solid rgba(185,179,217,.3);
+  box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.wpop-h{flex:none;display:flex;align-items:center;gap:7px;padding:9px 11px;border-bottom:1px solid rgba(185,179,217,.16)}
+.wpop-h b{font-family:var(--font-ui);font-size:10.5px;letter-spacing:.04em;color:#fff}
+.wpop-h span{font-size:8px;color:var(--metal2);letter-spacing:.06em}
+.wpop-h .x{margin-left:auto;color:var(--metal2);font-size:11px;width:20px;height:20px}
+.wpop-h .x:hover{color:#fff}
+.wpop-list{flex:1;min-height:0;overflow-y:auto;padding:5px}
+.poprow{width:100%;display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:8px;border:1px solid transparent;text-align:left}
+.poprow:hover{background:rgba(255,255,255,.05);border-color:rgba(185,179,217,.22)}
+.poprow .pg{flex:none;width:13px;text-align:center;font-family:var(--font-mono);font-size:10px;font-weight:800}
+.poprow.st-run .pg{color:var(--sky)}
+.poprow.st-done .pg{color:var(--amber)}
+.poprow.st-active .pg{color:var(--teal)}
+.poprow.st-seen .pg{color:var(--metal2)}
+.poprow.st-blocked .pg{color:var(--red)}
+.poprow .pt{flex:1;min-width:0}
+.poprow .pt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-ui);font-size:9.5px;font-weight:700;color:#fff}
+.poprow .pt i{display:block;font-style:normal;font-size:8px;color:var(--metal2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.poprow .ps{flex:none;font-family:var(--font-mono);font-size:8.5px;font-weight:800;color:var(--metal2);white-space:nowrap}
+.poprow.st-run .ps{color:var(--sky)}
+.poprow.st-done .ps{color:var(--amber)}
+.poprow.st-active .ps{color:var(--teal)}
+.poprow.st-blocked .ps{color:var(--red)}
+.poprow .pon{flex:none;font-size:13px;line-height:1;color:var(--sky);opacity:.85}
+.wpop-f{flex:none;padding:6px 11px;border-top:1px solid rgba(185,179,217,.14);font-size:8px;color:var(--metal2)}
+
+/* 状态只留小字形 + 颜色 + 动画，chip 上不写「待看 / 受阻 / 在看」这些字。 */
+.chip .tail.gly{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;font-size:9px;line-height:1}
+/* 运行中 */
+.chip.st-run{border-color:rgba(53,199,240,.5);background:linear-gradient(90deg,rgba(53,199,240,.13),rgba(255,255,255,.04));color:#fff}
+.chip.st-run .tail{color:var(--sky);font-variant-numeric:tabular-nums}
+.chip.st-run .spin{font-family:var(--font-mono);font-size:10.5px;color:var(--sky)}
+/* 待你看：琥珀小徽章，到达时 chip 只 ping 一次 */
+.chip.st-done{border-color:rgba(255,176,32,.62);background:linear-gradient(90deg,rgba(255,176,32,.16),rgba(255,255,255,.04));color:#fff}
+.chip.st-done .tail.gly{color:var(--amber);background:rgba(255,176,32,.16);box-shadow:0 0 8px rgba(255,176,32,.35)}
+.chip.is-ping{animation:chipPing 1.4s ease-out}
+@keyframes chipPing{0%{box-shadow:0 0 0 0 rgba(255,176,32,.55)}60%{box-shadow:0 0 0 6px rgba(255,176,32,0)}100%{box-shadow:0 0 0 0 rgba(255,176,32,0)}}
+/* 在看 */
+.chip.on{border-color:color-mix(in srgb,var(--waccent,var(--teal)) 76%,transparent);
+  background:rgba(16,13,40,.8);color:#fff;
+  box-shadow:0 0 12px color-mix(in srgb,var(--waccent,var(--teal)) 30%,transparent)}
+.chip.st-active .tail.gly{color:var(--teal);background:rgba(46,230,214,.14)}
+/* 已看过 / 收起 / 受阻 */
+.chip.st-seen{opacity:.82}
+.chip.st-min{opacity:.58;border-style:dashed}
+.chip.st-min .tail{color:var(--metal2)}
+/* 收起只改呈现：虚线叠在运行中 / 待看语义之上。 */
+.chip.is-min{border-style:dashed;opacity:.74}
+.chip.st-blocked{border-color:rgba(255,59,92,.55);background:linear-gradient(90deg,rgba(255,59,92,.13),rgba(255,255,255,.04));color:#fff}
+.chip.st-blocked .tail.gly{color:var(--red);background:rgba(255,59,92,.16);animation:blockPulse 2s ease-in-out infinite}
+@keyframes blockPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,59,92,.45)}50%{box-shadow:0 0 0 4px rgba(255,59,92,0)}}
+@media (prefers-reduced-motion:reduce){.chip.is-ping,.chip.st-blocked .tail.gly,.cwin.gate::before{animation:none}}
+
+/* ═══ 说明面板 ═══ */
+.notes{position:fixed;right:14px;top:96px;bottom:74px;width:326px;z-index:30;overflow-y:auto;
+  padding:13px 14px;border-radius:14px;background:rgba(14,11,34,.82);backdrop-filter:blur(14px);
+  border:1px solid rgba(185,179,217,.22);box-shadow:0 18px 50px rgba(0,0,0,.4)}
+.notes h2{margin:0 0 7px;font-family:var(--font-ui);font-size:11px;letter-spacing:.14em;color:var(--sky);font-weight:800}
+.notes h2+h2{margin-top:15px}
+.notes .lead{margin:0 0 10px;font-size:9.5px;line-height:1.65;color:var(--ink2)}
+.legend{width:100%;border-collapse:collapse;font-size:9px}
+.legend th{text-align:left;font-weight:800;color:var(--metal2);font-size:8px;letter-spacing:.1em;padding:0 0 5px;border-bottom:1px solid rgba(185,179,217,.16)}
+.legend td{padding:6px 0;border-bottom:1px solid rgba(185,179,217,.09);vertical-align:top;color:var(--ink2);line-height:1.5}
+.legend td:first-child{white-space:nowrap;padding-right:8px;color:#fff;font-weight:800}
+.legend .g{font-family:var(--font-mono);font-size:9.5px;font-weight:800;margin-right:4px}
+.legend tr.run td:first-child .g{color:var(--sky)}
+.legend tr.done td:first-child .g{color:var(--amber)}
+.legend tr.active td:first-child .g{color:var(--teal)}
+.legend tr.seen td:first-child .g{color:var(--metal2)}
+.legend tr.blocked td:first-child .g{color:var(--red)}
+.legend tr.min td:first-child .g{color:var(--metal2)}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:8px 0 0;font-size:8.5px;color:var(--metal2)}
+.flow b{padding:0 6px;line-height:17px;border-radius:999px;border:1px solid rgba(185,179,217,.22);color:var(--ink);font-weight:700}
+.flow b.f-run{border-color:rgba(53,199,240,.45);color:var(--sky)}
+.flow b.f-done{border-color:rgba(255,176,32,.45);color:var(--amber)}
+.flow b.f-active{border-color:rgba(46,230,214,.45);color:var(--teal)}
+.flow i{font-style:normal;opacity:.6}
+.rules{margin:9px 0 0;padding-left:13px;font-size:9px;line-height:1.7;color:var(--ink2)}
+.rules li{margin:0 0 3px}
+.rules b{color:var(--ink)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.btns button{height:27px;border-radius:7px;border:1px solid rgba(185,179,217,.25);background:rgba(255,255,255,.05);
+  font-size:9px;font-weight:700;color:var(--ink2);text-align:left;padding:0 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btns button:hover{color:#fff;border-color:var(--teal);background:rgba(46,230,214,.08)}
+.btns button.pri{grid-column:span 2;border-color:rgba(53,199,240,.5);color:#fff;background:rgba(53,199,240,.1)}
+.notes .foot{margin-top:11px;font-size:8.5px;line-height:1.6;color:color-mix(in srgb,var(--metal2) 82%,transparent)}
+@media (max-width:1120px){.notes{display:none}.desk{right:18px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stars"></div>
+  <div class="horizon"></div>
+  <div class="grain"></div>
+
+  <header class="proto-head">
+    <span class="tag">PROTOTYPE · v22-winbar · 2026-12-03</span>
+    <h1>WINDOWS 条 · 会话<em>状态</em>标识</h1>
+    <p>左下那条不只是「切换窗口」——它是跨本舱 / 时空隧道所有对话的体征栏：谁在跑、谁跑完等你、谁你已经看过。</p>
+  </header>
+
+  <section class="desk" id="desk">
+    <div class="desk-hint" id="deskHint">
+      <b>点下方 WINDOWS 条任一 chip 打开会话窗</b>
+      <span>chip 上的状态会随「发出 → 跑完 → 点开 → 切走」实时变化</span>
+    </div>
+  </section>
+
+  <aside class="notes">
+    <h2>一条 chip 的读法</h2>
+    <p class="lead">状态放这里，是因为 WINDOWS 条是唯一横跨本舱对话与时空隧道异地舱对话的常驻面。看一眼就知道要不要去点「时空隧道」。</p>
+    <table class="legend">
+      <thead><tr><th>状态</th><th>何时出现 / 怎么离开</th></tr></thead>
+      <tbody>
+        <tr class="run"><td><span class="g">⠋</span>运行中</td><td>回合在生成 / 调工具。发出消息或汐音接单 → 进；回合结束 → 出（切走时若还没完，继续转）。</td></tr>
+        <tr class="done"><td><span class="g">✔</span>待你看</td><td>跑完了 / 来了新回复，而窗没被聚焦。点 chip 打开即消；这是「待我激活打开」。</td></tr>
+        <tr class="active"><td><span class="g">◉</span>在看</td><td>窗开着且正聚焦。点开即算看过；切到别处 → 已看过。</td></tr>
+        <tr class="seen"><td><span class="g">○</span>已看过</td><td>静默态，等下一次运行或新消息把它点亮。</td></tr>
+        <tr class="blocked"><td><span class="g">⚠</span>受阻</td><td>回合失败 / 卡死 / 看护介入。优先级最高，红色不参与淡出。</td></tr>
+        <tr class="min"><td><span class="g">⌄</span>已收起</td><td>窗口最小化，虚线只改呈现；运行中 / 待看语义原样保留。</td></tr>
+      </tbody>
+    </table>
+
+    <div class="flow">
+      <b class="f-run">⠋ 运行中</b><i>→</i><b class="f-done">✔ 待你看</b><i>→ 点开 →</i><b class="f-active">◉ 在看</b><i>→ 切走 →</i><b>○ 已看过</b>
+    </div>
+
+    <h2>多了怎么办</h2>
+    <ul class="rules">
+      <li><b>条上最多 3 个：</b>主通讯固定最左，另按优先级取 2 扇；每扇自带状态，不另做统计条。</li>
+      <li><b>再多：</b>折叠成 <b>＋N</b>，点开是按状态排序的全量表，条不再横向长。</li>
+      <li><b>正在看的窗：</b>必须留在条上（不够位时顶掉第 2 扇），点开不会「消失」。</li>
+      <li><b>整条可收起：</b>只留「WINDOWS + 一个状态点」，不遮挡座舱。</li>
+    </ul>
+
+    <h2>动态排序</h2>
+    <p class="lead">状态一变，chip 自动重排：<b>受阻 → 待你看 → 运行中 → 在看 → 已看过</b>；同档按最近变化（运行中按起跑先后）。带位移动画，不闪跳。</p>
+
+    <h2>三条纪律</h2>
+    <ul class="rules">
+      <li><b>不写字：</b>条上只有小字形、颜色和动画；完整说明放悬停与「＋N」列表。</li>
+      <li><b>优先级：</b>受阻 &gt; 待你看 &gt; 运行中 &gt; 在看 &gt; 已看过；已收起只改呈现。</li>
+      <li><b>动画克制：</b>转字 10fps；待看到达只 ping 一次（1.4s）后静止；受阻呼吸 2s；reduced-motion 全冻结。</li>
+    </ul>
+
+    <h2>演示</h2>
+    <div class="btns">
+      <button class="pri" data-act="run-idle">▶ 让闲置的会话跑起来</button>
+      <button data-act="complete">✓ 跑完一条在跑的</button>
+      <button data-act="read-all">👁 清空「待你看」</button>
+      <button data-act="block">⚠ 模拟一条受阻</button>
+      <button data-act="reset">↺ 重置演示</button>
+    </div>
+    <p class="foot">窗里回车发一句话，会走一遍「运行中 → 跑完」；窗开着即「在看」，切走后再跑完就落「待你看」。</p>
+  </aside>
+
+  <div class="winbar" id="winBar" role="toolbar" aria-label="WINDOWS 切换条"></div>
+  <div class="wpop" id="wpop" hidden></div>
+</div>
+
+<script>
+const SPIN = ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏'];
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pad = n => String(n).padStart(2,'0');
+const fmtClock = ms => {
+  const t = Math.max(0, Math.floor(ms/1000));
+  const h = Math.floor(t/3600), m = Math.floor((t%3600)/60), s = t%60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function mk(id, o){ return { id, open:false, min:false, running:false, done:false, blocked:false,
+  startedAt:null, autoDoneAt:null, updatedAt:Date.now(), turns:0, msgs:[], accent:'#35C7F0', kind:'chat', title:id, note:'', ...o }; }
+
+function seed(){
+  const now = Date.now();
+  return [
+    mk('main',{ kind:'chat', title:'主通讯', accent:'#35C7F0', note:'本舱 · 汐音', turns:12, updatedAt:now-3600000, msgs:[
+      {who:'you', text:'帮我把今天的验收结论收一下。'},
+      {who:'xy', text:'收好了，三条任务都过了；风控那条还差你一句「归档」。', meta:'汐音 · 主对话'},
+    ]}),
+    mk('refund',{ kind:'chat', title:'退款链路压测', accent:'#35C7F0', note:'本舱 · 会话', turns:6,
+      running:true, startedAt:now-167000, updatedAt:now-167000, msgs:[
+      {who:'you', text:'跑一下退款链路压测，重点看 P99。'},
+      {who:'xy', text:'收到，先铺基线，再压峰值。'},
+      {who:'tool', text:'▸ bash  pnpm loadtest --suite refund-p99'},
+    ]}),
+    mk('risk',{ kind:'chat', title:'风控规则回滚', accent:'#FF8A3D', note:'本舱 · 会话', turns:9, done:true, updatedAt:now-600000, msgs:[
+      {who:'you', text:'把昨天那条误伤率高的规则回滚。'},
+      {who:'xy', text:'回滚完成：v14 → v13，灰度 10% 观察 30 分钟，误伤率回落到 0.3%。', meta:'汐音 · 结论'},
+    ]}),
+    mk('gateway',{ kind:'chat', title:'网关限流评估', accent:'#3DDC97', note:'本舱 · 会话', turns:4, updatedAt:now-1800000, msgs:[
+      {who:'you', text:'网关限流这一档现在会不会误伤回源？'},
+      {who:'xy', text:'按上一轮峰值算不会；红线在 62%，余量够。', meta:'汐音 · 结论'},
+    ]}),
+    mk('gate-global',{ kind:'gate', title:'全域作战舱 · 编队汇报', accent:'#7B4DFF', note:'客舱 · 编队汇报',
+      turns:3, running:true, startedAt:now-72000, updatedAt:now-72000, msgs:[
+      {who:'you', text:'编队里那两条作战现在什么进度？'},
+      {who:'xy', text:'退款压测在跑，风控那条已经收口，等你回来拍归档。', meta:'全域作战舱 · 汐音'},
+    ]}),
+    mk('gate-pay',{ kind:'gate', title:'支付中台 · 任务汇报', accent:'#FF5C8A', note:'异舱 · 任务汇报',
+      turns:5, done:true, updatedAt:now-120000, msgs:[
+      {who:'you', text:'对账差异那件事有结论了吗？'},
+      {who:'xy', text:'有：差异全部来自昨日 23:40 的补单批次，已标注，不涉及资损。', meta:'支付中台 · 汐音'},
+    ]}),
+    mk('gate-search',{ kind:'gate', title:'向量检索舱 · 问询', accent:'#2EE6D6', note:'异舱 · 问询',
+      turns:2, blocked:true, updatedAt:now-300000, msgs:[
+      {who:'you', text:'召回率掉点的原因查到了吗？'},
+      {who:'xy', text:'索引重建卡在 embedding 服务限流，需要你决定是扩容还是降频。', meta:'检索舱 · 汐音'},
+    ]}),
+  ];
+}
+
+const state = { items: seed(), active: null, z: 1, ping: null, frame: 0, drag: null,
+  pop: false, barCollapsed: false, onbar: new Set() };
+
+/* ── 派生展示态 ── */
+function dsOf(it){
+  if (it.blocked) return 'blocked';
+  if (it.done) return 'done';
+  if (it.running) return 'run';
+  if (it.open && !it.min && state.active === it.id) return 'active';
+  if (it.min) return 'min';
+  return 'seen';
+}
+const STATE_TEXT = { run:'运行中', done:'待你看', active:'在看', seen:'已看过', blocked:'受阻', min:'已收起' };
+/* 条上一律用字形表达状态；完整说明只在 title / 浮层里给。 */
+const STAT_GLYPH = { run:'⠋', done:'✔', active:'◉', seen:'○', blocked:'⚠', min:'○' };
+
+/* ── 动态排序：受阻 → 待看 → 在跑 → 在看 → 已看过；同档看最近变化 ── */
+const RANK = { blocked:0, done:1, run:2, active:3, seen:4, min:5 };
+function sortItems(items){
+  return [...items].sort((a, b) => {
+    const ra = RANK[dsOf(a)], rb = RANK[dsOf(b)];
+    if (ra !== rb) return ra - rb;
+    if (ra === RANK.run) return (a.startedAt || 0) - (b.startedAt || 0);
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+function tailHTML(it, ds){
+  if (ds === 'run') return `<span class="tail"><span class="spin" data-spin>⠋</span><span data-clock="${it.id}">${fmtClock(Date.now()-(it.startedAt||Date.now()))}</span></span>`;
+  if (ds === 'done') return `<span class="tail gly" title="跑完了 · 待你看">✔</span>`;
+  if (ds === 'active') return `<span class="tail gly" title="正在看">◉</span>`;
+  if (ds === 'blocked') return `<span class="tail gly" title="受阻">⚠</span>`;
+  if (ds === 'min') return `<span class="tail gly" title="已收起">⌄</span>`;
+  return '';
+}
+
+function chipHTML(it){
+  const ds = dsOf(it);
+  const focused = it.open && !it.min && state.active === it.id;
+  const cls = ['chip', `st-${ds}`, it.kind === 'gate' ? 'gate' : '', it.min ? 'is-min' : '',
+    focused ? 'on' : '', state.ping === it.id ? 'is-ping' : ''].filter(Boolean).join(' ');
+  const style = it.kind === 'gate' ? `--gc:${it.accent};--waccent:${it.accent}` : `--waccent:${it.accent}`;
+  const title = `${it.title} · ${STATE_TEXT[ds]}${it.note ? ' · ' + it.note : ''}`;
+  return `<button type="button" class="${cls}" style="${style}" data-chip="${it.id}" title="${esc(title)}">
+    <span class="te" aria-hidden="true">${it.kind === 'gate' ? '⌁' : '💬'}</span>
+    <span class="tt2">${esc(it.title)}</span>
+    ${tailHTML(it, ds)}
+  </button>`;
+}
+
+function pillsHTML(){
+  const blocked = state.items.some(i => i.blocked);
+  const done = state.items.some(i => i.done);
+  const run = state.items.some(i => i.running);
+  const ds = blocked ? 'blocked' : done ? 'done' : run ? 'run' : null;
+  return ds ? `<span class="dot d-${ds}" aria-hidden="true"></span>` : '';
+}
+
+function renderBar(){
+  const bar = document.getElementById('winBar');
+  /* FLIP：先记位置，重排后按差值播放位移动画。 */
+  const before = new Map([...bar.querySelectorAll('[data-chip]')].map(el => [el.dataset.chip, el.getBoundingClientRect().left]));
+  const main = state.items.find(i => i.id === 'main');
+  const others = sortItems(state.items.filter(i => i.id !== 'main'));
+  const dense = others.length > 2;
+  /* 条上最多 3 个（主通讯 + 2 扇），其余进 ＋N，条不再横向长。
+     正在看的窗必须留在条上（不够位时顶掉第 2 扇），否则点开就像「消失」了。 */
+  let visible = others.slice(0, 2);
+  const activeIt = state.active
+    ? others.find(i => i.id === state.active && i.open && !i.min)
+    : null;
+  if (activeIt && !visible.includes(activeIt)) visible = [visible[0], activeIt].filter(Boolean);
+  const shownIds = new Set(visible.map(i => i.id));
+  const hidden = others.filter(i => !shownIds.has(i.id));
+  state.onbar = new Set([...(main ? [main.id] : []), ...visible.map(i => i.id)]);
+
+  bar.classList.toggle('is-dense', dense && !state.barCollapsed);
+  bar.classList.toggle('is-collapsed', state.barCollapsed);
+
+  /* WINDOWS 本身就是按钮：点它收/展整条；没有额外的收起按钮。 */
+  const label = `<button type="button" class="wl" data-toggle title="${state.barCollapsed ? '展开' : '收起'} WINDOWS 条">WINDOWS${pillsHTML()}</button>`;
+  if (state.barCollapsed) {
+    bar.innerHTML = label;
+  } else {
+    bar.innerHTML = label
+      + (main ? chipHTML(main) : '')
+      + visible.map(chipHTML).join('')
+      + (hidden.length ? `<button type="button" class="wmore" data-more title="还有 ${hidden.length} 扇 · 按状态排序">＋<b>${hidden.length}</b></button>` : '');
+  }
+  bindBar();
+  renderPop();
+
+  if (REDUCE) return;
+  requestAnimationFrame(() => {
+    bar.querySelectorAll('[data-chip]').forEach(el => {
+      const prev = before.get(el.dataset.chip);
+      if (prev == null) return;
+      const dx = prev - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 1) return;
+      el.animate(
+        [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      );
+    });
+  });
+}
+
+function renderPop(){
+  const pop = document.getElementById('wpop');
+  if (!state.pop) { pop.hidden = true; pop.innerHTML = ''; return; }
+  pop.hidden = false;
+  const sorted = state.items.filter(i => i.id === 'main').concat(sortItems(state.items.filter(i => i.id !== 'main')));
+  const rows = sorted.map((it) => {
+    const ds = dsOf(it);
+    const clock = ds === 'run'
+      ? `<span data-popclock="${it.id}">${fmtClock(Date.now() - (it.startedAt || Date.now()))}</span>`
+      : '';
+    return `<button type="button" class="poprow st-${ds}" data-poprow="${it.id}" title="${STATE_TEXT[ds]}">
+      <span class="pg" aria-hidden="true">${STAT_GLYPH[ds]}</span>
+      <span class="pt"><b>${esc(it.title)}</b><i>${esc(it.note || (it.kind === 'gate' ? '时空隧道' : '本舱会话'))}</i></span>
+      <span class="ps">${clock}</span>
+      ${state.onbar.has(it.id) ? '<span class="pon" title="在条上">•</span>' : ''}
+    </button>`;
+  }).join('');
+  pop.innerHTML = `<div class="wpop-h"><b>全部会话</b><span>${state.items.length} 扇 · 按状态排序</span>
+    <button type="button" class="x" data-popclose aria-label="收起列表">✕</button></div>
+    <div class="wpop-list">${rows}</div>
+    <div class="wpop-f">点条目回到对话 · 空闲 / 运行中一目了然</div>`;
+  pop.querySelector('[data-popclose]')?.addEventListener('click', () => { state.pop = false; renderPop(); });
+  pop.querySelectorAll('[data-poprow]').forEach(b => b.addEventListener('click', () => {
+    state.pop = false;
+    openItem(b.dataset.poprow);
+  }));
+}
+
+function bindBar(){
+  document.querySelectorAll('[data-chip]').forEach(b => b.addEventListener('click', () => openItem(b.dataset.chip)));
+  document.querySelector('[data-more]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.pop = !state.pop;
+    renderPop();
+  });
+  document.querySelector('[data-toggle]')?.addEventListener('click', () => {
+    state.barCollapsed = !state.barCollapsed
+    state.pop = false
+    renderBar()
+  });
+}
+
+function msgHTML(m){
+  if (m.who === 'tool') return `<div class="mline tool"><span class="who">▸ 工具</span><span class="txt">${esc(m.text)}</span></div>`;
+  if (m.who === 'xy') return `<div class="mline xy"><span class="who">✦ 汐音</span><span class="txt">${esc(m.text)}</span>${m.meta ? `<span class="meta">${esc(m.meta)}</span>` : ''}</div>`;
+  return `<div class="mline you"><span class="who">❯ 你</span><span class="txt">${esc(m.text)}</span></div>`;
+}
+
+function winHTML(it, i){
+  const ds = dsOf(it);
+  const focused = state.active === it.id && !it.min;
+  const isGate = it.kind === 'gate';
+  const cabin = it.title.split(' · ')[0];
+  const work = it.running
+    ? `<div class="work"><span data-spin>⠋</span>&nbsp;汐音正在回应…&nbsp;<b data-wclock="${it.id}">${fmtClock(Date.now()-(it.startedAt||Date.now()))}</b></div>`
+    : it.blocked
+      ? `<div class="work blocked">⚠ 回合受阻 · 已升级看护，等你决定</div>`
+      : it.done
+        ? `<div class="work done">✔ 回合结束 · 待你查看</div>`
+        : `<div class="work idle">回合结束 · 待你下一句</div>`;
+  return `<div class="cwin${focused ? ' focus' : ''}${isGate ? ' gate' : ''}" data-win="${it.id}" style="--accent:${it.accent};--i:${i}">
+    <div class="cwh">
+      <span class="stat st-${ds}" title="${STATE_TEXT[ds]}"><i>STATUS</i><b${ds === 'run' ? ' class="spin" data-spin' : ''}>${STAT_GLYPH[ds]}</b></span>
+      <span class="idx">≡ <b>${it.turns}</b> 轮</span>
+      <span class="sp"></span>
+      ${isGate ? '<span class="tun" aria-hidden="true">⌁</span>' : ''}
+      <span class="kind">${isGate ? '汐音 · 异舱' : '汐音 · 本舱'}</span>
+      <span class="title">${esc(it.title)}</span>
+      <button type="button" class="wbtn" data-min="${it.id}" title="收起窗口 · chip 保留状态">⌄ 收起</button>
+    </div>
+    ${isGate ? `<div class="gmark"><b>⌁ 时空隧道</b><span>${esc(cabin)}</span><span>· 发言直接写进该舱主对话</span><span class="mark">${esc(it.title.split(' · ')[1] || '编队汇报')}</span></div>` : ''}
+    <div class="log">${it.msgs.map(msgHTML).join('')}</div>
+    ${work}
+    <div class="composer"><span class="pr">❯</span><input data-input="${it.id}" placeholder="对「${esc(it.title)}」说…"><button type="button" data-send="${it.id}" title="发出">⏎</button></div>
+  </div>`;
+}
+
+function renderWins(){
+  const desk = document.getElementById('desk');
+  const open = state.items.filter(i => i.open && !i.min);
+  document.getElementById('deskHint').hidden = open.length > 0;
+  desk.querySelectorAll('.cwin').forEach(el => el.remove());
+  desk.insertAdjacentHTML('beforeend', open.map((it) => winHTML(it, state.items.indexOf(it))).join(''));
+  desk.querySelectorAll('.cwin').forEach(el => {
+    el.style.zIndex = el.classList.contains('focus') ? 6 : 1;
+    const log = el.querySelector('.log');
+    if (log) log.scrollTop = log.scrollHeight;
+  });
+  bindWins();
+}
+
+function bindWins(){
+  document.querySelectorAll('[data-win]').forEach(el => {
+    /* 点窗体只切焦点；点窗里的按钮 / 输入框不能先重渲染，否则 click 落在被替换的节点上。 */
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, input')) return;
+      if (state.active === el.dataset.win) return;
+      state.active = el.dataset.win;
+      renderAll();
+    });
+    const input = el.querySelector('input');
+    if (input) input.addEventListener('focus', () => {
+      if (state.active === el.dataset.win) return;
+      state.active = el.dataset.win;
+      renderBar();
+    });
+  });
+  document.querySelectorAll('[data-min]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); minimize(b.dataset.min); }));
+  document.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    const input = document.querySelector(`[data-input="${b.dataset.send}"]`);
+    send(b.dataset.send, input ? input.value : '');
+  }));
+  document.querySelectorAll('[data-input]').forEach(t => t.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(t.dataset.input, t.value); }
+    e.stopPropagation();
+  }));
+}
+
+/* ── 动作 ── */
+function openItem(id){
+  const it = state.items.find(x => x.id === id);
+  if (!it) return;
+  it.open = true; it.min = false;
+  if (it.done) it.done = false;           // 点开 = 看过
+  it.updatedAt = Date.now();
+  state.active = id;
+  state.z += 1;
+  renderAll();
+}
+function minimize(id){
+  const it = state.items.find(x => x.id === id);
+  if (!it) return;
+  it.min = true;
+  it.updatedAt = Date.now();
+  if (state.active === id) state.active = null;
+  renderAll();
+}
+function send(id, text){
+  const it = state.items.find(x => x.id === id);
+  if (!it) return;
+  const t = String(text || '').trim() || '收到，继续。';
+  it.msgs.push({ who:'you', text:t });
+  it.turns += 1;
+  it.running = true; it.done = false; it.blocked = false;
+  it.startedAt = Date.now();
+  it.updatedAt = Date.now();
+  it.autoDoneAt = Date.now() + 7000;
+  renderAll();
+  requestAnimationFrame(() => {
+    const input = document.querySelector(`[data-input="${id}"]`);
+    if (input) { input.value = ''; input.focus(); }
+  });
+}
+function complete(it, quiet){
+  if (!it.running) return;
+  it.running = false; it.autoDoneAt = null;
+  it.updatedAt = Date.now();
+  it.msgs.push({ who:'xy', text: it.kind === 'gate'
+    ? '这条我看完了：该拍的板已经举上来，其余按上一轮继续。'
+    : '收到，这轮跑完了；结论放在上面的工作行里，有问题我再举上来。',
+    meta: it.kind === 'gate' ? it.title.split(' · ')[0] + ' · 汐音' : '汐音 · 结论' });
+  const focused = it.open && !it.min && state.active === it.id;
+  if (!focused && !quiet) {
+    it.done = true;
+    state.ping = it.id;
+    setTimeout(() => { if (state.ping === it.id) { state.ping = null; renderBar(); } }, 1400);
+  }
+  renderAll();
+}
+
+/* ── 时钟 / 转字 ── */
+let frame = 0;
+setInterval(() => {
+  if (!REDUCE) {
+    frame = (frame + 1) % SPIN.length;
+    document.querySelectorAll('[data-spin]').forEach(el => { el.textContent = SPIN[frame]; });
+  }
+}, 100);
+setInterval(() => {
+  const now = Date.now();
+  let changed = false;
+  for (const it of state.items) {
+    if (it.running && it.autoDoneAt && now >= it.autoDoneAt) { complete(it); changed = true; }
+  }
+  if (changed) return;
+  document.querySelectorAll('[data-clock]').forEach(el => {
+    const it = state.items.find(x => x.id === el.dataset.clock);
+    if (it && it.running) el.textContent = fmtClock(now - it.startedAt);
+  });
+  document.querySelectorAll('[data-wclock]').forEach(el => {
+    const it = state.items.find(x => x.id === el.dataset.wclock);
+    if (it && it.running) el.textContent = fmtClock(now - it.startedAt);
+  });
+  document.querySelectorAll('[data-popclock]').forEach(el => {
+    const it = state.items.find(x => x.id === el.dataset.popclock);
+    if (it && it.running) el.textContent = fmtClock(now - it.startedAt);
+  });
+}, 1000);
+
+/* 点外部 / Esc 收起「全部会话」浮层；点 ＋N 与浮层内部不算。 */
+document.addEventListener('pointerdown', (e) => {
+  if (!state.pop) return;
+  if (e.target.closest('#wpop') || e.target.closest('[data-more]')) return;
+  state.pop = false;
+  renderPop();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.pop) { state.pop = false; renderPop(); }
+});
+
+function renderAll(){ renderBar(); renderWins(); }
+
+/* ── 演示按钮 ── */
+document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+  const act = b.dataset.act;
+  if (act === 'run-idle') {
+    state.items.forEach(it => {
+      if (!it.running && !it.blocked && !it.done) {
+        it.running = true; it.startedAt = Date.now(); it.updatedAt = Date.now(); it.autoDoneAt = null;
+      }
+    });
+  } else if (act === 'complete') {
+    /* 优先跑完一条没聚焦的：这样能演示「跑完 → 待你看」。 */
+    const idle = state.items.find(it => it.running && !(it.open && !it.min && state.active === it.id));
+    const target = idle || state.items.find(it => it.running) ||
+      state.items.find(it => !it.blocked && it.id !== 'main');
+    if (target) complete(target);
+  } else if (act === 'read-all') {
+    state.items.forEach(it => { if (it.done) { it.done = false; it.updatedAt = Date.now(); } });
+  } else if (act === 'block') {
+    const target = state.items.find(it => !it.blocked && !it.running && it.id !== 'main');
+    if (target) { target.blocked = true; target.done = false; target.updatedAt = Date.now(); }
+  } else if (act === 'reset') {
+    state.items = seed();
+    state.active = null; state.ping = null; state.z = 1;
+    state.pop = false; state.barCollapsed = false;
+  }
+  renderAll();
+}));
+
+renderAll();
+</script>
+</body>
+</html>

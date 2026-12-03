@@ -22,6 +22,10 @@ export interface SSEHandlers {
   onAssistantContinue?: (data: { separator?: string }) => void
   onConfirm?: (data: Extract<AgentSSEEvent, { event: 'confirm' }>['data']) => void
   onContextUsage?: (data: import('@/lib/agent/types').ContextUsageData) => void
+  /** 引擎切换交接：start 先到（可选做运行态），progress 边压边流，done 带摘要与账。 */
+  onHandoffStart?: (data: Extract<AgentSSEEvent, { event: 'handoff_start' }>['data']) => void
+  onHandoffProgress?: (data: Extract<AgentSSEEvent, { event: 'handoff_progress' }>['data']) => void
+  onHandoffDone?: (data: Extract<AgentSSEEvent, { event: 'handoff_done' }>['data']) => void
   /** Slash commands advertised by the CLI — replace the composer's list. */
   onSlashCommands?: (data: Extract<AgentSSEEvent, { event: 'slash_commands' }>['data']) => void
   /** 2026-10-28 task-thread: a task turn landed a [quick-edit] commit. */
@@ -154,6 +158,15 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
                   break
                 case 'context_usage':
                   handlers.onContextUsage?.(data)
+                  break
+                case 'handoff_start':
+                  handlers.onHandoffStart?.(data)
+                  break
+                case 'handoff_progress':
+                  handlers.onHandoffProgress?.(data)
+                  break
+                case 'handoff_done':
+                  handlers.onHandoffDone?.(data)
                   break
                 case 'slash_commands':
                   handlers.onSlashCommands?.(data)

@@ -18,7 +18,8 @@ import { createCabinRoutes } from "../cabins"
 // 文档查看器（2026-11-19 用户 #4）：
 //   GET /:id/doc     绝对路径 → { kind, content? }（文本 2MB 上限）
 //   GET /:id/doc-raw 图片 / 视频 / 音频字节（Range 支持）
-// 放行根 = 本舱 cwd + 本舱任务 workspace；根外 403、相对路径 400、未知扩展 = binary。
+// 2026-12-03 用户：跨舱 / 时空隧道后生成物常落在本舱根外，不再按舱根设限；
+// 相对路径 400、不存在 404、未知扩展 = binary。
 
 describe("/api/cabins doc routes · 聊天产物只读查阅", () => {
   let db: Database.Database
@@ -110,11 +111,13 @@ describe("/api/cabins doc routes · 聊天产物只读查阅", () => {
     expect(mp4).toMatchObject({ kind: "video", mime: "video/mp4" })
   })
 
-  it("相对路径 400；根外 403；不存在 404；舱不存在 404", async () => {
+  it("相对路径 400；舱根外的绝对路径也能读；不存在 404；舱不存在 404", async () => {
     expect((await doc("docs/报告.md")).status).toBe(400)
     const outside = path.join(tmpDir, "outside.md")
     fs.writeFileSync(outside, "# x")
-    expect((await doc(outside)).status).toBe(403)
+    const outRes = await doc(outside)
+    expect(outRes.status).toBe(200)
+    expect((await outRes.json()).content).toContain("# x")
     expect((await doc(path.join(cabin.path, "docs", "nope.md"))).status).toBe(404)
     const res = await app.request(
       `/api/cabins/nope/doc?path=${encodeURIComponent(path.join(cabin.path, "docs", "x.md"))}`,
@@ -122,7 +125,7 @@ describe("/api/cabins doc routes · 聊天产物只读查阅", () => {
     expect(res.status).toBe(404)
   })
 
-  it("本舱任务的 workspace 也在放行根里", async () => {
+  it("任务 workspace 里的产物照常可读", async () => {
     const wsPath = path.join(tmpDir, "task-ws")
     fs.mkdirSync(wsPath, { recursive: true })
     const now = new Date().toISOString()

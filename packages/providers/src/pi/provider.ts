@@ -11,6 +11,11 @@ import { resolveModel } from './model-resolver'
 import { parseVarsUpdate } from './prompt-enhancer'
 import { createOctopusHooks } from './extensions/octopus-hooks'
 import { toSubAgentTool } from './extensions/sub-agent-tool'
+import { mcpServersToPiTools } from './mcp-tools-bridge'
+import { createInteractionTools } from './interaction-tools'
+import { parseLocalCommand } from './local-commands'
+import { BackgroundTaskManager, toTaskInfo, type BackgroundTaskRecord } from './background-tasks'
+import { createBackgroundTasksExtension } from './extensions/background-tasks-tool'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 
@@ -66,6 +71,8 @@ export class PiAgentProvider implements IAgentProvider {
   private llmTracker = new LLMCallTracker()
   private cachedConfig: any = undefined
   private configLoaded = false
+  /** Background shell tasks started by this provider's sessions (bg_run). */
+  private bgTasks = new BackgroundTaskManager()
 
   /** Lazy-load models config from models.yaml on first use */
   private loadConfig(): any {
@@ -99,7 +106,10 @@ export class PiAgentProvider implements IAgentProvider {
 
   constructor() {
     this.sessionCache = new SessionCache(async (cwd, resumeSessionId, opts) => {
-      const extensions: any[] = [createOctopusHooks()]
+      const extensions: any[] = [
+        createOctopusHooks(),
+        createBackgroundTasksExtension(this.bgTasks),
+      ]
       const customTools: any[] = opts?.subAgentTools ?? []
       // ticket 13: pass the full SessionOptions into findSession so the
       // reconstructed AgentSession matches a fresh session's wiring
@@ -120,6 +130,12 @@ export class PiAgentProvider implements IAgentProvider {
         console.warn(`[PiProvider] Session '${resumeSessionId}' not found, creating new session`)
       }
       return PiSdk.createSession(resumeOpts)
+    }, {
+      // A session that still owns running background work must not be evicted
+      // silently — its wake path lives in that session. If eviction happens
+      // anyway (capacity/shutdown), stop its tasks instead of orphaning them.
+      isBusy: (result) => this.bgTasks.hasRunning(result.sessionId),
+      onEvict: (result) => this.bgTasks.disposeSession(result.sessionId),
     })
   }
 
@@ -131,12 +147,37 @@ export class PiAgentProvider implements IAgentProvider {
     return this.llmTracker.getLLMCalls()
   }
 
+  /**
+   * /rewind support: branch the persisted Pi session so it ends at the user
+   * message recorded for `upToMessageId`, returning the new session id.
+   */
+  async forkProviderSessionAt(
+    sessionId: string,
+    cwd: string,
+    upToMessageId: string,
+  ): Promise<{ sessionId: string }> {
+    return PiSdk.forkSessionAt(cwd, sessionId, upToMessageId)
+  }
+
   async *sendQuery(
     prompt: string,
     cwd: string,
     resumeSessionId?: string,
     options?: SendQueryOptions,
   ): AsyncGenerator<MessageChunk> {
+    const localCommand = parseLocalCommand(prompt)
+
+    // `/clear`: forget the provider transcript pointer (chat rows stay). Emit
+    // `conversation_reset` and a result without a sessionId so the host clears
+    // its stored pointer and the next turn starts cold.
+    if (localCommand?.kind === 'clear') {
+      this.sessionCache.evict(cwd, resumeSessionId)
+      yield { type: 'conversation_reset' }
+      yield { type: 'local_command_output', content: '已清空上下文（对话记录保留）。' }
+      yield { type: 'result', content: '' }
+      return
+    }
+
     // E-1: API Key pre-check
     const providerName = extractProvider(options?.model)
     if (providerName) {
@@ -181,6 +222,9 @@ export class PiAgentProvider implements IAgentProvider {
         subAgentTools.push(toSubAgentTool(name, def, cwd))
       }
     }
+    // Bridge in-process MCP control tools (workflow / task / memory / cabin) to
+    // Pi custom tools, so a pi session can drive the same workspace controls.
+    subAgentTools.push(...mcpServersToPiTools(options?.mcpServers))
 
     // Reset tracker for this query
     this.llmTracker.reset()
@@ -190,6 +234,7 @@ export class PiAgentProvider implements IAgentProvider {
 
     // Create bridge with event mapper
     const mapperState = new MapperState()
+    mapperState.model = resolvedModelName
     const tokenAgg = new TokenAggregator()
     let sessionResult: PiSdk.SessionResult | null = null
 
@@ -247,8 +292,26 @@ export class PiAgentProvider implements IAgentProvider {
       return Array.isArray(chunks) ? enriched : enriched[0]
     })
 
-    // Abort handling
+    // Interaction tools (parity with Claude's built-in AskUserQuestion /
+    // complete_interaction). Pi has neither, so register equivalents when the
+    // caller asked for an interaction session. Each tool pushes its chunk and
+    // returns `terminate: true`, ending the turn so the model cannot invent an
+    // answer — the same effect as Claude's deny path.
+    if (options?.interactionSession) {
+      subAgentTools.push(
+        ...createInteractionTools(
+          (toolCallId, questions) =>
+            bridge.pushChunk({ type: 'ask_user_question', toolCallId, questions }),
+          (toolCallId, payload) =>
+            bridge.pushChunk({ type: 'complete_interaction', toolCallId, ...payload }),
+        ),
+      )
+    }
+
+    // Abort handling — bridge.end() stops yielding; session.abort() actually
+    // cancels the in-flight model call / tool so Pi stops burning tokens.
     const abortHandler = () => {
+      if (sessionResult) PiSdk.abortSession(sessionResult.session)
       bridge.end()
     }
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
@@ -256,6 +319,11 @@ export class PiAgentProvider implements IAgentProvider {
     try {
       // S-8: Resolve systemPrompt from options (inject resolved model name for identity)
       const resolvedSystemPrompt = resolveSystemPrompt(options?.systemPrompt, resolvedModelName)
+
+      // Recover bg_run records persisted by a previous provider process (once
+      // per cwd). Restored running tasks have no child handle; they are
+      // liveness-polled and closed without faking a wake turn.
+      this.bgTasks.restoreFromCwd(cwd)
 
       // Step 1: Get or create session (with extensions S14/S15 and filteredEnv)
       const sr = await this.sessionCache.getOrCreate(cwd, resumeSessionId, {
@@ -267,6 +335,39 @@ export class PiAgentProvider implements IAgentProvider {
       })
       sessionResult = sr
 
+      // Context-window usage (composer ctx chip) — Pi exposes it directly.
+      mapperState.getContextUsage = () => PiSdk.getContextUsageRaw(sr.session)
+      // Per-category split is not in Pi's SDK; reconstruct an approximate one
+      // (system prompt / tools / skills / memory) so the ctx panel isn't a
+      // single opaque number like under Claude.
+      mapperState.getContextBreakdown = () => PiSdk.getContextBreakdown(sr.session)
+
+      // Advertise the skills/prompts this session loaded so the composer `/`
+      // menu behaves like under Claude (where it rides on `system:init`). Pi has
+      // no system:init event, so build one from the resource loader. Emitted
+      // once, before the turn's event stream.
+      const commands = PiSdk.listSlashCommands(sr.session, sr.resourceLoader)
+      const skillNames = (sr.resourceLoader?.getSkills?.()?.skills ?? [])
+        .map((s: any) => s?.name)
+        .filter((n: unknown): n is string => typeof n === 'string')
+      if (commands.length || skillNames.length) {
+        yield {
+          type: 'system_init',
+          data: {
+            ...(resolvedModelName ? { model: resolvedModelName } : {}),
+            tools: options?.tools ?? [],
+            mcpServers: [],
+            agents: Object.keys(options?.agents ?? {}),
+            skills: skillNames,
+            plugins: [],
+            slashCommands: commands,
+          },
+        }
+      }
+      if (commands.length) {
+        yield { type: 'slash_commands', commands }
+      }
+
       // Ensure custom providers are registered in the modelRegistry
       // (cached sessions may not have them if API keys were set after session creation)
       PiSdk.ensureCustomProvidersRegistered(
@@ -276,7 +377,11 @@ export class PiAgentProvider implements IAgentProvider {
       )
 
       // S13: Resolve model via alias registry
-      const resolvedModel = resolveModel(options?.model, sr.modelRegistry)
+      // Use the alias-resolved name (tier alias pro/se → provider/model). The
+      // raw `options.model` is often a tier alias (e.g. 'pro') that is NOT a
+      // registry id, so passing it straight to resolveModel() failed with
+      // model_not_found. resolvedModelName already went through the tier map.
+      const resolvedModel = resolveModel(resolvedModelName ?? options?.model, sr.modelRegistry)
       if (!resolvedModel && options?.model) {
         yield {
           type: 'error',
@@ -290,11 +395,28 @@ export class PiAgentProvider implements IAgentProvider {
       // which injects skill listings into the system prompt via formatSkillsForPrompt
       const effectivePrompt = prompt
 
+      // Background tasks (`bg_run`) belong to this pi session. The host can read
+      // tails / stop jobs through the control object, same contract as Claude's
+      // background Bash.
+      const piSessionId = sr.sessionId
+      options?.onBackgroundControl?.({
+        getTaskOutput: async (taskId: string) => this.bgTasks.readOutput(piSessionId, taskId),
+        stopTask: async (taskId: string) => { this.bgTasks.stop(piSessionId, taskId, 'stopped by host') },
+      })
+
       // Step 2: Subscribe to events (push → bridge)
       let budgetExceeded = false
+      let turnActive = false
+      let turnEndHook: (() => void) | null = null
       const unsub = PiSdk.subscribeEvents(sr.session, (event: any) => {
         if (budgetExceeded) return // stop processing after budget limit
         bridge.push(event)
+
+        if (event.type === 'agent_start') turnActive = true
+        else if (event.type === 'agent_end') {
+          turnActive = false
+          turnEndHook?.()
+        }
 
         // S08-6: Best-effort budget enforcement — check after each agent_end
         if (options?.maxBudgetUsd && event.type === 'agent_end' && event.usage) {
@@ -305,13 +427,163 @@ export class PiAgentProvider implements IAgentProvider {
         }
       })
 
+      // `/compact`: Pi's manual compaction entry point. `compact()` emits
+      // compaction_start/end, which the mapper turns into status + compaction
+      // chunks for the host (same path as auto compaction).
+      if (localCommand?.kind === 'compact') {
+        let output = '已压缩上下文。'
+        try {
+          if (resolvedModel) {
+            try { await sr.session.setModel(resolvedModel) } catch { /* model clamp is non-fatal */ }
+          }
+          if (PiSdk.getEntryCount(sr.session) === 0) {
+            output = '当前没有可压缩的上下文。'
+          } else {
+            const res: any = await sr.session.compact(localCommand.instructions)
+            if (typeof res?.tokensBefore === 'number') {
+              const after = typeof res.estimatedTokensAfter === 'number' ? res.estimatedTokensAfter : '?'
+              output = `已压缩上下文：${res.tokensBefore} → ${after} tokens`
+            }
+          }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err)
+          output = /nothing to compact|too small/i.test(msg)
+            ? '当前上下文太小，无需压缩。'
+            : `上下文压缩失败：${msg}`
+        }
+        unsub()
+        bridge.end()
+        yield* bridge.generator()
+        yield { type: 'local_command_output', content: output }
+        yield { type: 'result', content: '' }
+        return
+      }
+
+      // Background task level + terminal edges, live for the whole turn. A fast
+      // task can finish before the first turn ends; the host still needs both
+      // edges, so these listeners are not conditional on draining.
+      let levelDirty = false
+      let backgroundListenersDropped = false
+      let scheduleQuiesce: (() => void) | null = null
+      /** sendUserMessage 在途计数：别让 quiescence 在注入轮起步前关流。 */
+      let injectionsPending = 0
+
+      const emitBackgroundLevel = () => {
+        const tasks = this.bgTasks.running(piSessionId).map(toTaskInfo)
+        levelDirty = tasks.length > 0
+        bridge.pushChunk({ type: 'background_tasks', tasks })
+      }
+      const onBackgroundChanged = (event: { sessionId?: string }) => {
+        if (event?.sessionId !== piSessionId) return
+        emitBackgroundLevel()
+        if (!this.bgTasks.hasRunning(piSessionId)) scheduleQuiesce?.()
+      }
+      const onBackgroundEnded = (event: { sessionId?: string; task: BackgroundTaskRecord }) => {
+        if (event?.sessionId !== piSessionId) return
+        const task = event.task
+        bridge.pushChunk({
+          type: 'background_task_ended',
+          task: {
+            id: task.id,
+            status: task.status === 'stopped' ? 'stopped' : task.status === 'failed' ? 'failed' : 'completed',
+            ...(task.summary ? { summary: task.summary } : {}),
+            outputFile: task.outputPath,
+          },
+        })
+      }
+      const dropBackgroundListeners = () => {
+        if (backgroundListenersDropped) return
+        backgroundListenersDropped = true
+        this.bgTasks.off('changed', onBackgroundChanged)
+        this.bgTasks.off('ended', onBackgroundEnded)
+      }
+      this.bgTasks.on('changed', onBackgroundChanged)
+      this.bgTasks.on('ended', onBackgroundEnded)
+      if (this.bgTasks.hasRunning(piSessionId)) emitBackgroundLevel()
+
+      // 后台等待期的追加输入（2026-11-23 用户 #8 的 Pi 侧补齐）：与 Claude 的
+      // onInputChannel 同契约 —— 起一轮新 prompt，事件仍走同一条 bridge / SSE。
+      options?.onInputChannel?.((text, uuid) => {
+        if (!text.trim() || typeof (sr.session as any)?.sendUserMessage !== 'function') return false
+        const startCount = PiSdk.getEntryCount(sr.session)
+        injectionsPending += 1
+        try {
+          void (sr.session as any)
+            .sendUserMessage(text, { deliverAs: 'followUp' })
+            // 与首轮同口径落 rewind 检查点（宿主给的 uuid = /chat/inject 的 DB 行 id）。
+            .then(() => PiSdk.recordUserMessageCheckpoint(sr.session, uuid, startCount))
+            .catch((err: unknown) => {
+              console.warn('[pi] injected message failed:', err instanceof Error ? err.message : String(err))
+            })
+            .finally(() => {
+              injectionsPending -= 1
+              scheduleQuiesce?.()
+            })
+          return true
+        } catch {
+          injectionsPending -= 1
+          return false
+        }
+      })
+
+      // Once the prompt settles, keep the stream open until no task runs and no
+      // (wake) turn is active. The grace window lets a queued wake turn start
+      // before the bridge closes.
+      const waitForQuiescence = (): Promise<void> => new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | null = null
+        let done = false
+        const cleanup = () => {
+          done = true
+          if (timer) { clearTimeout(timer); timer = null }
+          scheduleQuiesce = null
+          turnEndHook = null
+          options?.abortSignal?.removeEventListener('abort', onAbort)
+        }
+        const tryFinish = () => {
+          timer = null
+          if (done) return
+          if (this.bgTasks.hasRunning(piSessionId) || turnActive || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
+            return // still busy — a later change or agent_end re-checks
+          }
+          cleanup()
+          if (levelDirty) bridge.pushChunk({ type: 'background_tasks', tasks: [] })
+          resolve()
+        }
+        const schedule = () => {
+          if (done) return
+          if (timer) clearTimeout(timer)
+          // Must fire to close the stream; do not unref.
+          timer = setTimeout(tryFinish, 800)
+        }
+        const onAbort = () => { cleanup(); resolve() }
+
+        scheduleQuiesce = schedule
+        turnEndHook = schedule
+        options?.abortSignal?.addEventListener('abort', onAbort, { once: true })
+        schedule()
+      })
+
+      const settle = async (failure?: unknown) => {
+        PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
+        try {
+          if (failure === undefined) await waitForQuiescence()
+        } catch { /* never block turn teardown on quiescence bookkeeping */ }
+        dropBackgroundListeners()
+        unsub()
+        if (failure === undefined) bridge.end()
+        else bridge.fail(failure instanceof Error ? failure : new Error(String(failure)))
+      }
+
       // Step 3: Fire-and-forget prompt (ADR-1: parallel with bridge consumer)
+      // Snapshot the entry count so the turn's user message can be mapped to its
+      // Pi entry id for /rewind (see recordUserMessageCheckpoint).
+      const entryCountBeforePrompt = PiSdk.getEntryCount(sr.session)
       PiSdk.promptSession(sr.session, effectivePrompt, {
         model: resolvedModel,
         thinkingLevel: effortToThinkingLevel(options?.effort),
       }).then(
-        () => { unsub(); bridge.end() },
-        (err: unknown) => { unsub(); bridge.fail(err instanceof Error ? err : new Error(String(err))) },
+        () => { void settle() },
+        (err: unknown) => { void settle(err) },
       )
 
       // Step 4: Yield chunks in real-time (parallel with promptSession)
@@ -353,5 +625,6 @@ export class PiAgentProvider implements IAgentProvider {
 
   dispose(): void {
     this.sessionCache.dispose()
+    this.bgTasks.dispose()
   }
 }

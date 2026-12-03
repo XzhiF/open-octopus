@@ -26,7 +26,14 @@
  * that queues forever — surfacing as "编队请求超时（15s）" / "作战详情超时（8s）"
  * (2026-11-14 用户 bug)。隐藏页不需要实时流：页面 hidden 时关闭全部连接，可见时
  * 重连（`reconnected: true` → 消费方各自 refetch）。
+ *
+ * Chat-stream budget (2026-12-03): 聊天流式回合是不经过本模块的 POST 流，每条
+ * 一直占住 1 条连接；4 条 SSE 再叠加流式回合同样能把池子吃满（全舱多开时空隧道
+ * 后「后端服务未连接」但 agent 还在输出）。所以长连接总数（SSE + 聊天流）压在
+ * conn-budget 的 4 条内：聊天开流时先让最晚建立的 SSE 回队列，收尾后补位。
  */
+
+import { LONG_LIVED_BUDGET, chatStreamCount, onChatStreamChange } from './conn-budget'
 
 type Listener = (event: MessageEvent) => void
 
@@ -53,6 +60,8 @@ interface SSEEntry {
   connected: boolean
   /** manual-reconnect timer (only armed when the browser gave up: readyState CLOSED). */
   retryTimer: ReturnType<typeof setTimeout> | null
+  /** 建立顺序：聊天开流让位时先让最晚建立的那条。 */
+  openSeq: number
 }
 
 const connections = new Map<string, SSEEntry>()
@@ -68,6 +77,15 @@ let suspended = typeof document !== 'undefined' && document.hidden
  * 实时推送 —— 比把全站请求饿死好得多。有连接空出来时按订阅顺序补位。
  */
 const MAX_SSE_PER_PAGE = 4
+let openSeq = 0
+
+/**
+ * 当前允许同时开着的 SSE 条数：聊天流式回合每条占 1 条 HTTP/1.1，必须从长连接
+ * 预算里扣掉，否则 4 条 SSE + 流式回合会把 6 条连接吃满、普通请求全部排队超时。
+ */
+function sseQuota(): number {
+  return Math.min(MAX_SSE_PER_PAGE, Math.max(0, LONG_LIVED_BUDGET - chatStreamCount()))
+}
 
 function emitStatus(entry: SSEEntry, reconnected: boolean): void {
   const status: SSEStatus = { connected: entry.connected, reconnected }
@@ -83,10 +101,11 @@ function bindEventListeners(entry: SSEEntry): void {
   }
 }
 
-/** 打开这条共享连接（隐藏页 / 无人订阅 / 已达单页上限时不建）。 */
+/** 打开这条共享连接（隐藏页 / 无人订阅 / 已达长连接预算时不建）。 */
 function openEntry(entry: SSEEntry): void {
   if (entry.es || suspended || entry.refCount <= 0) return
-  if (liveCount() >= MAX_SSE_PER_PAGE) return // 排队：等有连接空出来再补
+  if (liveCount() >= sseQuota()) return // 排队：等有连接空出来再补
+  entry.openSeq = ++openSeq
   entry.es = new EventSource(entry.url)
   bindEventListeners(entry)
   attachLiveness(entry)
@@ -102,10 +121,27 @@ function liveCount(): number {
 function promoteQueued(): void {
   if (suspended) return
   for (const entry of connections.values()) {
-    if (liveCount() >= MAX_SSE_PER_PAGE) return
+    if (liveCount() >= sseQuota()) return
     if (!entry.es && entry.refCount > 0) openEntry(entry)
   }
 }
+
+/** 聊天开流 → 预算变小：先让最晚建立的 SSE 回队列（组件自身的轮询顶上），收尾后自动补位。 */
+function enforceQuota(): void {
+  const quota = sseQuota()
+  if (liveCount() <= quota) return
+  const live = [...connections.values()].filter((entry) => entry.es)
+  live.sort((a, b) => a.openSeq - b.openSeq)
+  while (liveCount() > quota && live.length > 0) {
+    const victim = live.pop()
+    if (victim) closeEntry(victim)
+  }
+}
+
+onChatStreamChange(() => {
+  enforceQuota()
+  promoteQueued()
+})
 
 /** 关掉但不拆订阅（隐藏页挂起 / 重建前 / 最后一个订阅者离开）。 */
 function closeEntry(entry: SSEEntry): void {
@@ -201,6 +237,7 @@ export function subscribeSSE(
       everOpen: false,
       connected: false,
       retryTimer: null,
+      openSeq: 0,
     }
     connections.set(url, entry)
   }
@@ -269,6 +306,7 @@ export function subscribeSSEStatus(url: string, listener: StatusListener): () =>
       everOpen: false,
       connected: false,
       retryTimer: null,
+      openSeq: 0,
     }
     connections.set(url, entry)
   }

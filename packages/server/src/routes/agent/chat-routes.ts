@@ -17,11 +17,12 @@ import { createTurnStream, DEFAULT_HEARTBEAT_MS } from '../../services/agent/tur
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
+import { buildHandoffPreamble, countHandoffMessages, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
 import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
-import { isResumeFailureMessage, migrateProviderTranscript, usableResumeId } from '../../services/agent/resume'
+import { isResumeFailureMessage, migrateProviderTranscript, resumeIdForProvider } from '../../services/agent/resume'
 import { RewindError, RewindService } from '../../services/agent/rewind-service'
 import type { AgentSessionDAO, SafetyDAO, ScheduleConfigDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
@@ -322,6 +323,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
     let body: {
       message?: string; system_prompt?: string; model?: string; effort?: string; maxContext?: string
+      /** 2026-12-03 用户：本轮的引擎选择。与会话当前 provider 不同 → 先做交接摘要再切，
+       *  本轮由新引擎接续（原型 cockpit-v22-switch 的「发送后才检测并压缩」）。 */
+      provider?: string
       subagents?: Array<{ id: string; label?: string }>
       /** Server-originated activity wake (ChatEventBridge). */
       wake?: boolean
@@ -352,13 +356,19 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const requestedContext = parseComposerContext(body.maxContext)
-    const model = resolveChatModel(body.model, requestedContext)
 
     // Verify session exists
     const session = sessionDao.findSessionById(id)
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
     }
+    // Model aliases resolve per engine: Claude maps pro→sonnet; Pi must keep the
+    // alias and resolve it itself against the models.yaml `pi` tier map (passing
+    // the Claude-resolved id into Pi caused model_not_found). `let` because an
+    // in-flight provider switch (below) re-resolves against the new engine.
+    let model = session.provider === 'pi'
+      ? (typeof body.model === 'string' && body.model ? body.model : undefined)
+      : resolveChatModel(body.model, requestedContext)
     if (requestedContext) lastSessionContext.set(id, requestedContext)
     const maxContext = requestedContext ?? lastSessionContext.get(id)
 
@@ -449,6 +459,23 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       }
     }
 
+    // ── 引擎交接（2026-12-03 用户）────────────────────────────────────
+    // 客户端在发送前把选中的 provider 带上来；与本会话当前引擎不同 = 本轮先
+    // 交接再切。摘要由**旧引擎**生成（旧引擎跑不动正说明该切），失败降级为
+    // 确定性抽取，切换照常完成。provider 两家转录不通用，updateProvider 同时
+    // 清掉 provider_session_id，新引擎从冷转录起步、靠摘要接续。
+    // `/clear` 语义 A 保留聊天记录但丢弃 provider 上下文：摘要窗口从最后一条
+    // /clear 之后算；窗口为空（刚清完就切）→ 跳过交接卡，只落切引擎分隔线。
+    // 只认真实用户消息的发送；wake / 事件卡不是人选的引擎。
+    // 真正的摘要与切换放在 SSE 流内做（2026-12-05 用户）：摘要要跑几秒，先在
+    // 转录里画「⇄ 交接 · 整理上下文中」，正文边压边流，完成后收成同一行统计卡。
+    const requestedProvider = body.provider === 'pi' ? 'pi' : body.provider === 'claude' ? 'claude' : null
+    const currentProvider = session.provider === 'pi' ? 'pi' : 'claude'
+    const switchingProvider = !!requestedProvider && requestedProvider !== currentProvider && !body.wake && !body.ephemeral
+    const handoffMessageCount = switchingProvider
+      ? countHandoffMessages(sessionDao, id, body.ephemeral ? undefined : userMsgId)
+      : 0
+
     // ── Safety: detect dangerous commands in user message (B5 fix) ────
     try {
       const interceptor = getSafetyInterceptor()
@@ -523,17 +550,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       id,
       () => assembler.assemble({ clone_name: session.clone_name ?? undefined }),
     ).systemPrompt
-    // Native SDK resume: the transcript (and its cache prefix) continues
-    // across turns. A pointer whose transcript is gone is treated as cold and
-    // cleared, so a restored DB never bricks the conversation.
-    const resumeSessionId = usableResumeId(effectiveCwd, session.provider_session_id)
-    if (session.provider_session_id && !resumeSessionId) {
-      sessionDao.clearProviderSession(id)
-      // The provider transcript is gone → the active role card must be replayed,
-      // and so must the task playbook (the summary carrier no longer exists).
-      cacheCtx.resetRoleDelivery(id)
-      cacheCtx.resetPlaybook(id)
-    }
 
     // Identity switch (role card) and @ delegation (one-turn subagent consult)
     // both ride the user message. system prompt / tools / agents stay stable.
@@ -574,7 +590,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         + `关项 / 重开用 cabin_set_item_status：用户本轮明确说「关掉 / 完成 / 搁置」就按原话执行；只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认。`
       : null
     const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder].filter(Boolean).join('\n\n')
-    const providerMessage = withTransientReminder(userContent, turnReminder)
     // Workflow control tools (list/run/status/cancel/approve/retry) are
     // registered as an in-process MCP server bound to this chat's workspace.
     // A task thread also gets the read/action tools (spec + confirm cards).
@@ -698,6 +713,112 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         : undefined
 
       try {
+        // ── 引擎交接（2026-12-05 用户：过程要看得见）────────────────────
+        // 摘要跑在旧引擎上，可能要几秒。先把「整理中」推给客户端，正文边压边流
+        // （120ms 节流，不逐 token 刷 SSE）；压完落交接卡 + 分隔线，再把同一份
+        // 摘要推成已完成行 —— 客户端在同一位置把运行行收成统计行。
+        let handoffPreamble = ''
+        if (switchingProvider) {
+          const toProvider = requestedProvider!
+          const fromProvider = currentProvider
+          const live = handoffMessageCount > 0
+          if (live) {
+            await turnStream.writeSSE({
+              event: 'handoff_start',
+              data: JSON.stringify({ from: fromProvider, to: toProvider }),
+            })
+          }
+          let lastProgressAt = 0
+          let lastProgressChars = 0
+          const summary = await summarizeForHandoff({
+            dao: sessionDao,
+            sessionId: id,
+            fromProvider,
+            // 本轮这条用户消息新引擎直接看得到，不进摘要。
+            excludeMessageId: body.ephemeral ? undefined : userMsgId,
+            cwd: session.cwd,
+            onProgress: live
+              ? (text: string) => {
+                  const nowMs = Date.now()
+                  if (nowMs - lastProgressAt < 120 && text.length - lastProgressChars < 60) return
+                  lastProgressAt = nowMs
+                  lastProgressChars = text.length
+                  void turnStream.writeSSE({
+                    event: 'handoff_progress',
+                    data: JSON.stringify({ from: fromProvider, to: toProvider, text }),
+                  })
+                }
+              : undefined,
+          })
+          sessionDao.updateProvider(id, toProvider)
+          session.provider = toProvider
+          session.provider_session_id = null
+          model = toProvider === 'pi'
+            ? (typeof body.model === 'string' && body.model ? body.model : undefined)
+            : resolveChatModel(body.model, requestedContext)
+          // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
+          try {
+            const handoffCache = new SessionCacheContextDAO(sessionDao.getDb())
+            handoffCache.resetRoleDelivery(id)
+            handoffCache.resetPlaybook(id)
+          } catch { /* 投递账本重置失败不挡本轮 */ }
+          // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
+          // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
+          const hasHandoff = summary.summary.trim().length > 0
+          let handoffEvent: Record<string, unknown> | null = null
+          if (hasHandoff) {
+            handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
+            handoffEvent = {
+              from: fromProvider,
+              to: toProvider,
+              fallback: summary.fallback,
+              summary: summary.summary,
+              model: summary.model,
+              tokens: summary.usage,
+              costUsd: summary.costUsd,
+              durationMs: summary.durationMs,
+              messageCount: summary.messageCount,
+            }
+          }
+          // 转录落交接卡（有摘要时，可回看）+ 切引擎分隔线。历史行全部保留。
+          const handoffAt = new Date().toISOString()
+          try {
+            if (hasHandoff && handoffEvent) {
+              sessionDao.insertMessage({
+                id: crypto.randomUUID(), session_id: id, role: 'system',
+                content: summary.summary, created_at: handoffAt,
+                metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
+              })
+            }
+            sessionDao.insertMessage({
+              id: crypto.randomUUID(), session_id: id, role: 'system',
+              content: `—— 引擎已切至 ${providerLabel(toProvider)} ——`, created_at: handoffAt,
+              metadata: JSON.stringify({ displayType: 'engine_switch', from: fromProvider, to: toProvider }),
+            })
+          } catch { /* 展示行落库失败不挡本轮 */ }
+          // 收成最终统计行：客户端把同一位置的运行行换成 EngineHandoffCard。
+          if (handoffEvent && live) {
+            await turnStream.writeSSE({
+              event: 'handoff_done',
+              data: JSON.stringify(handoffEvent),
+            })
+          }
+        }
+        // Native SDK resume: the transcript (and its cache prefix) continues
+        // across turns. A pointer whose transcript is gone is treated as cold and
+        // cleared, so a restored DB never bricks the conversation.
+        const resumeSessionId = resumeIdForProvider(session.provider, effectiveCwd, session.provider_session_id)
+        if (session.provider_session_id && !resumeSessionId) {
+          sessionDao.clearProviderSession(id)
+          // The provider transcript is gone → the active role card must be replayed,
+          // and so must the task playbook (the summary carrier no longer exists).
+          cacheCtx.resetRoleDelivery(id)
+          cacheCtx.resetPlaybook(id)
+        }
+        // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
+        // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
+        const messageWithHandoff = handoffPreamble ? `${handoffPreamble}\n\n${userContent}` : userContent
+        const providerMessage = withTransientReminder(messageWithHandoff, turnReminder)
         // 2026-11-25 用户：委派 doer 的回合开始 → 作战中（人刚答完，doer 接着干）；
         // 2026-11-27 用户：人自开会话从「待命」起下一轮同口径。
         if (doerDelegationId) {
@@ -958,7 +1079,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
 
     try {
-      const result = await new RewindService({ sessionDao, provider: getProvider('claude') })
+      const rewindProvider = getProvider(session.provider === 'pi' ? 'pi' : 'claude')
+      const result = await new RewindService({ sessionDao, provider: rewindProvider })
         .performRewind({ sessionId: id, targetMessageId: messageId, cwd: effectiveCwd })
       // fork 出来的转录切掉了目标之后的回合：角色卡 / playbook 可能不在其中，
       // 让下一轮重发一次（一次性投递账本，重复一次无害，缺失会丢身份约束）。
@@ -985,7 +1107,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '本轮回复仍在生成中，结束后再撤销'), 409)
     }
     try {
-      new RewindService({ sessionDao, provider: getProvider('claude') })
+      new RewindService({ sessionDao, provider: getProvider(session.provider === 'pi' ? 'pi' : 'claude') })
         .undoRewind({ sessionId: id, markerId })
       return c.json({ success: true, session_id: id })
     } catch (err) {
@@ -1231,7 +1353,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const isResumeFailure = isResumeFailureMessage
 
     try {
-      const provider = getProvider('claude')
+      // Provider is chosen per session at birth ('claude' default / 'pi').
+      // Legacy rows without the column read back as undefined → 'claude'.
+      const providerName = sessionDao.findById(sessionId)?.provider === 'pi' ? 'pi' : 'claude'
+      const provider = getProvider(providerName)
       const cwd = extra?.cwd ?? getAgentDir()
       const turnStartedAtMs = Date.now()
 

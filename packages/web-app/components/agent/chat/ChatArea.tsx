@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, Fragment, type ReactNode, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Send, Square, MessageSquare, Sparkles, Users, X, Check, Copy } from 'lucide-react'
-import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
+import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, ChatSeedMeta, HandoffLive } from '@/lib/agent/types'
 import type { LlmUsageAggregates } from '@octopus/shared'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea'
@@ -18,7 +18,7 @@ import { ContextUsageChip, ContextUsagePlaceholder, contextUsageAriaLabel } from
 import { ContextUsagePanel } from './context-usage-panel'
 import { TaskCostChip } from './task-cost-chip'
 import type { TaskUsagePayload } from '@/lib/tasks-api'
-import { TuiLive, TuiMessage } from './TuiTranscript'
+import { TuiLive, TuiMessage, EngineHandoffLive } from './TuiTranscript'
 import { displayContentFor } from '@/lib/agent/display-content'
 import { ToolCallCard } from './ToolCallCard'
 import { TaskProgressPanel } from './task-progress-panel'
@@ -77,6 +77,9 @@ interface ChatAreaProps {
    *  streaming renders interleaved (thinking as in-flow cards); when omitted,
    *  the legacy fixed-order layout (thinking top / tools / text) is used. */
   streamTimeline?: StreamTimelineItem[]
+  /** 引擎交接进行中（useAgentChat.handoffLive）：摘要要跑几秒，非空时直播区
+   *  先画「整理上下文中」运行行并流式展示摘要。完成后由交接卡接替。 */
+  handoffLive?: HandoffLive | null
   /** Real start of the current turn (ms, useAgentChat). When present the busy
    *  timer counts from it — a switch-back mid-turn keeps the true elapsed time
    *  instead of restarting at 0 (2026-10-29). Absent → local ref fallback. */
@@ -133,6 +136,24 @@ interface ChatAreaProps {
   taskUsage?: TaskUsagePayload | null
   /** Current model name (e.g. 'pro', 'pro-max', 'se'). */
   currentModel?: string
+  /** 显示用的模型名：pi 下为别名解析出的真实模型（如 deepseek-v4-flash）。 */
+  displayModel?: string
+  /** 当前 provider 的 tier→真实模型映射（弹层列表里替换别名）。 */
+  modelTiers?: Record<string, string>
+  /** 当前 provider 的真实模型列表（提供时模型弹层不再列档位别名）。 */
+  modelOptions?: Array<{
+    id: string
+    label: string
+    provider?: string
+    reasoning?: boolean
+    contextWindow?: number
+  }>
+  /** 当前模型是否接受思考强度（pi 模型 reasoning=false → 不给选择）。 */
+  modelSupportsEffort?: boolean
+  /** 模型自己的上下文窗口（pi 走 models.yaml，不提供 200K/1M 选择）。 */
+  modelContextWindow?: number
+  /** 该模型支持的思考强度档位（如 DeepSeek = low/high/max）；缺省四档全给。 */
+  modelEfforts?: string[]
   /** Callback when user switches model. */
   onModelChange?: (model: string) => void
   /** Composer status slots: always render ctx/token, with `ctx --%` / `tok --`
@@ -147,6 +168,9 @@ interface ChatAreaProps {
   onMaxContextChange?: (context: ComposerContext) => void
   /** 各模型自己的 effort/context preset（弹层列表里展示）。 */
   modelPresets?: Record<string, ModelPreset>
+  /** 新会话（heroEmpty）时可选的运行引擎；挂上后模型弹层里出现「运行引擎」分组。 */
+  provider?: 'claude' | 'pi'
+  onProviderChange?: (provider: 'claude' | 'pi') => void
   /** 输入行左端的动作槽（草稿工作台把「专家咨询」小贴纸挂这里，替代独立辅助条）。 */
   composerLeading?: ReactNode
   /** 非流式时的输入框 placeholder（草稿工作台把「/ 调用技能」计数提示收编于此）。 */
@@ -297,14 +321,16 @@ interface QueuedComposerMessage {
 }
 
 export function ChatArea({
-  messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, turnStartedAt, pendingConfirm,
+  messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, handoffLive, turnStartedAt, pendingConfirm,
   hasMoreMessages, loadingOlderMessages, onLoadOlder,
   error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, currentCloneName,
   reviewItems, onReviewAction,
   emptyStateTitle, emptyStateDescription, hideEmptyState,
-  commands, contextUsage, sessionUsage, taskUsage, currentModel, onModelChange,
+  commands, contextUsage, sessionUsage, taskUsage, currentModel, displayModel, modelTiers, modelOptions,
+  modelSupportsEffort, modelContextWindow, modelEfforts, onModelChange,
   showUsagePlaceholders, showComposerAttach,
   effort, onEffortChange, maxContext, onMaxContextChange, modelPresets,
+  provider, onProviderChange,
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
   messageExtras, transcriptTail, composerSeed, timelineClearDock, dockGutter,
@@ -466,7 +492,8 @@ export function ChatArea({
     if (stickBottomRef.current) stickToBottomRef.current()
     // streamTimeline / streamThinking in deps: thinking deltas (not just text)
     // should follow-scroll, in both timeline and legacy layouts.
-  }, [messages, streamContent, toolCalls, streamTimeline, streamThinking])
+    // handoffLive 同理：交接摘要边压边流，运行行要跟着长。
+  }, [messages, streamContent, toolCalls, streamTimeline, streamThinking, handoffLive])
 
   // 上翻分页（2026-11-20 用户 #11）：滚到顶 → 记下当前内容高度，向更早要一页；
   // 新行前插后用 scrollHeight 差值把视口钉回原位，正在看的那条不会往下跳。
@@ -580,6 +607,10 @@ export function ChatArea({
   const [queue, setQueueState] = useState<QueuedComposerMessage[]>([])
   const queueRef = useRef<QueuedComposerMessage[]>([])
   const setQueue = (next: QueuedComposerMessage[]) => { queueRef.current = next; setQueueState(next) }
+  // 自动注入失败一次就落闸：相位一直停在 background-wait（provider 没有注入
+  // 通道）时，恢复队列会再次触发本 effect —— 不落闸就是 409 死循环（2026-12-03）。
+  // 等 canInterject 翻一次 false→true（新一次后台等待）再放行。
+  const injectArmedRef = useRef(true)
   const [queueHint, setQueueHint] = useState<string | null>(null)
   // 停止整轮确认（2026-11-24 用户 #3）：有后台作业在跑时，红方块先弹确认 ——
   // 停止会一并结束那些后台程序（dev 服务等）。仅全域座舱变体。
@@ -632,14 +663,22 @@ export function ChatArea({
   // 注入后队列变短，effect 重跑继续注下一条；SDK 按顺序把它们当各自一轮处理。
   // 没有注入通道（canInterject=false）时维持原语义：等回合收口后 done-flush。
   useEffect(() => {
-    if (!tui || !canInterject || !onInterject) return
+    if (!canInterject) {
+      injectArmedRef.current = true
+      return
+    }
+    if (!tui || !onInterject) return
     if (steerActiveRef?.current) return
+    if (!injectArmedRef.current) return
     if (queueRef.current.length === 0) return
     const [head, ...rest] = queueRef.current
     setQueue(rest)
     // 注入失败（相位又翻回 generating）→ 队首放回去，消息不丢（用户 #2）。
     const restore = (ok: boolean | void) => {
-      if (ok === false) setQueue([head, ...queueRef.current])
+      if (ok === false) {
+        injectArmedRef.current = false
+        setQueue([head, ...queueRef.current])
+      }
     }
     try {
       const result = onInterject(head.text)
@@ -690,6 +729,8 @@ export function ChatArea({
     if (!onInterject) { pushQueue(text, expert); return }
     const fallback = (ok: boolean | void) => {
       if (ok !== false) return
+      // 失败也落闸：pushQueue 会改动 queue.length，不落闸就立刻再注一次。
+      injectArmedRef.current = false
       if (tui) {
         pushQueue(text, expert)
         setQueueHint('注入未成功 · 已转排队')
@@ -917,7 +958,7 @@ export function ChatArea({
     ? backgroundTitle
     : `${bgTasks.slice(0, 2).map((task) => task.description).join(' / ')} +${bgTasks.length - 2}`
   const contextUsageTitle = contextUsage
-    ? `上下文占用 · ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.percentage.toFixed(1)}%${contextUsage.estimated ? '（估算：据最后一轮 token 账本推算，下一轮对话后校准）' : ''}` // fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率
+    ? `上下文占用 · ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.percentage.toFixed(1)}%${contextUsage.estimated ? '（估算：按 chars/4 盘点，仅作量级参考）' : ''}` // fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率
     : ''
 
   // ── 用户输入历史（右侧时间线）────────────────────────────────────────
@@ -1154,6 +1195,10 @@ export function ChatArea({
             })}
             {transcriptTail}
 
+            {/* 引擎交接进行中：摘要要跑几秒，先画运行行（流式展示已压出的正文），
+                完成后 handoffLive 清空、交接卡随 done 追加到历史末尾同一位置。 */}
+            {streaming && handoffLive && <EngineHandoffLive state={handoffLive} />}
+
             {/* Streaming: interleaved timeline (2026-08-19 UX fix) — thinking /
                 tool / text segments in ARRIVAL order. Thinking shows as
                 in-flow cards (like tool calls) instead of one pinned top
@@ -1284,8 +1329,9 @@ export function ChatArea({
               <div className="text-xs text-muted-foreground italic">{statusMessage}</div>
             )}
 
-            {/* 流尾常驻工作行：思考 / 执行工具 / 输出 全程可见，回合结束才消失。 */}
-            {streaming && tui && (backgroundWait ? (
+            {/* 流尾常驻工作行：思考 / 执行工具 / 输出 全程可见，回合结束才消失。
+                交接进行中先不挂 —— 同屏已有「整理上下文中」运行行，两句状态会打架。 */}
+            {streaming && tui && !handoffLive && (backgroundWait ? (
               <div
                 className="flex items-center gap-2 py-1 text-[12.5px] text-pop-dim"
                 data-tui-workline="background"
@@ -1553,11 +1599,15 @@ export function ChatArea({
                   disabled={!!pendingConfirm}
                   placeholder={
                     queue.length > 0
-                      ? '继续输入 —— ⏎ 加入排队 · ⇧⏎ 打断接管'
+                      ? (resumeTailing
+                        ? '继续输入 —— ⏎ 加入排队（他端回合结束即发）'
+                        : '继续输入 —— ⏎ 加入排队 · ⇧⏎ 打断接管')
                       : streaming
                         ? canInterject
                           ? '后台任务运行中 —— ⏎ 直接发送（不打断后台）· ⇧⏎ 打断接管'
-                          : '输入新指令 —— ⏎ 排队 · ⇧⏎ 打断接管'
+                          : resumeTailing
+                            ? '输入新指令 —— ⏎ 排队（他端回合结束即发 · 不可接管）'
+                            : '输入新指令 —— ⏎ 排队 · ⇧⏎ 打断接管'
                         : composerPlaceholder ?? '问 task-author…　⏎ 发送 · ⇧⏎/Alt⏎ 换行'
                   }
                   className="flex-1 rounded-none border-0 bg-transparent px-0 py-1.5 text-[12.5px] text-pop-ink shadow-none placeholder:text-pop-dim focus-visible:ring-0"
@@ -1679,6 +1729,12 @@ export function ChatArea({
                 onModelChange ? (
                   <ComposerModelPopover
                     currentModel={currentModel}
+                    displayModel={displayModel}
+                    resolvedTiers={modelTiers}
+                    modelOptions={modelOptions}
+                    supportsEffort={modelSupportsEffort}
+                    contextWindowSize={modelContextWindow}
+                    efforts={modelEfforts}
                     onModelChange={handleModelChange}
                     effort={effort ?? 'high'}
                     onEffortChange={onEffortChange ?? (() => {})}
@@ -1686,11 +1742,14 @@ export function ChatArea({
                     onContextChange={onMaxContextChange ?? (() => {})}
                     modelPresets={modelPresets}
                     effectiveModel={contextUsage?.model}
+                    showProvider={!!onProviderChange}
+                    provider={provider}
+                    onProviderChange={onProviderChange}
                   />
                 ) : (
                   <span className="flex h-[22px] shrink-0 items-center gap-1 px-1.5">
                     <span>model</span>
-                    <span className="text-pop-green">{currentModel}</span>
+                    <span className="text-pop-green">{displayModel ?? currentModel}</span>
                     <span aria-hidden className="text-pop-dim">▾</span>
                   </span>
                 )
@@ -1745,25 +1804,8 @@ export function ChatArea({
                   全域座舱（2026-11-14 用户）：身份搬进舰桥，跟模型 / token 同一行，
                   composer 下不再单独占一行。 */}
               {identityDisplay && !isCockpitVariant && <ComposerIdentityChip display={identityDisplay} />}
-              <span className="ml-auto hidden min-w-0 items-center justify-end gap-2 text-[10.5px] sm:flex">
-                {/* 2026-10-29 用户：流尾工作行已经在对话里持续报状态/计时，
-                    输入框下方不再重复一条 `⠋ thinking 2.1s`。 */}
-                {queueHint ? (
-                  <span className="shrink-0 text-pop-red" data-tui-hint>{queueHint}</span>
-                ) : queue.length > 0 ? (
-                  <span className="truncate" data-tui-hint>⏎ 继续排队 · ⇧⏎ 打断接管 · esc 退回输入框 <span className="opacity-70">队列 {queue.length}/{TUI_QUEUE_MAX} · done 即发</span></span>
-                ) : streaming ? (
-                  <span className="shrink-0" data-tui-hint>
-                    {resumeTailing
-                      ? '⏎ 排队（正在跟随另一窗口的回合，结束即发 · 不可接管）'
-                      : bgTasks.length > 0
-                        ? '⏎ 排队（后台任务运行中，结束即发）· ⇧⏎ 打断接管（会一并结束后台作业）· esc 停止'
-                        : '⏎ 排队 · ⇧⏎ 打断接管 · esc 打断'}
-                  </span>
-                ) : (
-                  <span className="shrink-0" data-tui-hint>⏎ 发送 · ⇧⏎ 换行 · Alt⏎ 换行</span>
-                )}
-              </span>
+              {/* 2026-12-03 用户：classic 输入框下方只留 model / 分身等读数，尾部键位
+                  提示不再重复（输入框 placeholder 已经说了，队列也有独立 dock）。 */}
             </div>
             )}
             {/* hero 态第二行：工作区 + 当前身份（左对齐输入框；2026-10-27 原型 v2）

@@ -4,8 +4,8 @@
 // 原型 = public/prototype/chat-tui.html：`❯` 用户行 / `✳` agent 行 /
 // `◌ 过程（时间序）· N 步` 折叠 meta（对话完成后思考、步骤收起，沿用原交互）。
 
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { AgentMessage, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { AgentMessage, HandoffLive, HandoffMeta, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
 import type { ChatMessage } from '@/lib/types'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { displayContentFor, showsAllTimelineTexts, proxyTurnOf } from '@/lib/agent/display-content'
@@ -723,6 +723,124 @@ function WakeRelayLine({ message }: { message: AgentMessage }) {
   )
 }
 
+/** 引擎交接行（displayType='handoff'，2026-12-03 用户）：旧引擎把上下文压成
+ *  摘要后切到新引擎。与轮次统计行同款单行样式（状态 / 耗时 / token / 费用），
+ *  摘要收在 ▸ 展开里 —— 不再铺大卡片与「条历史 / 缓存 / 摘要模型」脚注。 */
+export function EngineHandoffCard({ payload }: { payload: HandoffMeta }) {
+  const [open, setOpen] = useState(false)
+  const currency = useBillingCurrency()
+  const from = payload.from === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const to = payload.to === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const tok = payload.tokens
+  const tokens = tok
+    ? tok.inputTokens + tok.outputTokens + tok.cacheReadTokens + tok.cacheCreationTokens
+    : 0
+  const cost = payload.costUsd != null ? formatCost(payload.costUsd, true, currency) : null
+  const status = payload.fallback
+    ? { label: '旧引擎不可用', cls: 'text-pop-amber' }
+    : { label: '已完成', cls: 'text-pop-green' }
+  return (
+    <div
+      className="my-1"
+      data-tui-msg="handoff"
+      data-handoff={payload.fallback ? 'fallback' : 'ok'}
+      data-tui-meta-root
+    >
+      <div className="flex items-baseline gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-w-0 flex-1 select-none flex-wrap items-center gap-x-1.5 gap-y-1 py-[2px] text-left text-pop-dim transition-colors hover:text-pop-ink"
+          data-tui-meta={open ? 'open' : 'closed'}
+          title="旧引擎把此前上下文压成交接摘要后切到新引擎；点开看摘要。"
+        >
+          <span className="font-semibold text-pop-cyan">⇄ 上下文交接</span>
+          <span>{from} → {to}</span>
+          <span>·</span>
+          <span className={`font-semibold ${status.cls}`} data-tui-status>{status.label}</span>
+          {payload.durationMs > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-pop-pink tabular-nums" data-tui-duration>
+                {formatDuration(payload.durationMs)}
+              </span>
+            </>
+          )}
+          {tokens > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-pop-green tabular-nums">{formatTokenCount(tokens)} tok</span>
+            </>
+          )}
+          {cost && (
+            <>
+              <span>·</span>
+              <span className="text-pop-amber tabular-nums" data-tui-cost>{cost}</span>
+            </>
+          )}
+          <span aria-hidden>{open ? '▾' : '▸'}</span>
+        </button>
+      </div>
+      {open && (
+        <div className="mt-1 ml-3 border-l border-pop-bd pl-3" data-tui-meta-body>
+          <div className="whitespace-pre-wrap break-words text-[12px] text-pop-dim">
+            {payload.summary || '（没有可压缩的历史）'}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 交接进行中（handoff_start → handoff_done，2026-12-05 用户）：摘要要跑几秒，
+ *  期间转录不能一动不动。先画运行行（⇄ 交接 · 整理上下文中 · Ns），压出的
+ *  正文边到边显；完成后同一位置换成 EngineHandoffCard，最终形态与原来一致。 */
+export function EngineHandoffLive({ state }: { state: HandoffLive }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((v) => v + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const elapsed = Math.max(0, Date.now() - state.startedAt)
+  const from = state.from === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const to = state.to === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  return (
+    <div className="my-1" data-tui-msg="handoff" data-handoff="live" data-tui-meta-root>
+      <div className="flex items-baseline gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 py-[2px] text-pop-dim">
+          <span className="font-semibold text-pop-cyan">⇄ 上下文交接</span>
+          <span>{from} → {to}</span>
+          <span>·</span>
+          <span className="animate-pulse font-semibold text-pop-amber" data-tui-status>整理上下文中</span>
+          <span>·</span>
+          <span className="text-pop-pink tabular-nums" data-tui-duration>{formatDuration(elapsed)}</span>
+        </div>
+      </div>
+      {state.text ? (
+        // 不设最大高度 / 内部滚动：边压边流就是正常往下长，转录容器跟随贴底；
+        // 完成后这一行收成 EngineHandoffCard（▸ 展开），不会留下长块。
+        <div className="mt-1 ml-3 border-l border-pop-bd pl-3">
+          <div className="whitespace-pre-wrap break-words text-[12px] text-pop-dim">
+            {state.text}
+            <span aria-hidden className="ml-0.5 inline-block h-3 w-[6px] animate-pulse bg-pop-cyan/70 align-middle" />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** 引擎切换分隔线（displayType='engine_switch'）。 */
+export function EngineSwitchLine({ content }: { content: string }) {
+  return (
+    <div data-tui-msg="engine-switch" className="my-1 flex items-center gap-2 text-[10.5px] text-pop-cyan/80">
+      <span className="h-px flex-1 bg-pop-cyan/20" />
+      <span className="font-mono">{content}</span>
+      <span className="h-px flex-1 bg-pop-cyan/20" />
+    </div>
+  )
+}
+
 /** 一条消息里最后一个 AskUserQuestion 调用 —— 就是这张待答卡的原问题体。
  *  持久化的提问只落在 tool_calls 里（metadata 不一定带 displayType），
  *  而作者可能在一轮里问过多次，取最后一次才是还挂着的那张。 */
@@ -797,6 +915,14 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
 
   if (message.roleSwitch) {
     return <RoleSwitchCard payload={message.roleSwitch} />
+  }
+
+  if (message.displayType === 'handoff' && message.handoff) {
+    return <EngineHandoffCard payload={message.handoff} />
+  }
+
+  if (message.displayType === 'engine_switch') {
+    return <EngineSwitchLine content={message.content} />
   }
 
   if (message.displayType === 'event') {

@@ -3,7 +3,7 @@
 // 桌面 / 经典舱的文档查看窗（2026-11-26 用户）：
 //   聊天正文里的产物绝对路径 chip（📄 路径 ↗）点开 → 只读窗。
 //   全舱已有 CockpitDocWindow；这里补非全舱表面，数据走会话级
-//   GET /api/chat-media/:sessionId/doc 与 /raw（白名单按会话解析）。
+//   GET /api/chat-media/:sessionId/doc 与 /raw（绝对路径即可读，不再按会话白名单设限）。
 //   壳沿用全站 Dialog（左上关闭灯），正文把 md / json / 媒体分开显示。
 
 import { useCallback, useEffect, useState } from 'react'

@@ -1,7 +1,10 @@
 /* ═══ 事项（2026-11-24 用户）—— 舱内零散小待办 · 优化 / 修复 / 想法 ═══
    入口 = HUD「☑ 事项」（未决徽标）；窗口 = .ck12-treewin 同壳（便签 / 知识中心）；
    投递 = 事务窗 → 主对话（空闲直发，在跑排队）；完成回执 = 转录里的关项卡。
-   色系：绿 = 可勾选 / 已完成；琥珀 = 排队；与原型 cockpit-v22 的 .it-* 一一对应。 */
+   色系：绿 = 可勾选 / 已完成；琥珀 = 排队；与原型 cockpit-v22 的 .it-* 一一对应。
+   2026-12-03 用户：窗内所有按钮 / 页签 / 输入框 / 面板改成规整圆角矩形，
+   去掉平行四边形斜切（--ck12-btncut）、14px 缺角（--ck12-cut）与六角关闭钮；
+   文字保持水平，全窗无斜体。 */
 
 /* ── HUD 入口 ── */
 .ck12-hud-items { border-color: rgba(61, 220, 151, 0.42); }
@@ -48,6 +51,12 @@
 }
 .ck12-itemswin .ck12-jh { padding: 0; gap: 0; }
 .ck12-itemswin .ck12-jh-x { margin-left: 0; }
+/* 2026-12-03：窗内关闭 ✕ / 全屏 ⛶ 由六角改成圆角方形（只作用于本窗，不动全舱其它窗）。 */
+.ck12-itemswin .ck12-jh-x,
+.ck12-itemswin .ck12-pwin {
+  clip-path: none;
+  border-radius: 7px;
+}
 .ck12-itemswin-b {
   position: relative;
   flex: 1;
@@ -74,7 +83,7 @@
   border: 1px solid rgba(185, 179, 217, 0.16);
   background: rgba(10, 8, 24, 0.4);
   padding: 6px;
-  clip-path: var(--ck12-cut);
+  border-radius: 10px;
 }
 .ck12-it-search {
   display: flex;
@@ -93,7 +102,7 @@
   font-family: var(--font-ui);
   font-size: 10.5px;
   outline: none;
-  clip-path: var(--ck12-cut);
+  border-radius: 7px;
 }
 .ck12-it-search input:focus { border-color: rgba(61, 220, 151, 0.6); }
 .ck12-it-search input::placeholder { color: var(--ck12-metal2); }
@@ -108,7 +117,7 @@
   color: var(--ck12-green);
   font-size: 14px;
   font-weight: 800;
-  clip-path: var(--ck12-cut);
+  border-radius: 7px;
   cursor: pointer;
   transition: 0.14s;
 }
@@ -124,7 +133,7 @@
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  clip-path: var(--ck12-cut);
+  border-radius: 6px;
   cursor: pointer;
   transition: 0.13s;
 }
@@ -221,7 +230,7 @@
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  clip-path: var(--ck12-cut);
+  border-radius: 4px;
   background: rgba(255, 176, 32, 0.16);
   color: var(--ck12-amber);
 }
@@ -246,7 +255,7 @@
   min-height: 0;
   border: 1px solid rgba(185, 179, 217, 0.16);
   background: rgba(10, 8, 24, 0.32);
-  clip-path: var(--ck12-cut);
+  border-radius: 10px;
 }
 .ck12-it-head {
   flex: none;
@@ -287,7 +296,7 @@
   color: var(--ck12-ink2);
   font-size: 9px;
   font-weight: 800;
-  clip-path: var(--ck12-cut);
+  border-radius: 6px;
   cursor: pointer;
 }
 .ck12-it-kb:hover { color: #fff; border-color: rgba(61, 220, 151, 0.4); }
@@ -343,7 +352,7 @@
   color: var(--ck12-ink2);
   font-size: 9.5px;
   font-weight: 800;
-  clip-path: var(--ck12-btncut);
+  border-radius: 7px;
   cursor: pointer;
   transition: 0.13s;
 }
@@ -381,7 +390,7 @@
   color: var(--ck12-ink2);
   font-size: 10px;
   font-weight: 800;
-  clip-path: var(--ck12-btncut);
+  border-radius: 7px;
   cursor: pointer;
   transition: 0.13s;
 }
@@ -424,7 +433,7 @@
   border: 1px solid rgba(185, 179, 217, 0.25);
   font-size: 10px;
   color: var(--ck12-ink2);
-  clip-path: var(--ck12-cut);
+  border-radius: 8px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
 }
 .ck12-it-undo button { color: var(--ck12-green); font-size: 10px; font-weight: 800; cursor: pointer; }
@@ -442,7 +451,7 @@
   background: rgba(255, 176, 32, 0.06);
   font-size: 9px;
   color: var(--ck12-ink2);
-  clip-path: var(--ck12-cut);
+  border-radius: 6px;
 }
 .ck12-items-queue .qi {
   display: inline-flex;
@@ -462,7 +471,7 @@
   background: rgba(255, 176, 32, 0.08);
   color: var(--ck12-gold);
   font-size: 8.5px;
-  clip-path: var(--ck12-btncut-sm, var(--ck12-cut));
+  border-radius: 5px;
   cursor: pointer;
 }
 .ck12-items-queue button:hover { color: #fff; border-color: var(--ck12-gold); }
@@ -481,7 +490,7 @@
   color: var(--ck12-green);
   border: 1px solid rgba(61, 220, 151, 0.42);
   background: rgba(61, 220, 151, 0.1);
-  clip-path: var(--ck12-cut);
+  border-radius: 4px;
   white-space: nowrap;
 }
 .ck12-composer-items { font-family: var(--font-ui); }
@@ -498,7 +507,7 @@
   margin: 2px 0 4px;
   border: 1px solid rgba(61, 220, 151, 0.32);
   background: linear-gradient(180deg, rgba(61, 220, 151, 0.09), rgba(10, 8, 24, 0.42));
-  clip-path: var(--ck12-cut);
+  border-radius: 10px;
   animation: ck12-items-in 0.3s ease;
 }
 @keyframes ck12-items-in {
@@ -555,7 +564,7 @@
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  clip-path: var(--ck12-cut);
+  border-radius: 3px;
   background: rgba(53, 199, 240, 0.16);
   color: var(--ck12-sky);
 }
@@ -573,7 +582,7 @@
 .ck12-items-rcpt .rcpt-btn {
   height: 22px;
   padding: 0 10px;
-  clip-path: var(--ck12-btncut);
+  border-radius: 6px;
   font-size: 9.5px;
   font-weight: 800;
   border: 1px solid rgba(185, 179, 217, 0.28);

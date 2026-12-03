@@ -1,6 +1,6 @@
 // 对话图片字节流（2026-11-26 用户 · 无工具版缩略图）：
 //   <img src> 带不了 Authorization，独立挂在 /api/chat-media 鉴权闸外；
-//   白名单按会话解析（cwd / workspace / 舱任务目录 / chat-media），只出图片。
+//   2026-12-03 起不再按会话白名单设限，任意绝对路径都可读（只读 + 大小上限）。
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import Database from "better-sqlite3"
@@ -10,7 +10,7 @@ import os from "os"
 import { Hono } from "hono"
 import { applySchema } from "../db/schema"
 import { AgentSessionDAO } from "../db/dao"
-import { chatMediaRoots, createChatMediaRoutes } from "../routes/chat-media"
+import { createChatMediaRoutes } from "../routes/chat-media"
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03])
 
@@ -65,33 +65,16 @@ describe("/api/chat-media/:sessionId/image", () => {
     expect((await get(`path=${encodeURIComponent(path.join(cwd, "shots", "a.txt"))}`)).status).toBe(415)
   })
 
-  it("白名单外的路径 403；白名单内缺文件 404", async () => {
+  it("会话外的绝对路径也能读；缺文件仍 404", async () => {
     const outside = path.join(tmp, "outside.png")
     fs.writeFileSync(outside, PNG)
-    expect((await get(`path=${encodeURIComponent(outside)}`)).status).toBe(403)
+    const res = await get(`path=${encodeURIComponent(outside)}`)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG)
     expect((await get(`path=${encodeURIComponent(path.join(cwd, "shots", "missing.png"))}`)).status).toBe(404)
   })
 
-  it("chatMediaRoots：cwd / chat-media / 舱任务工作区都在白名单里", () => {
-    const now = new Date().toISOString()
-    db.prepare("INSERT INTO cabins (id, name, path, created_at, updated_at) VALUES (?,?,?,?,?)")
-      .run("c1", "舱", path.join(tmp, "cabin"), now, now)
-    db.prepare("INSERT INTO workspaces (id, name, path, created_at, updated_at) VALUES (?,?,?,?,?)")
-      .run("w-task", "task-ws", path.join(tmp, "task-ws"), now, now)
-    db.prepare(
-      "INSERT INTO tasks (id, name, status, cabin_id, workspace_id, task_spec, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-    ).run("t1", "task", "draft", "c1", "w-task", "{}", now, now)
-    db.prepare("UPDATE sessions SET cabin_id = ? WHERE id = ?").run("c1", sessionId)
-
-    const roots = chatMediaRoots(db, dao.findById(sessionId)!)
-    const norm = (p: string) => path.resolve(p).toLowerCase()
-    expect(roots.map(norm)).toContain(norm(cwd))
-    expect(roots.map(norm)).toContain(norm(path.join(os.homedir(), ".octopus", "chat-media", sessionId)))
-    expect(roots.map(norm)).toContain(norm(path.join(tmp, "task-ws")))
-    expect(roots.map(norm)).toContain(norm(path.join(os.homedir(), ".octopus", "tasks", "t1")))
-  })
-
-  it("doc：md 回文本内容；未知扩展 = binary；相对路径 400；根外 403", async () => {
+  it("doc：md 回文本内容；未知扩展 = binary；相对路径 400", async () => {
     const md = path.join(cwd, "docs", "report.md")
     const res = await get(`path=${encodeURIComponent(md)}`, sessionId, "doc")
     expect(res.status).toBe(200)
@@ -107,7 +90,9 @@ describe("/api/chat-media/:sessionId/image", () => {
     expect((await get(`path=${encodeURIComponent("docs/report.md")}`, sessionId, "doc")).status).toBe(400)
     const outside = path.join(tmp, "outside.md")
     fs.writeFileSync(outside, "# x")
-    expect((await get(`path=${encodeURIComponent(outside)}`, sessionId, "doc")).status).toBe(403)
+    const outRes = await get(`path=${encodeURIComponent(outside)}`, sessionId, "doc")
+    expect(outRes.status).toBe(200)
+    expect((await outRes.json() as { content: string }).content).toContain("# x")
   })
 
   it("raw：完整字节 200；Range 206 + Content-Range", async () => {

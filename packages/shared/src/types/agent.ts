@@ -49,6 +49,8 @@ export interface AgentSession {
   clone_name: string | null
   perspective_clone_name: string | null
   session_type: SessionType
+  /** Which agent provider runs this session's turns: 'claude' (default) or 'pi'. */
+  provider?: string
   created_at: string
   updated_at: string
   last_message_at: string | null

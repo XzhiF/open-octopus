@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useCabinOptional } from '@/components/cabin/cabin-provider'
+import { formatRunClock } from '@/lib/format'
 import { cascadeFromConsole } from '../chat/geometry'
 import {
   consoleRectOf, defaultConsoleRect,
@@ -42,6 +43,41 @@ function GateGlyph() {
 
 function viewportSize() {
   return { width: window.innerWidth, height: window.innerHeight }
+}
+
+/** chat 流尾工作行 / 编队行同款 braille 转字（10fps，表示「还在干活」）。 */
+const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+
+/** 隧道行活秒表：主对话在流式时才挂，每秒走字 + 转字；起点拿不到就只转字。
+ *  自带 interval，只有这一格文本重渲染，整张选择器不跟着每秒重建。 */
+function GateRunClock({ start }: { start: number | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  const [frame, setFrame] = useState(0)
+  useEffect(() => {
+    if (start === null) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [start])
+  useEffect(() => {
+    if (
+      typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return
+    const timer = window.setInterval(() => setFrame((f) => (f + 1) % RUN_SPIN.length), 100)
+    return () => window.clearInterval(timer)
+  }, [])
+  const ms = start === null ? null : Math.max(0, now - start)
+  return (
+    <span
+      className="ck12-gp-clock"
+      data-testid="cockpit-gate-clock"
+      title={ms === null ? '主对话在跑' : `已运行 ${formatRunClock(ms)} · 每秒走字 = 还活着`}
+    >
+      <span className="ck12-gp-spin" aria-hidden="true">{RUN_SPIN[frame]}</span>
+      {ms !== null && <b>{formatRunClock(ms, { compact: true })}</b>}
+    </span>
+  )
 }
 
 export function CockpitGateEntry() {
@@ -215,6 +251,7 @@ export function CockpitGateEntry() {
                     <b>{info.cabin.name}</b>
                     <em>{info.code}</em>
                     <i className={`ck12-gp-st ${info.state}`}>{info.stateText}</i>
+                    {info.live > 0 && <GateRunClock start={info.liveSince} />}
                   </span>
                   <span className="ck12-gp-path">
                     {info.metaLine} · 最近活跃 {lastActiveLabel(info.lastActive)}
