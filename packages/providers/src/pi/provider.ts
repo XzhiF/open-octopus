@@ -13,6 +13,7 @@ import { createOctopusHooks } from './extensions/octopus-hooks'
 import { toSubAgentTool } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { createInteractionTools } from './interaction-tools'
+import { parseLocalCommand } from './local-commands'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 
@@ -151,6 +152,19 @@ export class PiAgentProvider implements IAgentProvider {
     resumeSessionId?: string,
     options?: SendQueryOptions,
   ): AsyncGenerator<MessageChunk> {
+    const localCommand = parseLocalCommand(prompt)
+
+    // `/clear`: forget the provider transcript pointer (chat rows stay). Emit
+    // `conversation_reset` and a result without a sessionId so the host clears
+    // its stored pointer and the next turn starts cold.
+    if (localCommand?.kind === 'clear') {
+      this.sessionCache.evict(cwd, resumeSessionId)
+      yield { type: 'conversation_reset' }
+      yield { type: 'local_command_output', content: '已清空上下文（对话记录保留）。' }
+      yield { type: 'result', content: '' }
+      return
+    }
+
     // E-1: API Key pre-check
     const providerName = extractProvider(options?.model)
     if (providerName) {
@@ -373,6 +387,38 @@ export class PiAgentProvider implements IAgentProvider {
           }
         }
       })
+
+      // `/compact`: Pi's manual compaction entry point. `compact()` emits
+      // compaction_start/end, which the mapper turns into status + compaction
+      // chunks for the host (same path as auto compaction).
+      if (localCommand?.kind === 'compact') {
+        let output = '已压缩上下文。'
+        try {
+          if (resolvedModel) {
+            try { await sr.session.setModel(resolvedModel) } catch { /* model clamp is non-fatal */ }
+          }
+          if (PiSdk.getEntryCount(sr.session) === 0) {
+            output = '当前没有可压缩的上下文。'
+          } else {
+            const res: any = await sr.session.compact(localCommand.instructions)
+            if (typeof res?.tokensBefore === 'number') {
+              const after = typeof res.estimatedTokensAfter === 'number' ? res.estimatedTokensAfter : '?'
+              output = `已压缩上下文：${res.tokensBefore} → ${after} tokens`
+            }
+          }
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err)
+          output = /nothing to compact|too small/i.test(msg)
+            ? '当前上下文太小，无需压缩。'
+            : `上下文压缩失败：${msg}`
+        }
+        unsub()
+        bridge.end()
+        yield* bridge.generator()
+        yield { type: 'local_command_output', content: output }
+        yield { type: 'result', content: '' }
+        return
+      }
 
       // Step 3: Fire-and-forget prompt (ADR-1: parallel with bridge consumer)
       // Snapshot the entry count so the turn's user message can be mapped to its

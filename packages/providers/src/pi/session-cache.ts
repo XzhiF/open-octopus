@@ -135,6 +135,12 @@ export class SessionCache {
     return session.sessionId
   }
 
+  /** Drop a cached session (e.g. `/clear` forgets the transcript pointer). */
+  evict(cwd: string, resumeSessionId?: string): void {
+    if (!resumeSessionId) return
+    this.disposeEntry(`${cwd}:${resumeSessionId}`)
+  }
+
   dispose(): void {
     // P1-3: Clear idle eviction timer
     if (this.idleTimer) {
