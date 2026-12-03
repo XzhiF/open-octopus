@@ -35,6 +35,8 @@ export interface BackgroundTaskRecord {
   outputPath: string
   /** Last few output lines, captured when the task terminates. */
   summary?: string
+  /** Loaded from disk after a provider restart; no live handle to its exit. */
+  restored?: boolean
 }
 
 export interface StartBackgroundTaskInput {
@@ -111,6 +113,45 @@ export class BackgroundTaskManager extends EventEmitter {
   private tasks = new Map<string, BackgroundTaskRecord>()
   private children = new Map<string, ChildProcess>()
   private timeouts = new Map<string, ReturnType<typeof setTimeout>>()
+  private restoredPolls = new Map<string, ReturnType<typeof setInterval>>()
+  private restoredCwds = new Set<string>()
+
+  /**
+   * Load task records persisted under `<cwd>/.pi/bg-tasks/**`. Runs once per
+   * cwd. Restored `running` tasks lost their child handle across a provider
+   * restart: they are supervised by pid liveness and closed with an honest
+   * "unknown exit status" terminal state, without waking the model.
+   */
+  restoreFromCwd(cwd: string): void {
+    const dir = path.join(cwd, '.pi', 'bg-tasks')
+    if (this.restoredCwds.has(dir)) return
+    this.restoredCwds.add(dir)
+
+    let sessionDirs: fs.Dirent[]
+    try {
+      sessionDirs = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of sessionDirs) {
+      if (!entry.isDirectory()) continue
+      const sessionDir = path.join(dir, entry.name)
+      let files: string[]
+      try {
+        files = fs.readdirSync(sessionDir)
+      } catch {
+        continue
+      }
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue
+        const record = this.readPersisted(path.join(sessionDir, file))
+        if (!record || this.tasks.has(record.id)) continue
+        record.restored = true
+        this.tasks.set(record.id, record)
+        if (record.status === 'running') this.superviseRestoredTask(record)
+      }
+    }
+  }
 
   /** Start a shell command in the background. Returns immediately. */
   start(input: StartBackgroundTaskInput): BackgroundTaskRecord {
@@ -227,6 +268,12 @@ export class BackgroundTaskManager extends EventEmitter {
       this.killProcess(record)
       this.finish(record, 'stopped', null, 'session closed')
     }
+    for (const [id, poll] of [...this.restoredPolls]) {
+      const record = this.tasks.get(id)
+      if (!record || record.sessionId !== sessionId) continue
+      clearInterval(poll)
+      this.restoredPolls.delete(id)
+    }
     for (const [id, record] of [...this.tasks]) {
       if (record.sessionId === sessionId) this.tasks.delete(id)
     }
@@ -235,7 +282,59 @@ export class BackgroundTaskManager extends EventEmitter {
   dispose(): void {
     const sessions = new Set([...this.tasks.values()].map((record) => record.sessionId))
     for (const sessionId of sessions) this.disposeSession(sessionId)
+    for (const poll of this.restoredPolls.values()) clearInterval(poll)
+    this.restoredPolls.clear()
     this.removeAllListeners()
+  }
+
+  private readPersisted(filePath: string): BackgroundTaskRecord | undefined {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      if (typeof parsed?.id !== 'string' || typeof parsed?.sessionId !== 'string') return undefined
+      if (typeof parsed?.outputPath !== 'string' || typeof parsed?.command !== 'string') return undefined
+      const status = parsed.status
+      if (status !== 'running' && status !== 'completed' && status !== 'failed' && status !== 'stopped') return undefined
+      return {
+        id: parsed.id,
+        sessionId: parsed.sessionId,
+        name: typeof parsed.name === 'string' ? parsed.name : parsed.command,
+        command: parsed.command,
+        status,
+        ...(typeof parsed.pid === 'number' ? { pid: parsed.pid } : {}),
+        ...(typeof parsed.exitCode === 'number' ? { exitCode: parsed.exitCode } : {}),
+        startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : Date.now(),
+        ...(typeof parsed.endedAt === 'number' ? { endedAt: parsed.endedAt } : {}),
+        outputPath: parsed.outputPath,
+        ...(typeof parsed.summary === 'string' ? { summary: parsed.summary } : {}),
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  private superviseRestoredTask(record: BackgroundTaskRecord): void {
+    const pid = record.pid
+    if (!pid || !this.isPidAlive(pid)) {
+      this.finish(record, 'stopped', null, 'provider restarted; exit status unknown')
+      return
+    }
+    const timer = setInterval(() => {
+      if (this.isPidAlive(pid)) return
+      clearInterval(timer)
+      this.restoredPolls.delete(record.id)
+      this.finish(record, 'stopped', null, 'exit status unknown (provider restarted)')
+    }, 3000)
+    timer.unref?.()
+    this.restoredPolls.set(record.id, timer)
+  }
+
+  private isPidAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (err: unknown) {
+      return (err as NodeJS.ErrnoException)?.code === 'EPERM'
+    }
   }
 
   private killProcess(record: BackgroundTaskRecord): void {
@@ -273,6 +372,11 @@ export class BackgroundTaskManager extends EventEmitter {
     if (timer) {
       clearTimeout(timer)
       this.timeouts.delete(record.id)
+    }
+    const poll = this.restoredPolls.get(record.id)
+    if (poll) {
+      clearInterval(poll)
+      this.restoredPolls.delete(record.id)
     }
     this.children.delete(record.id)
     this.persist(record)

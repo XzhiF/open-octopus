@@ -87,6 +87,9 @@ export function createBackgroundTasksExtension(manager: BackgroundTaskManager): 
 
     manager.on('ended', (event: { sessionId: string; task: BackgroundTaskRecord }) => {
       if (!sessionId || event.sessionId !== sessionId) return
+      // Tasks recovered from disk after a provider restart have no live child;
+      // report them in the UI/registry but do not fabricate a wake turn.
+      if (event.task.restored) return
       // Wake the model for a follow-up turn. `display: false` keeps the raw
       // notification out of the transcript; the host renders its own row from
       // the `background_task_ended` chunk.

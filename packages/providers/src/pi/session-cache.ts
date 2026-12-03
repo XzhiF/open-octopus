@@ -18,6 +18,10 @@ interface CacheEntry {
 interface SessionCacheOptions {
   maxSessions?: number
   idleTimeoutMs?: number
+  /** Sessions that must not be evicted (e.g. they still own running background tasks). */
+  isBusy?: (result: SessionResult) => boolean
+  /** Called right before a cached session is dropped. */
+  onEvict?: (result: SessionResult) => void
 }
 
 export class SessionCache {
@@ -27,12 +31,16 @@ export class SessionCache {
   private factory: SessionFactory
   private maxSessions: number
   private idleTimeoutMs: number
+  private isBusy: (result: SessionResult) => boolean
+  private onEvict?: (result: SessionResult) => void
   private idleTimer: ReturnType<typeof setInterval> | null = null  // P1-3
 
   constructor(factory: SessionFactory, opts?: SessionCacheOptions) {
     this.factory = factory
     this.maxSessions = opts?.maxSessions ?? 10
     this.idleTimeoutMs = opts?.idleTimeoutMs ?? 30 * 60 * 1000
+    this.isBusy = opts?.isBusy ?? (() => false)
+    this.onEvict = opts?.onEvict
     this.startIdleTimer()  // P1-3: schedule periodic idle eviction
   }
 
@@ -100,6 +108,7 @@ export class SessionCache {
       let oldestKey: string | null = null
       let oldestTime = Infinity
       for (const [key, entry] of this.cache) {
+        if (this.isBusy(entry.result)) continue
         if (entry.lastAccessed < oldestTime) {
           oldestTime = entry.lastAccessed
           oldestKey = key
@@ -116,6 +125,7 @@ export class SessionCache {
   evictIdle(): void {
     const now = Date.now()
     for (const [key, entry] of this.cache) {
+      if (this.isBusy(entry.result)) continue
       if (now - entry.lastAccessed > this.idleTimeoutMs) {
         this.disposeEntry(key)
       }
@@ -125,6 +135,7 @@ export class SessionCache {
   private disposeEntry(key: string): void {
     const entry = this.cache.get(key)
     if (entry) {
+      try { this.onEvict?.(entry.result) } catch { /* ignore */ }
       try { (entry.result.session as any)?.dispose?.() } catch { /* ignore */ }
       this.cache.delete(key)
       this.locks.delete(key)

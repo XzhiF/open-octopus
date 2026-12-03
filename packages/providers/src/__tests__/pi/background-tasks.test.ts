@@ -73,6 +73,45 @@ describe('BackgroundTaskManager', () => {
     expect(info.taskType).toBe('background_bash')
     manager.stop('s1', record.id)
   })
+
+  it('restores persisted task records after a restart', async () => {
+    const record = manager.start({ cwd, sessionId: 's1', command: 'node -e "console.log(1)"' })
+    await waitForEnded(manager, record.id)
+
+    const revived = new BackgroundTaskManager()
+    revived.restoreFromCwd(cwd)
+    const restored = revived.get('s1', record.id)
+    expect(restored?.status).toBe('completed')
+    expect(restored?.restored).toBe(true)
+    expect(revived.list('s1')).toHaveLength(1)
+
+    // Second restore must not duplicate the record.
+    revived.restoreFromCwd(cwd)
+    expect(revived.list('s1')).toHaveLength(1)
+    revived.dispose()
+  })
+
+  it('closes a restored running record whose process is gone', () => {
+    const dir = path.join(cwd, '.pi', 'bg-tasks', 's1')
+    fs.mkdirSync(dir, { recursive: true })
+    const ghost = {
+      id: 'deadbeef',
+      sessionId: 's1',
+      name: 'ghost',
+      command: 'echo ghost',
+      status: 'running',
+      pid: 999999,
+      startedAt: Date.now(),
+      outputPath: path.join(dir, 'deadbeef.log'),
+    }
+    fs.writeFileSync(path.join(dir, 'deadbeef.json'), JSON.stringify(ghost))
+
+    manager.restoreFromCwd(cwd)
+    const restored = manager.get('s1', 'deadbeef')
+    expect(restored?.status).toBe('stopped')
+    expect(restored?.restored).toBe(true)
+    expect(restored?.summary).toContain('restarted')
+  })
 })
 
 describe('background task tools', () => {

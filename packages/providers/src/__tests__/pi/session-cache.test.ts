@@ -136,4 +136,34 @@ describe('SessionCache', () => {
     expect(r1).toBe(r2) // Same session object
     expect(createCount).toBe(1) // Factory called only once
   })
+
+  it('keeps busy sessions and reports evictions', async () => {
+    const evicted: string[] = []
+    let busy = true
+    const cache = new SessionCache(
+      async (cwd: string, resumeId?: string) => ({
+        session: { id: `${cwd}:${resumeId}`, dispose() {} },
+        sessionId: `${cwd}:${resumeId}`,
+        modelRegistry: null,
+      }),
+      {
+        idleTimeoutMs: -1,
+        isBusy: () => busy,
+        onEvict: (result) => evicted.push(result.sessionId),
+      },
+    )
+
+    await cache.getOrCreate('/p', 'r1')
+    cache.evictIdle()
+    expect(evicted).toEqual([]) // busy session survives idle eviction
+
+    busy = false
+    cache.evictIdle()
+    expect(evicted).toEqual(['/p:r1'])
+
+    await cache.getOrCreate('/p', 'r2')
+    cache.evict('/p', 'r2')
+    expect(evicted).toEqual(['/p:r1', '/p:r2'])
+    cache.dispose()
+  })
 })

@@ -130,6 +130,12 @@ export class PiAgentProvider implements IAgentProvider {
         console.warn(`[PiProvider] Session '${resumeSessionId}' not found, creating new session`)
       }
       return PiSdk.createSession(resumeOpts)
+    }, {
+      // A session that still owns running background work must not be evicted
+      // silently — its wake path lives in that session. If eviction happens
+      // anyway (capacity/shutdown), stop its tasks instead of orphaning them.
+      isBusy: (result) => this.bgTasks.hasRunning(result.sessionId),
+      onEvict: (result) => this.bgTasks.disposeSession(result.sessionId),
     })
   }
 
@@ -314,6 +320,11 @@ export class PiAgentProvider implements IAgentProvider {
       // S-8: Resolve systemPrompt from options (inject resolved model name for identity)
       const resolvedSystemPrompt = resolveSystemPrompt(options?.systemPrompt, resolvedModelName)
 
+      // Recover bg_run records persisted by a previous provider process (once
+      // per cwd). Restored running tasks have no child handle; they are
+      // liveness-polled and closed without faking a wake turn.
+      this.bgTasks.restoreFromCwd(cwd)
+
       // Step 1: Get or create session (with extensions S14/S15 and filteredEnv)
       const sr = await this.sessionCache.getOrCreate(cwd, resumeSessionId, {
         filteredEnv,
@@ -482,6 +493,7 @@ export class PiAgentProvider implements IAgentProvider {
       }
       this.bgTasks.on('changed', onBackgroundChanged)
       this.bgTasks.on('ended', onBackgroundEnded)
+      if (this.bgTasks.hasRunning(piSessionId)) emitBackgroundLevel()
 
       // Once the prompt settles, keep the stream open until no task runs and no
       // (wake) turn is active. The grace window lets a queued wake turn start
