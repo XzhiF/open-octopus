@@ -19,6 +19,10 @@ export type { LLMCallRecord } from './llm-call-tracker'
 
 // Pi Provider
 export { PiAgentProvider } from './pi/provider'
+// Commands Pi answers itself (/clear, /compact) — hosts must not wrap them in
+// transient reminders, or they reach the model as plain text.
+export { parseLocalCommand, PI_LOCAL_COMMAND_NAMES } from './pi/local-commands'
+export type { PiLocalCommand } from './pi/local-commands'
 export { classifyProviderError, sanitizeErrorMessage } from './errors'
 export { buildSessionEnv } from './pi/security'
 export type { ProviderError } from './errors'

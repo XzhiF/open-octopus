@@ -13,7 +13,7 @@ import { createOctopusHooks } from './extensions/octopus-hooks'
 import { toSubAgentTool } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { createInteractionTools } from './interaction-tools'
-import { parseLocalCommand } from './local-commands'
+import { parseLocalCommand, type PiLocalCommand } from './local-commands'
 import { BackgroundTaskManager, toTaskInfo, type BackgroundTaskRecord } from './background-tasks'
 import { createBackgroundTasksExtension } from './extensions/background-tasks-tool'
 import { classifyProviderError } from '../errors'
@@ -64,6 +64,29 @@ export function resolveSystemPrompt(input: SystemPromptInput | undefined, modelI
   const octopusIdentity = `You are running on the Octopus platform.${modelInfo} When asked about your identity or model, always state this model name. Do not claim to be Claude, GPT, or any other model.`
   const userAppend = input.append ? `\n\n${input.append}` : ''
   return octopusIdentity + userAppend
+}
+
+/**
+ * Pi manual compaction — shared by prompt-time `/compact` and the same command
+ * injected through the background-wait channel. Returns the receipt text.
+ */
+async function compactSession(session: any, model: unknown, instructions?: string): Promise<string> {
+  let output = '已压缩上下文。'
+  try {
+    if (model) {
+      try { await session.setModel(model) } catch { /* model clamp is non-fatal */ }
+    }
+    if (PiSdk.getEntryCount(session) === 0) return '当前没有可压缩的上下文。'
+    const res: any = await session.compact(instructions)
+    if (typeof res?.tokensBefore === 'number') {
+      const after = typeof res.estimatedTokensAfter === 'number' ? res.estimatedTokensAfter : '?'
+      output = `已压缩上下文：${res.tokensBefore} → ${after} tokens`
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    output = /nothing to compact|too small/i.test(msg) ? '当前上下文太小，无需压缩。' : `上下文压缩失败：${msg}`
+  }
+  return output
 }
 
 export class PiAgentProvider implements IAgentProvider {
@@ -431,26 +454,7 @@ export class PiAgentProvider implements IAgentProvider {
       // compaction_start/end, which the mapper turns into status + compaction
       // chunks for the host (same path as auto compaction).
       if (localCommand?.kind === 'compact') {
-        let output = '已压缩上下文。'
-        try {
-          if (resolvedModel) {
-            try { await sr.session.setModel(resolvedModel) } catch { /* model clamp is non-fatal */ }
-          }
-          if (PiSdk.getEntryCount(sr.session) === 0) {
-            output = '当前没有可压缩的上下文。'
-          } else {
-            const res: any = await sr.session.compact(localCommand.instructions)
-            if (typeof res?.tokensBefore === 'number') {
-              const after = typeof res.estimatedTokensAfter === 'number' ? res.estimatedTokensAfter : '?'
-              output = `已压缩上下文：${res.tokensBefore} → ${after} tokens`
-            }
-          }
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err)
-          output = /nothing to compact|too small/i.test(msg)
-            ? '当前上下文太小，无需压缩。'
-            : `上下文压缩失败：${msg}`
-        }
+        const output = await compactSession(sr.session, resolvedModel, localCommand.instructions)
         unsub()
         bridge.end()
         yield* bridge.generator()
@@ -503,8 +507,20 @@ export class PiAgentProvider implements IAgentProvider {
 
       // 后台等待期的追加输入（2026-11-23 用户 #8 的 Pi 侧补齐）：与 Claude 的
       // onInputChannel 同契约 —— 起一轮新 prompt，事件仍走同一条 bridge / SSE。
+      //
+      // 注入的 `/clear`、`/compact` 不能打断在途轮次：先记下来，等本轮空闲
+      // （quiescence）再执行 —— 语义同 Claude CLI 的排队本地命令；绝不当普通
+      // 文本交给模型（2026-12-03 用户实机：/clear 被模型当正文回答）。
+      let pendingInjectedCommand: PiLocalCommand | null = null
       options?.onInputChannel?.((text, uuid) => {
-        if (!text.trim() || typeof (sr.session as any)?.sendUserMessage !== 'function') return false
+        if (!text.trim()) return false
+        const injected = parseLocalCommand(text)
+        if (injected) {
+          pendingInjectedCommand = injected
+          scheduleQuiesce?.()
+          return true
+        }
+        if (typeof (sr.session as any)?.sendUserMessage !== 'function') return false
         const startCount = PiSdk.getEntryCount(sr.session)
         injectionsPending += 1
         try {
@@ -568,10 +584,34 @@ export class PiAgentProvider implements IAgentProvider {
         try {
           if (failure === undefined) await waitForQuiescence()
         } catch { /* never block turn teardown on quiescence bookkeeping */ }
+        // 排队等着的注入本地命令：此刻已空闲，按正常 /clear、/compact 同一口径执行。
+        let pendingClear = false
+        if (failure === undefined && pendingInjectedCommand) {
+          const cmd = pendingInjectedCommand
+          pendingInjectedCommand = null
+          try {
+            if (cmd.kind === 'compact') {
+              const output = await compactSession(sr.session, resolvedModel, cmd.instructions)
+              bridge.pushChunk({ type: 'local_command_output', content: output })
+            } else {
+              bridge.pushChunk({ type: 'conversation_reset' })
+              bridge.pushChunk({ type: 'local_command_output', content: '已清空上下文（对话记录保留）。' })
+              pendingClear = true
+            }
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err)
+            bridge.pushChunk({ type: 'local_command_output', content: `命令执行失败：${msg}` })
+          }
+        }
         dropBackgroundListeners()
         unsub()
         if (failure === undefined) bridge.end()
         else bridge.fail(failure instanceof Error ? failure : new Error(String(failure)))
+        // /clear 的缓存清理放在关流之后：dispose 会打断仍被消费的会话句柄。
+        if (pendingClear) {
+          this.sessionCache.evict(cwd, resumeSessionId)
+          this.sessionCache.evict(cwd, piSessionId)
+        }
       }
 
       // Step 3: Fire-and-forget prompt (ADR-1: parallel with bridge consumer)
