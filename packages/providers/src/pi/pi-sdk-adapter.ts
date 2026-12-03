@@ -4,7 +4,31 @@
  * Pi SDK version upgrades only need to modify this file.
  *
  * Note: provider.ts should NOT directly import @earendil-works/* (TC-044).
+ *
+ * ── 1.7.0 migration (2026-12) ───────────────────────────────────────
+ * The SDK's session-construction API was reworked. The old wiring compiled
+ * against 0.80.3 but parts of it were silently inert; this file now uses the
+ * 1.7.0 first-class options and fixes two pre-existing dead paths:
+ *
+ *   1. Model wiring: `AuthStorage.inMemory()` + `ModelRegistry.inMemory(auth)`
+ *      no longer exist. 1.7.0 builds a `ModelRuntime` and wraps it with
+ *      `new ModelRegistry(runtime)` (which still exposes find()/getAll(), so
+ *      model-resolver.ts is unchanged). Credentials are kept hermetic: we point
+ *      authPath at a temp file and disable models.json/network, so we never read
+ *      the user's real ~/.pi/agent. API keys are injected explicitly from the
+ *      sandboxed env via registerProvider.
+ *   2. Extensions / system prompt / skill filter now go through
+ *      DefaultResourceLoader options (`extensionFactories`, `systemPrompt`,
+ *      `skillsOverride`). Previously `extensions` was NOT a createAgentSession
+ *      option (it was ignored — dead wiring) and systemPrompt was applied with a
+ *      getSystemPrompt monkey-patch.
+ *   3. Per-prompt model/thinking: PromptOptions never carried model/thinkingLevel,
+ *      so they were ignored. promptSession now calls setModel()/setThinkingLevel()
+ *      before prompt().
  */
+
+import os from 'os'
+import path from 'path'
 
 let piModule: typeof import('@earendil-works/pi-coding-agent') | null = null
 
@@ -36,6 +60,7 @@ export interface SessionOptions {
   cwd: string
   filteredEnv?: Record<string, string>
   systemPrompt?: string
+  /** Extension factories: `(pi) => void` (InlineExtension). See octopus-hooks.ts. */
   extensions?: any[]
   customTools?: any[]
   /** Skill name filter — undefined = all discovered skills, [] = none, ["a","b"] = only those */
@@ -71,17 +96,33 @@ export interface SessionResult {
   modelRegistry: any
 }
 
+/**
+ * Build a hermetic ModelRuntime: no user auth.json, no models.json, no network.
+ * Providers are registered explicitly from the sandboxed env afterwards.
+ */
+async function buildModelRuntime(pi: Awaited<ReturnType<typeof getPiModule>>) {
+  const runtime = await (pi as any).ModelRuntime.create({
+    authPath: path.join(os.tmpdir(), `octopus-pi-auth-${process.pid}-${Date.now()}.json`),
+    modelsPath: null,
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+  })
+  return runtime
+}
+
 export async function createSession(opts: SessionOptions): Promise<SessionResult> {
   const pi = await getPiModule()
 
-  // AuthStorage and ModelRegistry are from pi-coding-agent, not pi-ai
-  const authStorage = (pi as any).AuthStorage.inMemory()
-  const modelRegistry = (pi as any).ModelRegistry.inMemory(authStorage)
+  // 1) Hermetic runtime + registry (registry keeps find()/getAll() for model-resolver).
+  const runtime = await buildModelRuntime(pi)
+  const modelRegistry = new (pi as any).ModelRegistry(runtime)
 
   if (opts.filteredEnv) {
     registerProvidersFromEnv(modelRegistry, opts.filteredEnv, opts.customProviders)
   }
 
+  // 2) Resource loader — first-class extension/system-prompt/skill hooks.
+  const allowSkills = opts.skills !== undefined ? new Set(opts.skills) : undefined
   const resourceLoader = new (pi.DefaultResourceLoader as any)({
     cwd: opts.cwd,
     agentDir: `${opts.cwd}/.claude`,
@@ -90,54 +131,30 @@ export async function createSession(opts: SessionOptions): Promise<SessionResult
     noContextFiles: true,
     noPromptTemplates: true,
     noThemes: true,
+    // Inline extension factories run regardless of noExtensions.
+    extensionFactories: (opts.extensions ?? []) as any,
+    systemPrompt: opts.systemPrompt,
+    skillsOverride: allowSkills
+      ? (base: any) => ({
+          skills: (base.skills ?? []).filter((s: any) => allowSkills.has(s.name)),
+          diagnostics: base.diagnostics,
+        })
+      : undefined,
   })
-
-  // Must call reload() — createAgentSession only auto-reloads when it creates
-  // its own resourceLoader. Since we pass a custom one, we must trigger scanning.
   await resourceLoader.reload()
 
-  // Filter skills by name (aligns with Claude Agent SDK's `skills` parameter behavior)
-  // undefined = all discovered skills visible; [] = none; ["a","b"] = only those
-  if (opts.skills !== undefined) {
-    const allowedNames = new Set(opts.skills)
-    resourceLoader.skills = (resourceLoader.skills ?? []).filter(
-      (s: any) => allowedNames.has(s.name)
-    )
-  }
-
-  const result = await pi.createAgentSession({
+  // 3) Create the session. 1.7.0 takes modelRuntime (not modelRegistry) and has
+  //    no systemPrompt/extensions options — those live on the resource loader.
+  const result = await (pi as any).createAgentSession({
     cwd: opts.cwd,
-    modelRegistry,
+    modelRuntime: runtime,
     resourceLoader,
-    // ticket 13: when resuming, pass the pre-opened SessionManager so the
-    // new AgentSession adopts the resumed state (messages/thinking/model)
-    // instead of creating a fresh session file.
     ...(opts.sessionManager ? { sessionManager: opts.sessionManager } : {}),
-    ...(opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {}),
-    ...(opts.extensions ? { extensions: opts.extensions } : {}),
     ...(opts.customTools ? { customTools: opts.customTools } : {}),
     ...(opts.tools ? { tools: opts.tools } : {}),
-  } as any)
+  })
 
-  // createAgentSession returns { session: AgentSession, extensionsResult, ... }
   const agentSession = (result as any).session ?? result
-
-  // Inject custom system prompt into resource loader so _rebuildSystemPrompt picks it up.
-  // Setting agent.state.systemPrompt directly gets overwritten by _rebuildSystemPrompt.
-  if (opts.systemPrompt) {
-    const originalGetSystemPrompt = resourceLoader.getSystemPrompt?.bind(resourceLoader)
-    resourceLoader.getSystemPrompt = () => {
-      const base = originalGetSystemPrompt?.() ?? ''
-      return base ? base + '\n\n' + opts.systemPrompt : opts.systemPrompt!
-    }
-    // Trigger rebuild so the current state picks up the new prompt
-    if ((agentSession as any)._rebuildSystemPrompt) {
-      (agentSession as any)._baseSystemPrompt = (agentSession as any)._rebuildSystemPrompt(
-        (agentSession as any).getActiveToolNames?.() ?? []
-      )
-      ;(agentSession as any).agent.state.systemPrompt = (agentSession as any)._baseSystemPrompt
-    }
-  }
 
   return {
     session: agentSession,
@@ -192,8 +209,11 @@ const EXTRA_PROVIDERS: Record<string, {
 }
 
 /**
- * Register all available providers into the ModelRegistry.
+ * Register all available providers into the model registry.
  * Priority: customProviders (YAML) > EXTRA_PROVIDERS (hardcoded) > built-in (API key only)
+ *
+ * ModelRegistry.registerProvider delegates to the underlying ModelRuntime, so the
+ * calls below are unchanged from the 0.80.3 version.
  */
 function registerProvidersFromEnv(
   registry: any,
@@ -254,8 +274,11 @@ function registerProvidersFromEnv(
 }
 
 /**
- * Register custom providers from models.yaml into an existing modelRegistry.
+ * Register custom providers from models.yaml into an existing model registry.
  * Called on every sendQuery to ensure cached sessions have up-to-date providers.
+ *
+ * 1.7.0's ModelRegistry has no listProviders(); dedup via getAll() (each model
+ * carries its provider id) instead.
  */
 export function ensureCustomProvidersRegistered(
   registry: any,
@@ -263,16 +286,16 @@ export function ensureCustomProvidersRegistered(
   customProviders?: SessionOptions['customProviders'],
 ): void {
   if (!customProviders) return
+
+  const registered = new Set<string>(
+    (registry.getAll?.() ?? []).map((m: any) => m.provider),
+  )
+
   for (const [providerName, config] of Object.entries(customProviders)) {
     const envKey = config.env_key ?? `${providerName.toUpperCase()}_API_KEY`
     const apiKey = env[envKey]
     if (!apiKey) continue
-
-    // Skip if already registered (avoid redundant work)
-    try {
-      const existing = registry.listProviders?.()
-      if (existing?.includes(providerName)) continue
-    } catch { /* no listProviders — proceed */ }
+    if (registered.has(providerName)) continue
 
     try {
       const api = config.api ?? 'openai-completions'
@@ -305,12 +328,28 @@ export function subscribeEvents(
   return session.subscribe(callback)
 }
 
+/**
+ * Apply per-prompt model/thinking, then run the prompt.
+ *
+ * 1.7.0's PromptOptions has no model/thinkingLevel fields — they must be set on
+ * the session first (setModel is async, setThinkingLevel is sync + clamped).
+ */
 export async function promptSession(
   session: any,
   prompt: string,
   options?: { model?: any; thinkingLevel?: string },
 ): Promise<void> {
-  await session.prompt(prompt, options)
+  if (options?.model) {
+    await session.setModel(options.model)
+  }
+  if (options?.thinkingLevel) {
+    try {
+      session.setThinkingLevel(options.thinkingLevel)
+    } catch {
+      // Thinking level clamps to model capabilities; a bad value is non-fatal.
+    }
+  }
+  await session.prompt(prompt)
 }
 
 export function disposeSession(session: any): void {
@@ -325,22 +364,15 @@ export function disposeSession(session: any): void {
  * Find a persisted session by id (prefix match) and reconstruct a usable
  * AgentSession from it (ticket 13).
  *
- * Pre-fix bug (SPIKE S2): this returned the bare SessionManager (file handle)
- * from `SessionManager.open(...)`. provider.ts:284/298 then called
- * `session.subscribe`/`session.prompt` on it — both undefined on SessionManager
- * → TypeError on every resumed clone chat turn 2+.
+ * SessionManager is a file handle, NOT an AgentSession — it lacks
+ * subscribe/prompt/abort/dispose. We open the SessionManager to get the resumed
+ * state, then rebuild an AgentSession via createAgentSession with
+ * `options.sessionManager = <opened>` so it carries the resumed history and the
+ * same extensions/systemPrompt/customTools wiring as a fresh session.
  *
- * Fix: open the SessionManager to get the resumed state, then rebuild an
- * AgentSession via createAgentSession with `options.sessionManager = <opened>`.
- * This produces an AgentSession carrying subscribe/prompt/abort/dispose AND
- * the resumed history, with the same extensions/systemPrompt/customTools
- * wiring as a fresh session (no AC4 regression).
- *
- * @param cwd Working directory (used to locate the session dir)
- * @param id Session id (prefix match against SessionManager.list)
- * @param opts SessionOptions to apply when reconstructing the AgentSession
- *   (extensions, customTools, systemPrompt, skills, customProviders,
- *   filteredEnv). When omitted, a minimal cwd-only reconstruction is used.
+ * 1.7.0: SessionManager.list(cwd) / open(path) signatures are compatible
+ * (open is synchronous now; awaiting it is a no-op). open() without a
+ * sessionDir resolves to the default session dir of the session's cwd.
  */
 export async function findSession(
   cwd: string,
@@ -353,13 +385,7 @@ export async function findSession(
     const sessions = await pi.SessionManager.list(cwd)
     const match = sessions?.find((s: any) => s.id?.startsWith(id))
     if (!match) return null
-    // Reopen the session file to recover persisted state (messages, thinking
-    // level, model). SessionManager is a file handle, NOT an AgentSession —
-    // it lacks subscribe/prompt/abort/dispose.
-    const sessionManager = await pi.SessionManager.open(match.path)
-    // Reconstruct an AgentSession that adopts the resumed SessionManager.
-    // Routed through createSession so extensions/systemPrompt/customTools/
-    // modelRegistry/resourceLoader wiring matches a fresh session.
+    const sessionManager = await (pi.SessionManager as any).open(match.path)
     const reconstructed = await createSession({
       cwd,
       filteredEnv: opts?.filteredEnv,
@@ -371,10 +397,6 @@ export async function findSession(
       customProviders: opts?.customProviders,
       sessionManager,
     })
-    // Preserve the canonical session id from the SessionInfo (the reopened
-    // SessionManager carries the same id, but createSession's sessionId
-    // extraction already reads it from the AgentSession — keep match.id as
-    // the source of truth to match the pre-fix return shape).
     return {
       session: reconstructed.session,
       sessionId: reconstructed.sessionId ?? match.id,
