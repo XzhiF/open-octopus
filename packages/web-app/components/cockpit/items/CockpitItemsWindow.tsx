@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import type { CabinItemDTO, CabinItemKind, CabinItemStatus } from '@octopus/shared'
 import { cabinAudio } from '@/lib/cabin-audio'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { DossierWindowContext, type DossierWindowApi } from '../face/dossier-window'
 import {
@@ -76,6 +77,7 @@ function itemTitle(item: CabinItemDTO): string {
 export function CockpitItemsWindow() {
   const { entryCabinId, layer, chat } = useCockpitState()
   const open = useCabinItemsOpen()
+  const { z, raise } = useFloatingZ(open)
   const { items, loading, error } = useCabinItems(entryCabinId)
   const { deliver, stage } = useItemDelivery(entryCabinId)
 
@@ -455,12 +457,12 @@ export function CockpitItemsWindow() {
     <div
       ref={winRef}
       className={`ck12-treewin ck12-itemswin${maxed || geo ? ' is-geo' : ''}`}
-      style={panelStyle}
+      style={{ ...panelStyle, zIndex: z }}
       role="dialog"
       aria-label="事项 · 舱内小待办"
       data-testid="cockpit-itemswin"
       data-maximized={maxed ? '1' : undefined}
-      onPointerDownCapture={startDrag}
+      onPointerDownCapture={(event) => { raise(); startDrag(event) }}
       onDoubleClick={onHeaderDoubleClick}
     >
       <DossierWindowContext.Provider value={winApi}>

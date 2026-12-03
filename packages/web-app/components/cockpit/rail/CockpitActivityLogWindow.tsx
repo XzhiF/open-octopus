@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { SubagentWindow } from '@/components/chat-workbench/subagent-window'
 import {
@@ -37,6 +38,7 @@ function kindLabel(item: ActivityItem): string {
 
 export function CockpitActivityLogWindow() {
   const open = useActivityLogOpen()
+  const { z, raise } = useFloatingZ(open)
   const { layer } = useCockpitState()
   const feed = useCockpitActivityFeed()
   const [filter, setFilter] = useState<LogFilter>('all')
@@ -113,8 +115,10 @@ export function CockpitActivityLogWindow() {
   return (
     <section
       className="ck12-treewin ck12-actlogwin"
+      style={{ zIndex: z }}
       data-testid="cockpit-activity-log"
       aria-label="活动日志"
+      onPointerDownCapture={raise}
     >
       <CockpitFaceHead
         testId="cockpit-activity-log-head"

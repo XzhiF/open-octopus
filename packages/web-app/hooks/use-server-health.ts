@@ -13,6 +13,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getServerUrl } from '@/lib/server-config'
+import { liveSSECount } from '@/lib/sse-manager'
+import { chatStreamCount } from '@/lib/conn-budget'
 
 export type ServerHealthStatus = 'checking' | 'online' | 'degraded' | 'offline'
 
@@ -41,6 +43,8 @@ export const PROBE_TIMEOUT_MS = 4000
 export const HEALTHY_INTERVAL_MS = 5000
 export const UNHEALTHY_INTERVAL_MS = 3000
 export const SERVER_HEALTH_TOAST_ID = 'octopus-server-health'
+/** 长连接占到这个数，探测超时更可能是连接池排队而不是后端挂了。 */
+const POOL_BUSY_LONG_LIVED = 3
 
 /** 单次探测：只有拿不到任何 HTTP 响应才算 offline。 */
 export async function probeServerHealth(
@@ -123,28 +127,36 @@ export function useServerHealth(options: UseServerHealthOptions = {}): ServerHea
             duration: 4000,
           })
         }
+        previous = 'online'
       } else {
         failures += 1
-        setState((prev) => ({
-          ...prev,
-          status: result.status,
-          detail: result.detail,
-          failures,
-        }))
-        // 同一段故障只弹一次；恢复后再次故障会重新弹。
-        if (previous !== result.status) {
-          toast.error(result.status === 'offline' ? '后端服务连接失败' : '后端服务响应异常', {
-            id: SERVER_HEALTH_TOAST_ID,
-            description:
-              result.status === 'offline'
-                ? `${serverUrl} 无响应，正在自动重试…`
-                : `${result.detail ?? '服务异常'} · ${serverUrl}`,
-            duration: Infinity,
-          })
+        // 长连接占住连接池时，一次探测超时多半是普通请求在排队，不是后端挂了：
+        // 第一次先不翻红，下一轮（3s 后）再判，避免多开会话时误报。
+        const poolBusy = liveSSECount() + chatStreamCount() >= POOL_BUSY_LONG_LIVED
+        if (poolBusy && failures < 2) {
+          setState((prev) => ({ ...prev, failures }))
+        } else {
+          setState((prev) => ({
+            ...prev,
+            status: result.status,
+            detail: result.detail,
+            failures,
+          }))
+          // 同一段故障只弹一次；恢复后再次故障会重新弹。
+          if (previous !== result.status) {
+            toast.error(result.status === 'offline' ? '后端服务连接失败' : '后端服务响应异常', {
+              id: SERVER_HEALTH_TOAST_ID,
+              description:
+                result.status === 'offline'
+                  ? `${serverUrl} 无响应，正在自动重试…`
+                  : `${result.detail ?? '服务异常'} · ${serverUrl}`,
+              duration: Infinity,
+            })
+          }
+          previous = result.status
         }
       }
 
-      previous = result.status
       if (cancelled) return
       const delay = result.status === 'online' ? intervalMs : unhealthyIntervalMs
       timer = setTimeout(() => void check(), delay)

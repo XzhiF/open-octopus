@@ -813,13 +813,12 @@ export function createCabinRoutes(
     }
   })
 
+  // 文档查看器：跨舱 / 时空隧道后，聊天里生成的产物常常落在本舱根之外。
+  // 这是只读查看器（用户自己点开的绝对路径），不再按舱根设限（2026-12-03 用户）。
   router.get("/:id/doc", (c) => {
     try {
-      const { abs, ext } = resolveDocPath(
-        c.req.query("path") ?? "",
-        service.docRoots(c.req.param("id")),
-        "path outside this cabin's docs",
-      )
+      service.get(c.req.param("id"))
+      const { abs, ext } = resolveDocPath(c.req.query("path") ?? "")
       return c.json(readDoc(abs, ext))
     } catch (err) {
       const { status, message } = classifyError(err)
@@ -830,11 +829,8 @@ export function createCabinRoutes(
   // 媒体字节流：<img src> / <video src> 直连；支持 Range（视频可拖动进度）。
   router.get("/:id/doc-raw", (c) => {
     try {
-      const { abs, ext } = resolveDocPath(
-        c.req.query("path") ?? "",
-        service.docRoots(c.req.param("id")),
-        "path outside this cabin's docs",
-      )
+      service.get(c.req.param("id"))
+      const { abs, ext } = resolveDocPath(c.req.query("path") ?? "")
       const raw = readDocRaw(abs, ext, c.req.header("range"))
       if (raw.kind === "range-not-satisfiable") {
         return c.body(null, 416, { "Content-Range": `bytes */${raw.total}` })

@@ -1557,11 +1557,15 @@ export function ChatArea({
                   disabled={!!pendingConfirm}
                   placeholder={
                     queue.length > 0
-                      ? '继续输入 —— ⏎ 加入排队 · ⇧⏎ 打断接管'
+                      ? (resumeTailing
+                        ? '继续输入 —— ⏎ 加入排队（他端回合结束即发）'
+                        : '继续输入 —— ⏎ 加入排队 · ⇧⏎ 打断接管')
                       : streaming
                         ? canInterject
                           ? '后台任务运行中 —— ⏎ 直接发送（不打断后台）· ⇧⏎ 打断接管'
-                          : '输入新指令 —— ⏎ 排队 · ⇧⏎ 打断接管'
+                          : resumeTailing
+                            ? '输入新指令 —— ⏎ 排队（他端回合结束即发 · 不可接管）'
+                            : '输入新指令 —— ⏎ 排队 · ⇧⏎ 打断接管'
                         : composerPlaceholder ?? '问 task-author…　⏎ 发送 · ⇧⏎/Alt⏎ 换行'
                   }
                   className="flex-1 rounded-none border-0 bg-transparent px-0 py-1.5 text-[12.5px] text-pop-ink shadow-none placeholder:text-pop-dim focus-visible:ring-0"
@@ -1752,25 +1756,8 @@ export function ChatArea({
                   全域座舱（2026-11-14 用户）：身份搬进舰桥，跟模型 / token 同一行，
                   composer 下不再单独占一行。 */}
               {identityDisplay && !isCockpitVariant && <ComposerIdentityChip display={identityDisplay} />}
-              <span className="ml-auto hidden min-w-0 items-center justify-end gap-2 text-[10.5px] sm:flex">
-                {/* 2026-10-29 用户：流尾工作行已经在对话里持续报状态/计时，
-                    输入框下方不再重复一条 `⠋ thinking 2.1s`。 */}
-                {queueHint ? (
-                  <span className="shrink-0 text-pop-red" data-tui-hint>{queueHint}</span>
-                ) : queue.length > 0 ? (
-                  <span className="truncate" data-tui-hint>⏎ 继续排队 · ⇧⏎ 打断接管 · esc 退回输入框 <span className="opacity-70">队列 {queue.length}/{TUI_QUEUE_MAX} · done 即发</span></span>
-                ) : streaming ? (
-                  <span className="shrink-0" data-tui-hint>
-                    {resumeTailing
-                      ? '⏎ 排队（正在跟随另一窗口的回合，结束即发 · 不可接管）'
-                      : bgTasks.length > 0
-                        ? '⏎ 排队（后台任务运行中，结束即发）· ⇧⏎ 打断接管（会一并结束后台作业）· esc 停止'
-                        : '⏎ 排队 · ⇧⏎ 打断接管 · esc 打断'}
-                  </span>
-                ) : (
-                  <span className="shrink-0" data-tui-hint>⏎ 发送 · ⇧⏎ 换行 · Alt⏎ 换行</span>
-                )}
-              </span>
+              {/* 2026-12-03 用户：classic 输入框下方只留 model / 分身等读数，尾部键位
+                  提示不再重复（输入框 placeholder 已经说了，队列也有独立 dock）。 */}
             </div>
             )}
             {/* hero 态第二行：工作区 + 当前身份（左对齐输入框；2026-10-27 原型 v2）

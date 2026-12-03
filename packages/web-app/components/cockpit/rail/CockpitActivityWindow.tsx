@@ -12,6 +12,7 @@
 
 import { useMemo } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { SubagentWindow } from '@/components/chat-workbench/subagent-window'
 import { isSubagentLive, subagentTitle } from '@/lib/subagent-format'
@@ -28,6 +29,7 @@ export function CockpitActivityWindow() {
     [feed.runs, feed.backgrounds, feed.backgroundRuns],
   )
   const item = activitySel ? items.find((entry) => entry.id === activitySel) ?? null : null
+  const { z, raise } = useFloatingZ(!!item)
   if (!item) return null
 
   const isSubagent = item.kind === 'subagent'
@@ -40,9 +42,11 @@ export function CockpitActivityWindow() {
   return (
     <section
       className="ck12-treewin ck12-actwin"
+      style={{ zIndex: z }}
       data-testid="cockpit-activity-window"
       data-kind={item.kind}
       aria-label="活动详情"
+      onPointerDownCapture={raise}
     >
       <CockpitFaceHead
         testId="cockpit-activity-window-head"

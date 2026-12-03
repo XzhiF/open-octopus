@@ -21,6 +21,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from './CockpitFaceHead'
 
 const OPEN_KC_EVENT = 'octopus:open-knowledge'
@@ -40,6 +41,7 @@ interface KcGeo { x: number; y: number }
 export function CockpitKnowledgeWindow() {
   const { layer } = useCockpitState()
   const [open, setOpen] = useState(false)
+  const { z, raise } = useFloatingZ(open)
   const [geo, setGeo] = useState<KcGeo | null>(null)
   const winRef = useRef<HTMLDivElement | null>(null)
 
@@ -94,9 +96,9 @@ export function CockpitKnowledgeWindow() {
     <div
       ref={winRef}
       className={`ck12-treewin ck12-kcwin${geo ? ' is-geo' : ''}`}
-      style={style}
+      style={{ ...style, zIndex: z }}
       data-testid="cockpit-knowledge-win"
-      onPointerDownCapture={startDrag}
+      onPointerDownCapture={(event) => { raise(); startDrag(event) }}
     >
       <CockpitFaceHead
         testId="cockpit-knowledge-head"

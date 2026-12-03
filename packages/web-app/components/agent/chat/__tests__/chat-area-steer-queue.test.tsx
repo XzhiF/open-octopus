@@ -118,22 +118,16 @@ describe("ChatArea — ⏎ 排队 / ⇧⏎ 打断接管", () => {
     expect(ta.value).toBe("第一行")
   })
 
-  it("提示行如实说明当前键位语义", () => {
-    const bg = render(
-      <ChatArea
-        {...baseProps}
-        streaming
-        backgroundTasks={[{ id: "bg-1", description: "mvn install" }]}
-      />,
-    )
-    expect(bg.container.querySelector("[data-tui-hint]")?.textContent).toContain("排队")
-
-    const tail = render(<ChatArea {...baseProps} streaming resumeTailing />)
-    expect(tail.container.querySelector("[data-tui-hint]")?.textContent).toContain("排队")
+  it("classic 输入框下方不再有提示文字：键位语义只在 placeholder 里", () => {
+    const idle = render(<ChatArea {...baseProps} />)
+    expect(idle.container.querySelector("[data-tui-hint]")).toBeNull()
 
     const steer = render(<ChatArea {...baseProps} streaming onSteer={vi.fn()} />)
-    const hint = steer.container.querySelector("[data-tui-hint]")?.textContent ?? ""
-    expect(hint).toContain("⏎ 排队")
-    expect(hint).toContain("⇧⏎ 打断接管")
+    expect(steer.container.querySelector("[data-tui-hint]")).toBeNull()
+    expect(steer.container.querySelector("textarea")?.getAttribute("placeholder")).toContain("⏎ 排队")
+
+    const tail = render(<ChatArea {...baseProps} streaming resumeTailing />)
+    expect(tail.container.querySelector("[data-tui-hint]")).toBeNull()
+    expect(tail.container.querySelector("textarea")?.getAttribute("placeholder")).toContain("他端回合结束即发")
   })
 })

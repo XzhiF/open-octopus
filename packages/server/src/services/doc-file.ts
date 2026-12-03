@@ -73,17 +73,18 @@ export function withinDocRoot(target: string, root: string): boolean {
   return t === r || t.startsWith(r.endsWith(path.sep) ? r : r + path.sep)
 }
 
-/** 绝对路径 → 校验必须落在给定文档根内。根外 403，不做任意路径读取。 */
+/** 绝对路径 → 校验必须落在给定文档根内。roots 传 null / 省略 = 不设根限制。
+ *  根外默认 403，不做任意路径读取。 */
 export function resolveDocPath(
   rawPath: string,
-  roots: string[],
+  roots?: readonly string[] | null,
   outsideMessage = "path outside allowed document roots",
 ): { abs: string; ext: string } {
   if (!rawPath.trim()) throw new DocAccessError(400, "Query param 'path' is required")
   const expanded = rawPath.trim().replace(/^~(?=$|[\\/])/, os.homedir())
   if (!path.isAbsolute(expanded)) throw new DocAccessError(400, "path must be absolute")
   const abs = path.resolve(expanded)
-  if (!roots.some((root) => withinDocRoot(abs, root))) {
+  if (roots && !roots.some((root) => withinDocRoot(abs, root))) {
     throw new DocAccessError(403, outsideMessage)
   }
   return { abs, ext: path.extname(abs).toLowerCase() }
