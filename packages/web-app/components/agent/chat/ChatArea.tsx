@@ -133,6 +133,24 @@ interface ChatAreaProps {
   taskUsage?: TaskUsagePayload | null
   /** Current model name (e.g. 'pro', 'pro-max', 'se'). */
   currentModel?: string
+  /** 显示用的模型名：pi 下为别名解析出的真实模型（如 deepseek-v4-flash）。 */
+  displayModel?: string
+  /** 当前 provider 的 tier→真实模型映射（弹层列表里替换别名）。 */
+  modelTiers?: Record<string, string>
+  /** 当前 provider 的真实模型列表（提供时模型弹层不再列档位别名）。 */
+  modelOptions?: Array<{
+    id: string
+    label: string
+    provider?: string
+    reasoning?: boolean
+    contextWindow?: number
+  }>
+  /** 当前模型是否接受思考强度（pi 模型 reasoning=false → 不给选择）。 */
+  modelSupportsEffort?: boolean
+  /** 模型自己的上下文窗口（pi 走 models.yaml，不提供 200K/1M 选择）。 */
+  modelContextWindow?: number
+  /** 该模型支持的思考强度档位（如 DeepSeek = low/high/max）；缺省四档全给。 */
+  modelEfforts?: string[]
   /** Callback when user switches model. */
   onModelChange?: (model: string) => void
   /** Composer status slots: always render ctx/token, with `ctx --%` / `tok --`
@@ -147,6 +165,9 @@ interface ChatAreaProps {
   onMaxContextChange?: (context: ComposerContext) => void
   /** 各模型自己的 effort/context preset（弹层列表里展示）。 */
   modelPresets?: Record<string, ModelPreset>
+  /** 新会话（heroEmpty）时可选的运行引擎；挂上后模型弹层里出现「运行引擎」分组。 */
+  provider?: 'claude' | 'pi'
+  onProviderChange?: (provider: 'claude' | 'pi') => void
   /** 输入行左端的动作槽（草稿工作台把「专家咨询」小贴纸挂这里，替代独立辅助条）。 */
   composerLeading?: ReactNode
   /** 非流式时的输入框 placeholder（草稿工作台把「/ 调用技能」计数提示收编于此）。 */
@@ -302,9 +323,11 @@ export function ChatArea({
   error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, currentCloneName,
   reviewItems, onReviewAction,
   emptyStateTitle, emptyStateDescription, hideEmptyState,
-  commands, contextUsage, sessionUsage, taskUsage, currentModel, onModelChange,
+  commands, contextUsage, sessionUsage, taskUsage, currentModel, displayModel, modelTiers, modelOptions,
+  modelSupportsEffort, modelContextWindow, modelEfforts, onModelChange,
   showUsagePlaceholders, showComposerAttach,
   effort, onEffortChange, maxContext, onMaxContextChange, modelPresets,
+  provider, onProviderChange,
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
   messageExtras, transcriptTail, composerSeed, timelineClearDock, dockGutter,
@@ -1683,6 +1706,12 @@ export function ChatArea({
                 onModelChange ? (
                   <ComposerModelPopover
                     currentModel={currentModel}
+                    displayModel={displayModel}
+                    resolvedTiers={modelTiers}
+                    modelOptions={modelOptions}
+                    supportsEffort={modelSupportsEffort}
+                    contextWindowSize={modelContextWindow}
+                    efforts={modelEfforts}
                     onModelChange={handleModelChange}
                     effort={effort ?? 'high'}
                     onEffortChange={onEffortChange ?? (() => {})}
@@ -1690,11 +1719,14 @@ export function ChatArea({
                     onContextChange={onMaxContextChange ?? (() => {})}
                     modelPresets={modelPresets}
                     effectiveModel={contextUsage?.model}
+                    showProvider={!!onProviderChange}
+                    provider={provider}
+                    onProviderChange={onProviderChange}
                   />
                 ) : (
                   <span className="flex h-[22px] shrink-0 items-center gap-1 px-1.5">
                     <span>model</span>
-                    <span className="text-pop-green">{currentModel}</span>
+                    <span className="text-pop-green">{displayModel ?? currentModel}</span>
                     <span aria-hidden className="text-pop-dim">▾</span>
                   </span>
                 )

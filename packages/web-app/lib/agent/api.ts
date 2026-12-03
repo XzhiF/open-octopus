@@ -42,6 +42,7 @@ export function parseMessageMetadata(msg: any): AgentMessage {
       error: meta.error ?? normalized.error,
       displayType: meta.displayType ?? normalized.displayType,
       activity: meta.activity ?? normalized.activity,
+      handoff: meta.handoff ?? normalized.handoff,
       roleSwitch: meta.role_switch ?? normalized.roleSwitch,
       via: meta.via ?? normalized.via,
       items: meta.items ?? normalized.items,
@@ -88,6 +89,8 @@ export function createSession(opts?: {
   workspace_id?: string
   /** 新会话的身份（分身）。未显式挑目录时，服务端把 cwd 落在该分身自己的工作区。 */
   identity_clone?: string
+  /** 运行本会话的 agent provider：'claude'（默认）或 'pi'。 */
+  provider?: 'claude' | 'pi'
 }) {
   return request<AgentSession>('/sessions', { method: 'POST', body: JSON.stringify(opts ?? {}) })
 }
@@ -387,6 +390,8 @@ export function chatStream(id: string, message: string, opts?: {
   model?: string
   effort?: ComposerEffort
   maxContext?: ComposerContext
+  /** 本轮选择的引擎。与会话当前 provider 不同 → 服务端先做交接摘要再切。 */
+  provider?: 'claude' | 'pi'
   subagents?: Array<{ id: string; label?: string }>
   /** 事项投递（2026-11-24）：来源 + itemIds；服务端写进 user message metadata。 */
   meta?: ChatSendMeta
@@ -399,6 +404,7 @@ export function chatStream(id: string, message: string, opts?: {
     session_id: id,
     ...(opts?.model ? { model: opts.model } : {}),
     ...(opts?.effort ? { effort: opts.effort } : {}),
+    ...(opts?.provider ? { provider: opts.provider } : {}),
     ...(opts?.subagents && opts.subagents.length > 0 ? { subagents: opts.subagents } : {}),
     ...(opts?.maxContext ? { maxContext: opts.maxContext } : {}),
     ...(opts?.meta?.via === 'items' && opts.meta.itemIds && opts.meta.itemIds.length > 0

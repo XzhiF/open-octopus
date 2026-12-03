@@ -31,6 +31,8 @@ export class SessionService {
     clone_name?: string
     cwd?: string | null
     workspace_id?: string | null
+    /** Agent provider: 'claude' (default) or 'pi'. Chosen at birth. */
+    provider?: string
     /** Cabin ownership (2026-11-17, write-once): set at birth by cabin-owned
      *  creators (main/delegation/task session). NULL = outside any cabin. */
     cabin_id?: string | null
@@ -43,6 +45,7 @@ export class SessionService {
       title: '新会话',
       clone_name: opts?.clone_name ?? null,
       session_type: opts?.clone_name ? 'clone_direct' : 'main',
+      provider: opts?.provider ?? 'claude',
       cwd: opts?.cwd ?? null,
       workspace_id: opts?.workspace_id ?? null,
       cabin_id: opts?.cabin_id ?? null,
@@ -119,6 +122,7 @@ export class SessionService {
       clone_name: row.clone_name ?? null,
       perspective_clone_name: row.perspective_clone_name ?? null,
       session_type: row.session_type as 'main' | 'delegate' | 'clone_direct',
+      provider: row.provider ?? 'claude',
       is_active: row.is_active === 1,
       last_message_at: row.last_message_at ?? null,
       cwd: row.cwd ?? null,

@@ -489,6 +489,8 @@ export interface SessionRow {
   is_active: number
   is_deleted: number
   scope_id: string | null
+  /** Which agent provider runs this session's turns: 'claude' (default) or 'pi'. */
+  provider: string
   provider_session_id: string | null
   /** v58: chat cwd (workspace path or arbitrary directory chosen on first prompt). */
   cwd: string | null

@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'js-yaml'
 import { z } from 'zod'
-import { ModelAliasConfigSchema, loadModelAliasConfig, LLM_CALL_SOURCE_PATHS } from '@octopus/shared'
+import { ModelAliasConfigSchema, loadModelAliasConfig, resolveModelAlias, LLM_CALL_SOURCE_PATHS } from '@octopus/shared'
 import type { CustomProviderDef } from '@octopus/shared'
 import { testConnectivity, resetProviderInstances, listProviders } from '@octopus/providers'
 import type { ConnectivityResult } from '@octopus/providers'
@@ -28,9 +29,16 @@ providers:
 custom_providers: {}
 `
 
-// ponytail: resolved per-call so tests can override process.env.HOME
+// 家目录候选：Windows 桌面端（Electron 拉起的 sidecar）常常没有 HOME，
+// 直接 path.join(HOME ?? '~') 会得到相对路径 `~\.octopus\models.yaml`，既读
+// 不到真实配置，PUT 也会写到错误位置。Git Bash 的 HOME 又是 POSIX 形态
+// (/c/Users/…)，Node-on-Windows 会解析成 C:\c\…。所以只认「真实存在的家目录」，
+// 都不存在才回落 os.homedir()。
 function getModelsYamlPath(): string {
-  return path.join(process.env.HOME ?? '~', '.octopus', 'models.yaml')
+  const home = [process.env.HOME, os.homedir()]
+    .find((h): h is string => !!h && fs.existsSync(h))
+    ?? os.homedir()
+  return path.join(home, '.octopus', 'models.yaml')
 }
 
 function ensureDir(filePath: string): void {
@@ -55,6 +63,72 @@ export function createSystemRoutes(): Hono {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       return c.json({ error: { code: 'READ_FAILED', message: msg } }, 500)
+    }
+  })
+
+  // GET /models/resolved — tier 别名 → 真实模型名（pi 直接显示实际运行的模型）。
+  // 形状：{ pi: { pro: 'deepseek-v4-flash', ... }, claude: { pro: 'sonnet', ... } }
+  router.get('/models/resolved', (c) => {
+    try {
+      const config = loadModelAliasConfig()
+      const providers = (config.providers ?? {}) as Record<string, Record<string, string>>
+      const out: Record<string, Record<string, string>> = {}
+      for (const [providerType, tiers] of Object.entries(providers)) {
+        const resolvedTiers: Record<string, string> = {}
+        for (const tier of Object.keys(tiers)) {
+          const resolved = resolveModelAlias(tier, providerType, config)
+          if (!resolved) continue
+          // 去掉 provider 前缀：gzmiyuan/deepseek-v4-flash → deepseek-v4-flash
+          const slash = resolved.indexOf('/')
+          resolvedTiers[tier] = slash > 0 ? resolved.slice(slash + 1) : resolved
+        }
+        out[providerType] = resolvedTiers
+      }
+      return c.json(out)
+    } catch {
+      return c.json({})
+    }
+  })
+
+  // GET /models/available — 按 provider 列出可选的**真实模型**。对话里不再走
+  // pro-max/pro/se 档位（那是 workflow-engine 的语义）；claude 列 opus/sonnet/haiku
+  // 这类真实模型，pi 列 models.yaml custom_providers 里的模型。
+  // 形状：{ claude: [{ id: 'sonnet', label: 'Sonnet' }], pi: [{ id: 'gzmiyuan/x', ... }] }
+  router.get('/models/available', (c) => {
+    try {
+      const config = loadModelAliasConfig()
+      const custom = (config.custom_providers ?? {}) as Record<string, {
+        models?: Array<{
+          id: string
+          name?: string
+          reasoning?: boolean
+          context_window?: number
+          efforts?: string[]
+        }>
+      }>
+      const pi = Object.entries(custom).flatMap(([provider, def]) =>
+        (def.models ?? []).map((m) => ({
+          id: `${provider}/${m.id}`,
+          label: m.name ?? m.id,
+          provider,
+          // 能力随模型走：reasoning=false 的模型不接受思考强度；
+          // efforts 是模型实际支持的档位（缺省 = 四档全给）；
+          // context_window 是该模型自己的窗口（pi 不走 200K/1M 选择）。
+          reasoning: m.reasoning ?? false,
+          ...(Array.isArray(m.efforts) && m.efforts.length > 0 ? { efforts: m.efforts } : {}),
+          contextWindow: m.context_window,
+        })),
+      )
+      const claudeTiers = ((config.providers ?? {}) as Record<string, Record<string, string>>).claude ?? {}
+      const claudeIds = Array.from(new Set(Object.values(claudeTiers)))
+      const claude = claudeIds.map((id) => ({
+        id,
+        label: id.charAt(0).toUpperCase() + id.slice(1),
+        provider: 'claude',
+      }))
+      return c.json({ claude, pi })
+    } catch {
+      return c.json({ claude: [], pi: [] })
     }
   })
 

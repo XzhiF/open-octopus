@@ -19,7 +19,7 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
    */
   sessions.post('/sessions', async (c) => {
     try {
-      let body: { clone_name?: string; cwd?: string; workspace_id?: string; identity_clone?: string } = {}
+      let body: { clone_name?: string; cwd?: string; workspace_id?: string; identity_clone?: string; provider?: string } = {}
       try {
         const raw = await c.req.json()
         body = raw ?? {}
@@ -61,6 +61,8 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
         clone_name: body.clone_name,
         cwd,
         workspace_id: workspaceId,
+        // 'claude' (default) or 'pi' — which agent provider runs this session.
+        provider: body.provider === 'pi' ? 'pi' : 'claude',
       })
 
       return c.json(session, 201)

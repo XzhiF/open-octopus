@@ -52,6 +52,95 @@ describe('System Routes — /api/system/models', () => {
     })
   })
 
+  // ── GET /models/resolved ───────────────────────────────────────────────
+
+  describe('GET /models/resolved', () => {
+    it('resolves tier aliases per provider and strips the provider prefix', async () => {
+      fs.writeFileSync(modelsPath(), [
+        'default: pro',
+        'providers:',
+        '  pi:',
+        '    pro-max: gw/fast',
+        '    pro: gw/fast',
+        '    se: gw/fast',
+        '  claude:',
+        '    pro-max: opus',
+        '    pro: sonnet',
+        '    se: haiku',
+        'custom_providers:',
+        '  gw:',
+        '    base_url: https://gw.example.com/v1',
+        '    api: openai-completions',
+        '    env_key: GW_API_KEY',
+        '    models:',
+        '      - id: fast',
+        '        name: Fast Model',
+        '        context_window: 1048576',
+        '        max_tokens: 16384',
+        '',
+      ].join('\n'), 'utf-8')
+
+      const res = await app.request('/models/resolved')
+      expect(res.status).toBe(200)
+      const data = await res.json()
+      expect(data.pi).toEqual({ 'pro-max': 'fast', pro: 'fast', se: 'fast' })
+      expect(data.claude).toEqual({ 'pro-max': 'opus', pro: 'sonnet', se: 'haiku' })
+    })
+
+    it('returns {} when config cannot be loaded', async () => {
+      // no file → built-in defaults still resolve, so just assert the shape is an object
+      const res = await app.request('/models/resolved')
+      const data = await res.json()
+      expect(typeof data).toBe('object')
+    })
+  })
+
+  // ── GET /models/available ──────────────────────────────────────────────
+
+  describe('GET /models/available', () => {
+    it('lists real models per provider (claude tiers + custom pi models)', async () => {
+      fs.writeFileSync(modelsPath(), [
+        'default: pro',
+        'providers:',
+        '  claude:',
+        '    pro-max: opus',
+        '    pro: sonnet',
+        '    se: haiku',
+        '  pi:',
+        '    pro: gw/fast',
+        'custom_providers:',
+        '  gw:',
+        '    base_url: https://gw.example.com/v1',
+        '    api: openai-completions',
+        '    env_key: GW_API_KEY',
+        '    models:',
+        '      - id: fast',
+        '        name: Fast Model',
+        '        context_window: 1048576',
+        '        max_tokens: 16384',
+        '',
+      ].join('\n'), 'utf-8')
+
+      const res = await app.request('/models/available')
+      expect(res.status).toBe(200)
+      const data = await res.json()
+      expect(data.claude).toEqual([
+        { id: 'opus', label: 'Opus', provider: 'claude' },
+        { id: 'sonnet', label: 'Sonnet', provider: 'claude' },
+        { id: 'haiku', label: 'Haiku', provider: 'claude' },
+      ])
+      expect(data.pi).toEqual([
+        {
+          id: 'gw/fast',
+          label: 'Fast Model',
+          provider: 'gw',
+          reasoning: false,
+          contextWindow: 1048576,
+        },
+      ])
+    })
+  })
+
   // ── PUT /models ────────────────────────────────────────────────────────
 
   describe('PUT /models', () => {

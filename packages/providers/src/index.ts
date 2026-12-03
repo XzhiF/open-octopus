@@ -8,7 +8,8 @@ export {
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
 } from './idle-watchdog'
 export type { GuardIdleOptions } from './idle-watchdog'
-export { createSdkMcpServer, tool, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk'
+export { createSdkMcpServer } from './mcp-server'
+export { tool, listSubagents, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk'
 export type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput, SystemPromptPreset, ContextUsageData, GoalTerminalReason, ActiveGoalChunk, BackgroundTaskInfo, BackgroundTaskOutput, BackgroundTaskControl, BackgroundTaskEnded, SubagentEvent, SubagentLogBlock } from './types'
 export { registerProvider, getProvider, getProviderAsync, listProviders, resetProviderInstances } from './registry'
 export { LLMCallTracker } from './llm-call-tracker'

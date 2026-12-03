@@ -657,6 +657,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   is_active INTEGER NOT NULL DEFAULT 1,
   is_deleted INTEGER NOT NULL DEFAULT 0,
   scope_id TEXT,
+  -- Which agent provider runs this session's turns: 'claude' (default) or 'pi'.
+  -- Chosen at birth; the chat route reads it to pick the provider instance.
+  provider TEXT NOT NULL DEFAULT 'claude',
   provider_session_id TEXT,
   cwd TEXT,
   workspace_id TEXT,

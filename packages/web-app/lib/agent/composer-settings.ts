@@ -46,3 +46,13 @@ export function effortLabel(effort: ComposerEffort): string {
 export function contextLabel(context: ComposerContext): string {
   return context === '1m' ? '1M' : '200K'
 }
+
+/** 模型自带的上下文窗口 → 人类可读：1048576 → 1M，131072 → 128K。 */
+export function contextWindowLabel(size: number): string {
+  if (size >= 1048576) {
+    const m = size / 1048576
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`
+  }
+  if (size >= 1024) return `${Math.round(size / 1024)}K`
+  return String(size)
+}

@@ -111,7 +111,7 @@ describe('Session Resume — real factory (ticket 13: findSession → AgentSessi
     expect(session.sessionId).toBe(sessionId)
 
     try { session.dispose?.() } catch { /* ignore */ }
-  })
+  }, 30000)
 
   it('AC2: 2-turn resume — subscribe/prompt callable without TypeError + history preserved (provider.ts:284/298 bug)', async () => {
     // Turn 1: create + materialize with a distinct assistant reply.

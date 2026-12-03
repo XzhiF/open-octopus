@@ -85,8 +85,33 @@ export function sameCockpitRef(a: CockpitRef | null, b: CockpitRef | null): bool
 /** S5 通过 ChatPane.onTelemetry 写进来的只读对话能力。 */
 export interface CockpitChatApi {
   model: string
+  /** 显示用模型名：pi 下是别名解析出的真实模型（如 deepseek-v4-flash）。 */
+  modelDisplay?: string
+  /** 当前 provider 的 tier→真实模型映射（模型列表里替换别名）。 */
+  modelTiers?: Record<string, string>
+  /** 当前 provider 的真实可选模型（对话里不再用 pro-max/pro/se 档位）。 */
+  modelOptions?: Array<{
+    id: string
+    label: string
+    provider?: string
+    reasoning?: boolean
+    efforts?: string[]
+    contextWindow?: number
+  }>
+  /** 选中模型是否接受思考强度（pi reasoning=false → 不给选择）。 */
+  modelSupportsEffort?: boolean
+  /** 该模型支持的思考强度档位（如 DeepSeek = low/high/max）；缺省四档全给。 */
+  modelEfforts?: string[]
+  /** 模型自己的上下文窗口（pi 走 models.yaml，不提供 200K/1M 选择）。 */
+  modelContextWindow?: number
   effort: ComposerEffort
   contextWindow: ComposerContext
+  /** 本会话当前引擎（claude / pi）。缺省视为 claude。 */
+  provider?: 'claude' | 'pi'
+  /** 已选、但还没随发送生效的引擎；null = 无待切。 */
+  pendingProvider?: 'claude' | 'pi' | null
+  /** 选引擎：只记 pending，发送后才真正交接切换。 */
+  setProvider?: (provider: 'claude' | 'pi') => void
   /** 每个模型各自保存的预设（切模型不重置用户的思考强度 / 上下文）。 */
   presets?: Record<string, ModelPreset>
   streaming: boolean
