@@ -115,6 +115,18 @@ export interface HandoffMeta {
   messageCount: number
 }
 
+/** 引擎交接进行中（SSE handoff_start → handoff_done 之间）：转录里先画
+ *  「整理上下文中」的运行行，摘要正文边压边流；完成后由同位置的
+ *  EngineHandoffCard（displayType='handoff'）接替。 */
+export interface HandoffLive {
+  from: 'claude' | 'pi'
+  to: 'claude' | 'pi'
+  /** 已压出的摘要正文（逐段增长；空 = 还没吐字）。 */
+  text: string
+  /** 本地起算的运行起点（ms），用于秒表。 */
+  startedAt: number
+}
+
 export interface AgentMessage {
   id: string
   session_id: string
@@ -407,6 +419,8 @@ export type AgentSSEEvent =
   /** 引擎切换交接（2026-12-03 用户）：start 先到、done 带摘要与账。
    *  done 之后才是新引擎的 text_delta —— 客户端按这个顺序渲染两步。 */
   | { event: 'handoff_start'; data: { from: 'claude' | 'pi'; to: 'claude' | 'pi' } }
+  /** 摘要边压边流（节流后推）：text = 已累计的摘要正文。 */
+  | { event: 'handoff_progress'; data: { from: 'claude' | 'pi'; to: 'claude' | 'pi'; text: string } }
   | { event: 'handoff_done'; data: HandoffMeta }
   /** CLI-advertised slash commands for this session (`system:init`). */
   | { event: 'slash_commands'; data: { sessionId?: string; commands: string[] } }

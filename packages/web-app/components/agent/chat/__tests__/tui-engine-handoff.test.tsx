@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage, HandoffMeta } from '@/lib/agent/types'
-import { TuiMessage } from '../TuiTranscript'
+import { EngineHandoffLive, TuiMessage } from '../TuiTranscript'
 
 const HANDOFF: HandoffMeta = {
   from: 'claude',
@@ -80,5 +80,33 @@ describe('TuiMessage 引擎交接', () => {
     const { container } = render(<TuiMessage message={message} />)
     expect(container.querySelector('[data-tui-msg="engine-switch"]')).toBeTruthy()
     expect(screen.getByText('—— 引擎已切至 Pi SDK ——')).toBeInTheDocument()
+  })
+})
+
+// 2026-12-05 用户：摘要跑几秒，期间要看得见过程 —— 运行行 + 边压边流的正文；
+// 完成后由同位置的 EngineHandoffCard 接替（样式不变）。
+describe('引擎交接进行中（EngineHandoffLive）', () => {
+  it('运行行：交接 / 去向 / 整理上下文中 / 秒表 + 已压出的摘要正文', () => {
+    const { container } = render(
+      <EngineHandoffLive
+        state={{ from: 'claude', to: 'pi', text: '目标：M2 结算对账收口', startedAt: Date.now() - 3000 }}
+      />,
+    )
+    const node = container.querySelector('[data-tui-msg="handoff"]')
+    expect(node).toBeTruthy()
+    expect(node!.getAttribute('data-handoff')).toBe('live')
+    expect(screen.getByText('⇄ 上下文交接')).toBeInTheDocument()
+    expect(screen.getByText('Claude SDK → Pi SDK')).toBeInTheDocument()
+    expect(screen.getByText('整理上下文中')).toBeInTheDocument()
+    expect(screen.getByText('3s')).toBeInTheDocument()
+    expect(screen.getByText(/M2 结算对账收口/)).toBeInTheDocument()
+  })
+
+  it('还没吐字时只画运行行，不铺空正文块', () => {
+    const { container } = render(
+      <EngineHandoffLive state={{ from: 'pi', to: 'claude', text: '', startedAt: Date.now() }} />,
+    )
+    expect(container.querySelector('[data-tui-duration]')).toBeTruthy()
+    expect(screen.queryByText(/M2/)).toBeNull()
   })
 })

@@ -171,6 +171,12 @@ describe("引擎交接（中途切换 provider）", () => {
     expect(sse).toContain('"from":"claude"')
     expect(sse).toContain('"to":"pi"')
     expect(sse).toContain("已接手继续")
+    // 2026-12-05 用户：摘要要跑几秒，转录不能干等 —— start 先到、正文边压边流
+    // (handoff_progress)，最后才是 done。
+    expect(sse).toContain("event: handoff_progress")
+    expect(sse.indexOf("event: handoff_start")).toBeLessThan(sse.indexOf("event: handoff_progress"))
+    expect(sse.indexOf("event: handoff_progress")).toBeLessThan(sse.indexOf("event: handoff_done"))
+    expect(sse).toContain(SUMMARY_TEXT)
 
     const sess = sessionRow()
     expect(sess.provider).toBe("pi")
@@ -239,6 +245,8 @@ describe("引擎交接（中途切换 provider）", () => {
     // /clear 语义 A：旧上下文已被用户丢弃，没有再压一遍摘要的道理。
     expect(summaryPrompts).toHaveLength(0)
     expect(sse).not.toContain("event: handoff_done")
+    // 窗口为空 = 没有可等的摘要：连「整理中」运行行都不该推。
+    expect(sse).not.toContain("event: handoff_start")
     expect(turnPrompts).toHaveLength(1)
     expect(turnPrompts[0]).not.toContain("【上下文交接】")
     expect(sessionRow().provider).toBe("pi")

@@ -17,7 +17,7 @@ import { createTurnStream, DEFAULT_HEARTBEAT_MS } from '../../services/agent/tur
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
-import { buildHandoffPreamble, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
+import { buildHandoffPreamble, countHandoffMessages, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
 import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
@@ -467,68 +467,14 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // `/clear` 语义 A 保留聊天记录但丢弃 provider 上下文：摘要窗口从最后一条
     // /clear 之后算；窗口为空（刚清完就切）→ 跳过交接卡，只落切引擎分隔线。
     // 只认真实用户消息的发送；wake / 事件卡不是人选的引擎。
+    // 真正的摘要与切换放在 SSE 流内做（2026-12-05 用户）：摘要要跑几秒，先在
+    // 转录里画「⇄ 交接 · 整理上下文中」，正文边压边流，完成后收成同一行统计卡。
     const requestedProvider = body.provider === 'pi' ? 'pi' : body.provider === 'claude' ? 'claude' : null
     const currentProvider = session.provider === 'pi' ? 'pi' : 'claude'
     const switchingProvider = !!requestedProvider && requestedProvider !== currentProvider && !body.wake && !body.ephemeral
-    let handoffEvent: Record<string, unknown> | null = null
-    let handoffPreamble = ''
-    if (switchingProvider) {
-      const toProvider = requestedProvider!
-      const fromProvider = currentProvider
-      const summary = await summarizeForHandoff({
-        dao: sessionDao,
-        sessionId: id,
-        fromProvider,
-        // 本轮这条用户消息新引擎直接看得到，不进摘要。
-        excludeMessageId: body.ephemeral ? undefined : userMsgId,
-        cwd: session.cwd,
-      })
-      sessionDao.updateProvider(id, toProvider)
-      session.provider = toProvider
-      session.provider_session_id = null
-      model = toProvider === 'pi'
-        ? (typeof body.model === 'string' && body.model ? body.model : undefined)
-        : resolveChatModel(body.model, requestedContext)
-      // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
-      try {
-        const cache = new SessionCacheContextDAO(sessionDao.getDb())
-        cache.resetRoleDelivery(id)
-        cache.resetPlaybook(id)
-      } catch { /* 投递账本重置失败不挡本轮 */ }
-      // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
-      // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
-      const hasHandoff = summary.summary.trim().length > 0
-      if (hasHandoff) {
-        handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
-        handoffEvent = {
-          from: fromProvider,
-          to: toProvider,
-          fallback: summary.fallback,
-          summary: summary.summary,
-          model: summary.model,
-          tokens: summary.usage,
-          costUsd: summary.costUsd,
-          durationMs: summary.durationMs,
-          messageCount: summary.messageCount,
-        }
-      }
-      // 转录落交接卡（有摘要时，可回看）+ 切引擎分隔线。历史行全部保留。
-      const handoffAt = new Date().toISOString()
-      try {
-        if (hasHandoff) {
-          sessionDao.insertMessage({
-            id: crypto.randomUUID(), session_id: id, role: 'system',
-            content: summary.summary, created_at: handoffAt,
-            metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
-          })
-        }
-        sessionDao.insertMessage({
-          id: crypto.randomUUID(), session_id: id, role: 'system',
-          content: `—— 引擎已切至 ${providerLabel(toProvider)} ——`, created_at: handoffAt,
-          metadata: JSON.stringify({ displayType: 'engine_switch', from: fromProvider, to: toProvider }),
-        })
-      } catch { /* 展示行落库失败不挡本轮 */ }
-    }
+    const handoffMessageCount = switchingProvider
+      ? countHandoffMessages(sessionDao, id, body.ephemeral ? undefined : userMsgId)
+      : 0
 
     // ── Safety: detect dangerous commands in user message (B5 fix) ────
     try {
@@ -604,17 +550,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       id,
       () => assembler.assemble({ clone_name: session.clone_name ?? undefined }),
     ).systemPrompt
-    // Native SDK resume: the transcript (and its cache prefix) continues
-    // across turns. A pointer whose transcript is gone is treated as cold and
-    // cleared, so a restored DB never bricks the conversation.
-    const resumeSessionId = resumeIdForProvider(session.provider, effectiveCwd, session.provider_session_id)
-    if (session.provider_session_id && !resumeSessionId) {
-      sessionDao.clearProviderSession(id)
-      // The provider transcript is gone → the active role card must be replayed,
-      // and so must the task playbook (the summary carrier no longer exists).
-      cacheCtx.resetRoleDelivery(id)
-      cacheCtx.resetPlaybook(id)
-    }
 
     // Identity switch (role card) and @ delegation (one-turn subagent consult)
     // both ride the user message. system prompt / tools / agents stay stable.
@@ -655,10 +590,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         + `关项 / 重开用 cabin_set_item_status：用户本轮明确说「关掉 / 完成 / 搁置」就按原话执行；只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认。`
       : null
     const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder].filter(Boolean).join('\n\n')
-    // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
-    // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
-    const messageWithHandoff = handoffPreamble ? `${handoffPreamble}\n\n${userContent}` : userContent
-    const providerMessage = withTransientReminder(messageWithHandoff, turnReminder)
     // Workflow control tools (list/run/status/cancel/approve/retry) are
     // registered as an in-process MCP server bound to this chat's workspace.
     // A task thread also gets the read/action tools (spec + confirm cards).
@@ -760,21 +691,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       }
       notifyWake('started')
 
-      // 引擎交接结果先于正文到达：客户端据此把「运行中」交接卡收成已完成，
-      // 再接着渲染新引擎的正常输出（原型的两步节奏）。
-      if (handoffEvent) {
-        try {
-          await turnStream.writeSSE({
-            event: 'handoff_start',
-            data: JSON.stringify({ from: handoffEvent.from, to: handoffEvent.to }),
-          })
-          await turnStream.writeSSE({
-            event: 'handoff_done',
-            data: JSON.stringify(handoffEvent),
-          })
-        } catch { /* 客户端已断开：正文路径会各自收口 */ }
-      }
-
       // Execution identity: land one marked commit per dirty repo after the
       // turn (announced before the terminal `done` frame — same frame name as
       // the doer chat). Defined here so it closes over the SSE stream.
@@ -797,6 +713,112 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         : undefined
 
       try {
+        // ── 引擎交接（2026-12-05 用户：过程要看得见）────────────────────
+        // 摘要跑在旧引擎上，可能要几秒。先把「整理中」推给客户端，正文边压边流
+        // （120ms 节流，不逐 token 刷 SSE）；压完落交接卡 + 分隔线，再把同一份
+        // 摘要推成已完成行 —— 客户端在同一位置把运行行收成统计行。
+        let handoffPreamble = ''
+        if (switchingProvider) {
+          const toProvider = requestedProvider!
+          const fromProvider = currentProvider
+          const live = handoffMessageCount > 0
+          if (live) {
+            await turnStream.writeSSE({
+              event: 'handoff_start',
+              data: JSON.stringify({ from: fromProvider, to: toProvider }),
+            })
+          }
+          let lastProgressAt = 0
+          let lastProgressChars = 0
+          const summary = await summarizeForHandoff({
+            dao: sessionDao,
+            sessionId: id,
+            fromProvider,
+            // 本轮这条用户消息新引擎直接看得到，不进摘要。
+            excludeMessageId: body.ephemeral ? undefined : userMsgId,
+            cwd: session.cwd,
+            onProgress: live
+              ? (text: string) => {
+                  const nowMs = Date.now()
+                  if (nowMs - lastProgressAt < 120 && text.length - lastProgressChars < 60) return
+                  lastProgressAt = nowMs
+                  lastProgressChars = text.length
+                  void turnStream.writeSSE({
+                    event: 'handoff_progress',
+                    data: JSON.stringify({ from: fromProvider, to: toProvider, text }),
+                  })
+                }
+              : undefined,
+          })
+          sessionDao.updateProvider(id, toProvider)
+          session.provider = toProvider
+          session.provider_session_id = null
+          model = toProvider === 'pi'
+            ? (typeof body.model === 'string' && body.model ? body.model : undefined)
+            : resolveChatModel(body.model, requestedContext)
+          // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
+          try {
+            const handoffCache = new SessionCacheContextDAO(sessionDao.getDb())
+            handoffCache.resetRoleDelivery(id)
+            handoffCache.resetPlaybook(id)
+          } catch { /* 投递账本重置失败不挡本轮 */ }
+          // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
+          // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
+          const hasHandoff = summary.summary.trim().length > 0
+          let handoffEvent: Record<string, unknown> | null = null
+          if (hasHandoff) {
+            handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
+            handoffEvent = {
+              from: fromProvider,
+              to: toProvider,
+              fallback: summary.fallback,
+              summary: summary.summary,
+              model: summary.model,
+              tokens: summary.usage,
+              costUsd: summary.costUsd,
+              durationMs: summary.durationMs,
+              messageCount: summary.messageCount,
+            }
+          }
+          // 转录落交接卡（有摘要时，可回看）+ 切引擎分隔线。历史行全部保留。
+          const handoffAt = new Date().toISOString()
+          try {
+            if (hasHandoff && handoffEvent) {
+              sessionDao.insertMessage({
+                id: crypto.randomUUID(), session_id: id, role: 'system',
+                content: summary.summary, created_at: handoffAt,
+                metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
+              })
+            }
+            sessionDao.insertMessage({
+              id: crypto.randomUUID(), session_id: id, role: 'system',
+              content: `—— 引擎已切至 ${providerLabel(toProvider)} ——`, created_at: handoffAt,
+              metadata: JSON.stringify({ displayType: 'engine_switch', from: fromProvider, to: toProvider }),
+            })
+          } catch { /* 展示行落库失败不挡本轮 */ }
+          // 收成最终统计行：客户端把同一位置的运行行换成 EngineHandoffCard。
+          if (handoffEvent && live) {
+            await turnStream.writeSSE({
+              event: 'handoff_done',
+              data: JSON.stringify(handoffEvent),
+            })
+          }
+        }
+        // Native SDK resume: the transcript (and its cache prefix) continues
+        // across turns. A pointer whose transcript is gone is treated as cold and
+        // cleared, so a restored DB never bricks the conversation.
+        const resumeSessionId = resumeIdForProvider(session.provider, effectiveCwd, session.provider_session_id)
+        if (session.provider_session_id && !resumeSessionId) {
+          sessionDao.clearProviderSession(id)
+          // The provider transcript is gone → the active role card must be replayed,
+          // and so must the task playbook (the summary carrier no longer exists).
+          cacheCtx.resetRoleDelivery(id)
+          cacheCtx.resetPlaybook(id)
+        }
+        // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
+        // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
+        const messageWithHandoff = handoffPreamble ? `${handoffPreamble}\n\n${userContent}` : userContent
+        const providerMessage = withTransientReminder(messageWithHandoff, turnReminder)
         // 2026-11-25 用户：委派 doer 的回合开始 → 作战中（人刚答完，doer 接着干）；
         // 2026-11-27 用户：人自开会话从「待命」起下一轮同口径。
         if (doerDelegationId) {

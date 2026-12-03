@@ -58,12 +58,11 @@ export async function summarizeForHandoff(opts: {
   /** 本轮刚落的用户消息 id —— 它由新引擎直接看到，不进摘要。 */
   excludeMessageId?: string
   cwd?: string | null
+  /** 边压边报：每段 text_delta 后回调当前累计正文（route 节流后推 SSE）。 */
+  onProgress?: (fullText: string, elapsedMs: number) => void
 }): Promise<HandoffSummary> {
   const startedAt = Date.now()
-  const all = opts.dao.findUncompressedMessagesOrdered(opts.sessionId)
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .filter((m) => !opts.excludeMessageId || m.id !== opts.excludeMessageId)
-  const messages = clampMessages(handoffWindow(all))
+  const messages = handoffMessages(opts.dao, opts.sessionId, opts.excludeMessageId)
 
   if (messages.length === 0) {
     return {
@@ -96,6 +95,7 @@ export async function summarizeForHandoff(opts: {
     })) {
       if (chunk.type === 'text_delta') {
         text += chunk.content
+        opts.onProgress?.(text, Date.now() - startedAt)
       } else if (chunk.type === 'result') {
         if (chunk.usage) {
           usage = {
@@ -158,6 +158,27 @@ export function buildHandoffPreamble(summary: HandoffSummary, fromLabel: string)
 
 export function providerLabel(provider: string): string {
   return provider === 'pi' ? 'Pi SDK' : 'Claude SDK'
+}
+
+/** 交接窗口里有多少条消息。路由据此决定要不要推「整理中」进度事件 ——
+ *  空窗口（刚 /clear 就切）没有可等的摘要，不该让转录挂着运行中的交接行。 */
+export function countHandoffMessages(
+  dao: AgentSessionDAO,
+  sessionId: string,
+  excludeMessageId?: string,
+): number {
+  return handoffMessages(dao, sessionId, excludeMessageId).length
+}
+
+function handoffMessages(
+  dao: AgentSessionDAO,
+  sessionId: string,
+  excludeMessageId?: string,
+): HandoffMessage[] {
+  const all = dao.findUncompressedMessagesOrdered(sessionId)
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .filter((m) => !excludeMessageId || m.id !== excludeMessageId)
+  return clampMessages(handoffWindow(all))
 }
 
 /** `/clear` 之前的上下文已被用户主动丢弃（provider 转录重置，聊天记录仍在）：

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, Fragment, type ReactNode, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Send, Square, MessageSquare, Sparkles, Users, X, Check, Copy } from 'lucide-react'
-import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
+import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, ChatSeedMeta, HandoffLive } from '@/lib/agent/types'
 import type { LlmUsageAggregates } from '@octopus/shared'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea'
@@ -18,7 +18,7 @@ import { ContextUsageChip, ContextUsagePlaceholder, contextUsageAriaLabel } from
 import { ContextUsagePanel } from './context-usage-panel'
 import { TaskCostChip } from './task-cost-chip'
 import type { TaskUsagePayload } from '@/lib/tasks-api'
-import { TuiLive, TuiMessage } from './TuiTranscript'
+import { TuiLive, TuiMessage, EngineHandoffLive } from './TuiTranscript'
 import { displayContentFor } from '@/lib/agent/display-content'
 import { ToolCallCard } from './ToolCallCard'
 import { TaskProgressPanel } from './task-progress-panel'
@@ -77,6 +77,9 @@ interface ChatAreaProps {
    *  streaming renders interleaved (thinking as in-flow cards); when omitted,
    *  the legacy fixed-order layout (thinking top / tools / text) is used. */
   streamTimeline?: StreamTimelineItem[]
+  /** 引擎交接进行中（useAgentChat.handoffLive）：摘要要跑几秒，非空时直播区
+   *  先画「整理上下文中」运行行并流式展示摘要。完成后由交接卡接替。 */
+  handoffLive?: HandoffLive | null
   /** Real start of the current turn (ms, useAgentChat). When present the busy
    *  timer counts from it — a switch-back mid-turn keeps the true elapsed time
    *  instead of restarting at 0 (2026-10-29). Absent → local ref fallback. */
@@ -318,7 +321,7 @@ interface QueuedComposerMessage {
 }
 
 export function ChatArea({
-  messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, turnStartedAt, pendingConfirm,
+  messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, handoffLive, turnStartedAt, pendingConfirm,
   hasMoreMessages, loadingOlderMessages, onLoadOlder,
   error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, currentCloneName,
   reviewItems, onReviewAction,
@@ -489,7 +492,8 @@ export function ChatArea({
     if (stickBottomRef.current) stickToBottomRef.current()
     // streamTimeline / streamThinking in deps: thinking deltas (not just text)
     // should follow-scroll, in both timeline and legacy layouts.
-  }, [messages, streamContent, toolCalls, streamTimeline, streamThinking])
+    // handoffLive 同理：交接摘要边压边流，运行行要跟着长。
+  }, [messages, streamContent, toolCalls, streamTimeline, streamThinking, handoffLive])
 
   // 上翻分页（2026-11-20 用户 #11）：滚到顶 → 记下当前内容高度，向更早要一页；
   // 新行前插后用 scrollHeight 差值把视口钉回原位，正在看的那条不会往下跳。
@@ -1191,6 +1195,10 @@ export function ChatArea({
             })}
             {transcriptTail}
 
+            {/* 引擎交接进行中：摘要要跑几秒，先画运行行（流式展示已压出的正文），
+                完成后 handoffLive 清空、交接卡随 done 追加到历史末尾同一位置。 */}
+            {streaming && handoffLive && <EngineHandoffLive state={handoffLive} />}
+
             {/* Streaming: interleaved timeline (2026-08-19 UX fix) — thinking /
                 tool / text segments in ARRIVAL order. Thinking shows as
                 in-flow cards (like tool calls) instead of one pinned top
@@ -1321,8 +1329,9 @@ export function ChatArea({
               <div className="text-xs text-muted-foreground italic">{statusMessage}</div>
             )}
 
-            {/* 流尾常驻工作行：思考 / 执行工具 / 输出 全程可见，回合结束才消失。 */}
-            {streaming && tui && (backgroundWait ? (
+            {/* 流尾常驻工作行：思考 / 执行工具 / 输出 全程可见，回合结束才消失。
+                交接进行中先不挂 —— 同屏已有「整理上下文中」运行行，两句状态会打架。 */}
+            {streaming && tui && !handoffLive && (backgroundWait ? (
               <div
                 className="flex items-center gap-2 py-1 text-[12.5px] text-pop-dim"
                 data-tui-workline="background"

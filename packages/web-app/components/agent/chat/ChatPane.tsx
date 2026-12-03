@@ -410,6 +410,7 @@ export function ChatPane({
   const {
     messages, streaming, streamContent, streamThinking, streamTimeline, isThinking, toolCalls, pendingConfirm,
     error: chatError, statusMessage, backgroundTasks, waitPhase, interject, contextUsage, slashCommands,
+    handoffLive,
     sendMessage, stopGenerate, handleConfirm, loadMessages,
     hasMoreMessages, loadingOlderMessages, loadOlderMessages,
     steer, steeringRef, resumeStreaming, checkAndResume, streamingSessionId, turnStartedAt,
@@ -1897,6 +1898,7 @@ export function ChatPane({
             streamContent={streamContent}
             streamThinking={streamThinking}
             streamTimeline={streamTimeline}
+            handoffLive={handoffLive}
             turnStartedAt={turnStartedAt}
             isThinking={isThinking}
             toolCalls={toolCalls}

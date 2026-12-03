@@ -4,8 +4,8 @@
 // 原型 = public/prototype/chat-tui.html：`❯` 用户行 / `✳` agent 行 /
 // `◌ 过程（时间序）· N 步` 折叠 meta（对话完成后思考、步骤收起，沿用原交互）。
 
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { AgentMessage, HandoffMeta, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { AgentMessage, HandoffLive, HandoffMeta, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
 import type { ChatMessage } from '@/lib/types'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { displayContentFor, showsAllTimelineTexts, proxyTurnOf } from '@/lib/agent/display-content'
@@ -788,6 +788,44 @@ export function EngineHandoffCard({ payload }: { payload: HandoffMeta }) {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** 交接进行中（handoff_start → handoff_done，2026-12-05 用户）：摘要要跑几秒，
+ *  期间转录不能一动不动。先画运行行（⇄ 交接 · 整理上下文中 · Ns），压出的
+ *  正文边到边显；完成后同一位置换成 EngineHandoffCard，最终形态与原来一致。 */
+export function EngineHandoffLive({ state }: { state: HandoffLive }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((v) => v + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const elapsed = Math.max(0, Date.now() - state.startedAt)
+  const from = state.from === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const to = state.to === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  return (
+    <div className="my-1" data-tui-msg="handoff" data-handoff="live" data-tui-meta-root>
+      <div className="flex items-baseline gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 py-[2px] text-pop-dim">
+          <span className="font-semibold text-pop-cyan">⇄ 上下文交接</span>
+          <span>{from} → {to}</span>
+          <span>·</span>
+          <span className="animate-pulse font-semibold text-pop-amber" data-tui-status>整理上下文中</span>
+          <span>·</span>
+          <span className="text-pop-pink tabular-nums" data-tui-duration>{formatDuration(elapsed)}</span>
+        </div>
+      </div>
+      {state.text ? (
+        // 不设最大高度 / 内部滚动：边压边流就是正常往下长，转录容器跟随贴底；
+        // 完成后这一行收成 EngineHandoffCard（▸ 展开），不会留下长块。
+        <div className="mt-1 ml-3 border-l border-pop-bd pl-3">
+          <div className="whitespace-pre-wrap break-words text-[12px] text-pop-dim">
+            {state.text}
+            <span aria-hidden className="ml-0.5 inline-block h-3 w-[6px] animate-pulse bg-pop-cyan/70 align-middle" />
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
