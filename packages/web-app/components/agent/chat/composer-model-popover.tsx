@@ -11,6 +11,7 @@ import {
   COMPOSER_CONTEXT_OPTIONS,
   COMPOSER_EFFORT_OPTIONS,
   contextLabel,
+  contextWindowLabel,
   effortLabel,
   modelPreset,
   type ComposerContext,
@@ -24,8 +25,37 @@ const MODELS = [
   { id: 'se', name: 'se', desc: '轻量 · 快，走查与轻任务', tag: '' },
 ]
 
+interface ModelRow {
+  id: string
+  name: string
+  desc: string
+  tag: string
+  reasoning?: boolean
+  efforts?: string[]
+  contextWindow?: number
+}
+
 interface ComposerModelPopoverProps {
   currentModel: string
+  /** 显示用模型名：pi 下是别名解析出的真实模型（如 deepseek-v4-flash）。 */
+  displayModel?: string
+  /** 当前 provider 的 tier→真实模型映射；有值时列表直接显示真实模型名。 */
+  resolvedTiers?: Record<string, string>
+  /** 当前 provider 的真实模型列表（提供时替换掉 pro-max/pro/se 档位列表）。 */
+  modelOptions?: Array<{
+    id: string
+    label: string
+    provider?: string
+    reasoning?: boolean
+    efforts?: string[]
+    contextWindow?: number
+  }>
+  /** 选中模型是否接受思考强度；false → 只说明，不给按钮（pi reasoning=false）。 */
+  supportsEffort?: boolean
+  /** 该模型支持的思考强度档位（如 DeepSeek = low/high/max）；缺省四档全给。 */
+  efforts?: string[]
+  /** 模型自己的上下文窗口（给定时替代 200K/1M 选择，只读展示）。 */
+  contextWindowSize?: number
   onModelChange: (model: string) => void
   effort: ComposerEffort
   onEffortChange: (effort: ComposerEffort) => void
@@ -43,6 +73,12 @@ interface ComposerModelPopoverProps {
 
 export function ComposerModelPopover({
   currentModel,
+  displayModel,
+  resolvedTiers,
+  modelOptions,
+  supportsEffort = true,
+  efforts,
+  contextWindowSize,
   onModelChange,
   effort,
   onEffortChange,
@@ -55,6 +91,27 @@ export function ComposerModelPopover({
   onProviderChange,
 }: ComposerModelPopoverProps) {
   const [open, setOpen] = useState(false)
+  const shownModel = displayModel ?? currentModel
+  const effectiveShort = effectiveModel
+    ? effectiveModel.slice(effectiveModel.lastIndexOf('/') + 1)
+    : undefined
+  const shortId = (id: string) => id.slice(id.lastIndexOf('/') + 1)
+  // 有真实模型列表时（claude / pi 都是），不再展示 pro-max/pro/se 档位别名。
+  const modelRows: ModelRow[] = modelOptions && modelOptions.length > 0
+    ? modelOptions.map((o) => ({
+        id: o.id,
+        name: o.label,
+        desc: o.id,
+        tag: '',
+        reasoning: o.reasoning,
+        efforts: o.efforts,
+        contextWindow: o.contextWindow,
+      }))
+    : MODELS
+  // 模型只支持部分档位时（DeepSeek = low/high/max），只给这几档按钮。
+  const effortOptions = efforts && efforts.length > 0
+    ? COMPOSER_EFFORT_OPTIONS.filter((option) => efforts.includes(option.id))
+    : COMPOSER_EFFORT_OPTIONS
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -69,7 +126,7 @@ export function ComposerModelPopover({
           )}
         >
           <span>model</span>
-          <span className="font-mono text-pop-green">{currentModel}</span>
+          <span className="font-mono text-pop-green">{shownModel}</span>
           {context === '1m' && <span className="text-[9px] font-bold text-pop-cyan">1M</span>}
           <span aria-hidden className="text-[8px] text-pop-dim">▾</span>
         </button>
@@ -83,9 +140,9 @@ export function ComposerModelPopover({
         <div className="flex items-center gap-2 border-b border-pop-bd/60 px-3 py-2.5">
           <span className="text-[12px] font-bold text-pop-ink">模型设置</span>
           <span className="text-[10px] text-pop-dim">每个模型独立预设</span>
-          {effectiveModel && effectiveModel !== currentModel && (
+          {effectiveShort && effectiveShort !== shownModel && (
             <span className="ml-auto truncate font-mono text-[9.5px] text-pop-dim" title={`实际运行模型：${effectiveModel}`}>
-              运行 {effectiveModel}
+              运行 {effectiveShort}
             </span>
           )}
         </div>
@@ -94,7 +151,7 @@ export function ComposerModelPopover({
           <div className="border-b border-pop-bd/60 px-3 py-2.5">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">运行引擎</span>
-              <span className="font-mono text-[9px] text-pop-dim">新会话生效</span>
+              <span className="font-mono text-[9px] text-pop-dim">发送后生效</span>
             </div>
             <div className="grid grid-cols-2 gap-1">
               {([
@@ -125,9 +182,18 @@ export function ComposerModelPopover({
         )}
 
         <div className="p-1.5">
-          {MODELS.map((m) => {
-            const active = m.id === currentModel
+          {modelRows.map((m) => {
+            const active = m.id === currentModel || shortId(m.id) === shownModel
             const preset = modelPreset(m.id, modelPresets)
+            const resolved = resolvedTiers?.[m.id]
+            const rowEffort = m.reasoning === false
+              ? '无思考强度'
+              : effortLabel(
+                  m.efforts && m.efforts.length > 0 && !m.efforts.includes(preset.effort)
+                    ? (m.efforts.includes('high') ? 'high' : m.efforts[0]) as ComposerEffort
+                    : preset.effort,
+                )
+            const rowWindow = m.contextWindow ? contextWindowLabel(m.contextWindow) : contextLabel(preset.context)
             return (
               <button
                 key={m.id}
@@ -147,7 +213,12 @@ export function ComposerModelPopover({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="font-mono text-[12px] text-pop-ink">{m.name}</span>
+                    <span className="font-mono text-[12px] text-pop-ink">{resolved ?? m.name}</span>
+                    {resolved && (
+                      <span className="shrink-0 rounded-full border border-pop-bd px-1.5 py-0.5 font-mono text-[9px] text-pop-dim">
+                        {m.id}
+                      </span>
+                    )}
                     {m.tag && (
                       <span className="shrink-0 rounded-full border border-pop-green/40 bg-pop-green-soft px-1.5 py-0.5 text-[9px] font-bold text-pop-green">
                         {m.tag}
@@ -158,7 +229,7 @@ export function ComposerModelPopover({
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block font-mono text-[9.5px] text-pop-dim">
-                    {effortLabel(preset.effort)} · {contextLabel(preset.context)}
+                    {rowEffort} · {rowWindow}
                   </span>
                   <span className="block text-[9px] text-pop-dim/60">{active ? '当前' : '预设'}</span>
                 </span>
@@ -170,10 +241,10 @@ export function ComposerModelPopover({
         <div className="border-t border-pop-bd/60 px-3 py-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">思考强度</span>
-            <span className="font-mono text-[9px] text-pop-dim">{currentModel}</span>
+            <span className="font-mono text-[9px] text-pop-dim">{shownModel}</span>
           </div>
           <div className="grid grid-cols-4 gap-1">
-            {COMPOSER_EFFORT_OPTIONS.map((option) => {
+            {supportsEffort ? effortOptions.map((option) => {
               const active = option.id === effort
               return (
                 <button
@@ -191,39 +262,55 @@ export function ComposerModelPopover({
                   {option.label}
                 </button>
               )
-            })}
+            }) : (
+              <p className="col-span-4 rounded-[7px] border border-dashed border-pop-bd px-2 py-1.5 text-[10px] leading-relaxed text-pop-dim/80">
+                该模型不支持思考强度（models.yaml 里 reasoning: false），强度设置不会生效。
+              </p>
+            )}
           </div>
         </div>
 
         <div className="border-t border-pop-bd/60 px-3 py-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">最大上下文</span>
-            <span className="font-mono text-[9px] text-pop-dim">{currentModel}</span>
+            <span className="font-mono text-[9px] text-pop-dim">{shownModel}</span>
           </div>
-          <div className="grid grid-cols-2 gap-1">
-            {COMPOSER_CONTEXT_OPTIONS.map((option) => {
-              const active = option.id === context
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => onContextChange(option.id)}
-                  aria-pressed={active}
-                  title={option.hint}
-                  className={cn(
-                    'flex h-[28px] items-center justify-center gap-1.5 rounded-[7px] border font-mono text-[11px] transition-colors',
-                    active
-                      ? 'border-pop-cyan bg-pop-cyan-soft font-bold text-pop-cyan'
-                      : 'border-pop-bd bg-pop-bg/40 text-pop-dim hover:border-pop-cyan/50 hover:text-pop-ink',
-                  )}
-                >
-                  {option.label}
-                  <span className="font-sans text-[9px] font-normal opacity-70">{option.hint}</span>
-                </button>
-              )
-            })}
-          </div>
-          <p className="mt-1.5 text-[9px] text-pop-dim/60">1M 通过模型变体 [1m] 启用，需模型/网关支持。</p>
+          {contextWindowSize ? (
+            <>
+              <div className="flex h-[28px] items-center justify-between rounded-[7px] border border-pop-bd bg-pop-bg/40 px-2.5">
+                <span className="font-mono text-[11px] text-pop-ink">{contextWindowLabel(contextWindowSize)}</span>
+                <span className="text-[9px] text-pop-dim">模型配置</span>
+              </div>
+              <p className="mt-1.5 text-[9px] text-pop-dim/60">上下文窗口由该模型的 models.yaml 配置决定，不可在对话里改写。</p>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-1">
+                {COMPOSER_CONTEXT_OPTIONS.map((option) => {
+                  const active = option.id === context
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => onContextChange(option.id)}
+                      aria-pressed={active}
+                      title={option.hint}
+                      className={cn(
+                        'flex h-[28px] items-center justify-center gap-1.5 rounded-[7px] border font-mono text-[11px] transition-colors',
+                        active
+                          ? 'border-pop-cyan bg-pop-cyan-soft font-bold text-pop-cyan'
+                          : 'border-pop-bd bg-pop-bg/40 text-pop-dim hover:border-pop-cyan/50 hover:text-pop-ink',
+                      )}
+                    >
+                      {option.label}
+                      <span className="font-sans text-[9px] font-normal opacity-70">{option.hint}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mt-1.5 text-[9px] text-pop-dim/60">1M 通过模型变体 [1m] 启用，需模型/网关支持。</p>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2 border-t border-pop-bd/60 px-3 py-2">

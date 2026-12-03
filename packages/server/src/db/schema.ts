@@ -38,8 +38,6 @@ export function applySchema(db: Database.Database): void {
     ["workspaces", "cabin_id"],
     ["tasks", "cabin_id"],
     ["sessions", "cabin_id"],
-    // 2026-12-03: which agent provider runs a session ('claude' default / 'pi').
-    ["sessions", "provider TEXT NOT NULL DEFAULT 'claude'"],
     ["executions", "cabin_id"],
     ["cabins", "deleted_at"],
     ["cabin_delegations", "archived_at"],
@@ -47,6 +45,15 @@ export function applySchema(db: Database.Database): void {
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`) } catch { /* table absent or column exists */ }
   }
+
+  // 2026-12-03: which agent provider runs a session ('claude' default / 'pi').
+  // Full DDL (with NOT NULL DEFAULT) — must NOT go through the "column + TEXT"
+  // loop above: that would build `... DEFAULT 'claude' TEXT` and the silent
+  // catch left old DBs without the column entirely (a chat turn then died on
+  // `no such column: provider`).
+  try {
+    db.exec("ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
+  } catch { /* table absent or column exists */ }
 
   // 2026-11-29: org config moved from orgs/<org>/config.yaml into the orgs row.
   // Existing DBs get the columns here; fresh DBs get the full shape from schema.sql.

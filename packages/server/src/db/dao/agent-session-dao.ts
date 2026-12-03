@@ -398,6 +398,19 @@ export class AgentSessionDAO extends BaseDAO {
     ).run(new Date().toISOString(), id)
   }
 
+  /**
+   * Switch a session's agent provider ('claude' | 'pi').
+   *
+   * The provider transcript is per-engine and not portable, so a switch drops
+   * the stored `provider_session_id` in the same write — the next turn must be
+   * a cold turn on the new engine (its context comes from the handoff summary).
+   */
+  updateProvider(id: string, provider: 'claude' | 'pi'): Database.RunResult {
+    return this.stmt(
+      "UPDATE sessions SET provider = ?, provider_session_id = NULL, updated_at = ? WHERE id = ?"
+    ).run(provider, new Date().toISOString(), id)
+  }
+
   /** Insert message with type + metadata (clone-specific) */
   insertCloneMessage(row: {
     id: string; session_id: string; role: string;

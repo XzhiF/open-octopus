@@ -18,6 +18,7 @@ import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
 import { useComposerSettings } from '@/hooks/useComposerSettings'
+import { fetchResolvedModelTiers, fetchAvailableModels, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
 import { useKcFeed } from '@/hooks/use-kc-feed'
 import { useKcFindings } from '@/hooks/use-kc-findings'
 import { useSessionIdentity } from '@/hooks/use-session-identity'
@@ -221,6 +222,32 @@ const DECISION_ACTION_IDS = new Set([
   // 2026-10-30 验收引导：逐项判定同样写回卡片（只读留痕）。
   'acceptance_pass', 'acceptance_fail', 'acceptance_skip',
 ])
+
+/** 去掉 provider 前缀：gzmiyuan/deepseek-v4-flash → deepseek-v4-flash */
+function shortModelId(id: string): string {
+  return id.slice(id.lastIndexOf('/') + 1)
+}
+
+/** 稳定的空数组：`?? []` 每次渲染都造新引用，会让遥测 useMemo 失控成循环 setState。 */
+const EMPTY_MODEL_OPTIONS: AvailableModels[string] = []
+
+/** 把当前模型映射到目标 provider 的某个真实模型 id。优先同名模型，
+ *  其次该 provider 的 pro 档位解析结果，最后退回第一个。 */
+function modelForProvider(
+  provider: 'claude' | 'pi',
+  current: string,
+  available: AvailableModels,
+  tiers: ResolvedModelTiers,
+): string {
+  const options = available[provider] ?? []
+  if (!options.length) return current
+  const currentShort = tiers[provider]?.[current] ?? shortModelId(current)
+  const exact = options.find((o) => shortModelId(o.id) === currentShort)
+  if (exact) return exact.id
+  const proShort = tiers[provider]?.pro
+  const preferred = proShort ? options.find((o) => shortModelId(o.id) === proShort) : undefined
+  return (preferred ?? options[0]).id
+}
 
 export function ChatPane({
   pane,
@@ -488,12 +515,76 @@ export function ChatPane({
     presets: modelPresets,
   } = useComposerSettings()
 
-  // Agent provider is a birth-time choice ('claude' default / 'pi'). It rides on
-  // the lazy first-send session creation, so keep the latest pick in a ref the
-  // send closure can read (state drives the picker UI).
+  // Agent provider：新会话在创建时选（'claude' 默认 / 'pi'），已存在的会话
+  // 以服务端 sessions.provider 为准。中途切换走「待生效 → 发送后交接」：
+  // 选了别的引擎先记 pending（只在 UI 上标出来），真正切发生在下一次发送时
+  // （服务端先做交接摘要再换引擎，2026-12-03 用户）。
   const [provider, setProvider] = useState<'claude' | 'pi'>('claude')
-  const providerRef = useRef(provider)
-  useEffect(() => { providerRef.current = provider }, [provider])
+  const [providerOverride, setProviderOverride] = useState<'claude' | 'pi' | null>(null)
+  const [pendingProvider, setPendingProvider] = useState<'claude' | 'pi' | null>(null)
+  const serverProvider: 'claude' | 'pi' = activeSession?.provider === 'pi' ? 'pi' : 'claude'
+  const currentProvider: 'claude' | 'pi' = sessionId ? (providerOverride ?? serverProvider) : provider
+  const providerRef = useRef(currentProvider)
+  useEffect(() => { providerRef.current = currentProvider }, [currentProvider])
+  // 切会话：一次性覆盖与待生效都作废（新会话重新从服务端读）。
+  useEffect(() => {
+    setProviderOverride(null)
+    setPendingProvider(null)
+  }, [sessionId])
+  // 对话里的模型选择：claude 列 opus/sonnet/haiku 等真实模型，pi 列 models.yaml
+  // 里的自定义模型。pro-max/pro/se 档位只留给 workflow-engine。
+  const [resolvedTiers, setResolvedTiers] = useState<ResolvedModelTiers>({})
+  const [availableModels, setAvailableModels] = useState<AvailableModels>({})
+  useEffect(() => {
+    let alive = true
+    void Promise.all([fetchResolvedModelTiers(), fetchAvailableModels()]).then(([tiers, available]) => {
+      if (!alive) return
+      setResolvedTiers(tiers)
+      setAvailableModels(available)
+    })
+    return () => { alive = false }
+  }, [])
+  // 选择器里的「当前引擎」= 待生效优先。用户点了 Pi 但还没发送时，模型列表要
+  // 立刻换成 Pi 的真实模型（否则看起来两个引擎的模型完全一样）；真正切换仍
+  // 发生在下一次发送（服务端先交接再换引擎）。
+  const pickerProvider: 'claude' | 'pi' = pendingProvider ?? currentProvider
+  const modelOptions = availableModels[pickerProvider] ?? EMPTY_MODEL_OPTIONS
+  const displayModel = resolvedTiers[pickerProvider]?.[model] ?? shortModelId(model)
+  // 思考强度 / 上下文是模型能力，不是全局开关：pi 模型照 models.yaml 走
+  // （reasoning / context_window），claude 仍用 SDK 的 effort 与 200K/1M 变体。
+  const selectedOption = modelOptions.find((option) => option.id === model)
+    ?? modelOptions.find((option) => shortModelId(option.id) === shortModelId(model))
+  const modelSupportsEffort = pickerProvider === 'claude'
+    ? true
+    : (selectedOption?.reasoning ?? true)
+  const modelContextWindow = pickerProvider === 'claude' ? undefined : selectedOption?.contextWindow
+  const modelEfforts = selectedOption?.efforts
+  // 模型只支持部分档位时（DeepSeek: low/high/max），把存量的 medium 等收拢到可选档。
+  useEffect(() => {
+    if (!modelEfforts?.length) return
+    if (modelEfforts.includes(effort)) return
+    const next = (modelEfforts.includes('high') ? 'high' : modelEfforts[0]) as typeof effort
+    setEffort(next)
+  }, [modelEfforts, effort, setEffort])
+  // 老设置里可能还存着档位别名（pro/pro-max/se）——选项就绪后静默迁移成真实模型。
+  useEffect(() => {
+    if (!modelOptions.length) return
+    const mapped = modelForProvider(pickerProvider, model, availableModels, resolvedTiers)
+    if (mapped !== model) setModel(mapped)
+  }, [modelOptions.length, availableModels, resolvedTiers, pickerProvider, model, setModel])
+
+  const pickProvider = useCallback((next: 'claude' | 'pi') => {
+    // 对话里直接用真实模型：切引擎时把当前模型映射到目标引擎的可选模型。
+    const nextModel = modelForProvider(next, model, availableModels, resolvedTiers)
+    if (nextModel !== model) setModel(nextModel)
+    if (!sessionId) {
+      // 新会话：创建时直接带上，不需要 pending。
+      setProvider(next)
+      return
+    }
+    if (next === currentProvider) setPendingProvider(null)
+    else setPendingProvider(next)
+  }, [sessionId, currentProvider, model, availableModels, resolvedTiers, setModel])
 
   // ── 全域座舱 telemetry（S5）────────────────────────────────────────────
   // 只读地把这一栏的对话能力交给 CockpitState。三条纪律：
@@ -531,9 +622,17 @@ export function ChatPane({
   const reportQueueDepth = useCallback((depth: number) => setQueueDepth(depth), [])
   const chatTelemetry = useMemo<CockpitChatApi>(() => ({
     model,
+    modelDisplay: displayModel,
+    modelTiers: resolvedTiers[pickerProvider],
+    modelOptions,
+    modelSupportsEffort,
+    modelContextWindow,
+    modelEfforts,
     effort,
     contextWindow: maxContext,
     presets: modelPresets,
+    provider: currentProvider,
+    pendingProvider,
     streaming,
     queueDepth,
     canSend: !!sessionId,
@@ -546,8 +645,11 @@ export function ChatPane({
     setModel: setModelStable,
     setEffort: setEffortStable,
     setContext: setContextStable,
+    setProvider: pickProvider,
   }), [
-    model, effort, maxContext, modelPresets, streaming, queueDepth, sessionId, contextUsage, sessionUsage,
+    model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
+    effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
+    streaming, queueDepth, sessionId, contextUsage, sessionUsage,
     submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
@@ -766,7 +868,16 @@ export function ChatPane({
   const handleSendMessage = useCallback((message: string, opts?: { subagents?: ChatSubagentRef[]; meta?: ChatSendMeta }) => {
     if (!pendingTaskSession) {
       if (sessionId) {
-        sendMessage(message, { model, effort, maxContext, subagents: opts?.subagents, meta: opts?.meta })
+        // 有待生效的引擎 → 本轮带上；服务端检测到差异会先交接再切。
+        const providerForSend = pendingProvider ?? currentProvider
+        sendMessage(message, {
+          model, effort, maxContext, provider: providerForSend,
+          subagents: opts?.subagents, meta: opts?.meta,
+        })
+        if (pendingProvider) {
+          setProviderOverride(pendingProvider)
+          setPendingProvider(null)
+        }
       } else {
         // First prompt creates the session (lazy). cwd/workspace is chosen here,
         // not when the empty "+" tab was opened.
@@ -863,7 +974,8 @@ export function ChatPane({
     })()
   }, [
     pendingTaskSession, creatingTask, sessionId, setSessionId, sendMessage, createNewSession,
-    model, effort, maxContext, refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
+    model, effort, maxContext, pendingProvider, currentProvider,
+    refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
     cabinId, cabinWorkspaceId, onSessionCreated,
   ])
 
@@ -1509,6 +1621,12 @@ export function ChatPane({
       />
       <ComposerModelPopover
         currentModel={model}
+        displayModel={displayModel}
+        resolvedTiers={resolvedTiers[provider]}
+        modelOptions={availableModels[provider] ?? EMPTY_MODEL_OPTIONS}
+        supportsEffort={modelSupportsEffort}
+        contextWindowSize={modelContextWindow}
+        efforts={modelEfforts}
         onModelChange={setModel}
         effort={effort}
         onEffortChange={setEffort}
@@ -1795,12 +1913,18 @@ export function ChatPane({
             onStop={stopGenerate}
             onConfirm={handleConfirm}
             hasSession={!!sessionId}
-            provider={provider}
-            onProviderChange={setProvider}
+            provider={pendingProvider ?? currentProvider}
+            onProviderChange={pickProvider}
             contextUsage={contextUsage}
             sessionUsage={sessionUsage}
             taskUsage={activeTask ? taskUsage : undefined}
             currentModel={model}
+            displayModel={displayModel}
+            modelTiers={resolvedTiers[pickerProvider]}
+            modelOptions={modelOptions}
+            modelSupportsEffort={modelSupportsEffort}
+            modelContextWindow={modelContextWindow}
+            modelEfforts={modelEfforts}
             onModelChange={setModel}
             effort={effort}
             onEffortChange={setEffort}

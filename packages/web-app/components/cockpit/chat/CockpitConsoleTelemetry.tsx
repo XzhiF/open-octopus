@@ -23,6 +23,7 @@ import { formatCost, formatTokenCount } from '@/lib/format'
 import {
   COMPOSER_CONTEXT_OPTIONS,
   DEFAULT_MODEL_PRESETS,
+  contextWindowLabel,
   type ComposerContext,
   type ComposerEffort,
 } from '@/lib/agent/composer-settings'
@@ -39,6 +40,11 @@ const MODELS = [
   { id: 'pro-max', desc: '最强 · 复杂重构与 Spec 共建', tag: '' },
   { id: 'pro', desc: '均衡 · 日常执行', tag: '默认' },
   { id: 'se', desc: '轻量 · 快，走查与轻任务', tag: '' },
+] as const
+
+const PROVIDERS = [
+  { id: 'claude', label: 'Claude SDK' },
+  { id: 'pi', label: 'Pi SDK' },
 ] as const
 
 /** 原型 EFFORTS 文案（classic 的「中 / 最大」在舱里显示为「标准 / 极深」）。 */
@@ -166,9 +172,16 @@ export function CockpitConsoleTelemetry({
   const ctxTokensLabel = ctx == null
     ? ''
     : `${formatTokenCount(ctx.totalTokens)} / ${formatTokenCount(ctx.maxTokens, 0)}`
+  // 模型不支持思考强度时，第三段改显示模型自己的上下文窗口（pi 走 models.yaml）。
+  const effortOrWindow = chat
+    ? chat.modelSupportsEffort === false
+      ? (chat.modelContextWindow ? contextWindowLabel(chat.modelContextWindow) : '—')
+      : effortLabelOf(chat.effort)
+    : ''
   const modelLabel = chat
-    ? `${chat.model} · ${effortLabelOf(chat.effort)}`
+    ? `${chat.pendingProvider ?? chat.provider ?? 'claude'} · ${chat.modelDisplay ?? chat.model} · ${effortOrWindow}`
     : '未就绪'
+  const pendingProvider = chat?.pendingProvider ?? null
 
   const startLedger = useCallback(() => {
     setOpen(null)
@@ -188,6 +201,15 @@ export function CockpitConsoleTelemetry({
       >
         <i>MODEL</i>
         <b>{modelLabel}</b>
+        {pendingProvider && (
+          <span
+            data-testid={tid('model-pending')}
+            title="发送后先做上下文交接，再切到该引擎"
+            style={{ marginLeft: 4, color: 'var(--ck12-hazard, #f5c451)', fontWeight: 700 }}
+          >
+            ⇄ {pendingProvider} 待生效
+          </span>
+        )}
       </button>
       <button
         ref={(node) => { chipRefs.current.ctx = node }}
@@ -302,14 +324,59 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
     chat.presets?.[id] ?? DEFAULT_MODEL_PRESETS[id] ?? DEFAULT_MODEL_PRESETS.pro
   // 只切模型；思考强度 / 上下文跟随该模型自己保存的预设（与 classic 弹层同口径）。
   const apply = (id: string) => chat.setModel(id)
+  // 模型只支持部分档位时（DeepSeek = low/high/max），只给这几档。
+  const effortOptions = chat.modelEfforts?.length
+    ? EFFORTS.filter((item) => chat.modelEfforts!.includes(item.id))
+    : EFFORTS
 
   return (
     <>
       <DropHead title="模型设置" note="每个模型独立预设" onClose={onClose} />
+      {chat.setProvider && (
+        <>
+          <div className="ck12-mp-sect">
+            <span>运行引擎</span>
+            <small>{chat.pendingProvider ? '发送后生效' : '本会话'}</small>
+          </div>
+          <div className="ck12-mp-seg is-two">
+            {PROVIDERS.map((p) => {
+              const active = (chat.pendingProvider ?? chat.provider ?? 'claude') === p.id
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`ck12-mp-opt${active ? ' is-on' : ''}`}
+                  aria-pressed={active}
+                  data-testid={`cockpit-provider-${p.id}`}
+                  onClick={() => chat.setProvider?.(p.id)}
+                >
+                  {p.label}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
       <div className="ck12-mp-list">
-        {MODELS.map((model) => {
+        {(chat.modelOptions?.length
+          ? chat.modelOptions.map((o) => ({ id: o.id, label: o.label, desc: o.id, tag: '' }))
+          : MODELS.map((m) => ({ id: m.id, label: m.id, desc: m.desc, tag: m.tag }))
+        ).map((model) => {
           const preset = presetOf(model.id)
+          const short = model.id.slice(model.id.lastIndexOf('/') + 1)
           const active = chat.model === model.id
+            || short === (chat.modelDisplay ?? chat.model)
+          const resolved = chat.modelTiers?.[model.id]
+          const option = chat.modelOptions?.find((o) => o.id === model.id)
+          const rowWindow = option?.contextWindow
+          const allowedEfforts = option?.efforts && option.efforts.length > 0 ? option.efforts : null
+          const shownEffort = option?.reasoning === false
+            ? '无思考强度'
+            : effortLabelOf(
+                allowedEfforts && !allowedEfforts.includes(preset.effort)
+                  ? (allowedEfforts.includes('high') ? 'high' : allowedEfforts[0]) as ComposerEffort
+                  : preset.effort,
+              )
           return (
             <button
               key={model.id}
@@ -322,13 +389,17 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
               <span className="ck12-mp-rad" aria-hidden="true" />
               <span className="ck12-mp-main">
                 <b>
-                  {model.id}
-                  {model.tag && <span className="ck12-mp-tag">{model.tag}</span>}
+                  {resolved ?? model.label}
+                  {(resolved || model.tag) && (
+                    <span className="ck12-mp-tag">{resolved ? model.id : model.tag}</span>
+                  )}
                 </b>
                 <span>{model.desc}</span>
               </span>
               <span className="ck12-mp-pre">
-                {effortLabelOf(preset.effort)} · {preset.context === '1m' ? '1M' : '200k'}
+                {shownEffort}
+                {' · '}
+                {rowWindow ? contextWindowLabel(rowWindow) : (preset.context === '1m' ? '1M' : '200k')}
                 <i>{active ? '当前' : '预设'}</i>
               </span>
             </button>
@@ -336,37 +407,52 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
         })}
       </div>
 
-      <div className="ck12-mp-sect"><span>思考强度</span><small>{chat.model}</small></div>
-      <div className="ck12-mp-seg">
-        {EFFORTS.map((effort) => (
-          <button
-            key={effort.id}
-            type="button"
-            className={`ck12-mp-opt${chat.effort === effort.id ? ' is-on' : ''}`}
-            aria-pressed={chat.effort === effort.id}
-            data-testid={`cockpit-effort-${effort.id}`}
-            onClick={() => chat.setEffort(effort.id)}
-          >
-            {effort.label}
-          </button>
-        ))}
-      </div>
+      <div className="ck12-mp-sect"><span>思考强度</span><small>{chat.modelDisplay ?? chat.model}</small></div>
+      {chat.modelSupportsEffort === false ? (
+        <div className="ck12-tp-empty" style={{ padding: '6px 10px' }}>
+          该模型不支持思考强度（models.yaml reasoning: false）
+        </div>
+      ) : (
+        <div className="ck12-mp-seg">
+          {effortOptions.map((effort) => (
+            <button
+              key={effort.id}
+              type="button"
+              className={`ck12-mp-opt${chat.effort === effort.id ? ' is-on' : ''}`}
+              aria-pressed={chat.effort === effort.id}
+              data-testid={`cockpit-effort-${effort.id}`}
+              onClick={() => chat.setEffort(effort.id)}
+            >
+              {effort.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      <div className="ck12-mp-sect"><span>最大上下文</span><small>{chat.model}</small></div>
-      <div className="ck12-mp-seg is-two">
-        {COMPOSER_CONTEXT_OPTIONS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className={`ck12-mp-opt${chat.contextWindow === option.id ? ' is-on' : ''}`}
-            aria-pressed={chat.contextWindow === option.id}
-            data-testid={`cockpit-context-${option.id}`}
-            onClick={() => chat.setContext(option.id as ComposerContext)}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div className="ck12-mp-sect">
+        <span>最大上下文</span>
+        <small>{chat.modelDisplay ?? chat.model}</small>
       </div>
+      {chat.modelContextWindow ? (
+        <div className="ck12-tp-empty" style={{ padding: '6px 10px' }}>
+          {contextWindowLabel(chat.modelContextWindow)} · 由模型配置决定
+        </div>
+      ) : (
+        <div className="ck12-mp-seg is-two">
+          {COMPOSER_CONTEXT_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className={`ck12-mp-opt${chat.contextWindow === option.id ? ' is-on' : ''}`}
+              aria-pressed={chat.contextWindow === option.id}
+              data-testid={`cockpit-context-${option.id}`}
+              onClick={() => chat.setContext(option.id as ComposerContext)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="ck12-tp-f">仅影响对话 · 切换模型将重建会话缓存</div>
     </>

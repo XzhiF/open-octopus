@@ -156,7 +156,8 @@ describe("ChatTab — 新会话身份先选后生效", () => {
       .toBeLessThan(sendMessage.mock.invocationCallOrder[0])
 
     // 用户没手动挑目录 → 把身份带下去，服务端把 cwd 落在该分身自己的工作区。
-    expect(recordNewSession).toHaveBeenCalledWith({ identity_clone: "dev-clone" })
+    // provider 是新建会话时的出生引擎（默认 claude），随建会话一起带上。
+    expect(recordNewSession).toHaveBeenCalledWith({ identity_clone: "dev-clone", provider: "claude" })
   })
 
   it("没选身份 → 不带 identity_clone，沿用 Main Agent 默认工作区", async () => {
@@ -171,7 +172,7 @@ describe("ChatTab — 新会话身份先选后生效", () => {
     fireEvent.keyDown(textarea, { key: "Enter" })
 
     await waitFor(() => expect(recordNewSession).toHaveBeenCalled())
-    expect(recordNewSession).toHaveBeenCalledWith(undefined)
+    expect(recordNewSession).toHaveBeenCalledWith({ provider: "claude" })
     expect(setSessionRole).not.toHaveBeenCalled()
   })
 })

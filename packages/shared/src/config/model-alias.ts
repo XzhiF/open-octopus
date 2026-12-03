@@ -12,6 +12,8 @@ const CustomModelSchema = z.object({
   context_window: z.number().default(32768),
   max_tokens: z.number().default(8192),
   reasoning: z.boolean().default(false),
+  /** 模型支持的思考强度档位（缺省 = 四档全给）；DeepSeek = low/high/max。 */
+  efforts: z.array(z.string()).optional(),
   cost: z.object({
     input: z.number().default(0),
     output: z.number().default(0),
@@ -28,6 +30,7 @@ export const ModelPresetSchema = z.object({
   context_window: z.number().optional(),
   max_tokens: z.number().optional(),
   reasoning: z.boolean().optional(),
+  efforts: z.array(z.string()).optional(),
   cost: z.object({
     input: z.number().optional(),
     output: z.number().optional(),

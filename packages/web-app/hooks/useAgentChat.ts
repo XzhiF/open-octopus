@@ -44,6 +44,8 @@ export type ChatSendOptions = {
   model?: string
   effort?: ComposerEffort
   maxContext?: ComposerContext
+  /** 本轮选择的引擎（与本会话当前 provider 不同 → 服务端先交接再切）。 */
+  provider?: 'claude' | 'pi'
   subagents?: ChatSubagentRef[]
   /** 事项投递来源（via='items' + itemIds）；服务端写进 user message metadata。 */
   meta?: ChatSendMeta
@@ -129,6 +131,7 @@ export interface UseAgentChatApiOverride {
     model?: string
     effort?: ComposerEffort
     maxContext?: ComposerContext
+    provider?: 'claude' | 'pi'
     subagents?: ChatSubagentRef[]
   }) => import('@/lib/agent/api').AgentSSEConnection
   /** Stop an in-progress chat stream */
@@ -787,6 +790,7 @@ export function useAgentChat(sessionId: string | null, options?: {
       model: opts?.model,
       effort: opts?.effort,
       maxContext: opts?.maxContext,
+      provider: opts?.provider,
       subagents: opts?.subagents,
       meta: opts?.meta,
     })
@@ -794,6 +798,36 @@ export function useAgentChat(sessionId: string | null, options?: {
     const handlers: SSEHandlers = {
       onContextUsage: (data) => {
         setContextUsage(data)
+      },
+      // 引擎交接完成：先把交接卡 + 切引擎分隔线落到转录（本轮的助手回复随后
+      // 由 done 追加）。用 temp- 前缀 —— 轮末 loadMessages 会用服务端持久化的
+      // 同名卡片替换掉这两条本地行，不重复。
+      onHandoffDone: (data) => {
+        const at = new Date().toISOString()
+        const card: AgentMessage = {
+          id: `temp-handoff-${Date.now()}`,
+          session_id: sessionId,
+          role: 'system',
+          content: data.summary,
+          created_at: at,
+          is_summary: false,
+          is_compressed: false,
+          is_edited: false,
+          displayType: 'handoff',
+          handoff: data,
+        }
+        const divider: AgentMessage = {
+          id: `temp-engine-switch-${Date.now() + 1}`,
+          session_id: sessionId,
+          role: 'system',
+          content: `—— 引擎已切至 ${data.to === 'pi' ? 'Pi SDK' : 'Claude SDK'} ——`,
+          created_at: at,
+          is_summary: false,
+          is_compressed: false,
+          is_edited: false,
+          displayType: 'engine_switch',
+        }
+        setMessages((prev) => [...prev, card, divider])
       },
       onSlashCommands: (data) => {
         setSlashCommands(data.commands ?? [])

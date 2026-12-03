@@ -5,7 +5,7 @@
 // `◌ 过程（时间序）· N 步` 折叠 meta（对话完成后思考、步骤收起，沿用原交互）。
 
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { AgentMessage, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
+import type { AgentMessage, HandoffMeta, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
 import type { ChatMessage } from '@/lib/types'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { displayContentFor, showsAllTimelineTexts, proxyTurnOf } from '@/lib/agent/display-content'
@@ -723,6 +723,59 @@ function WakeRelayLine({ message }: { message: AgentMessage }) {
   )
 }
 
+/** 引擎交接卡（displayType='handoff'，2026-12-03 用户）：旧引擎把上下文压成
+ *  摘要后切到新引擎。保留完整边框、不做切角 —— 卡片要能一眼读完整。 */
+export function EngineHandoffCard({ payload }: { payload: HandoffMeta }) {
+  const from = payload.from === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const to = payload.to === 'pi' ? 'Pi SDK' : 'Claude SDK'
+  const tok = payload.tokens
+  const inTok = tok?.inputTokens ?? 0
+  const outTok = tok?.outputTokens ?? 0
+  const cacheTok = tok?.cacheReadTokens ?? 0
+  const secs = payload.durationMs >= 1000
+    ? `${(payload.durationMs / 1000).toFixed(1)}s`
+    : `${payload.durationMs}ms`
+  return (
+    <div
+      data-tui-msg="handoff"
+      data-handoff={payload.fallback ? 'fallback' : 'ok'}
+      className={`scroll-mt-6 rounded-md border px-3 py-2 ${payload.fallback
+        ? 'border-pop-amber/50 bg-pop-amber-soft/30'
+        : 'border-pop-cyan/40 bg-pop-cyan-soft/30'}`}
+    >
+      <div className={`flex items-center gap-2 text-[11px] font-bold ${payload.fallback ? 'text-pop-amber' : 'text-pop-cyan'}`}>
+        <span>⇄ 上下文交接</span>
+        <span className="font-normal text-pop-dim">{from} → {to}</span>
+        {payload.fallback && (
+          <span className="ml-auto font-normal text-pop-amber">旧引擎不可用 · 已降级</span>
+        )}
+      </div>
+      {payload.summary
+        ? <div className="mt-1 whitespace-pre-wrap break-words text-[12px] text-pop-ink/90">{payload.summary}</div>
+        : <div className="mt-1 text-[11.5px] text-pop-dim">（旧引擎没有可压缩的历史）</div>}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-pop-dim">
+        <span>{payload.messageCount} 条历史</span>
+        {(inTok + outTok) > 0 && <span>· {inTok + outTok} tok</span>}
+        {cacheTok > 0 && <span>· 缓存 {cacheTok} tok</span>}
+        <span>· {secs}</span>
+        {payload.model && <span>· 摘要 {payload.model}</span>}
+        <span className="text-pop-dim/70">· 接下来由 {to} 接手</span>
+      </div>
+    </div>
+  )
+}
+
+/** 引擎切换分隔线（displayType='engine_switch'）。 */
+export function EngineSwitchLine({ content }: { content: string }) {
+  return (
+    <div data-tui-msg="engine-switch" className="my-1 flex items-center gap-2 text-[10.5px] text-pop-cyan/80">
+      <span className="h-px flex-1 bg-pop-cyan/20" />
+      <span className="font-mono">{content}</span>
+      <span className="h-px flex-1 bg-pop-cyan/20" />
+    </div>
+  )
+}
+
 /** 一条消息里最后一个 AskUserQuestion 调用 —— 就是这张待答卡的原问题体。
  *  持久化的提问只落在 tool_calls 里（metadata 不一定带 displayType），
  *  而作者可能在一轮里问过多次，取最后一次才是还挂着的那张。 */
@@ -797,6 +850,14 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
 
   if (message.roleSwitch) {
     return <RoleSwitchCard payload={message.roleSwitch} />
+  }
+
+  if (message.displayType === 'handoff' && message.handoff) {
+    return <EngineHandoffCard payload={message.handoff} />
+  }
+
+  if (message.displayType === 'engine_switch') {
+    return <EngineSwitchLine content={message.content} />
   }
 
   if (message.displayType === 'event') {

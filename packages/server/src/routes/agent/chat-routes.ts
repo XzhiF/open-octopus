@@ -17,6 +17,7 @@ import { createTurnStream, DEFAULT_HEARTBEAT_MS } from '../../services/agent/tur
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
+import { buildHandoffPreamble, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
 import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
@@ -322,6 +323,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
     let body: {
       message?: string; system_prompt?: string; model?: string; effort?: string; maxContext?: string
+      /** 2026-12-03 用户：本轮的引擎选择。与会话当前 provider 不同 → 先做交接摘要再切，
+       *  本轮由新引擎接续（原型 cockpit-v22-switch 的「发送后才检测并压缩」）。 */
+      provider?: string
       subagents?: Array<{ id: string; label?: string }>
       /** Server-originated activity wake (ChatEventBridge). */
       wake?: boolean
@@ -360,8 +364,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
     // Model aliases resolve per engine: Claude maps pro→sonnet; Pi must keep the
     // alias and resolve it itself against the models.yaml `pi` tier map (passing
-    // the Claude-resolved id into Pi caused model_not_found).
-    const model = session.provider === 'pi'
+    // the Claude-resolved id into Pi caused model_not_found). `let` because an
+    // in-flight provider switch (below) re-resolves against the new engine.
+    let model = session.provider === 'pi'
       ? (typeof body.model === 'string' && body.model ? body.model : undefined)
       : resolveChatModel(body.model, requestedContext)
     if (requestedContext) lastSessionContext.set(id, requestedContext)
@@ -452,6 +457,67 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       if (!body.wake) {
         autoGenerateTitle(id, org, body.message!, sessionDao)
       }
+    }
+
+    // ── 引擎交接（2026-12-03 用户）────────────────────────────────────
+    // 客户端在发送前把选中的 provider 带上来；与本会话当前引擎不同 = 本轮先
+    // 交接再切。摘要由**旧引擎**生成（旧引擎跑不动正说明该切），失败降级为
+    // 确定性抽取，切换照常完成。provider 两家转录不通用，updateProvider 同时
+    // 清掉 provider_session_id，新引擎从冷转录起步、靠摘要接续。
+    // 只认真实用户消息的发送；wake / 事件卡不是人选的引擎。
+    const requestedProvider = body.provider === 'pi' ? 'pi' : body.provider === 'claude' ? 'claude' : null
+    const currentProvider = session.provider === 'pi' ? 'pi' : 'claude'
+    const switchingProvider = !!requestedProvider && requestedProvider !== currentProvider && !body.wake && !body.ephemeral
+    let handoffEvent: Record<string, unknown> | null = null
+    let handoffPreamble = ''
+    if (switchingProvider) {
+      const toProvider = requestedProvider!
+      const fromProvider = currentProvider
+      const summary = await summarizeForHandoff({
+        dao: sessionDao,
+        sessionId: id,
+        fromProvider,
+        // 本轮这条用户消息新引擎直接看得到，不进摘要。
+        excludeMessageId: body.ephemeral ? undefined : userMsgId,
+        cwd: session.cwd,
+      })
+      sessionDao.updateProvider(id, toProvider)
+      session.provider = toProvider
+      session.provider_session_id = null
+      model = toProvider === 'pi'
+        ? (typeof body.model === 'string' && body.model ? body.model : undefined)
+        : resolveChatModel(body.model, requestedContext)
+      // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
+      try {
+        const cache = new SessionCacheContextDAO(sessionDao.getDb())
+        cache.resetRoleDelivery(id)
+        cache.resetPlaybook(id)
+      } catch { /* 投递账本重置失败不挡本轮 */ }
+      handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
+      handoffEvent = {
+        from: fromProvider,
+        to: toProvider,
+        fallback: summary.fallback,
+        summary: summary.summary,
+        model: summary.model,
+        tokens: summary.usage,
+        durationMs: summary.durationMs,
+        messageCount: summary.messageCount,
+      }
+      // 转录落两行：交接卡（可回看摘要）+ 切引擎分隔线。历史行全部保留。
+      const handoffAt = new Date().toISOString()
+      try {
+        sessionDao.insertMessage({
+          id: crypto.randomUUID(), session_id: id, role: 'system',
+          content: summary.summary, created_at: handoffAt,
+          metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
+        })
+        sessionDao.insertMessage({
+          id: crypto.randomUUID(), session_id: id, role: 'system',
+          content: `—— 引擎已切至 ${providerLabel(toProvider)} ——`, created_at: handoffAt,
+          metadata: JSON.stringify({ displayType: 'engine_switch', from: fromProvider, to: toProvider }),
+        })
+      } catch { /* 展示行落库失败不挡本轮 */ }
     }
 
     // ── Safety: detect dangerous commands in user message (B5 fix) ────
@@ -579,7 +645,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         + `关项 / 重开用 cabin_set_item_status：用户本轮明确说「关掉 / 完成 / 搁置」就按原话执行；只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认。`
       : null
     const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder].filter(Boolean).join('\n\n')
-    const providerMessage = withTransientReminder(userContent, turnReminder)
+    // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
+    // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
+    const messageWithHandoff = handoffPreamble ? `${handoffPreamble}\n\n${userContent}` : userContent
+    const providerMessage = withTransientReminder(messageWithHandoff, turnReminder)
     // Workflow control tools (list/run/status/cancel/approve/retry) are
     // registered as an in-process MCP server bound to this chat's workspace.
     // A task thread also gets the read/action tools (spec + confirm cards).
@@ -680,6 +749,21 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         })
       }
       notifyWake('started')
+
+      // 引擎交接结果先于正文到达：客户端据此把「运行中」交接卡收成已完成，
+      // 再接着渲染新引擎的正常输出（原型的两步节奏）。
+      if (handoffEvent) {
+        try {
+          await turnStream.writeSSE({
+            event: 'handoff_start',
+            data: JSON.stringify({ from: handoffEvent.from, to: handoffEvent.to }),
+          })
+          await turnStream.writeSSE({
+            event: 'handoff_done',
+            data: JSON.stringify(handoffEvent),
+          })
+        } catch { /* 客户端已断开：正文路径会各自收口 */ }
+      }
 
       // Execution identity: land one marked commit per dirty repo after the
       // turn (announced before the terminal `done` frame — same frame name as

@@ -48,11 +48,20 @@ export function CockpitModelPopover({ chat }: { chat: CockpitChatApi }) {
     <span ref={hostRef} className="ck12-rig-model" data-testid="ck12-rig-model" title="⌘⇧M 循环模型">
       <ComposerModelPopover
         currentModel={chat.model}
+        displayModel={chat.modelDisplay}
+        resolvedTiers={chat.modelTiers}
+        modelOptions={chat.modelOptions}
+        supportsEffort={chat.modelSupportsEffort}
+        contextWindowSize={chat.modelContextWindow}
+        efforts={chat.modelEfforts}
         onModelChange={chat.setModel}
         effort={chat.effort}
         onEffortChange={chat.setEffort}
         context={chat.contextWindow}
         onContextChange={chat.setContext}
+        showProvider={!!chat.setProvider}
+        provider={chat.pendingProvider ?? chat.provider ?? 'claude'}
+        onProviderChange={chat.setProvider}
       />
     </span>
   )

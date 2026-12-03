@@ -66,3 +66,76 @@ describe('通讯台 MODEL 弹层 — 每模型预设不被切换覆盖', () => {
     expect(screen.getByTestId('cockpit-model-pro')).toHaveTextContent('极深 · 1M')
   })
 })
+
+describe('通讯台 MODEL 弹层 — 引擎维度（2026-12-03）', () => {
+  it('点 Pi SDK 只调 setProvider(pi)，不直接改模型', () => {
+    const setProvider = vi.fn()
+    const setModel = vi.fn()
+    renderTelemetry({
+      ...chatWith({ setModel, setEffort() {}, setContext() {} }),
+      provider: 'claude',
+      pendingProvider: null,
+      setProvider,
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    fireEvent.click(screen.getByTestId('cockpit-provider-pi'))
+
+    expect(setProvider).toHaveBeenCalledWith('pi')
+    expect(setModel).not.toHaveBeenCalled()
+  })
+
+  it('有待生效引擎 → 芯片显示「⇄ pi 待生效」，弹层标「发送后生效」', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'claude',
+      pendingProvider: 'pi',
+      setProvider() {},
+    })
+
+    expect(screen.getByTestId('cockpit-con-model-pending')).toHaveTextContent('pi 待生效')
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    expect(screen.getByText('发送后生效')).toBeTruthy()
+  })
+})
+
+describe('通讯台 MODEL 芯片 — pi 显示真实模型名（2026-12-03）', () => {
+  it('芯片与列表都显示解析后的真实模型，别名退为小标签', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'pi',
+      model: 'pro',
+      modelDisplay: 'deepseek-v4-flash',
+      modelTiers: {
+        'pro-max': 'deepseek-v4-flash',
+        pro: 'deepseek-v4-flash',
+        se: 'deepseek-v4-flash',
+      },
+    })
+
+    expect(screen.getByTestId('cockpit-con-model')).toHaveTextContent('pi · deepseek-v4-flash')
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    const row = screen.getByTestId('cockpit-model-pro')
+    expect(row).toHaveTextContent('deepseek-v4-flash')
+    expect(row).toHaveTextContent('pro')
+  })
+
+  it('有真实模型列表时，不再出现 pro-max / pro / se 档位行', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'pi',
+      model: 'gzmiyuan/deepseek-v4-flash',
+      modelDisplay: 'deepseek-v4-flash',
+      modelOptions: [
+        { id: 'gzmiyuan/deepseek-v4-flash', label: 'DeepSeek V4 Flash', provider: 'gzmiyuan' },
+      ],
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    expect(screen.queryByTestId('cockpit-model-pro')).toBeNull()
+    expect(screen.queryByTestId('cockpit-model-pro-max')).toBeNull()
+    expect(screen.queryByTestId('cockpit-model-se')).toBeNull()
+    expect(screen.getByText('DeepSeek V4 Flash')).toBeTruthy()
+  })
+})

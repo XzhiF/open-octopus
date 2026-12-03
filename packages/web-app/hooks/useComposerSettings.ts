@@ -3,8 +3,12 @@
 // Composer 模型/思考强度/上下文的本地记忆。
 // v2：每个模型各自一套 preset（effort + context），切换模型不会串味。
 // localStorage 只在客户端 effect 里读，避免 SSR/水合不一致。
+//
+// 2026-12-03：setter 必须引用稳定 —— ChatPane 的遥测 useMemo 依赖它们，若每次
+// 渲染都换新函数，会 reportChat → Provider 重渲染 → ChatPane 重渲染 → 新遥测
+// 的无限渲染环（表现为 React「Maximum update depth exceeded」黑屏）。
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   COMPOSER_CONTEXT_OPTIONS,
   COMPOSER_EFFORT_OPTIONS,
@@ -87,19 +91,41 @@ function readState(): SettingsState {
 
 export function useComposerSettings() {
   const [state, setState] = useState<SettingsState>(DEFAULT_STATE)
+  // 同步镜像：setter 是稳定引用，不能靠渲染闭包里的 state 取最新值。
+  const stateRef = useRef(state)
+  stateRef.current = state
 
   useEffect(() => {
-    setState(readState())
+    const next = readState()
+    stateRef.current = next
+    setState(next)
   }, [])
 
-  const commit = (next: SettingsState) => {
+  const commit = useCallback((next: SettingsState) => {
+    stateRef.current = next
     setState(next)
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
     } catch {
       /* storage unavailable */
     }
-  }
+  }, [])
+
+  const setModel = useCallback((model: string) => {
+    commit({ ...stateRef.current, model })
+  }, [commit])
+
+  const setEffort = useCallback((effort: ComposerEffort) => {
+    const prev = stateRef.current
+    const current = modelPreset(prev.model, prev.presets)
+    commit({ ...prev, presets: { ...prev.presets, [prev.model]: { ...current, effort } } })
+  }, [commit])
+
+  const setContext = useCallback((context: ComposerContext) => {
+    const prev = stateRef.current
+    const current = modelPreset(prev.model, prev.presets)
+    commit({ ...prev, presets: { ...prev.presets, [prev.model]: { ...current, context } } })
+  }, [commit])
 
   const current = modelPreset(state.model, state.presets)
 
@@ -108,14 +134,8 @@ export function useComposerSettings() {
     effort: current.effort,
     context: current.context,
     presets: state.presets,
-    setModel: (model: string) => commit({ ...state, model }),
-    setEffort: (effort: ComposerEffort) => commit({
-      ...state,
-      presets: { ...state.presets, [state.model]: { ...current, effort } },
-    }),
-    setContext: (context: ComposerContext) => commit({
-      ...state,
-      presets: { ...state.presets, [state.model]: { ...current, context } },
-    }),
+    setModel,
+    setEffort,
+    setContext,
   }
 }
