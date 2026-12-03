@@ -11,6 +11,15 @@ export function nextZ(): number {
   return z
 }
 
+/**
+ * 取号且不低过 min：treewin 一族（事项 / 便签 / 目录…）原先 CSS 固定 202，
+ * 需要继续压在 dossier（201）之上；同时把共享计数器抬过 min，之后谁再点都能接过顶层。
+ */
+export function nextZAbove(min: number): number {
+  z = Math.max(z, min) + 1
+  return z
+}
+
 /** 测试用：重置计数器（生产代码不调用）。 */
 export function resetZForTest(): void {
   z = 100

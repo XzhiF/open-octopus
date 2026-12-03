@@ -27,6 +27,7 @@ import {
 } from '@/lib/cabin-api'
 import { cn } from '@/lib/utils'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { matchRepoEntry, projectNameFromKey } from '../projects/project-model'
 import { ancestorsOf, buildTree, TreeRows } from './CockpitJobFiles'
@@ -241,6 +242,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const [geo, setGeo] = useState<TreeGeo | null>(savedGeo)
   const [maxed, setMaxed] = useState(savedMax)
+  const { z, raise } = useFloatingZ()
   const [viewport, setViewport] = useState(() => ({
     w: typeof window === 'undefined' ? 1600 : window.innerWidth,
     h: typeof window === 'undefined' ? 900 : window.innerHeight,
@@ -406,11 +408,11 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     <div
       ref={winRef}
       className={cn('ck12-treewin', (maxed || geo) && 'is-geo')}
-      style={panelStyle}
+      style={{ ...panelStyle, zIndex: z }}
       data-testid="cockpit-treewin"
       data-mode={isCabin ? 'cabin' : 'repo'}
       data-maximized={maxed ? '1' : undefined}
-      onPointerDownCapture={startDrag}
+      onPointerDownCapture={(event) => { raise(); startDrag(event) }}
       onDoubleClick={onHeaderDoubleClick}
     >
       <DossierWindowContext.Provider value={winApi}>

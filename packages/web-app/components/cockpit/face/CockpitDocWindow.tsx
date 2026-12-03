@@ -7,13 +7,14 @@
 //   · 格式：md 渲染；json 美化；yaml / 文本 mono；html 按纯文本（不做页面渲染）；
 //     图片 / 视频 / 音频直接预览；其余二进制只显示「无法查阅二进制文件」。
 //   · 数据 = GET /api/cabins/:id/doc（文本）与 /doc-raw（媒体字节，支持 Range）。
-//     服务端只放行本舱文档根（舱 cwd / 本舱任务 workspace），绝对路径是硬要求。
+//     绝对路径即可读（跨舱产物 / 时空隧道都算），不再按舱根设限。
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { toast } from 'sonner'
 import { cabinDocRawUrl, getCabinDoc, type CabinDocResult } from '@/lib/cabin-api'
 import { OPEN_DOC_EVENT, openDoc, type OpenDocDetail } from '@/lib/open-doc'
 import { useCockpitState } from '../state/CockpitStateProvider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from './CockpitFaceHead'
 import { MarkdownView } from '@/components/ui/markdown-view'
 
@@ -95,6 +96,7 @@ interface DocGeo { x: number; y: number }
 export function CockpitDocWindow() {
   const { entryCabinId, layer } = useCockpitState()
   const [target, setTarget] = useState<string | null>(null)
+  const { z, raise } = useFloatingZ(!!target)
   const [doc, setDoc] = useState<CabinDocResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -195,9 +197,9 @@ export function CockpitDocWindow() {
     <div
       ref={winRef}
       className={`ck12-treewin ck12-docwin${geo ? ' is-geo' : ''}`}
-      style={style}
+      style={{ ...style, zIndex: z }}
       data-testid="cockpit-docwin"
-      onPointerDownCapture={startDrag}
+      onPointerDownCapture={(event) => { raise(); startDrag(event) }}
     >
       <CockpitFaceHead
         testId="cockpit-docwin-head"
