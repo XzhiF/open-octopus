@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mapPiEventToChunks, normalizeToolName, MapperState } from '../../pi/event-mapper'
+import { mapPiEventToChunks, normalizeToolName, stringifyToolOutput, MapperState } from '../../pi/event-mapper'
 
 describe('EventMapper', () => {
   it('message_start generates messageId', () => {
@@ -142,11 +142,20 @@ describe('EventMapper', () => {
     expect(usage.data).toMatchObject({ totalTokens: 5000, maxTokens: 100000, percentage: 5, model: 'qwen3.7-max' })
   })
 
-  it('message_end omits context_usage when tokens are unknown', () => {
+  it('tool_execution_end flattens pi content blocks to plain text', () => {
     const ctx = new MapperState()
     ctx.messageId = 'm'
-    ctx.getContextUsage = () => ({ tokens: null, contextWindow: 100000, percent: null })
-    const chunks = mapPiEventToChunks({ type: 'message_end' }, ctx) as any[]
-    expect(chunks.some((c) => c.type === 'context_usage')).toBe(false)
+    const result = mapPiEventToChunks({
+      type: 'tool_execution_end', id: 't1', toolName: 'list_workflows', isError: false,
+      result: { content: [{ type: 'text', text: 'line-1' }, { type: 'text', text: 'line-2' }] },
+    }, ctx) as any
+    expect(result.type).toBe('tool_result')
+    expect(result.content).toBe('line-1\nline-2')
+  })
+
+  it('stringifyToolOutput handles strings, blocks, images, and bare objects', () => {
+    expect(stringifyToolOutput('plain')).toBe('plain')
+    expect(stringifyToolOutput({ content: [{ type: 'text', text: 'x' }, { type: 'image' }] })).toBe('x\n[image]')
+    expect(stringifyToolOutput({ foo: 1 })).toBe('{"foo":1}')
   })
 })

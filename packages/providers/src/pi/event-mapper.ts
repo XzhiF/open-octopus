@@ -25,6 +25,26 @@ export function normalizeToolName(name: string | undefined): string {
   return TOOL_NAME_MAP[name] ?? name
 }
 
+/**
+ * Flatten a pi tool result into the plain text the model/UI should see.
+ * Pi tools return `{ content: [{ type:'text', text }] }`; JSON.stringify-ing the
+ * whole envelope buries the real output behind a wrapper. Extract the text
+ * blocks instead (images become a placeholder).
+ */
+export function stringifyToolOutput(output: unknown): string {
+  if (typeof output === 'string') return output
+  const content = (output as { content?: unknown })?.content
+  if (Array.isArray(content)) {
+    const parts = content.map((b: any) => {
+      if (typeof b?.text === 'string') return b.text
+      if (b?.type === 'image') return '[image]'
+      return typeof b === 'string' ? b : JSON.stringify(b)
+    }).filter((t): t is string => typeof t === 'string' && t.length > 0)
+    if (parts.length > 0) return parts.join('\n')
+  }
+  return JSON.stringify(output ?? '')
+}
+
 export class MapperState {
   messageId = ''
   /** Last resolved model name — stamped onto context_usage chunks. */
@@ -129,7 +149,7 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
       type: 'tool_result',
       toolCallId: id,
       toolName: normalizeToolName(e.toolName),
-      content: typeof output === 'string' ? output : JSON.stringify(output ?? ''),
+      content: stringifyToolOutput(output),
       isError: e.isError ?? false,
       toolDuration: duration,
     }

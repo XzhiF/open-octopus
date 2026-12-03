@@ -11,6 +11,7 @@ import { resolveModel } from './model-resolver'
 import { parseVarsUpdate } from './prompt-enhancer'
 import { createOctopusHooks } from './extensions/octopus-hooks'
 import { toSubAgentTool } from './extensions/sub-agent-tool'
+import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 
@@ -181,6 +182,9 @@ export class PiAgentProvider implements IAgentProvider {
         subAgentTools.push(toSubAgentTool(name, def, cwd))
       }
     }
+    // Bridge in-process MCP control tools (workflow / task / memory / cabin) to
+    // Pi custom tools, so a pi session can drive the same workspace controls.
+    subAgentTools.push(...mcpServersToPiTools(options?.mcpServers))
 
     // Reset tracker for this query
     this.llmTracker.reset()
