@@ -123,4 +123,24 @@ describe('sse-manager', () => {
     expect(liveSSECount()).toBe(4) // 排队中的第 5 条补上
     expect(FakeEventSource.instances).toHaveLength(5)
   })
+
+  it('聊天流式回合占用预算：SSE 让位给聊天连接，收尾后自动补位', async () => {
+    const { openChatStream } = await import('../conn-budget')
+    const { subscribeSSE, liveSSECount } = await import('../sse-manager')
+    const offs = [1, 2, 3, 4].map((i) =>
+      subscribeSSE(`http://localhost:3001/api/tasks/events?ch=${i}`, 'task_status', () => {}),
+    )
+    expect(liveSSECount()).toBe(4)
+
+    // 两条聊天流 → 长连接预算 4，SSE 只能留 2 条（让位给普通请求的连接不能为 0）。
+    const releaseA = openChatStream()
+    const releaseB = openChatStream()
+    expect(liveSSECount()).toBe(2)
+
+    releaseA()
+    releaseB()
+    expect(liveSSECount()).toBe(4) // 让位的 SSE 全部补回
+
+    offs.forEach((off) => off())
+  })
 })

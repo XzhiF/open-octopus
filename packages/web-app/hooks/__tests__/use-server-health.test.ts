@@ -128,4 +128,26 @@ describe("useServerHealth", () => {
 
     unmount()
   })
+
+  it("长连接占池时首轮超时不翻红，连续两轮才报离线", async () => {
+    const { openChatStream } = await import("@/lib/conn-budget")
+    const releases = [1, 2, 3].map(() => openChatStream())
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
+
+    const { result, unmount } = renderHook(() =>
+      useServerHealth({ intervalMs: 50, unhealthyIntervalMs: 300 }),
+    )
+    try {
+      await waitFor(() => expect(result.current.failures).toBe(1))
+      // 第一轮被连接池排队吞掉：状态不变、不弹红条。
+      expect(result.current.status).toBe("checking")
+      expect(toastError).not.toHaveBeenCalled()
+
+      await waitFor(() => expect(result.current.status).toBe("offline"))
+      expect(toastError).toHaveBeenCalledTimes(1)
+    } finally {
+      releases.forEach((release) => release())
+      unmount()
+    }
+  })
 })

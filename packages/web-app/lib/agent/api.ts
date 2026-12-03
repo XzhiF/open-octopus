@@ -12,6 +12,7 @@ import type {
 } from './types'
 import type { ComposerContext, ComposerEffort } from './composer-settings'
 import { getServerUrl } from '@/lib/server-config'
+import { openChatStream } from '@/lib/conn-budget'
 
 /**
  * Parse metadata JSON from a message and extract thinking/tool_calls
@@ -211,6 +212,8 @@ export interface RunningAgentSession {
   session_type: string
   started_at: string
   stream_count: number
+  /** 归属舱（写一次不跨舱；舱外会话为 null）。时空隧道按它标「运行中」。 */
+  cabin_id?: string | null
   /** 非空 = 这轮在等后台任务（chip 上显示「后台：在跑什么」）。 */
   background_tasks?: BackgroundTaskInfo[]
   /** 这一流当前阶段；多流时任一 generating 即 generating。老服务端没有该字段。 */
@@ -388,7 +391,7 @@ export function chatStream(id: string, message: string, opts?: {
   /** 事项投递（2026-11-24）：来源 + itemIds；服务端写进 user message metadata。 */
   meta?: ChatSendMeta
 }): AgentSSEConnection {
-  const controller = new AbortController()
+  const abortCtrl = new AbortController()
   const url = `${BASE()}/sessions/${id}/chat`
   const body = JSON.stringify({
     message,
@@ -407,8 +410,11 @@ export function chatStream(id: string, message: string, opts?: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': AUTH_HEADER },
     body,
-    signal: controller.signal,
+    signal: abortCtrl.signal,
   })
+
+  // 这条 POST 流占住一条 HTTP/1.1 连接直到收尾，计入长连接预算（SSE 会让位）。
+  const release = openChatStream()
 
   // Create a readable stream that wraps the fetch response
   const readable = new ReadableStream<Uint8Array>({
@@ -446,13 +452,22 @@ export function chatStream(id: string, message: string, opts?: {
         if ((err as Error).name !== 'AbortError') {
           controller.error(err)
         }
+      } finally {
+        release()
       }
-    }
+    },
+    cancel() {
+      release()
+      abortCtrl.abort()
+    },
   })
 
   return {
     reader: readable.getReader(),
-    abort: () => controller.abort(),
+    abort: () => {
+      release()
+      abortCtrl.abort()
+    },
   }
 }
 
@@ -629,7 +644,7 @@ export function cloneChatStream(
     subagents?: Array<{ id: string; label?: string }>
   },
 ): AgentSSEConnection {
-  const controller = new AbortController()
+  const abortCtrl = new AbortController()
   const url = `${CLONE_BASE()}/${cloneName}/sessions/${sessionId}/chat`
   const body = JSON.stringify({
     message,
@@ -643,8 +658,10 @@ export function cloneChatStream(
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': AUTH_HEADER },
     body,
-    signal: controller.signal,
+    signal: abortCtrl.signal,
   })
+
+  const release = openChatStream()
 
   const readable = new ReadableStream<Uint8Array>({
     async start(ctrl) {
@@ -677,11 +694,23 @@ export function cloneChatStream(
         if ((err as Error).name !== 'AbortError') {
           ctrl.error(err)
         }
+      } finally {
+        release()
       }
+    },
+    cancel() {
+      release()
+      abortCtrl.abort()
     },
   })
 
-  return { reader: readable.getReader(), abort: () => controller.abort() }
+  return {
+    reader: readable.getReader(),
+    abort: () => {
+      release()
+      abortCtrl.abort()
+    },
+  }
 }
 
 export function stopCloneChat(cloneName: string, sessionId: string) {
