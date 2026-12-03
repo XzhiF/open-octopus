@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import * as yaml from 'js-yaml'
 
@@ -160,15 +161,19 @@ export function loadModelAliasConfig(opts?: {
   orgDir?: string
   globalDir?: string
 }): ModelAliasConfig {
+  // Windows desktop processes often have no HOME env; os.homedir() (USERPROFILE)
+  // is the reliable profile dir there. Without this fallback the user-level
+  // ~/.octopus/models.yaml — where custom gateway providers live — silently
+  // never loads.
+  const homeDir = process.env.HOME || os.homedir()
   const searchPaths = [
     opts?.orgDir && path.join(opts.orgDir, 'models.yaml'),
     opts?.globalDir && path.join(opts.globalDir, 'models.yaml'),
-    path.join(process.env.HOME ?? '~', '.octopus', 'models.yaml'),
+    path.join(homeDir, '.octopus', 'models.yaml'),
   ].filter(Boolean) as string[]
 
   for (const filePath of searchPaths) {
     const resolved = path.resolve(filePath)
-    const homeDir = process.env.HOME ?? '~'
     if (!resolved.startsWith(homeDir) && !resolved.startsWith('/etc/') && !resolved.startsWith(process.cwd())) {
       console.warn(`[model-alias] Skipping suspicious path: ${resolved}`)
       continue

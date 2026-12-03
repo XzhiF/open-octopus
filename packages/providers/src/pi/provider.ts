@@ -308,7 +308,11 @@ export class PiAgentProvider implements IAgentProvider {
       )
 
       // S13: Resolve model via alias registry
-      const resolvedModel = resolveModel(options?.model, sr.modelRegistry)
+      // Use the alias-resolved name (tier alias pro/se → provider/model). The
+      // raw `options.model` is often a tier alias (e.g. 'pro') that is NOT a
+      // registry id, so passing it straight to resolveModel() failed with
+      // model_not_found. resolvedModelName already went through the tier map.
+      const resolvedModel = resolveModel(resolvedModelName ?? options?.model, sr.modelRegistry)
       if (!resolvedModel && options?.model) {
         yield {
           type: 'error',
