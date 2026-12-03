@@ -14,6 +14,8 @@ import { toSubAgentTool } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { createInteractionTools } from './interaction-tools'
 import { parseLocalCommand } from './local-commands'
+import { BackgroundTaskManager, toTaskInfo, type BackgroundTaskRecord } from './background-tasks'
+import { createBackgroundTasksExtension } from './extensions/background-tasks-tool'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 
@@ -69,6 +71,8 @@ export class PiAgentProvider implements IAgentProvider {
   private llmTracker = new LLMCallTracker()
   private cachedConfig: any = undefined
   private configLoaded = false
+  /** Background shell tasks started by this provider's sessions (bg_run). */
+  private bgTasks = new BackgroundTaskManager()
 
   /** Lazy-load models config from models.yaml on first use */
   private loadConfig(): any {
@@ -102,7 +106,10 @@ export class PiAgentProvider implements IAgentProvider {
 
   constructor() {
     this.sessionCache = new SessionCache(async (cwd, resumeSessionId, opts) => {
-      const extensions: any[] = [createOctopusHooks()]
+      const extensions: any[] = [
+        createOctopusHooks(),
+        createBackgroundTasksExtension(this.bgTasks),
+      ]
       const customTools: any[] = opts?.subAgentTools ?? []
       // ticket 13: pass the full SessionOptions into findSession so the
       // reconstructed AgentSession matches a fresh session's wiring
@@ -373,11 +380,28 @@ export class PiAgentProvider implements IAgentProvider {
       // which injects skill listings into the system prompt via formatSkillsForPrompt
       const effectivePrompt = prompt
 
+      // Background tasks (`bg_run`) belong to this pi session. The host can read
+      // tails / stop jobs through the control object, same contract as Claude's
+      // background Bash.
+      const piSessionId = sr.sessionId
+      options?.onBackgroundControl?.({
+        getTaskOutput: async (taskId: string) => this.bgTasks.readOutput(piSessionId, taskId),
+        stopTask: async (taskId: string) => { this.bgTasks.stop(piSessionId, taskId, 'stopped by host') },
+      })
+
       // Step 2: Subscribe to events (push → bridge)
       let budgetExceeded = false
+      let turnActive = false
+      let turnEndHook: (() => void) | null = null
       const unsub = PiSdk.subscribeEvents(sr.session, (event: any) => {
         if (budgetExceeded) return // stop processing after budget limit
         bridge.push(event)
+
+        if (event.type === 'agent_start') turnActive = true
+        else if (event.type === 'agent_end') {
+          turnActive = false
+          turnEndHook?.()
+        }
 
         // S08-6: Best-effort budget enforcement — check after each agent_end
         if (options?.maxBudgetUsd && event.type === 'agent_end' && event.usage) {
@@ -420,6 +444,93 @@ export class PiAgentProvider implements IAgentProvider {
         return
       }
 
+      // Background task level + terminal edges, live for the whole turn. A fast
+      // task can finish before the first turn ends; the host still needs both
+      // edges, so these listeners are not conditional on draining.
+      let levelDirty = false
+      let backgroundListenersDropped = false
+      let scheduleQuiesce: (() => void) | null = null
+
+      const emitBackgroundLevel = () => {
+        const tasks = this.bgTasks.running(piSessionId).map(toTaskInfo)
+        levelDirty = tasks.length > 0
+        bridge.pushChunk({ type: 'background_tasks', tasks })
+      }
+      const onBackgroundChanged = (event: { sessionId?: string }) => {
+        if (event?.sessionId !== piSessionId) return
+        emitBackgroundLevel()
+        if (!this.bgTasks.hasRunning(piSessionId)) scheduleQuiesce?.()
+      }
+      const onBackgroundEnded = (event: { sessionId?: string; task: BackgroundTaskRecord }) => {
+        if (event?.sessionId !== piSessionId) return
+        const task = event.task
+        bridge.pushChunk({
+          type: 'background_task_ended',
+          task: {
+            id: task.id,
+            status: task.status === 'stopped' ? 'stopped' : task.status === 'failed' ? 'failed' : 'completed',
+            ...(task.summary ? { summary: task.summary } : {}),
+            outputFile: task.outputPath,
+          },
+        })
+      }
+      const dropBackgroundListeners = () => {
+        if (backgroundListenersDropped) return
+        backgroundListenersDropped = true
+        this.bgTasks.off('changed', onBackgroundChanged)
+        this.bgTasks.off('ended', onBackgroundEnded)
+      }
+      this.bgTasks.on('changed', onBackgroundChanged)
+      this.bgTasks.on('ended', onBackgroundEnded)
+
+      // Once the prompt settles, keep the stream open until no task runs and no
+      // (wake) turn is active. The grace window lets a queued wake turn start
+      // before the bridge closes.
+      const waitForQuiescence = (): Promise<void> => new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | null = null
+        let done = false
+        const cleanup = () => {
+          done = true
+          if (timer) { clearTimeout(timer); timer = null }
+          scheduleQuiesce = null
+          turnEndHook = null
+          options?.abortSignal?.removeEventListener('abort', onAbort)
+        }
+        const tryFinish = () => {
+          timer = null
+          if (done) return
+          if (this.bgTasks.hasRunning(piSessionId) || turnActive || (sr.session as any)?.isStreaming) {
+            return // still busy — a later change or agent_end re-checks
+          }
+          cleanup()
+          if (levelDirty) bridge.pushChunk({ type: 'background_tasks', tasks: [] })
+          resolve()
+        }
+        const schedule = () => {
+          if (done) return
+          if (timer) clearTimeout(timer)
+          // Must fire to close the stream; do not unref.
+          timer = setTimeout(tryFinish, 800)
+        }
+        const onAbort = () => { cleanup(); resolve() }
+
+        scheduleQuiesce = schedule
+        turnEndHook = schedule
+        options?.abortSignal?.addEventListener('abort', onAbort, { once: true })
+        schedule()
+      })
+
+      const settle = async (failure?: unknown) => {
+        PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
+        try {
+          if (failure === undefined) await waitForQuiescence()
+        } catch { /* never block turn teardown on quiescence bookkeeping */ }
+        dropBackgroundListeners()
+        unsub()
+        if (failure === undefined) bridge.end()
+        else bridge.fail(failure instanceof Error ? failure : new Error(String(failure)))
+      }
+
       // Step 3: Fire-and-forget prompt (ADR-1: parallel with bridge consumer)
       // Snapshot the entry count so the turn's user message can be mapped to its
       // Pi entry id for /rewind (see recordUserMessageCheckpoint).
@@ -428,14 +539,8 @@ export class PiAgentProvider implements IAgentProvider {
         model: resolvedModel,
         thinkingLevel: effortToThinkingLevel(options?.effort),
       }).then(
-        () => {
-          PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
-          unsub(); bridge.end()
-        },
-        (err: unknown) => {
-          PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
-          unsub(); bridge.fail(err instanceof Error ? err : new Error(String(err)))
-        },
+        () => { void settle() },
+        (err: unknown) => { void settle(err) },
       )
 
       // Step 4: Yield chunks in real-time (parallel with promptSession)
@@ -477,5 +582,6 @@ export class PiAgentProvider implements IAgentProvider {
 
   dispose(): void {
     this.sessionCache.dispose()
+    this.bgTasks.dispose()
   }
 }

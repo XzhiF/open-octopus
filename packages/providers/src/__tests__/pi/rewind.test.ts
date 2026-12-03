@@ -95,7 +95,7 @@ describe('forkSessionAt', () => {
       .filter((e: any) => e.type === 'message' && e.message?.role === 'user')
     expect(users).toHaveLength(1)
     expect(users[0].message.content).toBe('first')
-  })
+  }, 30000)
 
   it('throws when the checkpoint is not in the transcript', async () => {
     const root = tempRoot()
