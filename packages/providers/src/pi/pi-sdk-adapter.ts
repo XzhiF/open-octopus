@@ -459,3 +459,79 @@ export async function findSession(
   }
   return null
 }
+
+/** Entry count snapshot — take before a prompt to find what the turn appended. */
+export function getEntryCount(session: any): number {
+  try {
+    const sm = session?.sessionManager
+    if (typeof sm?.getEntryCount === 'function') return sm.getEntryCount()
+    if (typeof sm?.getEntries === 'function') return sm.getEntries().length
+  } catch {
+    // best-effort
+  }
+  return 0
+}
+
+/**
+ * Persist a DB message id → Pi entry id mapping for `/rewind`.
+ *
+ * Pi's user messages carry no id of their own; the session entry id is
+ * generated on append. After a turn, we scan the entries appended during it for
+ * the first user message and store the mapping as a custom entry (ignored by
+ * the LLM context). `forkSessionAt()` later looks this up to branch precisely.
+ */
+export function recordUserMessageCheckpoint(
+  session: any,
+  dbId: string | undefined,
+  startCount: number,
+): void {
+  if (!dbId) return
+  try {
+    const sm = session?.sessionManager
+    if (!sm?.getEntries || !sm?.appendCustomEntry) return
+    const entries = sm.getEntries() as any[]
+    const userEntry = entries
+      .slice(Math.max(0, startCount))
+      .find((e) => e?.type === 'message' && e?.message?.role === 'user')
+    if (!userEntry?.id) return
+    sm.appendCustomEntry('octopus_msg_map', { dbId, entryId: userEntry.id })
+  } catch {
+    // best-effort — a missing checkpoint only disables rewind for this turn
+  }
+}
+
+/**
+ * Fork a persisted session so its transcript ends at the user message recorded
+ * for `upToDbMessageId`. Mirrors Claude's `forkSession(upToMessageId)`.
+ */
+export async function forkSessionAt(
+  cwd: string,
+  sessionId: string,
+  upToDbMessageId: string,
+): Promise<{ sessionId: string }> {
+  const pi = await getPiModule()
+  if (!pi.SessionManager) throw new Error('Pi SessionManager unavailable')
+
+  const sessions = await pi.SessionManager.list(cwd)
+  const match = sessions?.find((s: any) => s.id?.startsWith(sessionId))
+  if (!match) throw new Error(`Pi session '${sessionId}' not found`)
+
+  const sm: any = (pi.SessionManager as any).open(match.path)
+  const entries = sm.getEntries() as any[]
+  const hit = entries.find(
+    (e) =>
+      e?.type === 'custom' &&
+      e?.customType === 'octopus_msg_map' &&
+      e?.data?.dbId === upToDbMessageId,
+  )
+  const entryId = hit?.data?.entryId
+  if (!entryId) throw new Error('Checkpoint not found in Pi transcript')
+
+  const newPath = sm.createBranchedSession(entryId)
+  if (!newPath) throw new Error('Pi session is not persisted; cannot fork')
+
+  const newSm: any = (pi.SessionManager as any).open(newPath, sm.getSessionDir(), cwd)
+  const newId = newSm.getSessionId?.()
+  if (!newId) throw new Error('Forked Pi session has no id')
+  return { sessionId: newId }
+}

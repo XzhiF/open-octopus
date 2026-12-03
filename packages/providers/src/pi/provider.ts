@@ -133,6 +133,18 @@ export class PiAgentProvider implements IAgentProvider {
     return this.llmTracker.getLLMCalls()
   }
 
+  /**
+   * /rewind support: branch the persisted Pi session so it ends at the user
+   * message recorded for `upToMessageId`, returning the new session id.
+   */
+  async forkProviderSessionAt(
+    sessionId: string,
+    cwd: string,
+    upToMessageId: string,
+  ): Promise<{ sessionId: string }> {
+    return PiSdk.forkSessionAt(cwd, sessionId, upToMessageId)
+  }
+
   async *sendQuery(
     prompt: string,
     cwd: string,
@@ -363,12 +375,21 @@ export class PiAgentProvider implements IAgentProvider {
       })
 
       // Step 3: Fire-and-forget prompt (ADR-1: parallel with bridge consumer)
+      // Snapshot the entry count so the turn's user message can be mapped to its
+      // Pi entry id for /rewind (see recordUserMessageCheckpoint).
+      const entryCountBeforePrompt = PiSdk.getEntryCount(sr.session)
       PiSdk.promptSession(sr.session, effectivePrompt, {
         model: resolvedModel,
         thinkingLevel: effortToThinkingLevel(options?.effort),
       }).then(
-        () => { unsub(); bridge.end() },
-        (err: unknown) => { unsub(); bridge.fail(err instanceof Error ? err : new Error(String(err))) },
+        () => {
+          PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
+          unsub(); bridge.end()
+        },
+        (err: unknown) => {
+          PiSdk.recordUserMessageCheckpoint(sr.session, options?.messageUuid, entryCountBeforePrompt)
+          unsub(); bridge.fail(err instanceof Error ? err : new Error(String(err)))
+        },
       )
 
       // Step 4: Yield chunks in real-time (parallel with promptSession)

@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import type { IAgentProvider } from '@octopus/providers'
 import type { AgentSessionDAO } from '../../db/dao'
 import type { ChatRewindMeta } from '@octopus/shared'
-import { usableResumeId } from './resume'
+import { resumeIdForProvider } from './resume'
 
 export type RewindErrorCode = 'NOT_FOUND' | 'INVALID_PARAM' | 'REWIND_UNAVAILABLE'
 
@@ -62,7 +62,7 @@ export class RewindService {
     if (parseMeta(target.metadata)?.checkpoint !== true) {
       throw new RewindError('REWIND_UNAVAILABLE', '这条消息没有上下文检查点（早于回溯功能上线）')
     }
-    const resumeId = usableResumeId(input.cwd, session.provider_session_id)
+    const resumeId = resumeIdForProvider(session.provider, input.cwd, session.provider_session_id)
     if (!resumeId) {
       throw new RewindError('REWIND_UNAVAILABLE', '当前会话没有可回溯的 provider 转录')
     }

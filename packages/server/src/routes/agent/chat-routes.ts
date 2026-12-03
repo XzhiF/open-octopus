@@ -21,7 +21,7 @@ import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, 
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
-import { isResumeFailureMessage, migrateProviderTranscript, usableResumeId } from '../../services/agent/resume'
+import { isResumeFailureMessage, migrateProviderTranscript, resumeIdForProvider } from '../../services/agent/resume'
 import { RewindError, RewindService } from '../../services/agent/rewind-service'
 import type { AgentSessionDAO, SafetyDAO, ScheduleConfigDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
@@ -531,7 +531,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // Native SDK resume: the transcript (and its cache prefix) continues
     // across turns. A pointer whose transcript is gone is treated as cold and
     // cleared, so a restored DB never bricks the conversation.
-    const resumeSessionId = usableResumeId(effectiveCwd, session.provider_session_id)
+    const resumeSessionId = resumeIdForProvider(session.provider, effectiveCwd, session.provider_session_id)
     if (session.provider_session_id && !resumeSessionId) {
       sessionDao.clearProviderSession(id)
       // The provider transcript is gone → the active role card must be replayed,
@@ -963,7 +963,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
 
     try {
-      const result = await new RewindService({ sessionDao, provider: getProvider('claude') })
+      const rewindProvider = getProvider(session.provider === 'pi' ? 'pi' : 'claude')
+      const result = await new RewindService({ sessionDao, provider: rewindProvider })
         .performRewind({ sessionId: id, targetMessageId: messageId, cwd: effectiveCwd })
       // fork 出来的转录切掉了目标之后的回合：角色卡 / playbook 可能不在其中，
       // 让下一轮重发一次（一次性投递账本，重复一次无害，缺失会丢身份约束）。
@@ -990,7 +991,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '本轮回复仍在生成中，结束后再撤销'), 409)
     }
     try {
-      new RewindService({ sessionDao, provider: getProvider('claude') })
+      new RewindService({ sessionDao, provider: getProvider(session.provider === 'pi' ? 'pi' : 'claude') })
         .undoRewind({ sessionId: id, markerId })
       return c.json({ success: true, session_id: id })
     } catch (err) {
