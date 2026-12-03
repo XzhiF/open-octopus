@@ -12,6 +12,7 @@ import { parseVarsUpdate } from './prompt-enhancer'
 import { createOctopusHooks } from './extensions/octopus-hooks'
 import { toSubAgentTool } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
+import { createInteractionTools } from './interaction-tools'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 
@@ -251,6 +252,22 @@ export class PiAgentProvider implements IAgentProvider {
       })
       return Array.isArray(chunks) ? enriched : enriched[0]
     })
+
+    // Interaction tools (parity with Claude's built-in AskUserQuestion /
+    // complete_interaction). Pi has neither, so register equivalents when the
+    // caller asked for an interaction session. Each tool pushes its chunk and
+    // returns `terminate: true`, ending the turn so the model cannot invent an
+    // answer — the same effect as Claude's deny path.
+    if (options?.interactionSession) {
+      subAgentTools.push(
+        ...createInteractionTools(
+          (toolCallId, questions) =>
+            bridge.pushChunk({ type: 'ask_user_question', toolCallId, questions }),
+          (toolCallId, payload) =>
+            bridge.pushChunk({ type: 'complete_interaction', toolCallId, ...payload }),
+        ),
+      )
+    }
 
     // Abort handling — bridge.end() stops yielding; session.abort() actually
     // cancels the in-flight model call / tool so Pi stops burning tokens.
