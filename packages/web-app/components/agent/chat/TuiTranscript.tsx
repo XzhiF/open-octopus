@@ -723,44 +723,71 @@ function WakeRelayLine({ message }: { message: AgentMessage }) {
   )
 }
 
-/** 引擎交接卡（displayType='handoff'，2026-12-03 用户）：旧引擎把上下文压成
- *  摘要后切到新引擎。保留完整边框、不做切角 —— 卡片要能一眼读完整。 */
+/** 引擎交接行（displayType='handoff'，2026-12-03 用户）：旧引擎把上下文压成
+ *  摘要后切到新引擎。与轮次统计行同款单行样式（状态 / 耗时 / token / 费用），
+ *  摘要收在 ▸ 展开里 —— 不再铺大卡片与「条历史 / 缓存 / 摘要模型」脚注。 */
 export function EngineHandoffCard({ payload }: { payload: HandoffMeta }) {
+  const [open, setOpen] = useState(false)
+  const currency = useBillingCurrency()
   const from = payload.from === 'pi' ? 'Pi SDK' : 'Claude SDK'
   const to = payload.to === 'pi' ? 'Pi SDK' : 'Claude SDK'
   const tok = payload.tokens
-  const inTok = tok?.inputTokens ?? 0
-  const outTok = tok?.outputTokens ?? 0
-  const cacheTok = tok?.cacheReadTokens ?? 0
-  const secs = payload.durationMs >= 1000
-    ? `${(payload.durationMs / 1000).toFixed(1)}s`
-    : `${payload.durationMs}ms`
+  const tokens = tok
+    ? tok.inputTokens + tok.outputTokens + tok.cacheReadTokens + tok.cacheCreationTokens
+    : 0
+  const cost = payload.costUsd != null ? formatCost(payload.costUsd, true, currency) : null
+  const status = payload.fallback
+    ? { label: '旧引擎不可用', cls: 'text-pop-amber' }
+    : { label: '已完成', cls: 'text-pop-green' }
   return (
     <div
+      className="my-1"
       data-tui-msg="handoff"
       data-handoff={payload.fallback ? 'fallback' : 'ok'}
-      className={`scroll-mt-6 rounded-md border px-3 py-2 ${payload.fallback
-        ? 'border-pop-amber/50 bg-pop-amber-soft/30'
-        : 'border-pop-cyan/40 bg-pop-cyan-soft/30'}`}
+      data-tui-meta-root
     >
-      <div className={`flex items-center gap-2 text-[11px] font-bold ${payload.fallback ? 'text-pop-amber' : 'text-pop-cyan'}`}>
-        <span>⇄ 上下文交接</span>
-        <span className="font-normal text-pop-dim">{from} → {to}</span>
-        {payload.fallback && (
-          <span className="ml-auto font-normal text-pop-amber">旧引擎不可用 · 已降级</span>
-        )}
+      <div className="flex items-baseline gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-w-0 flex-1 select-none flex-wrap items-center gap-x-1.5 gap-y-1 py-[2px] text-left text-pop-dim transition-colors hover:text-pop-ink"
+          data-tui-meta={open ? 'open' : 'closed'}
+          title="旧引擎把此前上下文压成交接摘要后切到新引擎；点开看摘要。"
+        >
+          <span className="font-semibold text-pop-cyan">⇄ 上下文交接</span>
+          <span>{from} → {to}</span>
+          <span>·</span>
+          <span className={`font-semibold ${status.cls}`} data-tui-status>{status.label}</span>
+          {payload.durationMs > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-pop-pink tabular-nums" data-tui-duration>
+                {formatDuration(payload.durationMs)}
+              </span>
+            </>
+          )}
+          {tokens > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-pop-green tabular-nums">{formatTokenCount(tokens)} tok</span>
+            </>
+          )}
+          {cost && (
+            <>
+              <span>·</span>
+              <span className="text-pop-amber tabular-nums" data-tui-cost>{cost}</span>
+            </>
+          )}
+          <span aria-hidden>{open ? '▾' : '▸'}</span>
+        </button>
       </div>
-      {payload.summary
-        ? <div className="mt-1 whitespace-pre-wrap break-words text-[12px] text-pop-ink/90">{payload.summary}</div>
-        : <div className="mt-1 text-[11.5px] text-pop-dim">（旧引擎没有可压缩的历史）</div>}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-pop-dim">
-        <span>{payload.messageCount} 条历史</span>
-        {(inTok + outTok) > 0 && <span>· {inTok + outTok} tok</span>}
-        {cacheTok > 0 && <span>· 缓存 {cacheTok} tok</span>}
-        <span>· {secs}</span>
-        {payload.model && <span>· 摘要 {payload.model}</span>}
-        <span className="text-pop-dim/70">· 接下来由 {to} 接手</span>
-      </div>
+      {open && (
+        <div className="mt-1 ml-3 border-l border-pop-bd pl-3" data-tui-meta-body>
+          <div className="whitespace-pre-wrap break-words text-[12px] text-pop-dim">
+            {payload.summary || '（没有可压缩的历史）'}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

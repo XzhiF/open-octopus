@@ -189,6 +189,8 @@ run(
 
 for (const [label, file] of [
   ['server entry', path.join(deployDir, 'dist', 'index.js')],
+  // Pi 引擎按需动态 import，漏装不会在启动时暴露 —— 打包期就卡死。
+  ['pi coding agent', path.join(modulesDir, '@earendil-works', 'pi-coding-agent', 'package.json')],
   ['better-sqlite3', path.join(modulesDir, 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node')],
   ['node runtime', nodeDest],
   ['web index', path.join(webDest, 'index.html')],

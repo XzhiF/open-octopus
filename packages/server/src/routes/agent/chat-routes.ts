@@ -464,6 +464,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 交接再切。摘要由**旧引擎**生成（旧引擎跑不动正说明该切），失败降级为
     // 确定性抽取，切换照常完成。provider 两家转录不通用，updateProvider 同时
     // 清掉 provider_session_id，新引擎从冷转录起步、靠摘要接续。
+    // `/clear` 语义 A 保留聊天记录但丢弃 provider 上下文：摘要窗口从最后一条
+    // /clear 之后算；窗口为空（刚清完就切）→ 跳过交接卡，只落切引擎分隔线。
     // 只认真实用户消息的发送；wake / 事件卡不是人选的引擎。
     const requestedProvider = body.provider === 'pi' ? 'pi' : body.provider === 'claude' ? 'claude' : null
     const currentProvider = session.provider === 'pi' ? 'pi' : 'claude'
@@ -493,25 +495,33 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         cache.resetRoleDelivery(id)
         cache.resetPlaybook(id)
       } catch { /* 投递账本重置失败不挡本轮 */ }
-      handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
-      handoffEvent = {
-        from: fromProvider,
-        to: toProvider,
-        fallback: summary.fallback,
-        summary: summary.summary,
-        model: summary.model,
-        tokens: summary.usage,
-        durationMs: summary.durationMs,
-        messageCount: summary.messageCount,
+      // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
+      // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
+      const hasHandoff = summary.summary.trim().length > 0
+      if (hasHandoff) {
+        handoffPreamble = buildHandoffPreamble(summary, providerLabel(fromProvider))
+        handoffEvent = {
+          from: fromProvider,
+          to: toProvider,
+          fallback: summary.fallback,
+          summary: summary.summary,
+          model: summary.model,
+          tokens: summary.usage,
+          costUsd: summary.costUsd,
+          durationMs: summary.durationMs,
+          messageCount: summary.messageCount,
+        }
       }
-      // 转录落两行：交接卡（可回看摘要）+ 切引擎分隔线。历史行全部保留。
+      // 转录落交接卡（有摘要时，可回看）+ 切引擎分隔线。历史行全部保留。
       const handoffAt = new Date().toISOString()
       try {
-        sessionDao.insertMessage({
-          id: crypto.randomUUID(), session_id: id, role: 'system',
-          content: summary.summary, created_at: handoffAt,
-          metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
-        })
+        if (hasHandoff) {
+          sessionDao.insertMessage({
+            id: crypto.randomUUID(), session_id: id, role: 'system',
+            content: summary.summary, created_at: handoffAt,
+            metadata: JSON.stringify({ displayType: 'handoff', handoff: handoffEvent }),
+          })
+        }
         sessionDao.insertMessage({
           id: crypto.randomUUID(), session_id: id, role: 'system',
           content: `—— 引擎已切至 ${providerLabel(toProvider)} ——`, created_at: handoffAt,

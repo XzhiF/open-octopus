@@ -27,6 +27,8 @@ export interface HandoffSummary {
   /** 摘要真正跑在哪个模型（result 回报；未知为 null）。 */
   model: string | null
   usage: HandoffTokenUsage | null
+  /** 摘要调用估算费用（USD，result 回报）；未知 null。 */
+  costUsd: number | null
   durationMs: number
   /** 参与摘要的消息条数。 */
   messageCount: number
@@ -61,7 +63,7 @@ export async function summarizeForHandoff(opts: {
   const all = opts.dao.findUncompressedMessagesOrdered(opts.sessionId)
     .filter((m) => m.role === 'user' || m.role === 'assistant')
     .filter((m) => !opts.excludeMessageId || m.id !== opts.excludeMessageId)
-  const messages = clampMessages(all)
+  const messages = clampMessages(handoffWindow(all))
 
   if (messages.length === 0) {
     return {
@@ -69,6 +71,7 @@ export async function summarizeForHandoff(opts: {
       fallback: false,
       model: null,
       usage: null,
+      costUsd: null,
       durationMs: Date.now() - startedAt,
       messageCount: 0,
     }
@@ -80,6 +83,7 @@ export async function summarizeForHandoff(opts: {
   let text = ''
   let usage: HandoffTokenUsage | null = null
   let model: string | null = null
+  let costUsd: number | null = null
   let failed = false
   try {
     const provider = getProvider(opts.fromProvider === 'pi' ? 'pi' : 'claude')
@@ -92,14 +96,17 @@ export async function summarizeForHandoff(opts: {
     })) {
       if (chunk.type === 'text_delta') {
         text += chunk.content
-      } else if (chunk.type === 'result' && chunk.usage) {
-        usage = {
-          inputTokens: chunk.usage.inputTokens,
-          outputTokens: chunk.usage.outputTokens,
-          cacheReadTokens: chunk.usage.cacheReadTokens,
-          cacheCreationTokens: chunk.usage.cacheCreationTokens,
+      } else if (chunk.type === 'result') {
+        if (chunk.usage) {
+          usage = {
+            inputTokens: chunk.usage.inputTokens,
+            outputTokens: chunk.usage.outputTokens,
+            cacheReadTokens: chunk.usage.cacheReadTokens,
+            cacheCreationTokens: chunk.usage.cacheCreationTokens,
+          }
+          model = chunk.modelUsages?.[0]?.model ?? null
         }
-        model = chunk.modelUsages?.[0]?.model ?? null
+        if (typeof chunk.costUsd === 'number') costUsd = chunk.costUsd
       }
     }
   } catch {
@@ -114,6 +121,7 @@ export async function summarizeForHandoff(opts: {
       fallback: true,
       model: null,
       usage: null,
+      costUsd: null,
       durationMs: Date.now() - startedAt,
       messageCount: messages.length,
     }
@@ -124,6 +132,7 @@ export async function summarizeForHandoff(opts: {
     fallback: failed,
     model,
     usage,
+    costUsd,
     durationMs: Date.now() - startedAt,
     messageCount: messages.length,
   }
@@ -149,6 +158,16 @@ export function buildHandoffPreamble(summary: HandoffSummary, fromLabel: string)
 
 export function providerLabel(provider: string): string {
   return provider === 'pi' ? 'Pi SDK' : 'Claude SDK'
+}
+
+/** `/clear` 之前的上下文已被用户主动丢弃（provider 转录重置，聊天记录仍在）：
+ *  交接只带它之后的消息。紧接 /clear 就切引擎时窗口为空 → 调用方跳过交接卡。 */
+function handoffWindow(messages: HandoffMessage[]): HandoffMessage[] {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i]
+    if (m.role === 'user' && m.content.trim() === '/clear') return messages.slice(i + 1)
+  }
+  return messages
 }
 
 function clampMessages(messages: HandoffMessage[]): HandoffMessage[] {

@@ -109,6 +109,8 @@ export interface HandoffMeta {
     cacheReadTokens: number
     cacheCreationTokens: number
   } | null
+  /** 摘要调用估算费用（USD）；旧卡 / 未定价为 null。 */
+  costUsd?: number | null
   durationMs: number
   messageCount: number
 }

@@ -1,7 +1,8 @@
-// 引擎交接渲染（2026-12-03 用户）：displayType=handoff 画交接卡，
-// engine_switch 画分隔线。卡片保留完整边框（不做缺角）。
+// 引擎交接渲染（2026-12-03 用户）：displayType=handoff 画与轮次统计同款的
+// 单行摘要（状态 / 耗时 / token / 费用），摘要收在 ▸ 展开里；
+// engine_switch 画分隔线。
 
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage, HandoffMeta } from '@/lib/agent/types'
 import { TuiMessage } from '../TuiTranscript'
@@ -13,6 +14,7 @@ const HANDOFF: HandoffMeta = {
   summary: '目标：M2 结算对账收口\n已定口径：限流阈值 600 rps',
   model: 'old-model',
   tokens: { inputTokens: 120, outputTokens: 30, cacheReadTokens: 0, cacheCreationTokens: 0 },
+  costUsd: 0.0123,
   durationMs: 1800,
   messageCount: 47,
 }
@@ -34,26 +36,37 @@ function handoffMessage(overrides?: Partial<HandoffMeta>): AgentMessage {
 }
 
 describe('TuiMessage 引擎交接', () => {
-  it('交接卡渲染摘要 / 去向 / 账，且没有降级标记', () => {
+  it('单行摘要：交接 / 去向 / 已完成 / 耗时 / token / 费用，摘要默认收起', () => {
     const { container } = render(<TuiMessage message={handoffMessage()} />)
     const node = container.querySelector('[data-tui-msg="handoff"]')
     expect(node).toBeTruthy()
     expect(node!.getAttribute('data-handoff')).toBe('ok')
     expect(screen.getByText('⇄ 上下文交接')).toBeInTheDocument()
     expect(screen.getByText('Claude SDK → Pi SDK')).toBeInTheDocument()
+    expect(screen.getByText('已完成')).toBeInTheDocument()
+    expect(screen.getByText('2s')).toBeInTheDocument()
+    expect(screen.getByText('150 tok')).toBeInTheDocument()
+    expect(container.querySelector('[data-tui-cost]')).toBeTruthy()
+    // 摘要收在展开里：不再铺大卡片 / 「条历史 / 缓存 / 摘要模型」脚注。
+    expect(screen.queryByText(/M2 结算对账收口/)).toBeNull()
+    expect(screen.queryByText(/条历史/)).toBeNull()
+    expect(screen.queryByText(/接下来由/)).toBeNull()
+    fireEvent.click(screen.getByText('⇄ 上下文交接'))
     expect(screen.getByText(/M2 结算对账收口/)).toBeInTheDocument()
-    expect(screen.getByText(/47 条历史/)).toBeInTheDocument()
-    expect(screen.getByText(/接下来由 Pi SDK 接手/)).toBeInTheDocument()
-    expect(screen.queryByText(/旧引擎不可用/)).toBeNull()
   })
 
-  it('降级摘要标成金色「旧引擎不可用 · 已降级」', () => {
+  it('没有费用数据时不渲染费用位', () => {
+    const { container } = render(<TuiMessage message={handoffMessage({ costUsd: null })} />)
+    expect(container.querySelector('[data-tui-cost]')).toBeNull()
+  })
+
+  it('降级摘要标成金色「旧引擎不可用」', () => {
     const { container } = render(
-      <TuiMessage message={handoffMessage({ fallback: true, model: null })} />,
+      <TuiMessage message={handoffMessage({ fallback: true, model: null, costUsd: null })} />,
     )
     const node = container.querySelector('[data-tui-msg="handoff"]')
     expect(node!.getAttribute('data-handoff')).toBe('fallback')
-    expect(screen.getByText('旧引擎不可用 · 已降级')).toBeInTheDocument()
+    expect(screen.getByText('旧引擎不可用')).toBeInTheDocument()
   })
 
   it('engine_switch 渲染成分隔线', () => {

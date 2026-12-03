@@ -32,6 +32,7 @@ let db: Database.Database
 let sessionDAO: AgentSessionDAO
 let summaryMode: "ok" | "fail" | "empty"
 let turnPrompts: string[]
+let summaryPrompts: string[]
 
 const SUMMARY_TEXT = "摘要：目标 M2 收口；已定限流 600 rps；待办 3 条。"
 
@@ -43,6 +44,7 @@ function installProvider() {
       // 交接摘要调用：summarizeForHandoff 的 prompt 以「下面是一段对话历史」开头。
       // （新引擎首轮的交接前言里也含「交接摘要」字样，所以不能用它区分。）
       if (prompt.startsWith("下面是一段对话历史")) {
+        summaryPrompts.push(prompt)
         if (summaryMode === "fail") throw new Error("429 rate limited")
         if (summaryMode === "empty") return
         yield { type: "text_delta", content: SUMMARY_TEXT }
@@ -126,6 +128,7 @@ beforeEach(() => {
   ]) db.prepare(`DELETE FROM ${table}`).run()
   summaryMode = "ok"
   turnPrompts = []
+  summaryPrompts = []
   installProvider()
   initAgentService(sessionDAO, { insertSafetyEvent: vi.fn() } as never)
 
@@ -222,6 +225,52 @@ describe("引擎交接（中途切换 provider）", () => {
     const sse = await drain(res)
     expect(sse).toContain('"fallback":true')
     expect(sessionRow().provider).toBe("pi")
+  })
+
+  it("/clear 之后立即切引擎：不压摘要、不落交接卡，只留切引擎分隔线", async () => {
+    sessionDAO.insertMessage({
+      id: "u-clear", session_id: SESSION, role: "user",
+      content: "/clear", created_at: new Date(Date.now() + 1000).toISOString(),
+    })
+
+    const res = await chat("继续", "pi")
+    const sse = await drain(res)
+
+    // /clear 语义 A：旧上下文已被用户丢弃，没有再压一遍摘要的道理。
+    expect(summaryPrompts).toHaveLength(0)
+    expect(sse).not.toContain("event: handoff_done")
+    expect(turnPrompts).toHaveLength(1)
+    expect(turnPrompts[0]).not.toContain("【上下文交接】")
+    expect(sessionRow().provider).toBe("pi")
+
+    const systems = systemRows().filter((r) => r.metadata?.includes("displayType"))
+    expect(systems.some((r) => r.metadata?.includes('"displayType":"handoff"'))).toBe(false)
+    expect(systems.find((r) => r.metadata?.includes('"displayType":"engine_switch"'))?.content)
+      .toContain("引擎已切至 Pi SDK")
+  })
+
+  it("/clear 之后说过一轮再切：摘要窗口只带 /clear 之后的消息", async () => {
+    const base = Date.now()
+    sessionDAO.insertMessage({
+      id: "u-clear", session_id: SESSION, role: "user",
+      content: "/clear", created_at: new Date(base + 1000).toISOString(),
+    })
+    sessionDAO.insertMessage({
+      id: "u-new", session_id: SESSION, role: "user",
+      content: "新话题：只聊限流", created_at: new Date(base + 2000).toISOString(),
+    })
+    sessionDAO.insertMessage({
+      id: "a-new", session_id: SESSION, role: "assistant",
+      content: "限流按 600 rps 定。", created_at: new Date(base + 3000).toISOString(),
+    })
+
+    const res = await chat("继续", "pi")
+    await drain(res)
+
+    expect(summaryPrompts).toHaveLength(1)
+    expect(summaryPrompts[0]).toContain("新话题：只聊限流")
+    // /clear 之前的旧话题不得重新进入交接摘要。
+    expect(summaryPrompts[0]).not.toContain("M2 结算对账收口")
   })
 
   it("DAO updateProvider：切 provider 的同时清空旧转录指针", () => {
