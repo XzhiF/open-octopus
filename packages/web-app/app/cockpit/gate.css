@@ -377,6 +377,25 @@
   font-size: 8px;
   font-weight: 900;
 }
+/* 2026-12-03 用户：主对话在流式的舱挂活秒表（braille 转字 + mm:ss）——
+   与编队行同一套帧，不再只显示静态「待命」。 */
+.ck12-gp-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: var(--gp-sky);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ck12-gp-spin {
+  font-size: 9.5px;
+  line-height: 1;
+  color: var(--gp-sky);
+}
 .ck12-gp-open {
   font-family: var(--font-mono);
   font-size: 8px;
@@ -708,6 +727,26 @@
 .ck12-wbchip.is-gate:not(.is-min) {
   border-color: var(--waccent, #35c7f0);
   box-shadow: 0 0 12px color-mix(in srgb, var(--waccent, #35c7f0) 34%, transparent);
+}
+/* 状态色压过舱色：通道 chip 与本地 chip 读同一套状态语言（v22-winbar）。 */
+.ck12-wbchip.is-gate.is-done {
+  border-color: color-mix(in srgb, var(--pop-amber) 62%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--pop-amber) 16%, transparent),
+    rgba(255, 255, 255, 0.04)
+  );
+}
+.ck12-wbchip.is-gate.is-blocked {
+  border-color: color-mix(in srgb, var(--pop-red) 55%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--pop-red) 14%, transparent),
+    rgba(255, 255, 255, 0.04)
+  );
+}
+.ck12-wbchip.is-gate.is-active {
+  border-color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 76%, transparent);
 }
 
 /* ── 响应式 ─────────────────────────────────────────────────────────── */

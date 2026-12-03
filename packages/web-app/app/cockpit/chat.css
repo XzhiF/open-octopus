@@ -996,7 +996,9 @@
 /* 2026-11-30 用户：最大化时右下缩放柄收起。 */
 .ck12-cwin.is-max .ck12-cwin-resize { display: none; }
 
-/* ── WINDOWS 切换条（§4）────────────────────────────────────────────── */
+/* ── WINDOWS 切换条（v22-winbar · 2026-12-03 用户）─────────────────────
+   状态只留小字形 + 颜色 + 动画；条上最多 3 个（主通讯 + 2 扇），其余进 ＋N。
+   WINDOWS 本身是收起 / 展开按钮，不再另放 ⌄。 */
 .ck12-winbar {
   position: fixed;
   left: 12px;
@@ -1014,15 +1016,28 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
+.ck12-winbar.is-collapsed { padding: 4px 8px; gap: 0; overflow: visible; }
 .ck12-winbar-label {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 3px;
   font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--ck12-faint);
+  transition: color 0.14s;
 }
+.ck12-winbar-label:hover { color: var(--ck12-ink); }
+.ck12-winbar-dot { width: 5px; height: 5px; border-radius: 50%; }
+.ck12-winbar-dot.is-blocked { background: var(--pop-red); box-shadow: 0 0 7px var(--pop-red); }
+.ck12-winbar-dot.is-done { background: var(--pop-amber); box-shadow: 0 0 7px var(--pop-amber); }
+.ck12-winbar-dot.is-run { background: var(--ck12-sky); box-shadow: 0 0 7px var(--ck12-sky); }
+
 .ck12-wbchip {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1035,28 +1050,150 @@
 }
 .ck12-wbchip:hover { color: var(--ck12-ink); border-color: color-mix(in srgb, var(--ck-a) 45%, transparent); }
 .ck12-wbchip.is-main { border-color: color-mix(in srgb, var(--ck-a) 40%, transparent); color: var(--ck12-ink); }
-.ck12-wbchip.is-min { border-style: dashed; opacity: 0.75; }
+.ck12-wbchip.is-min { border-style: dashed; opacity: 0.74; }
 .ck12-wbchip-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck12-wbchip-unread {
-  min-width: 13px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: var(--pop-red, #ff6b81);
-  color: #14060a;
-  font-style: normal;
-  font-size: 8px;
+.ck12-winbar.is-dense .ck12-wbchip-name { max-width: 84px; }
+
+/* 运行中：转字 + 秒表 */
+.ck12-wbchip.is-run { border-color: color-mix(in srgb, var(--ck12-sky) 55%, transparent); color: var(--ck12-ink); }
+.ck12-wbchip-clock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
   font-weight: 800;
-  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--ck12-sky);
+  white-space: nowrap;
 }
+
+/* 状态字形：小圆徽章，不写字 */
+.ck12-wbchip-tail {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1;
+}
+/* 待你看 */
+.ck12-wbchip.is-done { border-color: color-mix(in srgb, var(--pop-amber) 62%, transparent); color: var(--ck12-ink); }
+.ck12-wbchip-tail.is-done {
+  color: var(--pop-amber);
+  background: color-mix(in srgb, var(--pop-amber) 16%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--pop-amber) 35%, transparent);
+}
+.ck12-wbchip.is-ping { animation: ck12-wbping 1.4s ease-out; }
+@keyframes ck12-wbping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pop-amber) 55%, transparent); }
+  60% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* 在看 */
+.ck12-wbchip.is-active {
+  border-color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 76%, transparent);
+  color: var(--ck12-ink);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 30%, transparent);
+}
+.ck12-wbchip-tail.is-active { color: var(--ck12-teal); background: color-mix(in srgb, var(--ck12-teal) 14%, transparent); }
+/* 已看过 / 已收起 */
+.ck12-wbchip.is-seen { opacity: 0.82; }
+.ck12-wbchip-tail.is-min { color: var(--ck12-faint); }
+/* 受阻 */
+.ck12-wbchip.is-blocked { border-color: color-mix(in srgb, var(--pop-red) 55%, transparent); color: var(--ck12-ink); }
+.ck12-wbchip-tail.is-blocked {
+  color: var(--pop-red);
+  background: color-mix(in srgb, var(--pop-red) 16%, transparent);
+  animation: ck12-wbpulse 2s ease-in-out infinite;
+}
+@keyframes ck12-wbpulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pop-red) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
+
+/* ＋N：条上放不下的会话 */
+.ck12-wbmore {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--ck12-ink) 25%, transparent);
+  color: var(--ck12-dim);
+  font-size: 9px;
+  font-weight: 800;
+}
+.ck12-wbmore:hover { color: var(--ck12-ink); border-color: var(--ck12-sky); }
+.ck12-wbmore b { color: var(--ck12-sky); }
+
+/* ＋N 浮层：全部会话按状态排序 */
+.ck12-wpop {
+  position: fixed;
+  left: 12px;
+  bottom: 100px;
+  z-index: 141;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(52vh, 380px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 1px solid var(--ck12-bd);
+  background: linear-gradient(180deg, rgba(16, 18, 28, 0.97), rgba(9, 11, 18, 0.97));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.ck12-wpop-h { flex: none; display: flex; align-items: center; gap: 7px; padding: 9px 11px; border-bottom: 1px solid var(--ck12-bd); }
+.ck12-wpop-h b { font-size: 10.5px; letter-spacing: 0.04em; color: var(--ck12-ink); }
+.ck12-wpop-h span { font-size: 8px; letter-spacing: 0.06em; color: var(--ck12-faint); }
+.ck12-wpop-x { margin-left: auto; width: 20px; height: 20px; color: var(--ck12-faint); font-size: 11px; }
+.ck12-wpop-x:hover { color: var(--ck12-ink); }
+.ck12-wpop-list { flex: 1; min-height: 0; overflow-y: auto; padding: 5px; }
+.ck12-wpoprow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  text-align: left;
+}
+.ck12-wpoprow:hover { background: color-mix(in srgb, var(--ck12-ink) 6%, transparent); border-color: var(--ck12-bd); }
+.ck12-wpop-glyph { flex: none; width: 15px; text-align: center; font-size: 11px; }
+.ck12-wpop-text { flex: 1; min-width: 0; }
+.ck12-wpop-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ck12-ink); font-size: 10px; font-weight: 700; }
+.ck12-wpop-text i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; color: var(--ck12-faint); font-size: 8px; }
+.ck12-wpop-state { flex: none; display: inline-flex; align-items: center; font-size: 10px; font-weight: 800; color: var(--ck12-dim); }
+.ck12-wpoprow.is-run .ck12-wpop-state { color: var(--ck12-sky); }
+.ck12-wpoprow.is-done .ck12-wpop-state { color: var(--pop-amber); }
+.ck12-wpoprow.is-active .ck12-wpop-state { color: var(--ck12-teal); }
+.ck12-wpoprow.is-blocked .ck12-wpop-state { color: var(--pop-red); }
+.ck12-wpop-on { flex: none; color: var(--ck12-sky); font-size: 13px; line-height: 1; }
+.ck12-wpop-f { flex: none; padding: 6px 11px; border-top: 1px solid var(--ck12-bd); color: var(--ck12-faint); font-size: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ck12-wbchip.is-ping,
+  .ck12-wbchip-tail.is-blocked { animation: none; }
+}
+
 /* dock 与 bar 同槽位：有窗时 dock 让到右下（§1.3），z 与 bar 同域压浮窗。 */
 .ck12-condock { z-index: 140; }
 
 @media (max-width: 900px) {
   .ck12-winbar { bottom: 58px; max-width: calc(100vw - 150px); }
+  .ck12-wpop { bottom: 94px; }
 }
 @media (max-width: 560px) {
   .ck12-winbar { left: 8px; bottom: 56px; max-width: calc(100vw - 120px); }
   .ck12-wbchip-name { max-width: 64px; }
+  .ck12-wpop { left: 8px; bottom: 92px; }
 }
 
 /* ═══ 文档路径（2026-11-19 用户 #4）：正文里的产物绝对路径点开 → 文档查看器。

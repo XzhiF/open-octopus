@@ -40,8 +40,8 @@ function info(over: Partial<GateCabinInfo> = {}): GateCabinInfo {
   const c = over.cabin ?? cabin()
   return {
     cabin: c, code: 'OBSERV', color: '#35C7F0', state: 'idle', stateText: '待命',
-    attention: [], needCount: 0, running: 0, headline: '暂无待你处理的事',
-    metaLine: '/ws/observability', lastActive: null, ...over,
+    attention: [], needCount: 0, running: 0, live: 0, liveSince: null,
+    headline: '暂无待你处理的事', metaLine: '/ws/observability', lastActive: null, ...over,
   }
 }
 
@@ -90,6 +90,21 @@ describe('gateStateOf / gateStateText', () => {
     expect(gateStateText('wait', asking)).toBe('待你 2')
   })
 
+  it('2026-12-03 用户：主对话流式（live）也算在跑，文案写「运行中」', () => {
+    const idle = view()
+    expect(gateStateOf(idle, 'active', 0)).toBe('idle')
+    expect(gateStateOf(idle, 'active', 1)).toBe('run')
+    expect(gateStateText('run', idle, 'active', 1)).toBe('运行中')
+    // 有工作流执行时仍报作业数；live 不再另起一套词。
+    const running = view({ health: { running: 2, queued: 0, dormant: 0, workers: 1, max: 3 } })
+    expect(gateStateText('run', running, 'active', 1)).toBe('在跑 2')
+  })
+
+  it('受阻 / 待验收仍压过「会话在跑」', () => {
+    expect(gateStateOf(view({ attention: [attn({ stage: 'blocked' })] }), 'active', 1)).toBe('blocked')
+    expect(gateStateOf(view({ attention: [attn({ stage: 'review' })] }), 'active', 1)).toBe('review')
+  })
+
   it('没有活 -> 待命；草稿 / 休眠按舱状态说清楚', () => {
     expect(gateStateOf(view(), 'active')).toBe('idle')
     expect(gateStateText('idle', view(), 'active')).toBe('待命')
@@ -110,10 +125,11 @@ describe('gateNeedCount / gateHeadline', () => {
     expect(gateNeedCount(v)).toBe(2)
   })
 
-  it('星门最后一行优先最紧要的待办，其次运行中作业', () => {
+  it('星门最后一行优先最紧要的待办，其次运行中作业 / 主对话', () => {
     const v = view({ attention: [attn({ title: 'P99 抬升，先停住' })] })
     expect(gateHeadline(v)).toBe('P99 抬升，先停住')
     expect(gateHeadline(view({ health: { running: 2, queued: 0, dormant: 0, workers: 1, max: 3 } }))).toBe('在跑 2 项作业')
+    expect(gateHeadline(view(), 'active', 1)).toBe('主对话在跑')
     expect(gateHeadline(view(), 'draft')).toBe('舱还是草稿 · 还没有主对话')
   })
 })

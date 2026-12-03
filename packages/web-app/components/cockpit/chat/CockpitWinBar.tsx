@@ -1,111 +1,478 @@
 'use client'
 
-// v20（design 29 §4）：WINDOWS 后台式切换条 —— 有弹出窗才出现（左下）。
-// 主通讯 chip + 每窗 chip（状态表情 + 短名 + 未读点 + 最小化虚线态）。
-// 2026-12-01：时空隧道的异地舱窗也在这里（⌁ 舱名 · 汇报类型）。
-// 点 chip = 恢复 + 聚焦；点主 chip = 展开主通讯台。无窗自动隐藏。
+// v22-winbar（2026-12-03 用户）：WINDOWS 条 = 跨本舱 / 时空隧道所有对话的体征栏。
+//
+//   · 状态只留小字形 + 颜色 + 动画：⠋ mm:ss 运行中、✔ 待看、◉ 在看、⚠ 受阻、
+//     ⌄ 已收起 —— chip 上不写「待看 / 受阻」这类字，完整说明进 title / ＋N 列表。
+//   · 条上最多 3 个（主通讯 + 优先级最高的 2 扇），其余折进 ＋N；正在看的窗
+//     必须留在条上（不够位时顶掉第 2 扇）。
+//   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
+//   · WINDOWS 本身就是收起/展开按钮，不再另放 ⌄。
+//
+// 数据：未读 → 待看（真源 CockpitStateProvider.threads）；运行中 →
+// GateCabinProvider 的 runningBySession（与时空隧道同一份 /sessions/running）；
+// 受阻 → 编队线程状态；在看 → active-win 的置顶窗。
 
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { formatRunClock } from '@/lib/format'
 import { useCockpitState } from '../state/CockpitStateProvider'
-import { THREAD_EMO } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { openFleetChat } from './open-fleet-window'
+import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
 
+const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+/** 浮层压过 inbox / activity（120），低于设置类面板。 */
+const WINBAR_POP_LAYER_PRIORITY = 121
+/** 条上除主通讯外最多再放几扇。 */
+const OTHERS_ON_BAR = 2
+const PING_MS = 1400
+
+type BarKind = 'main' | 'chat' | 'gate'
+type BarState = 'blocked' | 'done' | 'run' | 'active' | 'seen' | 'min'
+
+const RANK: Record<BarState, number> = {
+  blocked: 0, done: 1, run: 2, active: 3, seen: 4, min: 5,
+}
+
+const STATE_TEXT: Record<BarState, string> = {
+  blocked: '受阻', done: '待你看', run: '运行中', active: '在看', seen: '已看过', min: '已收起',
+}
+
+const STATE_GLYPH: Record<Exclude<BarState, 'run'>, string> = {
+  blocked: '⚠', done: '✔', active: '◉', seen: '○', min: '⌄',
+}
+
+interface BarItem {
+  /** DOM 锚点 / 排序键：main / w1 / g1。 */
+  id: string
+  testId: string
+  kind: BarKind
+  glyph: string
+  title: string
+  /** ＋N 浮层里的第二行（条上不显示）。 */
+  subtitle: string
+  accent: string
+  min: boolean
+  running: boolean
+  since: number | null
+  unread: number
+  blocked: boolean
+  /** 窗在顶层且没收起 —— 用于「跑完时没在看 → 待看」的判定。 */
+  watching: boolean
+  active: boolean
+  /** 本轮跑完时没在看（本地瞬时态；聚焦即清）。 */
+  finished: boolean
+  open: () => void
+}
+
+/** 展示态优先级与原型一致：受阻 > 待看 > 运行中 > 在看 > 已收起 > 已看过。 */
+function visOf(item: BarItem): BarState {
+  if (item.blocked) return 'blocked'
+  if (item.unread > 0 || item.finished) return 'done'
+  if (item.running) return 'run'
+  if (item.active) return 'active'
+  if (item.min) return 'min'
+  return 'seen'
+}
+
+function sortByState(items: readonly BarItem[]): BarItem[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const ra = RANK[visOf(a.item)]
+      const rb = RANK[visOf(b.item)]
+      if (ra !== rb) return ra - rb
+      // 运行中按起跑先后，其余保持原序（不抖）。
+      if (ra === RANK.run) return (a.item.since ?? 0) - (b.item.since ?? 0)
+      return a.index - b.index
+    })
+    .map((entry) => entry.item)
+}
+
+function BarRunClock({ start }: { start: number | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  const [frame, setFrame] = useState(0)
+  useEffect(() => {
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [start])
+  useEffect(() => {
+    if (
+      typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return
+    const timer = window.setInterval(() => setFrame((f) => (f + 1) % RUN_SPIN.length), 100)
+    return () => window.clearInterval(timer)
+  }, [])
+  const ms = start == null ? null : Math.max(0, now - start)
+  return (
+    <span
+      className="ck12-wbchip-clock"
+      title={ms == null ? '运行中' : `已运行 ${formatRunClock(ms)}`}
+    >
+      <span className="ck12-wbchip-spin" aria-hidden="true">{RUN_SPIN[frame]}</span>
+      {ms != null && <span className="ck12-wbchip-time">{formatRunClock(ms, { compact: true })}</span>}
+    </span>
+  )
+}
+
+function Tail({ item, state }: { item: BarItem; state: BarState }) {
+  if (state === 'run') return <BarRunClock start={item.since} />
+  // 已看过不挂字形：静默当默认态，chip 上不留多余符号。
+  if (state === 'seen') return null
+  return (
+    <i className={`ck12-wbchip-tail is-${state}`} title={STATE_TEXT[state]} aria-hidden="true">
+      {STATE_GLYPH[state]}
+    </i>
+  )
+}
+
+function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
+  const state = visOf(item)
+  const cls = [
+    'ck12-wbchip',
+    item.kind === 'main' ? 'is-main' : '',
+    item.kind === 'gate' ? 'is-gate' : '',
+    item.kind === 'chat' ? 'is-wacc' : '',
+    `is-${state}`,
+    item.min ? 'is-min' : '',
+    ping ? 'is-ping' : '',
+  ].filter(Boolean).join(' ')
+  return (
+    <button
+      type="button"
+      className={cls}
+      style={{ ['--waccent' as string]: item.accent }}
+      data-testid={item.testId}
+      data-winchip={item.id}
+      title={`${item.title} · ${STATE_TEXT[state]}${item.min ? ' · 已收起' : ''}`}
+      onClick={item.open}
+    >
+      <span aria-hidden="true">{item.glyph}</span>
+      <span className="ck12-wbchip-name">{item.title}</span>
+      <Tail item={item} state={state} />
+    </button>
+  )
+}
+
 export function CockpitWinBar() {
-  const { wins, chatWindow, threads: api } = useCockpitState()
-  const { byKey } = useCockpitThreads()
+  const { wins, chatWindow, threads: api, layer } = useCockpitState()
+  const { threads, byKey } = useCockpitThreads()
   const gates = useGateWins()
-  const { byId: gateCabins } = useGateCabins()
+  const { byId: gateCabins, runningBySession } = useGateCabins()
+  const activeWin = useActiveWin()
+
+  const [collapsed, setCollapsed] = useState(false)
+  const [pop, setPop] = useState(false)
+  const [pings, setPings] = useState<ReadonlySet<string>>(() => new Set())
+  /** 本轮跑完时没在看 → ✔（聚焦即清）；与未读两条来源合一。 */
+  const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set())
+
+  /** 主通讯恒在最左；其余按状态排序后进条 / ＋N。 */
+  const items = useMemo(() => {
+    const mainThread = threads[0]
+    const mainSession = mainThread?.sessionId ?? null
+    const mainRunning = !!mainSession && runningBySession.has(mainSession)
+    const mainSince = mainSession ? runningBySession.get(mainSession) ?? null : null
+    const mainWatching = activeWin === null
+      && chatWindow.open && !chatWindow.mini && !chatWindow.docked
+    const main: BarItem = {
+      id: 'main',
+      testId: 'cockpit-winbar-main',
+      kind: 'main',
+      glyph: '💬',
+      title: '主通讯',
+      subtitle: '本舱 · 汐音',
+      accent: 'var(--ck12-teal)',
+      min: false,
+      running: mainRunning,
+      since: mainRunning ? mainSince : null,
+      unread: api.unread.main ?? 0,
+      blocked: false,
+      watching: mainWatching,
+      // 主通讯台是常驻台面，不参与「在看」显示（否则永远亮着）。
+      active: false,
+      finished: finished.has('main'),
+      open: () => chatWindow.openWithFocus(),
+    }
+
+    const others: BarItem[] = []
+    for (const win of wins.windows) {
+      const watching = activeWin === win.id && !win.min
+      if (!win.threadKey) {
+        // v23 新会话窗：没有编队线程，靠 sessionId 读运行态。
+        const running = !!win.sessionId && runningBySession.has(win.sessionId)
+        others.push({
+          id: win.id,
+          testId: `cockpit-winbar-chip-${win.id}`,
+          kind: 'chat',
+          glyph: win.sessionId ? '💬' : '✚',
+          title: win.sessionId ? (win.title || '新会话') : '新会话',
+          subtitle: win.sessionId ? '本舱 · 会话' : '本舱 · 草稿',
+          accent: win.sessionId ? accentOfAnchor(`session:${win.sessionId}`) : 'var(--ck12-sky)',
+          min: win.min,
+          running,
+          since: running && win.sessionId ? runningBySession.get(win.sessionId) ?? null : null,
+          unread: 0,
+          blocked: false,
+          watching,
+          active: watching,
+          finished: finished.has(win.id),
+          open: () => wins.setWindowMin(win.id, false),
+        })
+        continue
+      }
+      const threadKey = win.threadKey
+      const thread = byKey.get(threadKey)
+      if (!thread) continue
+      const running = !!thread.sessionId && runningBySession.has(thread.sessionId)
+      others.push({
+        id: win.id,
+        testId: `cockpit-winbar-chip-${win.id}`,
+        kind: 'chat',
+        glyph: '💬',
+        title: thread.title,
+        subtitle: thread.kind === 'delegation' ? '本舱 · 会话' : '本舱 · 作战线程',
+        accent: thread.accent,
+        min: win.min,
+        running,
+        since: running && thread.sessionId ? runningBySession.get(thread.sessionId) ?? null : null,
+        unread: api.unread[threadKey] ?? 0,
+        blocked: thread.state === 'blocked',
+        watching,
+        active: watching,
+        finished: finished.has(win.id),
+        open: () => openFleetChat(wins, api, threadKey, chatWindow),
+      })
+    }
+
+    for (const gate of gates) {
+      const info = gateCabins.get(gate.cabinId)
+      // 通道窗聊的是目标舱主会话：优先按会话判断；老会话没 cabin_id 时退到舱级读数。
+      const gateSession = info?.cabin.main_session_id ?? null
+      const sessionLive = !!gateSession && runningBySession.has(gateSession)
+      const live = sessionLive || (info?.live ?? 0) > 0
+      const watching = activeWin === `gate:${gate.id}` && !gate.min
+      others.push({
+        id: gate.id,
+        testId: `cockpit-gate-chip-${gate.id}`,
+        kind: 'gate',
+        glyph: '⌁',
+        title: info ? `${info.cabin.name} · ${gate.mark}` : '异地舱',
+        subtitle: `时空隧道 · ${gate.mark}`,
+        accent: info?.color ?? 'var(--ck12-sky)',
+        min: gate.min,
+        running: live,
+        since: live
+          ? (sessionLive ? runningBySession.get(gateSession) ?? null : info?.liveSince ?? null)
+          : null,
+        unread: gate.unread,
+        blocked: info?.state === 'blocked',
+        watching,
+        active: watching,
+        finished: finished.has(gate.id),
+        open: () => focusGate(gate.id),
+      })
+    }
+
+    return { main, others }
+  }, [
+    threads, wins, api, byKey, gates, gateCabins, runningBySession, activeWin, chatWindow, finished,
+  ])
+
+  const sortedOthers = useMemo(() => sortByState(items.others), [items])
+
+  /** 待看新到 → 只 ping 一次（首帧不 ping 已存在的待看）。 */
+  const prevDoneRef = useRef<ReadonlySet<string> | null>(null)
+  useEffect(() => {
+    const doneNow = new Set(
+      [items.main, ...items.others].filter((item) => visOf(item) === 'done').map((item) => item.id),
+    )
+    const prev = prevDoneRef.current
+    prevDoneRef.current = doneNow
+    if (prev === null) return
+    const fresh = [...doneNow].filter((id) => !prev.has(id))
+    if (fresh.length === 0) return
+    setPings(new Set(fresh))
+    const timer = window.setTimeout(() => setPings(new Set()), PING_MS)
+    return () => window.clearTimeout(timer)
+  }, [items])
+
+  /** 运行 → 停，且停的那一刻不看这扇窗 → 记待看；聚焦即清。 */
+  const prevRunningRef = useRef<Map<string, boolean> | null>(null)
+  useEffect(() => {
+    const all = [items.main, ...items.others]
+    const runningNow = new Map(all.map((item) => [item.id, item.running]))
+    const prev = prevRunningRef.current
+    prevRunningRef.current = runningNow
+    setFinished((prevFinished) => {
+      let changed = false
+      const next = new Set(prevFinished)
+      for (const item of all) {
+        // 打开 / 聚焦即视为看过。
+        if (item.watching && next.delete(item.id)) changed = true
+        if (prev?.get(item.id) === true && !item.running && !item.watching && !next.has(item.id)) {
+          next.add(item.id)
+          changed = true
+        }
+      }
+      // 窗关了：本地待看标记一起清掉。
+      for (const id of [...next]) {
+        if (!all.some((item) => item.id === id)) {
+          next.delete(id)
+          changed = true
+        }
+      }
+      return changed ? next : prevFinished
+    })
+  }, [items])
+
+  const closePop = useCallback(() => setPop(false), [])
+
+  // 点外部 / Esc 收起浮层；点 ＋N 与浮层内部不算。
+  useEffect(() => {
+    if (!pop) return
+    const onDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Element && target.closest('.ck12-wpop, [data-winbar-more]')) return
+      setPop(false)
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [pop])
+  useEffect(() => {
+    if (!pop) return
+    return layer.register('cockpit-winbar-pop', WINBAR_POP_LAYER_PRIORITY, () => setPop(false))
+  }, [pop, layer])
+
+  // FLIP：状态重排时芯片平移而不是闪跳。
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const posRef = useRef<Map<string, number>>(new Map())
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const reduce = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const next = new Map<string, number>()
+    bar.querySelectorAll<HTMLElement>('[data-winchip]').forEach((node) => {
+      const id = node.dataset.winchip
+      if (!id) return
+      const left = node.getBoundingClientRect().left
+      next.set(id, left)
+      const before = posRef.current.get(id)
+      if (reduce || before == null) return
+      const dx = before - left
+      if (Math.abs(dx) < 1 || typeof node.animate !== 'function') return
+      node.animate(
+        [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      )
+    })
+    posRef.current = next
+  })
+
   if (!wins.windows.length && !gates.length) return null
 
-  const mainUnread = api.unread.main ?? 0
+  // 正在看的窗必须留在条上：不够位时顶掉第 2 扇。
+  let visible = sortedOthers.slice(0, OTHERS_ON_BAR)
+  const activeOther = sortedOthers.find((item) => item.active && !item.min)
+  if (activeOther && !visible.includes(activeOther)) {
+    visible = [...sortedOthers.slice(0, OTHERS_ON_BAR - 1), activeOther]
+  }
+  const shown = new Set(visible.map((item) => item.id))
+  const hidden = sortedOthers.filter((item) => !shown.has(item.id))
+  const onBar = new Set([items.main.id, ...visible.map((item) => item.id)])
+
+  const all = [items.main, ...items.others]
+  const dot: 'blocked' | 'done' | 'run' | null = all.some((item) => visOf(item) === 'blocked')
+    ? 'blocked'
+    : all.some((item) => visOf(item) === 'done')
+      ? 'done'
+      : all.some((item) => visOf(item) === 'run')
+        ? 'run'
+        : null
 
   return (
-    <div className="ck12-winbar" data-testid="cockpit-winbar" role="toolbar" aria-label="WINDOWS 切换条">
-      <span className="ck12-winbar-label">WINDOWS</span>
-      <button
-        type="button"
-        className="ck12-wbchip is-main"
-        data-testid="cockpit-winbar-main"
-        title="展开主通讯台"
-        onClick={() => chatWindow.openWithFocus()}
+    <>
+      <div
+        ref={barRef}
+        className={`ck12-winbar${collapsed ? ' is-collapsed' : ''}${hidden.length > 0 && !collapsed ? ' is-dense' : ''}`}
+        data-testid="cockpit-winbar"
+        role="toolbar"
+        aria-label="WINDOWS 切换条"
       >
-        <span aria-hidden="true">💬</span>
-        <span className="ck12-wbchip-name">主通讯</span>
-        {mainUnread > 0 && <i className="ck12-wbchip-unread">{mainUnread > 9 ? '9+' : mainUnread}</i>}
-      </button>
-      {wins.windows.map((win) => {
-        // v23：新会话窗（草稿 / 自建会话）没有编队线程，chip 自己取标题与项目色。
-        if (!win.threadKey) {
-          const draft = !win.sessionId
-          const accent = win.sessionId ? accentOfAnchor(`session:${win.sessionId}`) : 'var(--ck12-sky)'
-          return (
-            <button
-              key={win.id}
-              type="button"
-              className={`ck12-wbchip is-wacc${win.min ? ' is-min' : ''}`}
-              style={{ ['--waccent' as string]: accent }}
-              data-testid={`cockpit-winbar-chip-${win.id}`}
-              title={draft
-                ? '新会话 · 发第一条消息才创建'
-                : (win.min ? `恢复 ${win.title}` : `聚焦 ${win.title}`)}
-              onClick={() => wins.setWindowMin(win.id, false)}
-            >
-              <span aria-hidden="true">{draft ? '✚' : '💬'}</span>
-              <span className="ck12-wbchip-name">{draft ? '新会话' : win.title}</span>
-            </button>
-          )
-        }
-        const threadKey = win.threadKey
-        const thread = byKey.get(threadKey)
-        if (!thread) return null
-        const unread = api.unread[threadKey] ?? 0
-        return (
-          <button
-            key={win.id}
-            type="button"
-            className={`ck12-wbchip is-wacc${win.min ? ' is-min' : ''}`}
-            style={{ ['--waccent' as string]: thread.accent }}
-            data-testid={`cockpit-winbar-chip-${win.id}`}
-            title={win.min ? `恢复 ${thread.title}` : `聚焦 ${thread.title}`}
-            onClick={() => openFleetChat(wins, api, threadKey, chatWindow)}
-          >
-            <span aria-hidden="true">{THREAD_EMO[thread.state]}</span>
-            {/* 2026-11-30 用户：chip 显示会话 / 任务标题，不显示委派 handle
-                （D1/D3 同形且认不出是谁）—— 宽度交给 CSS ellipsis。 */}
-            <span className="ck12-wbchip-name">{thread.title}</span>
-            {unread > 0 && <i className="ck12-wbchip-unread">{unread > 9 ? '9+' : unread}</i>}
-          </button>
-        )
-      })}
-      {/* 2026-12-01 用户：时空隧道窗也进 WINDOWS 条 —— 舱名 · 汇报类型，点回聚焦。 */}
-      {gates.map((gate) => {
-        const info = gateCabins.get(gate.cabinId)
-        const accent = info?.color ?? 'var(--ck12-sky)'
-        return (
-          <button
-            key={gate.id}
-            type="button"
-            className={`ck12-wbchip is-wacc is-gate${gate.min ? ' is-min' : ''}`}
-            style={{ ['--waccent' as string]: accent }}
-            data-testid={`cockpit-gate-chip-${gate.id}`}
-            title={info
-              ? `${gate.min ? '恢复' : '聚焦'} ${info.cabin.name} · ${gate.mark}`
-              : '时空隧道'}
-            onClick={() => focusGate(gate.id)}
-          >
-            <span aria-hidden="true">⌁</span>
-            <span className="ck12-wbchip-name">
-              {info?.cabin.name ?? '异地舱'} · {gate.mark}
-            </span>
-            {gate.unread > 0 && (
-              <i className="ck12-wbchip-unread">{gate.unread > 9 ? '9+' : gate.unread}</i>
+        <button
+          type="button"
+          className="ck12-winbar-label"
+          aria-expanded={!collapsed}
+          title={collapsed ? '展开 WINDOWS 条' : '收起 WINDOWS 条'}
+          onClick={() => { setCollapsed((prev) => !prev); setPop(false) }}
+        >
+          WINDOWS
+          {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" />}
+        </button>
+        {!collapsed && (
+          <>
+            <Chip item={items.main} ping={false} />
+            {visible.map((item) => (
+              <Chip key={item.id} item={item} ping={pings.has(item.id)} />
+            ))}
+            {hidden.length > 0 && (
+              <button
+                type="button"
+                className="ck12-wbmore"
+                data-winbar-more
+                data-testid="cockpit-winbar-more"
+                title={`还有 ${hidden.length} 扇 · 按状态排序`}
+                onClick={() => setPop((prev) => !prev)}
+              >
+                ＋<b>{hidden.length}</b>
+              </button>
             )}
-          </button>
-        )
-      })}
-    </div>
+          </>
+        )}
+      </div>
+      {pop && (
+        <div className="ck12-wpop" data-testid="cockpit-winbar-pop" role="dialog" aria-label="全部会话">
+          <div className="ck12-wpop-h">
+            <b>全部会话</b>
+            <span>{all.length} 扇 · 按状态排序</span>
+            <button type="button" className="ck12-wpop-x" aria-label="收起列表" onClick={closePop}>✕</button>
+          </div>
+          <div className="ck12-wpop-list">
+            {[items.main, ...sortedOthers].map((item) => {
+              const state = visOf(item)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`ck12-wpoprow is-${state}`}
+                  title={STATE_TEXT[state]}
+                  onClick={() => { setPop(false); item.open() }}
+                >
+                  <span className="ck12-wpop-glyph" aria-hidden="true">{item.glyph}</span>
+                  <span className="ck12-wpop-text">
+                    <b>{item.title}</b>
+                    <i>{item.subtitle}</i>
+                  </span>
+                  <span className="ck12-wpop-state">
+                    {state === 'run'
+                      ? <BarRunClock start={item.since} />
+                      : STATE_GLYPH[state]}
+                  </span>
+                  {onBar.has(item.id) && <span className="ck12-wpop-on" title="在条上">•</span>}
+                </button>
+              )
+            })}
+          </div>
+          <div className="ck12-wpop-f">点条目回到对话 · 空闲 / 运行中一目了然</div>
+        </div>
+      )}
+    </>
   )
 }
