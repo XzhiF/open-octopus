@@ -352,13 +352,18 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const requestedContext = parseComposerContext(body.maxContext)
-    const model = resolveChatModel(body.model, requestedContext)
 
     // Verify session exists
     const session = sessionDao.findSessionById(id)
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
     }
+    // Model aliases resolve per engine: Claude maps pro→sonnet; Pi must keep the
+    // alias and resolve it itself against the models.yaml `pi` tier map (passing
+    // the Claude-resolved id into Pi caused model_not_found).
+    const model = session.provider === 'pi'
+      ? (typeof body.model === 'string' && body.model ? body.model : undefined)
+      : resolveChatModel(body.model, requestedContext)
     if (requestedContext) lastSessionContext.set(id, requestedContext)
     const maxContext = requestedContext ?? lastSessionContext.get(id)
 

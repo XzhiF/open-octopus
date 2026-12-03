@@ -1795,6 +1795,8 @@ export function ChatPane({
             onStop={stopGenerate}
             onConfirm={handleConfirm}
             hasSession={!!sessionId}
+            provider={provider}
+            onProviderChange={setProvider}
             contextUsage={contextUsage}
             sessionUsage={sessionUsage}
             taskUsage={activeTask ? taskUsage : undefined}
