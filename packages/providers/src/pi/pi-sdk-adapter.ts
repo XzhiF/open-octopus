@@ -94,6 +94,8 @@ export interface SessionResult {
   session: any
   sessionId: string
   modelRegistry: any
+  /** Resource loader for enumerating skills/prompts (slash-command mirror). */
+  resourceLoader?: any
 }
 
 /**
@@ -160,6 +162,7 @@ export async function createSession(opts: SessionOptions): Promise<SessionResult
     session: agentSession,
     sessionId: (agentSession as any).sessionId ?? `session-${Date.now()}`,
     modelRegistry,
+    resourceLoader,
   }
 }
 
@@ -361,6 +364,54 @@ export function disposeSession(session: any): void {
 }
 
 /**
+ * Hard-abort the running agent loop (stop button). Calling session.abort()
+ * actually cancels the in-flight model call / tool execution; merely ending the
+ * event bridge (the old behavior) left Pi burning tokens in the background.
+ */
+export function abortSession(session: any): void {
+  try {
+    (session as any)?.abort?.()
+  } catch {
+    // Session may be idle or already disposed
+  }
+}
+
+/** Raw distance-to-context-limit, in the SDK's own shape. */
+export function getContextUsageRaw(
+  session: any,
+): { tokens: number | null; contextWindow: number; percent: number | null } | undefined {
+  try {
+    return (session as any)?.getContextUsage?.()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Advertised slash commands for this session, mirroring what the interactive
+ * Pi CLI paints: skills as `skill:<name>` plus prompt-template names. This is
+ * what fills the composer's `/` menu when provider=pi (the CLI's system:init
+ * does the same job for Claude).
+ */
+export function listSlashCommands(session: any, resourceLoader?: any): string[] {
+  const loader = resourceLoader ?? (session as any)?.resourceLoader
+  const names: string[] = []
+  try {
+    const skills = loader?.getSkills?.()?.skills ?? []
+    for (const s of skills) if (s?.name) names.push(`skill:${s.name}`)
+  } catch {
+    // ignore — skill enumeration is best-effort
+  }
+  try {
+    const prompts = loader?.getPrompts?.()?.prompts ?? []
+    for (const p of prompts) if (p?.name) names.push(p.name)
+  } catch {
+    // ignore
+  }
+  return names
+}
+
+/**
  * Find a persisted session by id (prefix match) and reconstruct a usable
  * AgentSession from it (ticket 13).
  *
@@ -401,6 +452,7 @@ export async function findSession(
       session: reconstructed.session,
       sessionId: reconstructed.sessionId ?? match.id,
       modelRegistry: reconstructed.modelRegistry,
+      resourceLoader: reconstructed.resourceLoader,
     }
   } catch {
     // Session restore not available

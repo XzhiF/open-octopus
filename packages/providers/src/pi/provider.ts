@@ -190,6 +190,7 @@ export class PiAgentProvider implements IAgentProvider {
 
     // Create bridge with event mapper
     const mapperState = new MapperState()
+    mapperState.model = resolvedModelName
     const tokenAgg = new TokenAggregator()
     let sessionResult: PiSdk.SessionResult | null = null
 
@@ -247,8 +248,10 @@ export class PiAgentProvider implements IAgentProvider {
       return Array.isArray(chunks) ? enriched : enriched[0]
     })
 
-    // Abort handling
+    // Abort handling — bridge.end() stops yielding; session.abort() actually
+    // cancels the in-flight model call / tool so Pi stops burning tokens.
     const abortHandler = () => {
+      if (sessionResult) PiSdk.abortSession(sessionResult.session)
       bridge.end()
     }
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
@@ -266,6 +269,35 @@ export class PiAgentProvider implements IAgentProvider {
         customProviders: options?.customProviders,
       })
       sessionResult = sr
+
+      // Context-window usage (composer ctx chip) — Pi exposes it directly.
+      mapperState.getContextUsage = () => PiSdk.getContextUsageRaw(sr.session)
+
+      // Advertise the skills/prompts this session loaded so the composer `/`
+      // menu behaves like under Claude (where it rides on `system:init`). Pi has
+      // no system:init event, so build one from the resource loader. Emitted
+      // once, before the turn's event stream.
+      const commands = PiSdk.listSlashCommands(sr.session, sr.resourceLoader)
+      const skillNames = (sr.resourceLoader?.getSkills?.()?.skills ?? [])
+        .map((s: any) => s?.name)
+        .filter((n: unknown): n is string => typeof n === 'string')
+      if (commands.length || skillNames.length) {
+        yield {
+          type: 'system_init',
+          data: {
+            ...(resolvedModelName ? { model: resolvedModelName } : {}),
+            tools: options?.tools ?? [],
+            mcpServers: [],
+            agents: Object.keys(options?.agents ?? {}),
+            skills: skillNames,
+            plugins: [],
+            slashCommands: commands,
+          },
+        }
+      }
+      if (commands.length) {
+        yield { type: 'slash_commands', commands }
+      }
 
       // Ensure custom providers are registered in the modelRegistry
       // (cached sessions may not have them if API keys were set after session creation)

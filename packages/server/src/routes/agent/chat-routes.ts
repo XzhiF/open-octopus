@@ -1231,7 +1231,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const isResumeFailure = isResumeFailureMessage
 
     try {
-      const provider = getProvider('claude')
+      // Provider is chosen per session at birth ('claude' default / 'pi').
+      // Legacy rows without the column read back as undefined → 'claude'.
+      const providerName = sessionDao.findById(sessionId)?.provider === 'pi' ? 'pi' : 'claude'
+      const provider = getProvider(providerName)
       const cwd = extra?.cwd ?? getAgentDir()
       const turnStartedAtMs = Date.now()
 

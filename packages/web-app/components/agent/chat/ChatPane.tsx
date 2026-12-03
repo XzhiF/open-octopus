@@ -98,6 +98,8 @@ export interface ChatPaneShared {
     cwd?: string
     workspace_id?: string
     identity_clone?: string
+    /** 'claude'（默认）或 'pi' —— 运行本会话的 agent provider。 */
+    provider?: 'claude' | 'pi'
   }) => Promise<AgentSession | null>
   updateSessionTitle: (id: string, title: string) => void
   refreshSessions: () => Promise<void>
@@ -486,6 +488,13 @@ export function ChatPane({
     presets: modelPresets,
   } = useComposerSettings()
 
+  // Agent provider is a birth-time choice ('claude' default / 'pi'). It rides on
+  // the lazy first-send session creation, so keep the latest pick in a ref the
+  // send closure can read (state drives the picker UI).
+  const [provider, setProvider] = useState<'claude' | 'pi'>('claude')
+  const providerRef = useRef(provider)
+  useEffect(() => { providerRef.current = provider }, [provider])
+
   // ── 全域座舱 telemetry（S5）────────────────────────────────────────────
   // 只读地把这一栏的对话能力交给 CockpitState。三条纪律：
   //   1. 值变化才上报（telemetry 对象 useMemo，依赖都是原始值/稳定回调）；
@@ -770,7 +779,7 @@ export function ChatPane({
           ? identityClone ? { identity_clone: identityClone } : undefined
           : { workspace_id: mainCwd.workspaceId, cwd: mainCwd.path }
         // activate:false —— 分屏时新会话归这一栏，别把另一栏的会话顶掉。
-        void createNewSession(cwdOpts).then((created) => {
+        void createNewSession({ ...(cwdOpts ?? {}), provider: providerRef.current }).then((created) => {
           if (!created) {
             pendingMessageRef.current = null
             return
@@ -1506,6 +1515,9 @@ export function ChatPane({
         context={maxContext}
         onContextChange={setMaxContext}
         modelPresets={modelPresets}
+        showProvider
+        provider={provider}
+        onProviderChange={setProvider}
       />
       <ComposerIdentityPicker
         activeName={pendingIdentity?.name ?? null}

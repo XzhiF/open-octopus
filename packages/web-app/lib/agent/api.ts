@@ -87,6 +87,8 @@ export function createSession(opts?: {
   workspace_id?: string
   /** 新会话的身份（分身）。未显式挑目录时，服务端把 cwd 落在该分身自己的工作区。 */
   identity_clone?: string
+  /** 运行本会话的 agent provider：'claude'（默认）或 'pi'。 */
+  provider?: 'claude' | 'pi'
 }) {
   return request<AgentSession>('/sessions', { method: 'POST', body: JSON.stringify(opts ?? {}) })
 }

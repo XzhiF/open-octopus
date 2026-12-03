@@ -66,19 +66,21 @@ export class AgentSessionDAO extends BaseDAO {
     ).all(cabinId) as SessionRow[]
   }
 
-  insertSession(row: Omit<SessionRow, "is_active" | "is_deleted" | "perspective_clone_name" | "last_message_at" | "scope_id" | "provider_session_id" | "cwd" | "workspace_id" | "context_usage"> & {
+  insertSession(row: Omit<SessionRow, "is_active" | "is_deleted" | "perspective_clone_name" | "last_message_at" | "scope_id" | "provider" | "provider_session_id" | "cwd" | "workspace_id" | "context_usage"> & {
     is_active?: number; is_deleted?: number; perspective_clone_name?: string | null;
+    /** Agent provider for this session: 'claude' (default) or 'pi'. */
+    provider?: string
     scope_id?: string | null; provider_session_id?: string | null
     cwd?: string | null; workspace_id?: string | null; context_usage?: string | null
   }): Database.RunResult {
     return this.stmt(`
-      INSERT INTO sessions (id, title, clone_name, perspective_clone_name, session_type, is_active, is_deleted, scope_id, provider_session_id, cwd, workspace_id, cabin_id, last_message_at, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO sessions (id, title, clone_name, perspective_clone_name, session_type, is_active, is_deleted, scope_id, provider, provider_session_id, cwd, workspace_id, cabin_id, last_message_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       row.id, row.title, row.clone_name,
       row.perspective_clone_name ?? null, row.session_type,
       row.is_active ?? 1, row.is_deleted ?? 0,
-      row.scope_id ?? null, row.provider_session_id ?? null,
+      row.scope_id ?? null, row.provider ?? 'claude', row.provider_session_id ?? null,
       row.cwd ?? null, row.workspace_id ?? null, row.cabin_id ?? null,
       null,
       row.created_at, row.updated_at,

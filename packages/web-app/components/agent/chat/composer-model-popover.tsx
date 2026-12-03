@@ -35,6 +35,10 @@ interface ComposerModelPopoverProps {
   modelPresets?: Record<string, ModelPreset>
   /** SSE context_usage 回报的实际运行模型（网关可能把别名映射成真实模型名）。 */
   effectiveModel?: string
+  /** 仅在「新建会话」草稿窗展示：运行本会话的 agent provider 选择。 */
+  showProvider?: boolean
+  provider?: 'claude' | 'pi'
+  onProviderChange?: (provider: 'claude' | 'pi') => void
 }
 
 export function ComposerModelPopover({
@@ -46,6 +50,9 @@ export function ComposerModelPopover({
   onContextChange,
   modelPresets,
   effectiveModel,
+  showProvider,
+  provider,
+  onProviderChange,
 }: ComposerModelPopoverProps) {
   const [open, setOpen] = useState(false)
 
@@ -82,6 +89,40 @@ export function ComposerModelPopover({
             </span>
           )}
         </div>
+
+        {showProvider && provider && (
+          <div className="border-b border-pop-bd/60 px-3 py-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">运行引擎</span>
+              <span className="font-mono text-[9px] text-pop-dim">新会话生效</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {([
+                { id: 'claude', label: 'Claude SDK', hint: '完整' },
+                { id: 'pi', label: 'Pi SDK', hint: '实验' },
+              ] as const).map((opt) => {
+                const active = opt.id === provider
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onProviderChange?.(opt.id)}
+                    className={cn(
+                      'flex h-[28px] items-center justify-center gap-1.5 rounded-[7px] border text-[11px] transition-colors',
+                      active
+                        ? 'border-pop-cyan bg-pop-cyan-soft font-bold text-pop-cyan'
+                        : 'border-pop-bd bg-pop-bg/40 text-pop-dim hover:border-pop-cyan/50 hover:text-pop-ink',
+                    )}
+                  >
+                    {opt.label}
+                    <span className="font-sans text-[9px] font-normal opacity-70">{opt.hint}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="p-1.5">
           {MODELS.map((m) => {

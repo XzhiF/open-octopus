@@ -38,6 +38,8 @@ export function applySchema(db: Database.Database): void {
     ["workspaces", "cabin_id"],
     ["tasks", "cabin_id"],
     ["sessions", "cabin_id"],
+    // 2026-12-03: which agent provider runs a session ('claude' default / 'pi').
+    ["sessions", "provider TEXT NOT NULL DEFAULT 'claude'"],
     ["executions", "cabin_id"],
     ["cabins", "deleted_at"],
     ["cabin_delegations", "archived_at"],
