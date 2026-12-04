@@ -111,7 +111,7 @@ export function CockpitMenuRail({ activityLive = 0 }: CockpitMenuRailProps) {
       <button
         type="button"
         className="ck12-rhex"
-        title="本舱目录 · 当前 cwd 目录树（⌥F，只读）"
+        title="本舱目录 · 当前 cwd 目录树（⌥F）"
         data-testid="cockpit-menu-cabin-tree"
         onClick={() => toggleCabinTree()}
       >

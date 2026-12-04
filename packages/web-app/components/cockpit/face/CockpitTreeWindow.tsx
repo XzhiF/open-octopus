@@ -459,7 +459,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     const editable = scan.writable && scan.doc != null && !IMAGE_EXT.has(ext)
     if (editable && (!isMarkdown || mdEditing)) {
       return (
-        <div className="ck12-ckt-view">
+        <div className="ck12-ckt-view is-editor">
           {head}
           <div className="ck12-ckt-editor">
             <TextEditorTab

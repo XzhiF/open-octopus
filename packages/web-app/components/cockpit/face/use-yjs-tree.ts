@@ -66,6 +66,9 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
     }
   }
   walk(map, '')
+  // 排序：与旧的磁盘扫描口径一致（路径字典序），默认打开的标签 / 「全展」
+  // 顺序才不会变成 Y.Map 的插入顺序。
+  out.sort((a, b) => a.path.localeCompare(b.path))
   return out
 }
 
