@@ -163,4 +163,46 @@ describe('Pi provider — injected local commands', () => {
     expect(chunks.find((c) => c.type === 'context_usage')?.data?.totalTokens).toBe(50_500)
     expect(chunks.some((c) => c.type === 'result')).toBe(true)
   })
+
+  // 2026-12-04 用户实机（舱事项 IT-1）：压缩进行中再注入一条消息，pi SDK 会
+  // 抛「Cannot submit a prompt while compaction is in progress」。那句抛错是
+  // **异步**的 —— `onInputChannel` 早就同步返回了 true，宿主据此把用户消息
+  // 落了库，于是这句话永远躺在转录里没人回，用户只能手打重发。
+  // 现在：压缩/本地命令在跑时当场返回 false，宿主走 409 且不落库。
+  it('compaction in progress rejects injected input synchronously (IT-1)', async () => {
+    vi.mocked(PiSdk.getEntryCount).mockReturnValue(5)
+    let releaseCompact: () => void = () => {}
+    h.session.compact.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { releaseCompact = resolve })
+      return { tokensBefore: 1_000, estimatedTokensAfter: 100 }
+    })
+
+    const provider = new PiAgentProvider()
+    let pushInput: ((text: string, uuid?: string) => boolean) | undefined
+    const chunks: any[] = []
+    const ac = new AbortController()
+    const consume = (async () => {
+      for await (const chunk of provider.sendQuery('盯住构建', '/tmp/pi-ws', undefined, {
+        onInputChannel: (fn) => { pushInput = fn },
+        abortSignal: ac.signal,
+      })) {
+        chunks.push(chunk)
+      }
+    })()
+
+    await vi.waitFor(() => expect(pushInput).toBeTypeOf('function'))
+    h.state.release()
+
+    // 注入 /compact → 开始压缩（卡住）
+    expect(pushInput!('/compact', 'uuid-c')).toBe(true)
+    await vi.waitFor(() => expect(h.session.compact).toHaveBeenCalled())
+
+    // 压缩还在跑：普通消息必须被当场拒，绝不能落到 sendUserMessage
+    expect(pushInput!('顺便问一句', 'uuid-d')).toBe(false)
+    expect(h.session.sendUserMessage).not.toHaveBeenCalled()
+
+    releaseCompact()
+    ac.abort()
+    await consume
+  })
 })

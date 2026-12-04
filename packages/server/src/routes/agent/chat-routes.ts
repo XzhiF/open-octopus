@@ -18,7 +18,7 @@ import { SystemPromptAssembler } from '../../services/agent/system-prompt-assemb
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
 import { buildHandoffPreamble, countHandoffMessages, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
-import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
+import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream, markLocalCommandResumePhase, takeLocalCommandResumePhase } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
@@ -1064,6 +1064,21 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '上一轮正在收尾，请稍后重试'), 409)
     }
 
+    // 2026-12-04 用户实机（舱事项 IT-1，pi）：注入的是一条**本地命令**
+    // （/compact、/clear）时，provider 会在同一条流里同步把它跑完（压缩大历史
+    // 可能要一两分钟）。这期间相位必须离开 background-wait —— 否则
+    // findBackgroundWaitStream 依旧放行，后续每条消息都「注入成功 + 落库」，
+    // 而 provider 内部会因为「Cannot submit a prompt while compaction is in
+    // progress」全部丢掉：消息躺在转录里永远得不到回复，用户只能重发一遍。
+    // 切成 generating 后，后到的注入会被拒成 409 → 客户端转排队（不落库），
+    // 命令跑完由 consume 循环的 local_command_output 分支切回来并推 turn_phase。
+    // 不区分 provider：claude 的 /compact 同样会占住输入通道。
+    // 记下原相位，回执到达时按它恢复（用 backgroundTasks 推断不可靠）。
+    if (/^\/(compact|clear)\b/.test(message)) {
+      markLocalCommandResumePhase(id, target.streamId, 'background-wait')
+      setActiveStreamPhase(id, target.streamId, 'generating')
+    }
+
     const now = new Date().toISOString()
     sessionDao.insertMessage({
       id: injectedId, session_id: id, role: 'user',
@@ -1646,6 +1661,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               fullContent += chunk.content
               pushTimeline({ kind: 'text', text: chunk.content })
               await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta: chunk.content, content: fullContent }) })
+              // 2026-12-04 用户实机（舱事项 IT-1）：本地命令（/compact）跑完了。
+              // inject 端点开跑时把相位压到了 generating（拒绝后续注入），
+              // 这里按当时记下的值恢复 —— 否则客户端永远认为「模型在生成」，
+              // 排队消息补不进来。
+              const resumePhase = takeLocalCommandResumePhase(sessionId, extra?.streamId)
+              if (resumePhase && getActiveStreamPhase(sessionId) !== resumePhase) {
+                setActiveStreamPhase(sessionId, extra?.streamId, resumePhase)
+                await stream.writeSSE({ event: 'turn_phase', data: JSON.stringify({ phase: resumePhase }) })
+              }
               break
             case 'conversation_reset':
               // `/clear` semantics A: forget the provider transcript only. The

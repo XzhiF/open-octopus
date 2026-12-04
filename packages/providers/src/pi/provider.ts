@@ -656,6 +656,16 @@ export class PiAgentProvider implements IAgentProvider {
       }
       options?.onInputChannel?.((text, uuid) => {
         if (!text.trim()) return false
+        // 2026-12-04 用户实机（舱事项 IT-1，pi→零回复的那条消息）：压缩进行中
+        // pi 自己的 `sendUserMessage` 会抛「Cannot submit a prompt while
+        // compaction is in progress」。但那是**异步**的 —— 我们这里已经同步
+        // 返回 true，宿主据此把用户消息落进了转录（/chat/inject 是「先注入再
+        // 落库」），于是这句话永远躺在对话里、没人回、也没人重试；用户只能
+        // 手动重发一遍。
+        // 压缩 / 本地命令在跑时必须**当场拒绝**：返回 false → 宿主返回 409 且
+        // **不落库** → 前端把这条转成排队，本轮收口后再补发。
+        if (localCommandRunning) return false
+        if ((sr.session as any)?.isStreaming) return false
         const injected = parseLocalCommand(text)
         if (injected) {
           pendingInjectedCommand = injected
@@ -672,7 +682,17 @@ export class PiAgentProvider implements IAgentProvider {
             // 与首轮同口径落 rewind 检查点（宿主给的 uuid = /chat/inject 的 DB 行 id）。
             .then(() => PiSdk.recordUserMessageCheckpoint(sr.session, uuid, startCount))
             .catch((err: unknown) => {
-              console.warn('[pi] injected message failed:', err instanceof Error ? err.message : String(err))
+              const reason = err instanceof Error ? err.message : String(err)
+              console.warn('[pi] injected message failed:', reason)
+              // 竞态窗口（上面两道检查之后、sendUserMessage 之前压缩又开始了）：
+              // 宿主已经把这条落了库 —— 至少让它在界面上现形，而不是静默蒸发。
+              try {
+                bridge.pushChunk({
+                  type: 'error',
+                  code: 'inject_failed',
+                  message: `注入未进入模型：${reason}`,
+                })
+              } catch { /* bridge 已关：流都结束了，没什么可通知的 */ }
             })
             .finally(() => {
               injectionsPending -= 1

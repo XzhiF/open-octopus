@@ -73,6 +73,11 @@ interface StreamEntry {
   /** 后台作业运行时控制（provider `onBackgroundControl`）：输出尾读取 /
    *  单作业停止（2026-11-24 用户 #1）。续轮会覆盖成最新的 query。 */
   control: BackgroundTaskControl | null
+  /** 注入的本地命令（/compact、/clear）跑完后要回到哪个相位。
+   *  命令执行期间相位被压到 generating（拒绝后续注入），回执到达时按这里
+   *  记录的值恢复 —— 用 backgroundTasks 推断不可靠（provider 何时清空电平
+   *  是实现细节，不是语义来源）。2026-12-04 舱事项 IT-1。 */
+  resumePhaseAfterLocalCommand?: StreamPhase
   /** Resolves when the owning route finalized its partial row (its `finally`). */
   done: Promise<void>
   finish: () => void
@@ -134,6 +139,34 @@ export function attachActiveStreamInput(
   if (!entry) return
   entry.inject = inject
   if (entry.backgroundTasks.length === 0) entry.phase = 'generating'
+}
+
+/**
+ * 记录「本地命令跑完后回哪个相位」（2026-12-04 舱事项 IT-1）。
+ * inject 端点把相位压到 generating 前调用；命令回执到达时由 take 取回并恢复。
+ */
+export function markLocalCommandResumePhase(
+  sessionId: string,
+  streamId: string,
+  phase: StreamPhase,
+): void {
+  const entry = activeStreams.get(sessionId)?.get(streamId)
+  if (!entry) return
+  entry.resumePhaseAfterLocalCommand = phase
+}
+
+/** 取出并清空 resume 相位（一次性）。null = 这条流上没跑过本地命令。 */
+export function takeLocalCommandResumePhase(
+  sessionId: string,
+  streamId?: string,
+): StreamPhase | null {
+  const streams = activeStreams.get(sessionId)
+  if (!streams) return null
+  const entry = streamId ? streams.get(streamId) : streams.values().next().value
+  if (!entry) return null
+  const phase = entry.resumePhaseAfterLocalCommand ?? null
+  entry.resumePhaseAfterLocalCommand = undefined
+  return phase
 }
 
 /**
