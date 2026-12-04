@@ -1123,11 +1123,13 @@ class _LiveBlockViewState extends State<_LiveBlockView> {
   Widget build(BuildContext context) {
     final live = widget.live;
     final tools = live.tools;
-    // 过程按到达顺序：think 段与工具交替，不把 thinking 一律提到工具前面。
+    // 过程按到达顺序：think 段 / 正文段 / 工具交替，不把任何一类提到最前或最后。
     final process = live.processItems;
     final thinks = process.where((item) => item.kind == 'thinking').length;
-    final steps = tools.length + thinks + (live.text.isEmpty ? 0 : 1);
-    final hasProcess = process.isNotEmpty;
+    final texts = process.where((item) => item.kind == 'text').length;
+    final steps = tools.length + thinks + texts;
+    // 可折叠的是 thinking / 工具；只有正文时行头不做展开入口。
+    final hasProcess = process.any((item) => item.kind != 'text');
     final stats = live.totalTokens > 0 || live.costUsd != null
         ? TurnStats(
             durationMs: 0,
@@ -1160,30 +1162,27 @@ class _LiveBlockViewState extends State<_LiveBlockView> {
         ),
         // 工作行（转字 / 短语 / 计时）已经不在这里：它钉在输入框上沿，
         // 不跟着消息流一起滚（见 WorkStatusLine）。这里只留过程本身。
-        // 跑动中在最下方露两行；出结果的那一刻跟工具调用一起收进行头，
-        // 只有展开态才继续摊开（同全仓 TUI）。
-        if (!live.done || _expanded)
-          for (var i = 0; i < process.length; i++)
+        // 跑动中按到达顺序铺开；出结果的那一刻 thinking / 工具收进行头，
+        // 正文段保留（与历史态的折叠口径一致），展开才继续摊开过程。
+        for (var i = 0; i < process.length; i++)
+          if (process[i].kind == 'text' || !live.done || _expanded)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: _liveProcessRow(
                 process[i],
-                active:
-                    !live.done && !live.thinkingDone && i == process.length - 1,
+                active: !live.done &&
+                    i == process.length - 1 &&
+                    (process[i].kind != 'thinking' || !live.thinkingDone),
               ),
             ),
-        if (live.text.trim().isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: _TuiAssistantText(text: live.text),
+        if (widget.api != null &&
+            widget.sessionId != null &&
+            live.text.trim().isNotEmpty)
+          ChatAttachments(
+            text: live.text,
+            api: widget.api!,
+            sessionId: widget.sessionId!,
           ),
-          if (widget.api != null && widget.sessionId != null)
-            ChatAttachments(
-              text: live.text,
-              api: widget.api!,
-              sessionId: widget.sessionId!,
-            ),
-        ],
         if (live.errorMessage != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -1208,7 +1207,7 @@ class _LiveBlockViewState extends State<_LiveBlockView> {
     anchor.toggle(context, apply);
   }
 
-  /// 一条运行中的过程：thinking 段 = 活窗口；工具 = 打勾行。
+  /// 一条运行中的过程：thinking 段 = 活窗口；正文段 = 带光标的行；工具 = 打勾行。
   Widget _liveProcessRow(LiveProcessItem item, {required bool active}) {
     if (item.kind == 'thinking') {
       return _ThinkWindow(
@@ -1217,6 +1216,9 @@ class _LiveBlockViewState extends State<_LiveBlockView> {
         live: active,
         onToggle: _toggle,
       );
+    }
+    if (item.kind == 'text') {
+      return _TuiAssistantText(text: item.text, live: active);
     }
     final tool = widget.live.tools
         .where((t) => t.id == item.toolId)

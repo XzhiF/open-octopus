@@ -378,11 +378,30 @@ void main() {
       expect(live.process.where((p) => p.kind == 'tool'), hasLength(1));
     });
 
-    test('直接构造的 LiveTurn 退回 thinking + 工具两段', () {
+    test('正文按到达顺序进过程列表，夹工具就另起一段', () {
+      final live = LiveTurn()
+        ..appendThinking('想')
+        ..appendText('先说一句')
+        ..appendText('，接着说')
+        ..markTool('t1')
+        ..appendText('工具后再补一句');
+
+      expect(live.text, '先说一句，接着说工具后再补一句');
+      expect(
+        live.process.map((p) => p.kind),
+        ['thinking', 'text', 'tool', 'text'],
+      );
+      expect(live.process[1].text, '先说一句，接着说');
+      expect(live.process[2].toolId, 't1');
+      expect(live.process[3].text, '工具后再补一句');
+    });
+
+    test('直接构造的 LiveTurn 退回 thinking + 工具 + 正文三段', () {
       final live = LiveTurn()
         ..thinking = '想一下'
+        ..text = '落笔'
         ..tools.add(LiveTool(id: 't1', name: 'Read'));
-      expect(live.processItems.map((p) => p.kind), ['thinking', 'tool']);
+      expect(live.processItems.map((p) => p.kind), ['thinking', 'tool', 'text']);
     });
   });
 

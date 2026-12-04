@@ -196,6 +196,39 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('直播按到达顺序铺开：thinking → 正文 → 工具 → 正文，正文不落到最下面', (tester) async {
+    final live = LiveTurn()
+      ..started = true
+      ..startedAt = DateTime.now()
+      ..appendThinking('先想一下')
+      ..appendText('先说一句')
+      ..markTool('t1')
+      ..appendText('工具之后再说一句');
+    live.tools.add(LiveTool(id: 't1', name: 'Read', status: 'running'));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TuiTranscript(messages: const [], live: live),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    double top(Finder finder) => tester.getTopLeft(finder.first).dy;
+    final thinkY = top(find.textContaining('先想一下', findRichText: true));
+    final firstTextY = top(find.textContaining('先说一句', findRichText: true));
+    final toolY = top(find.textContaining('Read', findRichText: true));
+    final secondTextY =
+        top(find.textContaining('工具之后再说一句', findRichText: true));
+
+    expect(thinkY, lessThan(firstTextY));
+    expect(firstTextY, lessThan(toolY));
+    expect(toolY, lessThan(secondTextY));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('远端尾随：过程按时间线铺开且只有一个活光标；收口后收进行头', (tester) async {
     Map<String, dynamic> live(Map<String, dynamic> extra) => {
       'streaming': true,
