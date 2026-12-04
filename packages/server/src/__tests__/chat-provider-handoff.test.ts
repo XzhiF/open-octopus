@@ -19,6 +19,7 @@ import { AgentSessionDAO, BillingDAO } from "../db/dao"
 import { TokenUsageDAO } from "../db/dao/token-usage-dao"
 import { createChatRoutes } from "../routes/agent/chat-routes"
 import { initAgentService } from "../services/agent/agent-service"
+import { recordLlmCall } from "../services/llm-call-ledger"
 import * as providers from "@octopus/providers"
 
 const ORG = "E2E_TEST_provider_handoff"
@@ -33,6 +34,8 @@ let sessionDAO: AgentSessionDAO
 let summaryMode: "ok" | "fail" | "empty"
 let turnPrompts: string[]
 let summaryPrompts: string[]
+/** 每次摘要调用收到的 options（用来断言 model 有没有正确下传）。 */
+let summaryOptions: Array<{ model?: string } | undefined>
 
 const SUMMARY_TEXT = "摘要：目标 M2 收口；已定限流 600 rps；待办 3 条。"
 
@@ -40,11 +43,15 @@ function installProvider() {
   vi.spyOn(providers, "getProvider").mockImplementation((() => ({
     sendQuery: async function* (
       prompt: string,
+      _cwd?: string,
+      _resume?: string,
+      options?: { model?: string },
     ) {
       // 交接摘要调用：summarizeForHandoff 的 prompt 以「下面是一段对话历史」开头。
       // （新引擎首轮的交接前言里也含「交接摘要」字样，所以不能用它区分。）
       if (prompt.startsWith("下面是一段对话历史")) {
         summaryPrompts.push(prompt)
+        summaryOptions.push(options)
         if (summaryMode === "fail") throw new Error("429 rate limited")
         if (summaryMode === "empty") return
         yield { type: "text_delta", content: SUMMARY_TEXT }
@@ -131,6 +138,7 @@ beforeEach(() => {
   summaryMode = "ok"
   turnPrompts = []
   summaryPrompts = []
+  summaryOptions = []
   installProvider()
   initAgentService(sessionDAO, { insertSafetyEvent: vi.fn() } as never)
 
@@ -290,6 +298,33 @@ describe("引擎交接（中途切换 provider）", () => {
     const row = sessionRow()
     expect(row.provider).toBe("pi")
     expect(row.provider_session_id).toBeNull()
+  })
+
+  // 2026-12-04 用户 pi→claude 实测：卡片只有 token、没有钱。
+  // 根因不是价目缺行，而是摘要调用根本没告诉 provider 用哪个模型 ——
+  // provider 把用量记到 `modelUsages[0].model='unknown'` 上，价目表怎么都匹配不到。
+  it("交接摘要沿会话当前模型跑：provider 拿到 model 而不是落到 unknown", async () => {
+    // 会话上一轮实际跑的是 claude-sonnet-5（账本里已有这一行）
+    recordLlmCall({
+      id: "c-prev-model",
+      sourcePath: "global_chat",
+      nodeExecutionId: null,
+      executionId: null,
+      turnIndex: 1,
+      callIndex: 0,
+      model: "claude-sonnet-5",
+      usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0 },
+      timestamp: Date.now() - 60_000,
+      durationMs: 1000,
+      org: ORG,
+      sessionId: SESSION,
+    }, new TokenUsageDAO(db))
+
+    const res = await chat("继续", "pi")
+    await drain(res)
+
+    expect(summaryOptions).toHaveLength(1)
+    expect(summaryOptions[0]?.model).toBe("claude-sonnet-5")
   })
 
   // 2026-12-04 用户：切一次模型，卡片写「￥0.43」—— 查账单却对不上。

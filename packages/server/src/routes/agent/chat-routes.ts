@@ -743,6 +743,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             // 本轮这条用户消息新引擎直接看得到，不进摘要。
             excludeMessageId: body.ephemeral ? undefined : userMsgId,
             cwd: session.cwd,
+            // 旧引擎自己发这次摘要调用：得告诉它用哪个模型，否则账本只记
+            // "unknown"（价格表匹配不到，卡片就显示不出钱）。
+            model: tokenUsageDao?.lastChatModel(id) ?? null,
             onProgress: live
               ? (text: string) => {
                   const nowMs = Date.now()

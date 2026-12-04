@@ -66,6 +66,11 @@ export async function summarizeForHandoff(opts: {
   /** 本轮刚落的用户消息 id —— 它由新引擎直接看到，不进摘要。 */
   excludeMessageId?: string
   cwd?: string | null
+  /**
+   * 摘要该用的模型（调用方传会话当前模型）。不传的话 provider 拿不到名字，
+   * 用量会落到 `modelUsages[0].model='unknown'`，账本那一行就没法按价目算钱。
+   */
+  model?: string | null
   /** 边压边报：每段 text_delta 后回调当前累计正文（route 节流后推 SSE）。 */
   onProgress?: (fullText: string, elapsedMs: number) => void
 }): Promise<HandoffSummary> {
@@ -96,6 +101,9 @@ export async function summarizeForHandoff(opts: {
   try {
     const provider = getProvider(opts.fromProvider === 'pi' ? 'pi' : 'claude')
     for await (const chunk of provider.sendQuery(prompt, cwd, undefined, {
+      // 摘要沿会话当前模型跑：既控制成本（不落到 provider 默认的高价模型），
+      // 也让入账行的 model 能对上 billing_price_config。
+      ...(opts.model ? { model: opts.model } : {}),
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',

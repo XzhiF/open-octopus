@@ -234,6 +234,29 @@ export class TokenUsageDAO extends BaseDAO {
    * 会把整段会话的累计再记一遍。只认聊天行（execution_id IS NULL）；执行行
    * 是真正的增量账，混进来会抬高起点。
    */
+  /**
+   * 该会话最近一次**聊天**实际用的模型（交接摘要沿用它）。
+   *
+   * 为什么需要：`summarizeForHandoff` 自己发一次 provider 调用，但它只传了
+   * systemPrompt、没传 model —— provider 拿不到模型名就把用量记到
+   * `modelUsages[0].model = 'unknown'` 上（pi 的 `resolveModelName(undefined)`
+   * 即如此）。结果账本上这一行叫 unknown，价格表匹配不到 -> 卡片显示不出钱
+   * （2026-12-04 用户 pi->claude 实测）。摘要该跟着会话当前模型跑，既省钱
+   * 也让这一行能对上价目。
+   *
+   * 只认聊天来源：压缩/交接行本身可能是 unknown，不能拿来当"当前模型"。
+   */
+  lastChatModel(sessionId: string): string | null {
+    const row = this.stmt(`
+      SELECT model FROM llm_calls
+       WHERE session_id = ? AND execution_id IS NULL
+         AND source_path IN ('clone_chat', 'global_chat')
+         AND model IS NOT NULL AND model <> 'unknown' AND model <> ''
+       ORDER BY timestamp DESC, rowid DESC LIMIT 1
+    `).get(sessionId) as { model: string } | undefined
+    return row?.model ?? null
+  }
+
   maxChatUsageByModel(sessionId: string): Record<string, TokenUsage> {
     const rows = this.stmt(`
       SELECT model,
