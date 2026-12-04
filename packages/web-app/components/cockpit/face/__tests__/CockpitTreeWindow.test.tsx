@@ -45,6 +45,14 @@ vi.mock('@/components/workspace/text-editor-tab', () => ({
   },
 }))
 
+vi.mock('@/lib/tree-api', () => ({
+  createTreeEntry: vi.fn(),
+  deleteTreeEntry: vi.fn(),
+  renameTreeEntry: vi.fn(),
+  refreshTree: vi.fn(),
+  saveTreeFile: vi.fn(),
+}))
+
 const mockTree = vi.hoisted(() => {
   const repoTree = (name: string) => ({
     dir: `D:/ws/cabin/projects/${name}`,
@@ -97,6 +105,7 @@ import {
   fetchCabinRepos, getCabinFile, getCabinTree, getRepoFile, getRepoTree, cabinRawUrl,
   type CabinRepoEntry,
 } from '@/lib/cabin-api'
+import { createTreeEntry, deleteTreeEntry, renameTreeEntry } from '@/lib/tree-api'
 import { CockpitStateProvider } from '../../state/CockpitStateProvider'
 import { CockpitLayerStack } from '../../state/CockpitLayerStack'
 import { invalidateCabinProjects } from '../../projects/use-cabin-projects'
@@ -465,5 +474,118 @@ describe('CockpitTreeWindow · 标签右键菜单', () => {
     fireEvent.mouseDown(document.body)
     await waitFor(() => expect(screen.queryByTestId('cockpit-cabin-tab-menu')).toBeNull())
     expect(screen.getAllByRole('tab')).toHaveLength(1)
+  })
+})
+
+// 2026-12-03 用户：左树节点右键（新建 / 重命名 / 删除）
+describe('CockpitTreeWindow · 节点右键', () => {
+  const openCabin = () => render(
+    <Wrap>
+      <CockpitTreeWindow scope={CABIN_SCOPE} onClose={vi.fn()} />
+    </Wrap>,
+  )
+  const dirRow = () => screen.getByText('docs/').closest('button') as HTMLElement
+
+  it('只读根：右键只有「只读目录」灰项，没有写操作', async () => {
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.contextMenu(dirRow())
+    const menu = screen.getByTestId('cockpit-tree-node-menu')
+    expect(menu.textContent).toContain('只读目录')
+    expect(screen.queryByRole('menuitem', { name: '新建文件' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '重命名' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '删除' })).toBeNull()
+  })
+
+  it('可写根：目录右键 → 新建文件，建在该目录下', async () => {
+    mockTree.writable = true
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.contextMenu(dirRow())
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建文件' }))
+
+    const input = screen.getByTestId('cockpit-tree-node-prompt-input') as HTMLInputElement
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value: 'new.md' } })
+    fireEvent.click(screen.getByTestId('cockpit-tree-node-prompt-ok'))
+
+    await waitFor(() =>
+      expect(createTreeEntry).toHaveBeenCalledWith('cabin:c1', { path: 'docs/new.md', type: 'file', content: '' }),
+    )
+    await waitFor(() => expect(screen.queryByTestId('cockpit-tree-node-prompt')).toBeNull())
+  })
+
+  it('可写根：根级目录右键 → 新建文件夹，路径不带前缀', async () => {
+    mockTree.writable = true
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.contextMenu(dirRow())
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建文件夹' }))
+    fireEvent.change(screen.getByTestId('cockpit-tree-node-prompt-input'), { target: { value: 'notes' } })
+    fireEvent.keyDown(screen.getByTestId('cockpit-tree-node-prompt-input'), { key: 'Enter' })
+
+    await waitFor(() =>
+      expect(createTreeEntry).toHaveBeenCalledWith('cabin:c1', { path: 'docs/notes', type: 'directory', content: '' }),
+    )
+  })
+
+  it('可写根：重命名 → 打开着的标签跟着改名', async () => {
+    mockTree.writable = true
+    vi.mocked(renameTreeEntry).mockResolvedValue({ path: 'docs/接口约定.md', newPath: 'docs/约定.md' })
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.click(screen.getByText('接口约定.md'))
+    await screen.findByRole('heading', { level: 2, name: '退款' })
+
+    fireEvent.contextMenu(screen.getByTestId('cockpit-tree-file-docs/接口约定.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '重命名' }))
+    const input = screen.getByTestId('cockpit-tree-node-prompt-input') as HTMLInputElement
+    expect(input.value).toBe('接口约定.md') // 预填当前名字
+
+    fireEvent.change(input, { target: { value: '约定.md' } })
+    fireEvent.click(screen.getByTestId('cockpit-tree-node-prompt-ok'))
+
+    await waitFor(() =>
+      expect(renameTreeEntry).toHaveBeenCalledWith('cabin:c1', 'docs/接口约定.md', '约定.md'),
+    )
+    await waitFor(() => expect(screen.getByTestId('cockpit-cabin-tab-docs/约定.md')).toBeInTheDocument())
+    expect(screen.queryByTestId('cockpit-cabin-tab-docs/接口约定.md')).toBeNull()
+  })
+
+  it('可写根：删除要二次确认，删成功后关掉相关标签', async () => {
+    mockTree.writable = true
+    vi.mocked(deleteTreeEntry).mockResolvedValue({ ok: true, path: 'docs/接口约定.md' })
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.click(screen.getByText('接口约定.md'))
+    await screen.findByRole('heading', { level: 2, name: '退款' })
+
+    fireEvent.contextMenu(screen.getByTestId('cockpit-tree-file-docs/接口约定.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除' }))
+    // 确认框（不是直接删）
+    expect(screen.getByTestId('cockpit-tree-node-prompt').textContent).toContain('docs/接口约定.md')
+    expect(deleteTreeEntry).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('cockpit-tree-node-prompt-ok'))
+    await waitFor(() => expect(deleteTreeEntry).toHaveBeenCalledWith('cabin:c1', 'docs/接口约定.md'))
+    await waitFor(() => expect(screen.queryByTestId('cockpit-cabin-tab-docs/接口约定.md')).toBeNull())
+  })
+
+  it('名字带分隔符直接拒绝，不打接口', async () => {
+    mockTree.writable = true
+    openCabin()
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.contextMenu(dirRow())
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建文件' }))
+    fireEvent.change(screen.getByTestId('cockpit-tree-node-prompt-input'), { target: { value: '../etc/passwd' } })
+    fireEvent.click(screen.getByTestId('cockpit-tree-node-prompt-ok'))
+
+    await waitFor(() => expect(createTreeEntry).not.toHaveBeenCalled())
   })
 })

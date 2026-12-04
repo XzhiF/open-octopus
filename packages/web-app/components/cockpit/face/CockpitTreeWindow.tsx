@@ -36,14 +36,14 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { matchRepoEntry, projectNameFromKey } from '../projects/project-model'
-import { ancestorsOf, buildTree, TreeRows } from './CockpitJobFiles'
+import { ancestorsOf, buildTree, TreeRows, type TreeNode } from './CockpitJobFiles'
 import { CockpitFaceHead } from './CockpitFaceHead'
 import { DossierWindowContext } from './dossier-window'
 import type { CockpitTreeScope } from './tree-window'
 import { MarkdownView } from '@/components/ui/markdown-view'
 import { useYjsTree } from './use-yjs-tree'
 import { TextEditorTab, getYText } from '@/components/workspace/text-editor-tab'
-import { saveTreeFile } from '@/lib/tree-api'
+import { createTreeEntry, deleteTreeEntry, renameTreeEntry, saveTreeFile } from '@/lib/tree-api'
 
 const TREE_LAYER_ID = 'cockpit-tree-win'
 /** 高于 dossier（65）：Esc 先收目录树，再收详情面；低于问答窗 75。 */
@@ -319,6 +319,118 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
       window.removeEventListener('blur', onBlur)
     }
   }, [tabMenu])
+
+  // ── 节点右键（2026-12-03 用户）：新建文件 / 新建文件夹 / 重命名 / 删除 ──
+  // 写操作一律走 /api/tree（磁盘是唯一真相），成功后靠 chokidar 回灌 doc，
+  // 不手改 Y.Map —— 否则会跟 watcher 的事件打架。
+  type NodePrompt =
+    | { mode: 'file'; parent: string; value: string }
+    | { mode: 'dir'; parent: string; value: string }
+    | { mode: 'rename'; node: TreeNode; value: string }
+    | { mode: 'delete'; node: TreeNode; value: string }
+
+  const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; node: TreeNode } | null>(null)
+  const nodeMenuRef = useRef<HTMLDivElement | null>(null)
+  const [nodePrompt, setNodePrompt] = useState<NodePrompt | null>(null)
+  const [nodeBusy, setNodeBusy] = useState(false)
+
+  const openNodeMenu = useCallback((event: ReactMouseEvent<HTMLElement>, node: TreeNode) => {
+    event.preventDefault()
+    const win = event.currentTarget.closest('.ck12-treewin') as HTMLElement | null
+    const rect = win?.getBoundingClientRect()
+    const MENU_W = 150
+    const MENU_H = 220
+    const rawX = event.clientX - (rect?.left ?? 0)
+    const rawY = event.clientY - (rect?.top ?? 0)
+    const maxX = Math.max(4, (rect?.width ?? MENU_W + 8) - MENU_W - 4)
+    const maxY = Math.max(4, (rect?.height ?? MENU_H + 8) - MENU_H - 4)
+    setNodeMenu({ x: Math.max(4, Math.min(rawX, maxX)), y: Math.max(4, Math.min(rawY, maxY)), node })
+    // 右键目录顺手把它展开：新建完就能看到新节点。
+    if (node.type === 'dir') setOpen((prev) => new Set(prev).add(node.path))
+  }, [])
+
+  const openNodePrompt = useCallback((next: NodePrompt) => {
+    setNodeMenu(null)
+    setNodePrompt(next)
+  }, [])
+
+  const submitNodePrompt = useCallback(async () => {
+    if (!nodePrompt || nodeBusy) return
+    if (!scan.writable || !scan.scope) {
+      toast.error('这个目录是只读的')
+      return
+    }
+    const name = nodePrompt.value.trim()
+    if (nodePrompt.mode !== 'delete') {
+      if (!name) {
+        toast.error('名字不能为空')
+        return
+      }
+      if (/[\\/]/.test(name) || name === '.' || name === '..') {
+        toast.error('名字不能带路径分隔符')
+        return
+      }
+    }
+    setNodeBusy(true)
+    try {
+      if (nodePrompt.mode === 'rename') {
+        const before = nodePrompt.node.path
+        const res = await renameTreeEntry(scan.scope, before, name)
+        // 开着的标签跟着改名（目录改名的子路径也一起移）
+        const remap = (p: string): string =>
+          p === before ? res.newPath : p.startsWith(`${before}/`) ? `${res.newPath}${p.slice(before.length)}` : p
+        setTabs((prev) => prev.map(remap))
+        setTab((prev) => (prev ? remap(prev) : prev))
+        toast.success('已重命名')
+      } else if (nodePrompt.mode === 'delete') {
+        const target = nodePrompt.node.path
+        await deleteTreeEntry(scan.scope, target)
+        const prefix = `${target}/`
+        setTabs((prev) => prev.filter((p) => p !== target && !p.startsWith(prefix)))
+        setTab((prev) => (prev === target || (prev && prev.startsWith(prefix)) ? null : prev))
+        toast.success('已删除')
+      } else {
+        const rel = nodePrompt.parent ? `${nodePrompt.parent}/${name}` : name
+        await createTreeEntry(scan.scope, {
+          path: rel,
+          type: nodePrompt.mode === 'dir' ? 'directory' : 'file',
+          content: '',
+        })
+        if (nodePrompt.parent) {
+          setOpen((prev) => new Set(prev).add(nodePrompt.parent))
+        }
+        toast.success(nodePrompt.mode === 'dir' ? '已新建文件夹' : '已新建文件')
+      }
+      setNodePrompt(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '操作失败')
+    } finally {
+      setNodeBusy(false)
+    }
+  }, [nodePrompt, nodeBusy, scan.writable, scan.scope])
+
+  // Esc 优先级：提示框（+2）> 节点菜单（+1）> 树窗（0）
+  useEffect(() => {
+    if (!nodeMenu) return
+    return layer.register('cockpit-tree-nodemenu', TREE_LAYER_PRIORITY + 1, () => setNodeMenu(null))
+  }, [layer, nodeMenu])
+
+  useEffect(() => {
+    if (!nodePrompt) return
+    return layer.register('cockpit-tree-nodeprompt', TREE_LAYER_PRIORITY + 2, () => {
+      if (!nodeBusy) setNodePrompt(null)
+    })
+  }, [layer, nodePrompt, nodeBusy])
+
+  useEffect(() => {
+    if (!nodeMenu) return
+    const onDown = (event: MouseEvent) => {
+      if (nodeMenuRef.current?.contains(event.target as Node)) return
+      setNodeMenu(null)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [nodeMenu])
 
   const expandAll = useCallback(() => {
     setOpen(new Set((entries ?? []).filter((e) => e.type === 'dir').map((e) => e.path.replace(/\/$/, ''))))
@@ -663,6 +775,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                     sel={tab}
                     onSelect={openCabinTab}
                     keep={keep}
+                    onNodeContextMenu={openNodeMenu}
                   />
                 )}
               </div>
@@ -748,6 +861,135 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                   >
                     关闭全部
                   </button>
+                </div>
+              )}
+
+              {nodeMenu && (
+                <div
+                  ref={nodeMenuRef}
+                  className="ck12-ckt-tabmenu ck12-node-menu"
+                  role="menu"
+                  data-testid="cockpit-tree-node-menu"
+                  style={{ left: nodeMenu.x, top: nodeMenu.y }}
+                >
+                  {!scan.writable && (
+                    <button type="button" role="menuitem" disabled>
+                      只读目录
+                    </button>
+                  )}
+                  {scan.writable && nodeMenu.node.type === 'dir' && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openNodePrompt({ mode: 'file', parent: nodeMenu.node.path, value: '' })}
+                      >
+                        新建文件
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openNodePrompt({ mode: 'dir', parent: nodeMenu.node.path, value: '' })}
+                      >
+                        新建文件夹
+                      </button>
+                      <div className="ck12-ckt-tabmenu-sep" />
+                    </>
+                  )}
+                  {scan.writable && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openNodePrompt({ mode: 'rename', node: nodeMenu.node, value: nodeMenu.node.name })}
+                    >
+                      重命名
+                    </button>
+                  )}
+                  {scan.writable && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="is-danger"
+                      onClick={() => openNodePrompt({ mode: 'delete', node: nodeMenu.node, value: '' })}
+                    >
+                      删除
+                    </button>
+                  )}
+                  <div className="ck12-ckt-tabmenu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const abs = path ? joinAbs(path, nodeMenu.node.path) : nodeMenu.node.path
+                      void copyToClipboard(abs)
+                      setNodeMenu(null)
+                    }}
+                  >
+                    复制路径
+                  </button>
+                </div>
+              )}
+
+              {nodePrompt && (
+                <div
+                  className="ck12-node-prompt-backdrop"
+                  data-testid="cockpit-tree-node-prompt"
+                  onMouseDown={() => { if (!nodeBusy) setNodePrompt(null) }}
+                >
+                  <div className="ck12-node-prompt" onMouseDown={(event) => event.stopPropagation()}>
+                    <div className="ck12-node-prompt-h">
+                      {nodePrompt.mode === 'file' ? '新建文件'
+                        : nodePrompt.mode === 'dir' ? '新建文件夹'
+                          : nodePrompt.mode === 'rename' ? '重命名'
+                            : '删除'}
+                      {(nodePrompt.mode === 'file' || nodePrompt.mode === 'dir') && nodePrompt.parent && (
+                        <span className="ck12-node-prompt-sub">{nodePrompt.parent}/</span>
+                      )}
+                    </div>
+                    {nodePrompt.mode === 'delete' ? (
+                      <div className="ck12-node-prompt-q">
+                        删除 <b>{nodePrompt.node.path}</b>？只删空目录，非空会报错。
+                      </div>
+                    ) : (
+                      <input
+                        className="ck12-node-prompt-i"
+                        data-testid="cockpit-tree-node-prompt-input"
+                        autoFocus
+                        value={nodePrompt.value}
+                        disabled={nodeBusy}
+                        placeholder={nodePrompt.mode === 'dir' ? '文件夹名' : nodePrompt.mode === 'rename' ? '新名字' : '文件名（可带扩展名）'}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          setNodePrompt((prev) => (prev ? { ...prev, value } : prev))
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void submitNodePrompt()
+                          }
+                          if (event.key === 'Escape') {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            setNodePrompt(null)
+                          }
+                        }}
+                      />
+                    )}
+                    <div className="ck12-node-prompt-a">
+                      <button type="button" onClick={() => setNodePrompt(null)} disabled={nodeBusy}>
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        className={nodePrompt.mode === 'delete' ? 'is-danger' : 'is-primary'}
+                        data-testid="cockpit-tree-node-prompt-ok"
+                        onClick={() => void submitNodePrompt()}
+                        disabled={nodeBusy}
+                      >
+                        {nodePrompt.mode === 'delete' ? '删除' : '确定'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
           </div>
