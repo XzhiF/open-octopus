@@ -36,6 +36,7 @@ import {
 import { getServerUrl } from "@/lib/server-config"
 import { subscribeSSE } from "@/lib/sse-manager"
 import { formatTokenCount, formatCost, formatDuration, formatPercent } from "@/lib/format"
+import { useBillingCurrency } from "@/lib/billing-currency"
 
 // ============ Types ============
 
@@ -403,6 +404,8 @@ function NodeConsumptionChart({ byNode }: { byNode: ObservabilityData["byNode"] 
 }
 
 function ModelUsageChart({ byModel }: { byModel: ObservabilityData["byModel"] }) {
+  // costUsd 是账本 USD 基准（未定价 = null）—— 展示要按设置币种折算
+  const currency = useBillingCurrency()
   const chartData = byModel.map((m) => {
     const cacheRead = m.cacheReadTokens
     const cacheWrite = m.cacheCreationTokens
@@ -443,7 +446,7 @@ function ModelUsageChart({ byModel }: { byModel: ObservabilityData["byModel"] })
               <div className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }} />
               <span className="font-mono truncate max-w-24" title={item.name}>{item.name}</span>
               <span className="text-muted-foreground ml-auto tabular-nums">{formatTokenCount(item.value)}</span>
-              <span className="text-muted-foreground tabular-nums">{formatCost(item.costUsd)}</span>
+              <span className="text-muted-foreground tabular-nums">{formatCost(item.costUsd, true, currency)}</span>
             </div>
             <div className="flex items-center gap-1.5 pl-4 text-[10px] text-muted-foreground tabular-nums">
               <span>⚡{formatTokenCount(item.cacheRead)}</span>
@@ -497,6 +500,7 @@ function RoundsTable({
   expandedNodes: Set<string>
   onToggle: (nodeId: string) => void
 }) {
+  const currency = useBillingCurrency()
   return (
     <Table className="text-[10px]">
       <TableHeader>
@@ -522,7 +526,7 @@ function RoundsTable({
                 <TableCell className="p-1 font-medium truncate max-w-24">{node.nodeName}</TableCell>
                 <TableCell className="p-1"><Badge variant="outline" className="text-[9px] px-1">{node.nodeType}</Badge></TableCell>
                 <TableCell className="p-1 text-right tabular-nums">{formatTokenCount(totalTokens)}</TableCell>
-                <TableCell className="p-1 text-right tabular-nums">{formatCost(node.costUsd)}</TableCell>
+                <TableCell className="p-1 text-right tabular-nums">{formatCost(node.costUsd, true, currency)}</TableCell>
                 <TableCell className="p-1 text-right tabular-nums">{formatDuration(node.durationMs)}</TableCell>
               </TableRow>
               {isExpanded && (

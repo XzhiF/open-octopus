@@ -1,4 +1,5 @@
 export { VERSION } from "./version"
+export { stripAnsi, sanitizeLogText } from "./ansi"
 export * from "./types/workflow"
 export * from "./types/workspace"
 export * from "./types/config"

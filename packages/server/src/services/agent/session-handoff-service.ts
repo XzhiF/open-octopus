@@ -27,8 +27,16 @@ export interface HandoffSummary {
   /** 摘要真正跑在哪个模型（result 回报；未知为 null）。 */
   model: string | null
   usage: HandoffTokenUsage | null
-  /** 摘要调用估算费用（USD，result 回报）；未知 null。 */
+  /** 摘要调用费用（USD 基准，**账本口径**：按 billing_price_config 现算，与账单/流水同源）。
+   *  调用方负责算（这里拿不到计费 DAO）；未配价 → null。 */
   costUsd: number | null
+  /**
+   * Claude SDK 自己报的 `total_cost_usd`（Anthropic 内置官方价）。
+   * **只作诊断，不往界面上放**：那是外部价，和平台内部价表差一个数量级
+   * （2026-12-04 用户：一次 33.3K tok 的交接，SDK 价 ￥0.43 vs 账本价 ￥0.025，差 17 倍）。
+   * 界面一律用 costUsd。
+   */
+  sdkCostUsd: number | null
   durationMs: number
   /** 参与摘要的消息条数。 */
   messageCount: number
@@ -58,6 +66,11 @@ export async function summarizeForHandoff(opts: {
   /** 本轮刚落的用户消息 id —— 它由新引擎直接看到，不进摘要。 */
   excludeMessageId?: string
   cwd?: string | null
+  /**
+   * 摘要该用的模型（调用方传会话当前模型）。不传的话 provider 拿不到名字，
+   * 用量会落到 `modelUsages[0].model='unknown'`，账本那一行就没法按价目算钱。
+   */
+  model?: string | null
   /** 边压边报：每段 text_delta 后回调当前累计正文（route 节流后推 SSE）。 */
   onProgress?: (fullText: string, elapsedMs: number) => void
 }): Promise<HandoffSummary> {
@@ -71,6 +84,7 @@ export async function summarizeForHandoff(opts: {
       model: null,
       usage: null,
       costUsd: null,
+      sdkCostUsd: null,
       durationMs: Date.now() - startedAt,
       messageCount: 0,
     }
@@ -82,11 +96,14 @@ export async function summarizeForHandoff(opts: {
   let text = ''
   let usage: HandoffTokenUsage | null = null
   let model: string | null = null
-  let costUsd: number | null = null
+  let sdkCostUsd: number | null = null
   let failed = false
   try {
     const provider = getProvider(opts.fromProvider === 'pi' ? 'pi' : 'claude')
     for await (const chunk of provider.sendQuery(prompt, cwd, undefined, {
+      // 摘要沿会话当前模型跑：既控制成本（不落到 provider 默认的高价模型），
+      // 也让入账行的 model 能对上 billing_price_config。
+      ...(opts.model ? { model: opts.model } : {}),
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
@@ -106,7 +123,8 @@ export async function summarizeForHandoff(opts: {
           }
           model = chunk.modelUsages?.[0]?.model ?? null
         }
-        if (typeof chunk.costUsd === 'number') costUsd = chunk.costUsd
+        // SDK 内置官方价：只留作诊断，绝不进界面（见 HandoffSummary.sdkCostUsd）
+        if (typeof chunk.costUsd === 'number') sdkCostUsd = chunk.costUsd
       }
     }
   } catch {
@@ -122,6 +140,7 @@ export async function summarizeForHandoff(opts: {
       model: null,
       usage: null,
       costUsd: null,
+      sdkCostUsd: null,
       durationMs: Date.now() - startedAt,
       messageCount: messages.length,
     }
@@ -132,7 +151,9 @@ export async function summarizeForHandoff(opts: {
     fallback: failed,
     model,
     usage,
-    costUsd,
+    // 账本口径的费用由调用方填（service 里没有计费 DAO）。
+    costUsd: null,
+    sdkCostUsd,
     durationMs: Date.now() - startedAt,
     messageCount: messages.length,
   }

@@ -642,12 +642,13 @@ class LiveTurn {
       errorMessage != null;
 
   /// 渲染用的过程列表：正常来自 [process]；直接构造出来的 LiveTurn（测试 /
-  /// 老状态）退回「thinking 一段 + 工具若干」。
+  /// 老状态）退回「thinking 一段 + 工具若干 + 正文一段」。
   List<LiveProcessItem> get processItems {
     if (process.isNotEmpty) return process;
     return [
       if (thinking.trim().isNotEmpty) LiveProcessItem.thinking(thinking),
       for (final tool in tools) LiveProcessItem.tool(tool.id),
+      if (text.trim().isNotEmpty) LiveProcessItem.textSegment(text),
     ];
   }
 
@@ -658,6 +659,18 @@ class LiveTurn {
       process.last.text += delta;
     } else {
       process.add(LiveProcessItem.thinking(delta));
+    }
+  }
+
+  /// 追加一段正文：紧挨着的合并成一段，中间夹过 thinking / 工具就另起一段。
+  /// 正文必须也进 [process]，否则流式期间会被整体挤到所有过程行下面。
+  void appendText(String delta) {
+    if (delta.isEmpty) return;
+    text += delta;
+    if (process.isNotEmpty && process.last.kind == 'text') {
+      process.last.text += delta;
+    } else {
+      process.add(LiveProcessItem.textSegment(delta));
     }
   }
 
@@ -703,12 +716,13 @@ class LiveTool {
   String? duration;
 }
 
-/// 运行中的一条过程：一段 thinking 或一次工具调用，按到达顺序排。
+/// 运行中的一条过程：一段 thinking、一段正文或一次工具调用，按到达顺序排。
 class LiveProcessItem {
   LiveProcessItem.thinking(this.text) : kind = 'thinking', toolId = null;
+  LiveProcessItem.textSegment(this.text) : kind = 'text', toolId = null;
   LiveProcessItem.tool(this.toolId) : kind = 'tool', text = '';
 
-  /// `thinking` / `tool`。
+  /// `thinking` / `text` / `tool`。
   final String kind;
   String text;
   final String? toolId;

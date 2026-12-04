@@ -175,10 +175,12 @@ export function stopBackgroundTask(id: string, taskId: string) {
 
 /** 后台等待期的追加输入：注进服务端同一条 provider 查询（不新开回合）。
  *  返回 `injected=false` / 抛 409 时应回退普通发送或排队。 */
-export function injectChat(id: string, message: string) {
+export function injectChat(id: string, message: string, meta?: { via?: 'items'; itemIds?: string[] }) {
   return request<{ injected: boolean; session_id: string }>(`/sessions/${id}/chat/inject`, {
     method: 'POST',
-    body: JSON.stringify({ message }),
+    // 事项投递要靠 meta 才能在服务端落 via/items 并把事项标成 delivered
+    // （2026-12-04 舱事项 IT-2：以前注入注入不带 meta，事项永远卡在 todo）。
+    body: JSON.stringify({ message, ...(meta ? { meta } : {}) }),
   })
 }
 /** Slash commands the CLI advertised for this session (empty until a turn ran). */

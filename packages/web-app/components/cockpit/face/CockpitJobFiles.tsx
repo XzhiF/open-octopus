@@ -5,7 +5,7 @@
 // 文件，服务端守卫不出 home / 512KB 上限）。默认展开 .scratch 链 + issues；
 // 筛选自动展开匹配链；选中 mono 预览。不写任何文件。
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { getHomeContent, getHomeTree, type HomeTreeEntry } from '@/lib/tasks-api'
 
 interface TreeNode {
@@ -87,6 +87,7 @@ export function TreeRows({
   onSelect,
   keep,
   badges,
+  onNodeContextMenu,
 }: {
   nodes: TreeNode[]
   depth: number
@@ -97,6 +98,8 @@ export function TreeRows({
   keep: ReadonlySet<string> | null
   /** path → 徽标文案（ws 面板：被改文件 = 作战 short）。 */
   badges?: ReadonlyMap<string, string>
+  /** 2026-12-03：节点右键（目录窗用它开「新建 / 重命名 / 删除」）。不传则无菜单。 */
+  onNodeContextMenu?: (event: ReactMouseEvent<HTMLElement>, node: TreeNode) => void
 }) {
   return (
     <>
@@ -112,6 +115,7 @@ export function TreeRows({
                 style={{ paddingLeft: 8 + depth * 12 }}
                 aria-expanded={isOpen}
                 onClick={() => onToggle(node.path)}
+                onContextMenu={(event) => onNodeContextMenu?.(event, node)}
               >
                 <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
                 <span className="ck12-tree-name">{node.name}/</span>
@@ -126,6 +130,7 @@ export function TreeRows({
                   onSelect={onSelect}
                   keep={keep}
                   badges={badges}
+                  onNodeContextMenu={onNodeContextMenu}
                 />
               )}
             </div>
@@ -141,6 +146,7 @@ export function TreeRows({
             style={{ paddingLeft: 8 + depth * 12 + 12 }}
             data-testid={`cockpit-tree-file-${node.path}`}
             onClick={() => onSelect(node.path)}
+            onContextMenu={(event) => onNodeContextMenu?.(event, node)}
           >
             <span className="ck12-tree-name">{node.name}</span>
             {tag && <i className="ck12-tree-tag">{tag}</i>}

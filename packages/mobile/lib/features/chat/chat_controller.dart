@@ -577,13 +577,15 @@ class ChatController extends ChangeNotifier {
       case 'local_command_output':
         l.started = true;
         // agent 域是 {delta, content(累计)}；旧 chat 域只有 {content}(增量)。
-        l.text +=
-            (data?['delta'] as String?) ?? (data?['content'] as String?) ?? '';
+        // 正文进到达顺序列表 —— 直播时才能插在 thinking / 工具之间。
+        l.appendText(
+          (data?['delta'] as String?) ?? (data?['content'] as String?) ?? '',
+        );
         break;
       case 'assistant_continue':
         // 后台任务唤醒的续轮：服务端用 separator 把两段话分开。
         final separator = data?['separator'] as String?;
-        if (separator != null && separator.isNotEmpty) l.text += separator;
+        if (separator != null && separator.isNotEmpty) l.appendText(separator);
         break;
       case 'thinking':
         l.appendThinking(
@@ -623,7 +625,7 @@ class ChatController extends ChangeNotifier {
         l.costUsd = (data?['costUsd'] as num?)?.toDouble();
         final content = data?['content'] as String?;
         if (l.text.isEmpty && content != null && content.isNotEmpty) {
-          l.text = content;
+          l.appendText(content);
         }
         break;
       case 'context_usage':

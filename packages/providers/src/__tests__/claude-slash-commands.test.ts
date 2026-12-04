@@ -228,7 +228,7 @@ describe('ClaudeSDKProvider slash commands', () => {
     const receipt = chunks.find((c) => c.type === 'local_command_output')
     expect(receipt).toEqual({
       type: 'local_command_output',
-      content: '上下文已压缩：24,960 → 1,021 tokens',
+      content: '上下文已压缩：25K → 1K tokens',
     })
     expect(chunks.findIndex((c) => c.type === 'local_command_output'))
       .toBeLessThan(chunks.findIndex((c) => c.type === 'result'))

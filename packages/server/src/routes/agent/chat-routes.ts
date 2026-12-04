@@ -18,7 +18,7 @@ import { SystemPromptAssembler } from '../../services/agent/system-prompt-assemb
 import { getNotificationService } from '../../services/agent/notification-service'
 import { getSessionCompressService } from '../../services/agent/session-compress-service'
 import { buildHandoffPreamble, countHandoffMessages, providerLabel, summarizeForHandoff } from '../../services/agent/session-handoff-service'
-import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream } from '../../services/agent/agent-service'
+import { getAgentService, getActiveStreamBackgroundTasks, getActiveStreamPhase, getActiveStreamControl, isStreamActive, listActiveStreams, registerActiveStream, setActiveStreamBackgroundTasks, attachActiveStreamInput, attachActiveStreamControl, setActiveStreamPhase, findBackgroundWaitStream, unregisterActiveStream, markLocalCommandResumePhase, takeLocalCommandResumePhase } from '../../services/agent/agent-service'
 import { getSafetyInterceptor } from '../../services/agent/safety-interceptor'
 import { getAgentDir, getDailyMemoryDir, getExperiencesDir, getDebugTracesDir } from '../../services/agent/paths'
 import { deriveSessionTitle } from '../../services/agent/session-title'
@@ -32,12 +32,12 @@ import { pendingRoleCard } from '../../services/agent/role-card'
 import { appendRoleSwitchEvent, roleSwitchEventPayload } from '../../services/agent/role-switch-event'
 import { buildProviderMessage } from '../../services/agent/prompt-reminder'
 import { buildTaskPlaybookReminder } from '../../services/agent/turn-context'
-import { recordProviderResultUsage, ledgerStopReason } from '../../services/llm-call-ledger'
+import { recordProviderResultUsage, recordLlmCall, ledgerStopReason } from '../../services/llm-call-ledger'
 import { SubagentRunService } from '../../services/agent/subagent-runs'
 import { BackgroundRunService } from '../../services/agent/background-runs'
-import { SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
+import { BillingDAO, SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
 import { TurnDebugRecorder, type TurnDebugIdentity } from '../../services/agent/turn-debug-recorder'
-import { expertName } from '@octopus/shared'
+import { expertName, sanitizeLogText } from '@octopus/shared'
 import { createWorkflowToolServer } from '../../services/chat/workflow-tools'
 import { createTaskToolServer } from '../../services/chat/task-tools'
 import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
@@ -72,7 +72,8 @@ function readFileTail(
       const nl = output.indexOf('\n')
       if (nl >= 0) output = output.slice(nl + 1)
     }
-    return { output, total_bytes: stat.size, truncated: start > 0 }
+    // CLI / 构建工具的输出带 ANSI 颜色，直接给 UI 就是乱码。
+    return { output: sanitizeLogText(output), total_bytes: stat.size, truncated: start > 0 }
   } catch {
     return null
   }
@@ -269,7 +270,11 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (live) {
       try {
         const out = await live.control.getTaskOutput(taskId)
-        return c.json({ ...out, source: 'live' as const })
+        return c.json({
+          ...out,
+          output: sanitizeLogText(out.output ?? ''),
+          source: 'live' as const,
+        })
       } catch {
         // 任务已结束 / 该 SDK 不支持 —— 落到下面的文件兜底。
       }
@@ -730,6 +735,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           }
           let lastProgressAt = 0
           let lastProgressChars = 0
+          const handoffStartedAt = Date.now()
           const summary = await summarizeForHandoff({
             dao: sessionDao,
             sessionId: id,
@@ -737,6 +743,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             // 本轮这条用户消息新引擎直接看得到，不进摘要。
             excludeMessageId: body.ephemeral ? undefined : userMsgId,
             cwd: session.cwd,
+            // 旧引擎自己发这次摘要调用：得告诉它用哪个模型，否则账本只记
+            // "unknown"（价格表匹配不到，卡片就显示不出钱）。
+            model: tokenUsageDao?.lastChatModel(id) ?? null,
             onProgress: live
               ? (text: string) => {
                   const nowMs = Date.now()
@@ -750,6 +759,39 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 }
               : undefined,
           })
+          // 交接摘要是一次**真实 LLM 调用**（旧引擎把整段历史读一遍压成摘要）。
+          // 之前只把 SDK 的 total_cost_usd 塞进卡片展示，llm_calls 里没有这一行 ——
+          // 账单上凭空少一次调用（2026-12-04 用户查账对不上）。这里补两件事：
+          //   1. 入账（source_path='handoff'，归「系统」桶，同 session_compress）
+          //   2. 展示价改账本口径：SDK 报的是 Anthropic 官方价，跟平台价表
+          //      （billing_price_config）差一个数量级 —— 33.3K tok 的交接
+          //      SDK ￥0.43 vs 账本 ￥0.025。界面只认账本，SDK 价退化成诊断字段。
+          if (summary.usage && summary.model) {
+            if (tokenUsageDao) {
+              try {
+                recordLlmCall({
+                  id: crypto.randomUUID(),
+                  sourcePath: 'handoff',
+                  nodeExecutionId: null,
+                  executionId: null,
+                  turnIndex: 0,
+                  callIndex: 0,
+                  model: summary.model,
+                  usage: summary.usage,
+                  timestamp: handoffStartedAt,
+                  durationMs: summary.durationMs,
+                  org,
+                  sessionId: id,
+                }, tokenUsageDao)
+              } catch { /* 记账失败不挡切换 */ }
+            }
+            try {
+              summary.costUsd = new BillingDAO(sessionDao.getDb())
+                .previewCost(summary.model, handoffStartedAt, summary.usage)
+                .cost_usd
+            } catch { /* 未配价 / 报价失败 → 卡片不显示钱（不猜价，C2） */ }
+          }
+
           sessionDao.updateProvider(id, toProvider)
           session.provider = toProvider
           session.provider_session_id = null
@@ -992,7 +1034,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const org = c.req.header('X-Octopus-Org') || (c.get('org') as string) || ''
     const id = c.req.param('id')
 
-    let body: { message?: string }
+    let body: { message?: string; meta?: { via?: 'items'; itemIds?: string[] } }
     try {
       body = await c.req.json()
     } catch {
@@ -1001,9 +1043,31 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const message = body.message?.trim()
     if (!message) return c.json(createAgentError('INVALID_PARAM', 'message is required'), 400)
 
+    // 事项投递（2026-12-04 舱事项 IT-2）：后台等待期把事项投给会话，以前一律被
+    // 挡在队列里等「本轮收口」—— 而 pi 有常驻后台任务时那一轮根本不收口，
+    // 事项就一直吊着。注入通道能送达，但这条路径带不上 metadata，事项状态
+    // 永远停在 todo。这里补齐：正文按 todo 事项兜底、落库带 via/items，
+    // 并把事项标成 delivered（与普通 /chat 完全同口径）。
+    const itemIds = Array.isArray(body.meta?.itemIds)
+      ? body.meta!.itemIds.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 50)
+      : []
+    const viaItems = body.meta?.via === 'items' && itemIds.length > 0
+
     const session = sessionDao.findSessionById(id)
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+
+    // 正文兜底：客户端只带了标题时按 cabin_items 真源补齐（旧客户端 / 编辑
+    // 竞态），否则模型只看到一句话的标题，事项正文全丢。
+    let content = message
+    if (viaItems && session.cabin_id) {
+      try {
+        content = expandItemDelivery(
+          message,
+          new CabinItemService(sessionDao.getDb()).getMany(session.cabin_id, itemIds),
+        ).content
+      } catch { /* 事项表不可用不影响对话本身 */ }
     }
 
     const target = findBackgroundWaitStream(id)
@@ -1018,17 +1082,40 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 先注入再落库：通道已关（回合正好收尾）时，这条消息不该进转录。
     // id 同时作为 SDK uuid 注入，注入消息也能成为 /rewind 目标。
     const injectedId = crypto.randomUUID()
-    if (!target.inject(message, injectedId)) {
+    if (!target.inject(content, injectedId)) {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '上一轮正在收尾，请稍后重试'), 409)
+    }
+
+    // 2026-12-04 用户实机（舱事项 IT-1，pi）：注入的是一条**本地命令**
+    // （/compact、/clear）时，provider 会在同一条流里同步把它跑完（压缩大历史
+    // 可能要一两分钟）。这期间相位必须离开 background-wait —— 否则
+    // findBackgroundWaitStream 依旧放行，后续每条消息都「注入成功 + 落库」，
+    // 而 provider 内部会因为「Cannot submit a prompt while compaction is in
+    // progress」全部丢掉：消息躺在转录里永远得不到回复，用户只能重发一遍。
+    // 切成 generating 后，后到的注入会被拒成 409 → 客户端转排队（不落库），
+    // 命令跑完由 consume 循环的 local_command_output 分支切回来并推 turn_phase。
+    // 不区分 provider：claude 的 /compact 同样会占住输入通道。
+    // 记下原相位，回执到达时按它恢复（用 backgroundTasks 推断不可靠）。
+    if (/^\/(compact|clear)\b/.test(message)) {
+      markLocalCommandResumePhase(id, target.streamId, 'background-wait')
+      setActiveStreamPhase(id, target.streamId, 'generating')
     }
 
     const now = new Date().toISOString()
     sessionDao.insertMessage({
       id: injectedId, session_id: id, role: 'user',
-      content: message, created_at: now,
-      metadata: JSON.stringify({ checkpoint: true }),
+      content, created_at: now,
+      metadata: JSON.stringify(viaItems ? { via: 'items', items: itemIds, checkpoint: true } : { checkpoint: true }),
     })
     sessionDao.updateLastMessageAt(id, now)
+    // 投递 = 事项 todo → delivered（幂等）。落点写回事项，便于排障 / 回执对账。
+    if (viaItems && session.cabin_id) {
+      try {
+        new CabinItemService(sessionDao.getDb()).deliver(session.cabin_id, itemIds, {
+          sessionId: id, messageId: injectedId,
+        })
+      } catch { /* 事项表不可用不影响对话本身 */ }
+    }
     if (session.cabin_id) {
       try {
         getCabinToolsProvider()?.service.activity(session.cabin_id)
@@ -1604,6 +1691,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               fullContent += chunk.content
               pushTimeline({ kind: 'text', text: chunk.content })
               await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta: chunk.content, content: fullContent }) })
+              // 2026-12-04 用户实机（舱事项 IT-1）：本地命令（/compact）跑完了。
+              // inject 端点开跑时把相位压到了 generating（拒绝后续注入），
+              // 这里按当时记下的值恢复 —— 否则客户端永远认为「模型在生成」，
+              // 排队消息补不进来。
+              const resumePhase = takeLocalCommandResumePhase(sessionId, extra?.streamId)
+              if (resumePhase && getActiveStreamPhase(sessionId) !== resumePhase) {
+                setActiveStreamPhase(sessionId, extra?.streamId, resumePhase)
+                await stream.writeSSE({ event: 'turn_phase', data: JSON.stringify({ phase: resumePhase }) })
+              }
               break
             case 'conversation_reset':
               // `/clear` semantics A: forget the provider transcript only. The

@@ -27,6 +27,7 @@ import {
   Copy,
   Pencil,
   ExternalLink,
+  Ban,
 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { isWorkflowYaml } from "@/lib/yaml-utils"
@@ -59,6 +60,8 @@ interface SidebarFileTreeProps {
   onExpand?: (dirPath: string) => Promise<FileNode[]>
   onRefresh?: () => void
   externalChanges?: Record<string, boolean>
+  /** 只读根（D1）：新建 / 重命名 / 删除一律不出现，菜单只留一句「只读目录」。 */
+  readOnly?: boolean
 }
 
 const fileIconMap: Record<string, React.ElementType> = {
@@ -174,6 +177,7 @@ function FileTreeNode({
   renamingNode,
   onStartRenaming,
   workspacePath,
+  readOnly = false,
 }: {
   node: FileNode
   level?: number
@@ -193,6 +197,7 @@ function FileTreeNode({
   renamingNode?: { node: FileNode } | null
   onStartRenaming?: (node: FileNode) => void
   workspacePath?: string
+  readOnly?: boolean
 }) {
   const [isExpanded, setIsExpanded] = useState(node.isExpanded ?? false)
   const [children, setChildren] = useState<FileNode[] | null>(node.children ?? null)
@@ -312,13 +317,19 @@ function FileTreeNode({
             <div style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y }} />
           </DropdownMenuTrigger>
           <DropdownMenuContent>
-            {contextMenu.node.type === "directory" && (
+            {readOnly && (
+              <DropdownMenuItem disabled>
+                <Ban className="mr-2 h-4 w-4" />
+                只读目录
+              </DropdownMenuItem>
+            )}
+            {!readOnly && contextMenu.node.type === "directory" && (
               <DropdownMenuItem onClick={() => { onStartCreating?.(contextMenu.node.path, "file"); setContextMenu(null) }}>
                 <Plus className="mr-2 h-4 w-4" />
                 新建文件
               </DropdownMenuItem>
             )}
-            {contextMenu.node.type === "directory" && (
+            {!readOnly && contextMenu.node.type === "directory" && (
               <DropdownMenuItem onClick={() => { onStartCreating?.(contextMenu.node.path, "directory"); setContextMenu(null) }}>
                 <FolderPlus className="mr-2 h-4 w-4" />
                 新建文件夹
@@ -372,20 +383,24 @@ function FileTreeNode({
               <Copy className="mr-2 h-4 w-4" />
               复制名称
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => { onStartRenaming?.(contextMenu.node); setContextMenu(null) }}
-            >
-              <Pencil className="mr-2 h-4 w-4" />
-              重命名
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive focus:bg-destructive/10"
-              onClick={() => { onDeleteConfirm?.(contextMenu.node); setContextMenu(null) }}
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              删除
-            </DropdownMenuItem>
+            {!readOnly && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => { onStartRenaming?.(contextMenu.node); setContextMenu(null) }}
+                >
+                  <Pencil className="mr-2 h-4 w-4" />
+                  重命名
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                  onClick={() => { onDeleteConfirm?.(contextMenu.node); setContextMenu(null) }}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  删除
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -443,6 +458,7 @@ function FileTreeNode({
               renamingNode={renamingNode}
               onStartRenaming={onStartRenaming}
               workspacePath={workspacePath}
+              readOnly={readOnly}
             />
           ))}
           </div>
@@ -451,7 +467,7 @@ function FileTreeNode({
   )
 }
 
-export function SidebarFileTree({ files, doc, connected, workspacePath, onOpenDirectory, onFileSelect, selectedPath, onOpenAsWorkflow, onOpenAsText, onOpenAsImage, fileContents, onCreateEntryConfirm, onDeleteConfirm, onRenameConfirm, onExpand, onRefresh, externalChanges }: SidebarFileTreeProps) {
+export function SidebarFileTree({ files, doc, connected, workspacePath, onOpenDirectory, onFileSelect, selectedPath, onOpenAsWorkflow, onOpenAsText, onOpenAsImage, fileContents, onCreateEntryConfirm, onDeleteConfirm, onRenameConfirm, onExpand, onRefresh, externalChanges, readOnly = false }: SidebarFileTreeProps) {
   const [creatingInDir, setCreatingInDir] = useState<{ parentPath: string; type: "file" | "directory" } | null>(null)
   const [renamingNode, setRenamingNode] = useState<{ node: FileNode } | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
@@ -486,25 +502,26 @@ export function SidebarFileTree({ files, doc, connected, workspacePath, onOpenDi
           {useYjsMode && connected === false && (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-6 w-6">
-                <Plus className="h-3.5 w-3.5" />
-                <span className="sr-only">新建</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onClick={() => setCreatingInDir({ parentPath: "/", type: "file" })}>
-                <File className="mr-2 h-4 w-4" />
-                新建文件
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCreatingInDir({ parentPath: "/", type: "directory" })}>
-                <Folder className="mr-2 h-4 w-4 text-pop-amber" />
-                新建文件夹
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button variant="ghost" size="icon" className={`h-6 w-6 ${refreshing ? "text-primary" : ""}`}
+          {!readOnly && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-6 w-6">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span className="sr-only">新建</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => setCreatingInDir({ parentPath: "/", type: "file" })}>
+                  <File className="mr-2 h-4 w-4" />
+                  新建文件
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCreatingInDir({ parentPath: "/", type: "directory" })}>
+                  <Folder className="mr-2 h-4 w-4 text-pop-amber" />
+                  新建文件夹
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}          <Button variant="ghost" size="icon" className={`h-6 w-6 ${refreshing ? "text-primary" : ""}`}
               onClick={async () => {
                 if (onRefresh) {
                   flushSync(() => setRefreshing(true))
@@ -620,6 +637,7 @@ export function SidebarFileTree({ files, doc, connected, workspacePath, onOpenDi
               renamingNode={renamingNode}
               onStartRenaming={(node) => setRenamingNode({ node })}
               workspacePath={workspacePath}
+              readOnly={readOnly}
             />
           ))}
         </div>

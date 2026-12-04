@@ -65,6 +65,17 @@ describe('BackgroundTaskManager', () => {
     expect(manager.hasRunning('s1')).toBe(false)
   })
 
+  it('makes the log tail plain text: ANSI colors stripped, CRLF → LF', () => {
+    const esc = String.fromCharCode(27)
+    const record = manager.start({ cwd, sessionId: 's1', command: 'node -e "0"' })
+    fs.appendFileSync(record.outputPath, `${esc}[32mok${esc}[0m\r\nline2\r\n`)
+    const tail = manager.readOutput('s1', record.id)
+    expect(tail.output).toContain('ok\nline2\n')
+    expect(tail.output.includes(esc)).toBe(false)
+    expect(tail.output.includes('\r')).toBe(false)
+    manager.stop('s1', record.id)
+  })
+
   it('maps records to the host BackgroundTaskInfo shape', () => {
     const record = manager.start({ cwd, sessionId: 's1', command: 'node -e "0"', name: 'builder' })
     const info = toTaskInfo(record)

@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils"
 import { formatCost, formatTokenCount, formatDuration } from "@/lib/format"
+import { useBillingCurrency } from "@/lib/billing-currency"
 import type { LLMCallAggregates } from "@/lib/types"
 import { ArrowUp, ArrowDown, Coins, Zap } from "lucide-react"
 
@@ -18,6 +19,9 @@ interface SummaryBarProps {
 }
 
 export function SummaryBar({ turnCount, toolCallCount, totalDurationMs, totalInputTokens, totalOutputTokens, totalCostUsd, turnDurations }: SummaryBarProps) {
+  // 金额走展示币种：totalCostUsd 是账本 USD 基准（LLMCallAggregates），
+  // 不传 display 会固定显示 $ 且不折人民币 —— 和同页其它角标对不上。
+  const currency = useBillingCurrency()
   const maxDuration = turnDurations ? Math.max(...turnDurations.map(t => t.durationMs), 1) : 1
 
   return (
@@ -41,7 +45,7 @@ export function SummaryBar({ turnCount, toolCallCount, totalDurationMs, totalInp
         </span>
         <span className="text-muted-foreground">·</span>
         <span className="flex items-center gap-1 tabular-nums font-medium">
-          <Coins className="h-3 w-3 text-pop-amber" />{formatCost(totalCostUsd)}
+          <Coins className="h-3 w-3 text-pop-amber" />{formatCost(totalCostUsd, true, currency)}
         </span>
       </div>
 

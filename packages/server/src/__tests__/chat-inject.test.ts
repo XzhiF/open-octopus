@@ -22,6 +22,7 @@ import { AgentSessionDAO } from "../db/dao"
 import { TokenUsageDAO } from "../db/dao/token-usage-dao"
 import { createChatRoutes } from "../routes/agent/chat-routes"
 import { initAgentService } from "../services/agent/agent-service"
+import { CabinItemService } from "../services/cabin/cabin-item-service"
 import * as providers from "@octopus/providers"
 
 const ORG = "E2E_TEST_chat_inject"
@@ -33,7 +34,11 @@ const AGENT_DIR = path.join(HOME, "agent")
 
 let db: Database.Database
 let sessionDAO: AgentSessionDAO
-let behaviors: Array<"park" | "hang" | "park-slow-abort" | "park-compact">
+let behaviors: Array<"park" | "hang" | "park-slow-abort" | "park-compact" | "park-compact-blocking">
+/** park-compact-blocking：压缩进行中 = true（此时注入必须被拒）。 */
+let compactBlocked = false
+/** park-compact-blocking：测试放行压缩。 */
+let compactRelease: (() => void) | null = null
 
 const CTX = {
   categories: [],
@@ -118,6 +123,54 @@ function installProvider() {
         return
       }
 
+      // 'park-compact-blocking'：后台等待期注入 /compact，压缩**卡住**直到测试放行。
+      // 用来钉住 IT-1：压缩进行中再注入必须当场被拒（宿主 409 + 不落库），
+      // 回执到达后相位切回 background-wait（客户端据此补发排队消息）。
+      if (mode === "park-compact-blocking") {
+        const pending: string[] = []
+        let notify: (() => void) | null = null
+        options?.onInputChannel?.((text) => {
+          if (compactBlocked) return false // 真 pi：「Cannot submit a prompt while compaction is in progress」
+          pending.push(text)
+          notify?.()
+          notify = null
+          return true
+        })
+        yield { type: "background_tasks", tasks: [{ id: "bg-1", description: "jenkins build" }] }
+        yield { type: "message_start", messageId: "m-1" }
+        yield { type: "text_delta", content: "STARTED", messageId: "m-1" }
+        yield { type: "result", content: "STARTED", sessionId: "sdk-inj-1" }
+
+        await new Promise<void>((resolve) => {
+          if (pending.length > 0) { pending.length = 0; resolve(); return }
+          notify = () => resolve()
+        })
+
+        compactBlocked = true
+        yield { type: "status", status: "compacting" }
+        await new Promise<void>((resolve) => { compactRelease = resolve })
+        // 压缩一结束就解锁（不等下一轮 yield）：读端看到回执时
+        // compactBlocked 必须已是 false，否则“回执后可以再注入”会撞竞态。
+        compactBlocked = false
+        yield { type: "compaction", trigger: "manual", preTokens: 288634, postTokens: 16148 }
+        yield { type: "local_command_output", content: "上下文已压缩：288,634 → 16,148 tokens" }
+
+        // 压缩完成后**停在后台等待**（真机：dev server 常驻、没人说话就是这个
+        // 状态）。相位应该保持在 background-wait，用户的排队消息能继续注入。
+        // 若这里接一个 message_start，那是“续轮已开始生成”，相位会被压回
+        // generating（服务端 message_start 分支），就不能再注入了。
+        await new Promise<void>((resolve) => {
+          if (pending.length > 0) { pending.length = 0; resolve(); return }
+          notify = () => resolve()
+        })
+
+        yield { type: "message_start", messageId: "m-2" }
+        yield { type: "text_delta", content: "PONG:续上", messageId: "m-2" }
+        yield { type: "result", content: "PONG:续上", sessionId: "sdk-inj-1" }
+        yield { type: "background_tasks", tasks: [] }
+        return
+      }
+
       // 'park'：首轮结束但后台任务还在 → 等注入；注入后跑第二轮。
       // 队列语义与真 provider 的输入流一致：任何时刻 push 都能收下。
       const pending: string[] = []
@@ -171,6 +224,14 @@ function inject(message: string) {
     method: "POST",
     headers: HEADERS,
     body: JSON.stringify({ message }),
+  })
+}
+
+function injectWithMeta(message: string, meta: { via?: "items"; itemIds?: string[] }) {
+  return app().request(`/api/agent/sessions/${SESSION}/chat/inject`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ message, meta }),
   })
 }
 
@@ -241,7 +302,11 @@ beforeEach(() => {
   db.prepare("DELETE FROM session_expert_rosters").run()
   db.prepare("DELETE FROM session_role_states").run()
   db.prepare("DELETE FROM llm_calls").run()
+  db.prepare("DELETE FROM cabin_items").run()
+  db.prepare("DELETE FROM cabins").run()
   behaviors = []
+  compactBlocked = false
+  compactRelease = null
   installProvider()
   initAgentService(sessionDAO, { insertSafetyEvent: vi.fn() } as never)
   const now = new Date().toISOString()
@@ -324,6 +389,100 @@ describe("main chat — 后台等待期注入（#8）", () => {
     }
     expect(JSON.parse(persisted.context_usage ?? "null")).toMatchObject({ totalTokens: 16148 })
     try { await reader.cancel() } catch { /* already closed */ }
+  })
+
+  // 2026-12-04 用户实机（舱事项 IT-1，pi→零回复的那条消息）：/compact 跑着的时候
+  // 再发消息，前端判定「可注入」→ inject 202 → **落库** → pi 内部
+  // `sendUserMessage` 抛「Cannot submit a prompt while compaction is in
+  // progress」→ 那条消息永远躺在转录里没人回，用户只能重发。
+  // 钉死三件事：① 注入本地命令后相位立刻离开 background-wait；
+  // ② 压缩期间再注入被拒（409）且**不落库**；③ 回执到达后相位切回
+  // background-wait（客户端据此重新武装队列、自动补发）。
+  it("压缩进行中：inject 409 且不落库，回执后相位回到 background-wait（IT-1）", { timeout: 20000 }, async () => {
+    behaviors.push("park-compact-blocking")
+    const first = await chat("盯住构建")
+    expect(first.status).toBe(200)
+    const { reader } = await readUntil(first, '"phase":"background-wait"')
+
+    // 注入本地命令：pi 会在同一条流里跑 96 秒，相位得先离开 background-wait
+    const compact = await inject("/compact")
+    expect(compact.status).toBe(202)
+
+    await vi.waitFor(async () => {
+      const body = (await (await running()).json()) as { running: boolean; phase?: string }
+      expect(body.running).toBe(true)
+      expect(body.phase).toBe("generating")
+    })
+
+    // 压缩还在跑：再注入必须被拒，而且**不能落库**（以前是 202 + 落库 + 永无回复）
+    const rejected = await inject("顺便问一句")
+    expect(rejected.status).toBe(409)
+    expect(((await rejected.json()) as { error: { code: string } }).error.code).toBe("STREAM_IN_PROGRESS")
+    expect(userRows().map((u) => u.content)).toEqual(["盯住构建", "/compact"])
+
+    // 放行压缩 → 回执后面必须跟一条 turn_phase，把相位切回 background-wait
+    expect(compactRelease).toBeTypeOf("function")
+    compactRelease!()
+    const afterReceipt = await readReaderUntil(reader, '"phase":"background-wait"')
+    expect(afterReceipt).toContain("上下文已压缩：288,634 → 16,148 tokens")
+
+    const probe = (await (await running()).json()) as { phase?: string }
+    expect(probe.phase).toBe("background-wait")
+
+    // 收尾：停掉这一轮，等注册真正摘除（不把活跃流泄漏给下一个用例）。
+    // 不断言「恢复后再注入 202」—— mock 跑完压缩会等下一次输入，注入与否
+    // 取决于 provider 就绪时机，属于集成边界；相位恢复本身已由上面钉死。
+    try { await reader.cancel() } catch { /* already closed */ }
+    await stop()
+    const deadline = Date.now() + 6000
+    let idle = false
+    while (Date.now() < deadline) {
+      const body = (await (await running()).json()) as { running: boolean }
+      if (!body.running) { idle = true; break }
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    expect(idle).toBe(true)
+  })
+
+  // 2026-12-04 用户实机（舱事项 IT-2）：后台等待期给会话投递「事项」时，消息只能
+  // 排队等本轮收口 —— 而 pi 有常驻后台任务时那一轮根本不收口，事项永远吊着
+  // （界面上像「一直在激活」）。注入通道现在收 meta：落库带 via/items，并把事项
+  // todo → delivered，与普通 /chat 完全同口径。
+  it("事项投递走注入：202、落库带 via/items、事项转 delivered（IT-2）", async () => {
+    behaviors.push("park")
+
+    // 舱 + 一条待投递事项（正文比标题长，验证服务端按库补全正文）
+    const now = new Date().toISOString()
+    db.prepare("INSERT INTO cabins (id, name, path, created_at, updated_at) VALUES (?,?,?,?,?)")
+      .run("cabin-inj", "测试舱", "/tmp/cabin-inj", now, now)
+    db.prepare("UPDATE sessions SET cabin_id = ? WHERE id = ?").run("cabin-inj", SESSION)
+    const items = new CabinItemService(db)
+    const item = items.create("cabin-inj", {
+      title: "排队问题",
+      body: "后台等待期投递事项时，事项应该真的送到模型面前。",
+      kind: "fix",
+    })
+
+    const first = await chat("起个服务")
+    const { reader } = await readUntil(first, '"phase":"background-wait"')
+
+    const injected = await injectWithMeta("看看这个事项", { via: "items", itemIds: [item.id] })
+    expect(injected.status).toBe(202)
+
+    // 落库带 via/items（转录行据此渲染「☑ 事项」来源签）
+    const row = db.prepare(
+      "SELECT content, metadata FROM messages WHERE session_id = ? AND role = 'user' AND content LIKE '%排队问题%'",
+    ).get(SESSION) as { content: string; metadata: string } | undefined
+    expect(row).toBeTruthy()
+    expect(JSON.parse(row!.metadata)).toMatchObject({ via: "items", items: [item.id] })
+    // 正文兜底：模型看到的不只是标题
+    expect(row!.content).toContain("后台等待期投递事项时")
+
+    // 投递 = 事项 todo → delivered
+    expect(items.get("cabin-inj", item.id).status).toBe("delivered")
+
+    try { await reader.cancel() } catch { /* already closed */ }
+    await stop()
   })
 
   it("生成中（没有 background-wait）→ inject 409，消息不落库", async () => {

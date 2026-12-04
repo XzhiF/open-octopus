@@ -13,6 +13,7 @@
 
 import type Database from 'better-sqlite3'
 import crypto from 'crypto'
+import { sanitizeLogText } from '@octopus/shared'
 import type { BackgroundTaskEnded, BackgroundTaskInfo } from '@octopus/providers'
 
 export type BackgroundRunStatus = 'running' | 'completed' | 'failed' | 'stopped'
@@ -116,6 +117,8 @@ export class BackgroundRunService {
   markEnded(sessionId: string, task: BackgroundTaskEnded): void {
     this.ensureBootSweep()
     const now = new Date().toISOString()
+    // 摘要是日志尾：同样去掉 ANSI 颜色与控制符。
+    const summary = task.summary ? sanitizeLogText(task.summary) : ''
     this.db.prepare(`
       INSERT INTO background_runs
         (id, session_id, task_id, run_id, description, task_type, status,
@@ -133,9 +136,9 @@ export class BackgroundRunService {
       sessionId,
       task.id,
       task.runId ?? null,
-      task.summary?.trim() || task.id,
+      summary.trim() || task.id,
       task.status,
-      task.summary ?? null,
+      summary || null,
       task.outputFile ?? null,
       now,
       now,
