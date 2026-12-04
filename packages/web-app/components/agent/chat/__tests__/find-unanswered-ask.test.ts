@@ -76,4 +76,33 @@ describe("findUnansweredAsk", () => {
     ])
     expect(got?.key).toBe("a1:tu-1")
   })
+
+  // 2026-12-04：同一条消息里问过多次时，卡片要恢复最后那次（模型常在
+  // 继续执行后于收尾再问一遍），否则答的是旧问题。
+  it("同一消息多个 AskUserQuestion → 取最后一次", () => {
+    const first = { ...askTc, id: "tu-a" } as ToolCallRecord
+    const last = { ...askTc, id: "tu-b" } as ToolCallRecord
+    const got = findUnansweredAsk([
+      msg({ id: "a1", role: "assistant", tool_calls: [first, last] }),
+    ])
+    expect(got?.key).toBe("a1:tu-b")
+  })
+
+  // 2026-12-04：服务端事件卡（唤醒 / 任务工具）也是 role=user —— 它不代表
+  // 用户发过言，不能据此把未答的问题藏掉。
+  it("ask 之后是 event 事件行（role=user）→ 仍算未答", () => {
+    const got = findUnansweredAsk([
+      msg({ id: "a1", role: "assistant", tool_calls: [askTc] }),
+      msg({ id: "ev1", role: "user", content: "[事件] 后台任务完成", displayType: "event" }),
+    ])
+    expect(got?.key).toBe("a1:tu-1")
+  })
+
+  it("event 之后再出现真实用户发言 → null（问题已被消费）", () => {
+    expect(findUnansweredAsk([
+      msg({ id: "a1", role: "assistant", tool_calls: [askTc] }),
+      msg({ id: "ev1", role: "user", content: "[事件] 后台任务完成", displayType: "event" }),
+      msg({ id: "u2", role: "user", content: "我自己答" }),
+    ])).toBeNull()
+  })
 })
