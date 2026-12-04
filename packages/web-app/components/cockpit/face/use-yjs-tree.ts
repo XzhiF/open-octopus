@@ -1,0 +1,128 @@
+'use client'
+
+// 全域目录窗的 Yjs 数据源（2026-12-03 目录统一）
+//
+// 与 use-tree-scan 的返回值刻意保持同构（entries/dir/loading/error/generation/
+// reload/truncated…），这样 CockpitTreeWindow 的渲染逻辑与样式一行不用改，
+// 换掉的只是「数据从哪来」：
+//   · 旧：GET /tree 全量扫描 + SSE tree_changed 整树重拉 + 30s 兜底轮询
+//   · 新：Yjs doc（服务端 chokidar 增量推送；与 classic 目录窗共用同一个 doc）
+//
+// 每根一个 roomKey —— 与 classic 的 `workspace:<id>` 解析到同一个 rootKey 时为同一份。
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as Y from 'yjs'
+import { useYDoc, useYMap } from '@/lib/yjs-provider'
+import { cabinTreeScope, peekTreeScope } from '@/lib/tree-scope'
+import { refreshTree } from '@/lib/tree-api'
+import type { RepoTreeEntry } from '@/lib/cabin-api'
+
+export interface UseYjsTreeParams {
+  cabinId: string
+  /** null = 本舱 cwd；否则看该项目的 worktree。 */
+  repoName: string | null
+  /** false = 不请求（项目还没对上舱籍条目）。 */
+  enabled?: boolean
+}
+
+export interface UseYjsTreeState {
+  entries: RepoTreeEntry[] | null
+  dir: string
+  /** Yjs 不截断（服务端剪枝 + 无深度上限），保留字段是为了不动界面。 */
+  truncated: boolean
+  truncReason: 'depth' | 'count' | null
+  maxDepth: number | null
+  loading: boolean
+  error: string | null
+  /** 首次载入 / 换根后 +1；增量推送不变（静默更新，不重置展开）。 */
+  generation: number
+  reload: (opts?: { fresh?: boolean }) => void
+  /** 服务端解析出来的可写性（D1=A：舱 cwd / 工作树可写，main_path 只读）。 */
+  writable: boolean
+  mode: 'full' | 'structure'
+  /** 写 / 建 / 删 / 改名时带上它。 */
+  scope: string
+  roomKey: string | null
+  connected: boolean
+  synced: boolean
+  doc: Y.Doc | null
+}
+
+/** Y.Map 树 → 扁平 entries（与 local-tree 的 entries 同构：目录带尾部 /）。 */
+export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
+  const out: RepoTreeEntry[] = []
+  const walk = (node: Y.Map<unknown>, prefix: string): void => {
+    for (const [name, value] of node.entries()) {
+      if (!(value instanceof Y.Map)) continue
+      // 文件节点有 size / extension；目录节点两者都没有。
+      const isFile = value.has('size') || value.has('extension')
+      const path = prefix ? `${prefix}/${name}` : name
+      if (isFile) {
+        out.push({ path, type: 'file', bytes: Number(value.get('size') ?? 0) })
+        continue
+      }
+      out.push({ path: `${path}/`, type: 'dir', bytes: 0 })
+      walk(value, path)
+    }
+  }
+  walk(map, '')
+  return out
+}
+
+export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreeParams): UseYjsTreeState {
+  const scope = enabled ? cabinTreeScope(cabinId, repoName) : ''
+  const { doc, connected, synced, info, error: scopeError, loading: scopeLoading } = useYDoc(scope)
+  const { map, version } = useYMap(doc, 'fileTree')
+
+  const flat = useMemo<RepoTreeEntry[] | null>(() => {
+    if (!map) return null
+    // sync 完成前不当作「空目录」—— 否则首帧会闪一下空态。
+    if (!synced && map.size === 0) return null
+    return flattenTreeMap(map)
+    // version 强迫按 Y.Map 深变更重算（与 classic 同一套）。
+  }, [map, version, synced])
+
+  const [generation, setGeneration] = useState(0)
+  /** 每个 scope 只在「首帧有数据」时 +1 —— 消费方据此重置展开 / 选中 / 标签页。 */
+  const genRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!flat) return
+    if (genRef.current === scope) return
+    genRef.current = scope
+    setGeneration((value) => value + 1)
+  }, [flat, scope])
+
+  const reload = useCallback(
+    (opts?: { fresh?: boolean }) => {
+      if (!scope) return
+      // 常态不需要重拉：doc 由 chokidar 增量维护。↻ 只兜底「漏事件」。
+      if (!opts?.fresh) return
+      void refreshTree(scope).catch(() => {
+        /* 兜底失败不打扰用户：doc 仍是可用状态 */
+      })
+    },
+    [scope],
+  )
+
+  const resolved = info ?? peekTreeScope(scope)
+
+  return {
+    entries: flat,
+    dir: resolved?.root ?? '',
+    truncated: false,
+    truncReason: null,
+    maxDepth: null,
+    loading: !!scope && (scopeLoading || (!flat && !scopeError)),
+    error: scopeError,
+    generation,
+    reload,
+    writable: resolved?.writable ?? false,
+    mode: resolved?.mode ?? 'structure',
+    scope,
+    roomKey: resolved?.rootKey ?? null,
+    connected,
+    synced,
+    doc,
+  }
+}

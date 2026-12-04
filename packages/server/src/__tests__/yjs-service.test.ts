@@ -4,6 +4,7 @@ import fs from "fs"
 import path from "path"
 import os from "os"
 import { populateFromDisk, getNestedYMap } from "../services/yjs"
+import { isPrunedForYjs, YJS_IGNORE_RE } from "../services/tree-prune"
 
 let testDir: string
 
@@ -82,5 +83,58 @@ describe("getNestedYMap", () => {
     const first = getNestedYMap(root, ["x", "y"])
     const second = getNestedYMap(root, ["x", "y"])
     expect(first).toBe(second)
+  })
+})
+// ── 2026-12-03 目录统一：structure 模式 + 剪枝口径 ──────────────────
+describe("populateFromDisk · mode 与剪枝", () => {
+  it("includeContent:false → 只搬结构，不带文件内容（只读根用）", () => {
+    fs.writeFileSync(path.join(testDir, "a.ts"), "export const a = 1")
+    const doc = new Y.Doc()
+    const tree = doc.getMap("fileTree")
+    populateFromDisk(testDir, tree, { includeContent: false })
+
+    const node = tree.get("a.ts") as Y.Map<unknown>
+    expect(node).toBeInstanceOf(Y.Map)
+    expect(node.has("content")).toBe(false)
+    expect(typeof node.get("size")).toBe("number")
+    expect(node.get("extension")).toBe("ts")
+  })
+
+  it("重目录（node_modules / target / .venv）整棵不进屋，dot 白名单仍放行", () => {
+    fs.mkdirSync(path.join(testDir, "node_modules", "pkg"), { recursive: true })
+    fs.writeFileSync(path.join(testDir, "node_modules", "pkg", "index.js"), "x")
+    fs.mkdirSync(path.join(testDir, "target"), { recursive: true })
+    fs.writeFileSync(path.join(testDir, "target", "App.class"), "x")
+    fs.mkdirSync(path.join(testDir, ".venv"), { recursive: true })
+    fs.mkdirSync(path.join(testDir, ".scratch"), { recursive: true })
+    fs.writeFileSync(path.join(testDir, ".scratch", "note.md"), "n")
+    fs.mkdirSync(path.join(testDir, "src"), { recursive: true })
+    fs.writeFileSync(path.join(testDir, "src", "main.ts"), "export {}")
+
+    const doc = new Y.Doc()
+    const tree = doc.getMap("fileTree")
+    populateFromDisk(testDir, tree)
+
+    expect(tree.has("node_modules")).toBe(false)
+    expect(tree.has("target")).toBe(false)
+    expect(tree.has(".venv")).toBe(false)
+    // dot 白名单目录照旧进屋
+    expect(tree.has(".scratch")).toBe(true)
+    // 正常目录不受影响
+    const src = tree.get("src") as Y.Map<unknown>
+    expect(src.has("main.ts")).toBe(true)
+  })
+
+  it("剪枝口径与 watcher 正则同源（TREE_PRUNE_DIRS 命中即跳过）", () => {
+    expect(isPrunedForYjs("node_modules")).toBe(true)
+    expect(isPrunedForYjs(".git")).toBe(true)
+    expect(isPrunedForYjs(".worktrees")).toBe(true)
+    expect(isPrunedForYjs(".claude")).toBe(false)
+    expect(isPrunedForYjs("src")).toBe(false)
+    // chokidar ignored：同一份名单
+    expect(YJS_IGNORE_RE.test("/repo/node_modules/pkg/index.js")).toBe(true)
+    expect(YJS_IGNORE_RE.test("C:\\repo\\target\\App.class")).toBe(true)
+    expect(YJS_IGNORE_RE.test("/repo/.claude/settings.json")).toBe(false)
+    expect(YJS_IGNORE_RE.test("/repo/src/main.ts")).toBe(false)
   })
 })

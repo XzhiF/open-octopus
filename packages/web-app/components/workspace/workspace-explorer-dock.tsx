@@ -41,6 +41,7 @@ import {
 import { listSessionSubagents, type SubagentRunSummary } from '@/lib/agent/api'
 import { listSessionDebugTurns } from '@/lib/agent/debug-api'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
+import { workspaceTreeScope } from '@/lib/tree-scope'
 import { SidebarFileTree, ymapToFileNodes } from '@/components/workspace/sidebar-file-tree'
 import { TextEditorTab, getYText } from '@/components/workspace/text-editor-tab'
 import { CloseLightGlyph } from '@/components/ui/close-light'
@@ -361,7 +362,7 @@ export function WorkspaceExplorerDock({
   const editorDragRef = useRef<{ direction: ResizeDirection; frame: PanelFrame } | null>(null)
   /** 聊天栏可视尺寸（offsetParent）：分屏时只有半栏，不能拿整幅视口当上限。 */
   const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null)
-  const { doc, connected } = useYDoc(workspaceId ?? '')
+  const { doc, connected } = useYDoc(workspaceId ? workspaceTreeScope(workspaceId) : '')
   const { map, version } = useYMap(doc, 'fileTree')
 
   const files = useMemo<FileNode[]>(() => {

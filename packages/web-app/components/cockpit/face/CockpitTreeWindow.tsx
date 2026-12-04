@@ -14,6 +14,12 @@
 // 2026-11-24 目录窗优化：数据源换成共用 useTreeScan（服务端 depth≤14 / 20000 文件、
 //   异步扫描 + 10s 缓存 + chokidar 增量刷新）。默认只展开顶层目录；换根才重置
 //   展开 / 选中 / 标签，静默刷新只换 entries；↻ 手动重扫（fresh=1）。
+//
+// 2026-12-03 目录统一：数据源再换成 **Yjs**（useYjsTree）——
+//   · 与 classic 目录窗按「根路径」共用同一份 doc（classic 改了这里立刻看到）；
+//   · 不再有整树重拉 / 30s 轮询，服务端 chokidar 推增量；
+//   · 可写根（舱 cwd / 任务工作树）直接开编辑器，保存走 /api/tree/file；
+//     只读根（项目 main_path）仍是 <pre> 只读。视觉与交互不变。
 
 import {
   useCallback, useDeferredValue, useEffect, useMemo, useRef, useState,
@@ -35,7 +41,9 @@ import { CockpitFaceHead } from './CockpitFaceHead'
 import { DossierWindowContext } from './dossier-window'
 import type { CockpitTreeScope } from './tree-window'
 import { MarkdownView } from '@/components/ui/markdown-view'
-import { useTreeScan } from './use-tree-scan'
+import { useYjsTree } from './use-yjs-tree'
+import { TextEditorTab, getYText } from '@/components/workspace/text-editor-tab'
+import { saveTreeFile } from '@/lib/tree-api'
 
 const TREE_LAYER_ID = 'cockpit-tree-win'
 /** 高于 dossier（65）：Esc 先收目录树，再收详情面；低于问答窗 75。 */
@@ -128,10 +136,14 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
   const [tab, setTab] = useState<string | null>(null)
   const [fileState, setFileState] = useState<{ path: string; content: string | null; err: string | null } | null>(null)
   const contentCache = useRef(new Map<string, string>())
+  // 保存时的冲突基线：这个文件「打开时磁盘是什么」。不是当前编辑内容。
+  const baseCache = useRef(new Map<string, string>())
+  /** Markdown 可写根：预览 ↔ 编辑切换。 */
+  const [mdEditing, setMdEditing] = useState(false)
 
-  // 2026-11-24 目录窗优化：数据源 = 共用的 useTreeScan（REST + SSE tree_changed + 兜底轮询）。
-  // 换根 / 首次载入才重置展开与标签；静默刷新只换 entries，不动用户正在看的东西。
-  const scan = useTreeScan({
+  // 2026-12-03：数据源 = Yjs（与 classic 目录窗共用同一份 doc）；返回值与
+  // useTreeScan 同构，下面渲染逻辑不用改。
+  const scan = useYjsTree({
     cabinId: scope.cabinId,
     repoName: isCabin ? null : repoName,
     enabled: isCabin || !!repoName,
@@ -190,10 +202,48 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     setSel(path)
     setContent(null)
     setContentErr(null)
+    // 可写工作树：内容在 doc 里，直接读 Y.Text。
+    const ytext = scan.doc && scan.writable ? getYText(scan.doc, `/${path}`) : null
+    if (ytext) {
+      const value = ytext.toString()
+      if (!baseCache.current.has(path)) baseCache.current.set(path, value)
+      setContent(value)
+      return
+    }
     getRepoFile(scope.cabinId, repoName, path)
-      .then((res) => setContent(res.content))
+      .then((res) => {
+        if (!baseCache.current.has(path)) baseCache.current.set(path, res.content)
+        setContent(res.content)
+      })
       .catch((err: unknown) => setContentErr(err instanceof Error ? err.message : '读取失败'))
-  }, [scope.cabinId, repoName])
+  }, [scope.cabinId, repoName, scan.doc, scan.writable])
+
+  /** 保存（2026-12-03）：可写根走 /api/tree/file；冲突不静默覆盖。 */
+  const saveContent = useCallback(
+    async (path: string, content: string) => {
+      if (!scan.writable || !scan.scope) {
+        toast.error('这个目录是只读的')
+        return
+      }
+      try {
+        const result = await saveTreeFile(scan.scope, {
+          path,
+          content,
+          originalContent: baseCache.current.get(path),
+        })
+        if (result.conflict) {
+          toast.error('文件已被外部修改，请重新打开后再保存')
+          return
+        }
+        baseCache.current.set(path, content)
+        contentCache.current.set(path, content)
+        toast.success('已保存')
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '保存失败')
+      }
+    },
+    [scan.scope, scan.writable],
+  )
 
   const openCabinTab = useCallback((path: string) => {
     setTabs((prev) => (prev.includes(path) ? prev : [...prev, path]))
@@ -213,6 +263,9 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
   }, [entries])
   const collapseAll = useCallback(() => setOpen(new Set()), [])
 
+  // 换文件时回到预览态（md 的编辑/预览开关不跟着跑到下一个文件）。
+  useEffect(() => { setMdEditing(false) }, [tab])
+
   // 文本标签：按 path 拉内容（成功的进缓存；失败不缓存，切回来可重试）。
   useEffect(() => {
     if (!isCabin || !tab) return
@@ -222,12 +275,21 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
       setFileState({ path: tab, content: cached, err: null })
       return
     }
+    // 可写根（full 模式）：内容就在 doc 里，直接读 Y.Text，不再走 HTTP。
+    const ytext = scan.doc && scan.writable ? getYText(scan.doc, `/${tab}`) : null
+    if (ytext) {
+      const value = ytext.toString()
+      if (!baseCache.current.has(tab)) baseCache.current.set(tab, value)
+      setFileState({ path: tab, content: value, err: null })
+      return
+    }
     let alive = true
     setFileState({ path: tab, content: null, err: null })
     getCabinFile(scope.cabinId, tab)
       .then((res) => {
         if (!alive) return
         contentCache.current.set(tab, res.content)
+        if (!baseCache.current.has(tab)) baseCache.current.set(tab, res.content)
         setFileState({ path: tab, content: res.content, err: null })
       })
       .catch((err: unknown) => {
@@ -235,7 +297,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
         setFileState({ path: tab, content: null, err: err instanceof Error ? err.message : '读取失败' })
       })
     return () => { alive = false }
-  }, [isCabin, tab, scope.cabinId])
+  }, [isCabin, tab, scope.cabinId, scan.doc, scan.writable])
 
   // ── 窗口化：拖标题栏 / 双击或 ⛶ 全屏（与 dossier 同一套 clamp）──────────
   const winRef = useRef<HTMLDivElement | null>(null)
@@ -341,8 +403,8 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
   const path = dir || (isCabin ? null : (repo?.worktree_path ?? repo?.main_path ?? null))
   const branchName = repo?.git?.branch ?? repo?.branch ?? null
   const sub = isCabin
-    ? [path, '只读'].filter(Boolean).join(' · ')
-    : [branchName ? `⎇ ${branchName}` : null, path, 'worktree · 只读'].filter(Boolean).join(' · ')
+    ? [path, scan.writable ? '可编辑' : '只读'].filter(Boolean).join(' · ')
+    : [branchName ? `⎇ ${branchName}` : null, path, scan.writable ? 'worktree · 可编辑' : 'worktree · 只读'].filter(Boolean).join(' · ')
   const headerTitle = isCabin ? `本舱目录 · ${label}` : `目录树 · ${label}`
 
   const fileCount = useMemo(
@@ -354,18 +416,24 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     if (!tab) {
       return (
         <div className="ck12-ckt-empty">
-          左边点一个文件，在这里按标签页打开 · 只读
-          <span>代码 / Markdown / JSON 直接看，图片出预览；不做编辑</span>
+          左边点一个文件，在这里按标签页打开
+          <span>{scan.writable ? '可写根直接编辑，⌘S / Ctrl+S 保存' : '只读根：代码 / Markdown / JSON 直接看，图片出预览'}</span>
         </div>
       )
     }
     const abs = path ? joinAbs(path, tab) : tab
     const ext = extOf(tab)
+    const isMarkdown = ext === 'md'
     const head = (
       <div className="ck12-ckt-meta">
         <span className="ck12-ckt-path" title={abs}>{abs}</span>
         <button type="button" className="ck12-ckt-ib" onClick={() => void copyToClipboard(abs)}>⧉ 复制路径</button>
-        <span className="ck12-ckt-ro">本舱 · 只读</span>
+        {scan.writable && isMarkdown && (
+          <button type="button" className="ck12-ckt-ib" onClick={() => setMdEditing((prev) => !prev)}>
+            {mdEditing ? '预览' : '编辑'}
+          </button>
+        )}
+        <span className="ck12-ckt-ro">{scan.writable ? '本舱 · 可编辑' : '本舱 · 只读'}</span>
       </div>
     )
     if (IMAGE_EXT.has(ext)) {
@@ -385,15 +453,45 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     if (state.err) {
       return <div className="ck12-ckt-view">{head}<div className="ck12-ckt-empty is-err">{state.err}</div></div>
     }
-    if (ext === 'md') {
+
+    // 可写根（full 模式）：直接上编辑器，绑的是 doc 里的 Y.Text ——
+    // 与 classic 目录窗同一份内容，保存走 /api/tree/file。
+    const editable = scan.writable && scan.doc != null && !IMAGE_EXT.has(ext)
+    if (editable && (!isMarkdown || mdEditing)) {
       return (
         <div className="ck12-ckt-view">
           {head}
-          <div className="ck12-ckt-doc"><MarkdownView src={state.content ?? ''} /></div>
+          <div className="ck12-ckt-editor">
+            <TextEditorTab
+              key={tab}
+              filePath={`/${tab}`}
+              fileName={tab.split('/').pop() ?? tab}
+              extension={ext}
+              initialContent={state.content ?? ''}
+              doc={scan.doc}
+              onSave={(filePath, content) =>
+                void saveContent(filePath.replace(/^\//, ''), content)
+              }
+            />
+          </div>
         </div>
       )
     }
-    const text = ext === 'json' ? prettyJson(state.content ?? '') : state.content ?? ''
+
+    const liveContent =
+      scan.writable && scan.doc
+        ? getYText(scan.doc, `/${tab}`)?.toString() ?? state.content ?? ''
+        : state.content ?? ''
+
+    if (isMarkdown) {
+      return (
+        <div className="ck12-ckt-view">
+          {head}
+          <div className="ck12-ckt-doc"><MarkdownView src={liveContent} /></div>
+        </div>
+      )
+    }
+    const text = ext === 'json' ? prettyJson(liveContent) : liveContent
     return <div className="ck12-ckt-view">{head}<pre className="ck12-ckt-code">{text}</pre></div>
   }
 
@@ -622,14 +720,33 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                 <>
                   <div className="ck12-files-ph">
                     <b>{sel}</b>
-                    <span>只读 · worktree file</span>
+                    <span>{scan.writable ? '可编辑 · worktree file' : '只读 · worktree file'}</span>
                   </div>
                   {contentErr && <div className="ck12-files-empty is-err">{contentErr}</div>}
                   {!contentErr && content == null && <div className="ck12-files-empty">读文件…</div>}
-                  {!contentErr && content != null && <pre className="ck12-files-pre">{content}</pre>}
+                  {!contentErr && content != null && scan.writable && scan.doc && !IMAGE_EXT.has(extOf(sel)) && (
+                    <div className="ck12-files-editor">
+                      <TextEditorTab
+                        key={sel}
+                        filePath={`/${sel}`}
+                        fileName={sel.split('/').pop() ?? sel}
+                        extension={extOf(sel)}
+                        initialContent={content ?? ''}
+                        doc={scan.doc}
+                        onSave={(filePath, next) =>
+                          void saveContent(filePath.replace(/^\//, ''), next)
+                        }
+                      />
+                    </div>
+                  )}
+                  {!contentErr && content != null && !(scan.writable && scan.doc && !IMAGE_EXT.has(extOf(sel))) && (
+                    <pre className="ck12-files-pre">{content}</pre>
+                  )}
                 </>
               ) : (
-                <div className="ck12-files-empty">点一个文件看内容（只读，不改工作树）</div>
+                <div className="ck12-files-empty">
+                  {scan.writable ? '点一个文件看内容（可编辑，⌘S 保存到工作树）' : '点一个文件看内容（只读，不改工作树）'}
+                </div>
               )}
             </div>
           </div>

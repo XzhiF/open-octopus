@@ -1,63 +1,58 @@
 "use client"
-import { useEffect, useRef, useState } from "react"
+
+// Yjs doc/map 的 React 入口（2026-12-03 目录统一）
+//
+// 传进来的是 **scope**（`workspace:<id>` / `cabin:<id>` / `cabin:<id>:repo:<name>`），
+// 不是 workspaceId —— 服务端把三者解析到同一个 rootKey，registry 按 rootKey 共享
+// 一份 doc/provider。所以 classic 目录窗与全舱目录窗同时打开时只有一个连接。
+
+import { useEffect, useState } from "react"
 import * as Y from "yjs"
-import { WebsocketProvider } from "y-websocket"
-import { getServerUrl } from "@/lib/server-config"
+import type { WebsocketProvider } from "y-websocket"
+import { acquireRoom, peekRoom, releaseRoom, subscribeRoom } from "@/lib/yjs-registry"
+import { useTreeScope, type TreeScopeInfo } from "@/lib/tree-scope"
 
-function getWsUrl(): string {
-  const serverUrl = getServerUrl()
-  const protocol = serverUrl.startsWith("https") ? "wss" : "ws"
-  return serverUrl.replace(/^https?/, protocol)
-}
-
-interface UseYDocResult {
+export interface UseYDocResult {
   doc: Y.Doc | null
   provider: WebsocketProvider | null
   connected: boolean
   synced: boolean
+  /** 服务端解析结果（根 / 可写 / 模式）；解析失败时 null。 */
+  info: TreeScopeInfo | null
+  error: string | null
+  loading: boolean
 }
 
-export function useYDoc(workspaceId: string): UseYDocResult {
-  const [doc, setDoc] = useState<Y.Doc | null>(null)
-  const [connected, setConnected] = useState(false)
-  const [synced, setSynced] = useState(false)
-  const providerRef = useRef<WebsocketProvider | null>(null)
+export function useYDoc(scope: string): UseYDocResult {
+  const { info, error, loading } = useTreeScope(scope || null)
+  const roomKey = info?.rootKey ?? null
+  const [, force] = useState(0)
 
   useEffect(() => {
-    if (!workspaceId) {
-      setDoc(null)
-      setConnected(false)
-      setSynced(false)
-      return
-    }
-    const doc = new Y.Doc()
-    const provider = new WebsocketProvider(getWsUrl(), `workspace:${workspaceId}`, doc)
-
-    setDoc(doc)
-    providerRef.current = provider
-
-    provider.on("status", (event: { status: string }) => {
-      setConnected(event.status === "connected")
-    })
-
-    provider.on("sync", (isSynced: boolean) => {
-      setSynced(isSynced)
-    })
-
+    if (!roomKey || !scope) return
+    acquireRoom(roomKey, scope)
+    // acquire 发生在 effect 里，首帧还看不到 doc —— 主动催一次渲染。
+    force((value) => value + 1)
+    const off = subscribeRoom(roomKey, () => force((value) => value + 1))
     return () => {
-      provider.disconnect()
-      doc.destroy()
-      setDoc(null)
-      providerRef.current = null
-      setConnected(false)
-      setSynced(false)
+      off()
+      releaseRoom(roomKey)
     }
-  }, [workspaceId])
+  }, [roomKey, scope])
 
-  return { doc, provider: providerRef.current, connected, synced }
+  const handle = peekRoom(roomKey)
+  return {
+    doc: handle?.doc ?? null,
+    provider: handle?.provider ?? null,
+    connected: handle?.connected ?? false,
+    synced: handle?.synced ?? false,
+    info,
+    error,
+    loading,
+  }
 }
 
-interface UseYMapResult {
+export interface UseYMapResult {
   map: Y.Map<unknown> | null
   version: number
 }
@@ -72,10 +67,10 @@ export function useYMap(doc: Y.Doc | null, name: string): UseYMapResult {
     }
 
     const m = doc.getMap(name)
-    setState(prev => ({ map: m, version: prev.version + 1 }))
+    setState((prev) => ({ map: m, version: prev.version + 1 }))
 
     const observer = () => {
-      setState(prev => ({ map: prev.map, version: prev.version + 1 }))
+      setState((prev) => ({ map: prev.map, version: prev.version + 1 }))
     }
 
     m.observeDeep(observer)
