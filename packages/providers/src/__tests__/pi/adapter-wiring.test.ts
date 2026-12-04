@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { promptSession, ensureCustomProvidersRegistered, getContextBreakdown } from '../../pi/pi-sdk-adapter'
+import { promptSession, ensureCustomProvidersRegistered, getContextBreakdown, listSlashCommands } from '../../pi/pi-sdk-adapter'
 import { createOctopusHooks } from '../../pi/extensions/octopus-hooks'
 
 // Regressions for the two pre-existing dead paths fixed during the 1.7.0 upgrade:
@@ -82,5 +82,20 @@ describe('adapter wiring (1.7.0 fixes)', () => {
       { foo: { base_url: 'u', models: [{ id: 'm' }] } } as any,
     )
     expect(registered).toBe(false) // already present → skip
+  })
+
+  // Pi 没有 Claude 的 system:init；菜单事实源是本函数。它执行的 /clear、
+  // /compact 必须先进菜单（2026-12-03 用户：Pi 会话里这两个命令补不出来）。
+  it('listSlashCommands advertises the locally executed built-ins first', () => {
+    const loader = {
+      getSkills: () => ({ skills: [{ name: 'octo-guide' }] }),
+      getPrompts: () => ({ prompts: [{ name: 'review' }] }),
+    }
+    expect(listSlashCommands({}, loader)).toEqual(['clear', 'compact', 'skill:octo-guide', 'review'])
+    // 没有资源加载器时也至少给出内置命令（菜单不会整段消失）。
+    expect(listSlashCommands({})).toEqual(['clear', 'compact'])
+    // 与提示词模板重名时不重复。
+    expect(listSlashCommands({}, { getPrompts: () => ({ prompts: [{ name: 'clear' }] }) }))
+      .toEqual(['clear', 'compact'])
   })
 })

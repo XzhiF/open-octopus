@@ -59,6 +59,16 @@ String formatCny(double? usd, {bool complete = true}) {
   return complete ? text : '≈$text';
 }
 
+/// 模型自带上下文窗口 → 人话：1048576 → 1M，131072 → 128K（桌面同口径）。
+String contextWindowLabel(int size) {
+  if (size >= 1048576) {
+    final m = size / 1048576;
+    return '${m == m.roundToDouble() ? m.round() : m.toStringAsFixed(1)}M';
+  }
+  if (size >= 1024) return '${(size / 1024).round()}K';
+  return '$size';
+}
+
 /// 0–1 比率 → `62.4%`；null = 没有输入类 token，显示「—」。
 String formatRate(double? rate) {
   if (rate == null) return '—';

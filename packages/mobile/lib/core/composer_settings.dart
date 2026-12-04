@@ -1,12 +1,16 @@
-/// 模型 / 思考强度 / 最大上下文（原型 E7）。与桌面 `composer-settings.ts` 同义：
-/// 三个别名 pro-max / pro / se，每个模型记住自己的预设；1M 通过模型名 `[1m]`
-/// 变体启用（服务端 `resolveChatModel` 负责拼后缀）。
+/// 引擎 / 模型 / 思考强度 / 上下文窗口（桌面 `composer-settings.ts` + 引擎选择）。
+///
+/// v2（2026-12-05）：一个引擎一份真实模型（claude 走真实模型短名，pi 走
+/// models.yaml 的完整 id），每个模型记住自己的预设；旧 pro-max / pro / se
+/// 静默迁移到 claude 真实模型。真正的模型能力（efforts / contextWindow）在
+/// [ModelCatalog] 里，这里只管用户选了什么。
 library;
 
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'models/model_catalog.dart';
 import 'providers.dart';
 import 'storage.dart';
 
@@ -42,6 +46,37 @@ enum ComposerContext {
       values.firstWhere((e) => e.id == id, orElse: () => ComposerContext.k200);
 }
 
+/// 引擎标识：'claude' / 'pi'（与 `sessions.provider` 同一套值）。
+class ComposerEngine {
+  const ComposerEngine(this.id, this.label, this.hint);
+
+  final String id;
+
+  /// 抽屉里的名字（Claude SDK / Pi SDK）。
+  final String label;
+
+  /// 名字后面的小注（完整 / 实验）。
+  final String hint;
+
+  static const claude = ComposerEngine('claude', 'Claude SDK', '完整');
+  static const pi = ComposerEngine('pi', 'Pi SDK', '实验');
+
+  static const values = [claude, pi];
+
+  static ComposerEngine? byId(String id) {
+    for (final engine in values) {
+      if (engine.id == id) return engine;
+    }
+    return null;
+  }
+}
+
+String providerLabel(String provider) =>
+    ComposerEngine.byId(provider)?.label ?? ComposerEngine.claude.label;
+
+/// 芯片上的短名：`PI` / `CLAUDE`。
+String providerShort(String provider) => provider == 'pi' ? 'PI' : 'CLAUDE';
+
 class ModelPreset {
   const ModelPreset({required this.effort, required this.context});
 
@@ -56,32 +91,23 @@ class ModelPreset {
   );
 }
 
-/// 桌面端三个模型别名的展示文案（顺序即抽屉里的顺序）。
-class ModelOption {
-  const ModelOption(this.id, this.desc, this.effortHint, this.contextHint);
+/// v1 的三个档位别名 → claude 真实模型（用户拍板 ④：静默迁移）。
+const _legacyModelMap = <String, String>{
+  'pro-max': 'opus',
+  'pro': 'sonnet',
+  'se': 'haiku',
+};
 
-  final String id;
-  final String desc;
-  final String effortHint;
-  final String contextHint;
-}
-
-const kModelOptions = <ModelOption>[
-  ModelOption('pro-max', '最强 · 复杂重构与 Spec 共建', '极高 · 1M', '极深 · 1M'),
-  ModelOption('pro', '均衡 · 日常执行', '标准 · 200K', '高 · 200K'),
-  ModelOption('se', '轻量 · 快，走查与轻任务', '低 · 200K', '低 · 200K'),
-];
+/// 每个引擎没选过模型时的兜底（pi 等目录到达后由 ensureValid 校准）。
+const _defaultModelIds = <String, String>{'claude': 'sonnet'};
 
 const _defaultPresets = <String, ModelPreset>{
-  'pro-max': ModelPreset(
-    effort: ComposerEffort.max,
-    context: ComposerContext.k1m,
-  ),
-  'pro': ModelPreset(
+  'opus': ModelPreset(effort: ComposerEffort.high, context: ComposerContext.k1m),
+  'sonnet': ModelPreset(
     effort: ComposerEffort.high,
     context: ComposerContext.k200,
   ),
-  'se': ModelPreset(effort: ComposerEffort.low, context: ComposerContext.k200),
+  'haiku': ModelPreset(effort: ComposerEffort.low, context: ComposerContext.k200),
 };
 
 const _fallbackPreset = ModelPreset(
@@ -90,12 +116,22 @@ const _fallbackPreset = ModelPreset(
 );
 
 class ComposerSettings {
-  const ComposerSettings({this.model = 'pro-max', this.presets = const {}});
+  const ComposerSettings({
+    this.provider = 'claude',
+    this.models = const {'claude': 'sonnet'},
+    this.presets = const {},
+  });
 
-  final String model;
+  /// 当前选中的引擎（下一次发送时由服务端做交接 / 切换）。
+  final String provider;
 
-  /// 每个模型自己的预设（用户改过才在这里，未改过走 [_defaultPresets]）。
+  /// provider → 选中的模型 id。
+  final Map<String, String> models;
+
+  /// 模型 id → 用户改过的预设。
   final Map<String, ModelPreset> presets;
+
+  String get model => models[provider] ?? _defaultModelIds[provider] ?? '';
 
   ModelPreset presetOf(String model) =>
       presets[model] ?? _defaultPresets[model] ?? _fallbackPreset;
@@ -103,34 +139,63 @@ class ComposerSettings {
   ModelPreset get current => presetOf(model);
 
   ComposerSettings copyWith({
-    String? model,
+    String? provider,
+    Map<String, String>? models,
     Map<String, ModelPreset>? presets,
   }) => ComposerSettings(
-    model: model ?? this.model,
+    provider: provider ?? this.provider,
+    models: models ?? this.models,
     presets: presets ?? this.presets,
   );
 
   Map<String, dynamic> toJson() => {
-    'model': model,
+    'provider': provider,
+    'models': models,
     'presets': presets.map((k, v) => MapEntry(k, v.toJson())),
   };
 
   factory ComposerSettings.fromJson(Map<String, dynamic> json) {
-    final rawPresets = json['presets'];
+    final provider = (json['provider'] as String?) == 'pi' ? 'pi' : 'claude';
+
+    final models = <String, String>{};
+    final rawModels = json['models'];
+    if (rawModels is Map) {
+      for (final entry in rawModels.entries) {
+        final value = entry.value;
+        if (value is String && value.isNotEmpty) models['${entry.key}'] = value;
+      }
+    }
+    // v1：只有一个档位别名，视为 claude 的选择。
+    final legacy = json['model'];
+    if (!models.containsKey('claude') && legacy is String && legacy.isNotEmpty) {
+      models['claude'] = _legacyModelMap[legacy] ?? legacy;
+    }
+
     final presets = <String, ModelPreset>{};
+    final rawPresets = json['presets'];
     if (rawPresets is Map) {
       for (final entry in rawPresets.entries) {
         final value = entry.value;
-        if (value is Map) {
-          presets['${entry.key}'] = ModelPreset.fromJson(
-            value.cast<String, dynamic>(),
-          );
-        }
+        if (value is! Map) continue;
+        final key = '${entry.key}';
+        presets[_legacyModelMap[key] ?? key] = ModelPreset.fromJson(
+          value.cast<String, dynamic>(),
+        );
       }
     }
-    final model = (json['model'] as String?) ?? 'pro-max';
-    return ComposerSettings(model: model, presets: presets);
+    return ComposerSettings(
+      provider: provider,
+      models: models,
+      presets: presets,
+    );
   }
+}
+
+/// 把用户选的强度收拢到模型支持的档位里（不支持就落到 high / 第一档）。
+ComposerEffort clampEffort(ComposerEffort effort, List<String>? supported) {
+  if (supported == null || supported.isEmpty) return effort;
+  if (supported.contains(effort.id)) return effort;
+  return ComposerEffort.fromId(supported.contains('high') ? 'high' : supported.first);
 }
 
 class ComposerSettingsNotifier extends Notifier<ComposerSettings> {
@@ -158,25 +223,77 @@ class ComposerSettingsNotifier extends Notifier<ComposerSettings> {
     await _store.prefs.setString(_key, jsonEncode(next.toJson()));
   }
 
-  Future<void> selectModel(String model) =>
-      _persist(state.copyWith(model: model));
+  Future<void> selectProvider(String provider) =>
+      _persist(state.copyWith(provider: provider == 'pi' ? 'pi' : 'claude'));
+
+  Future<void> selectModel(String model) => _persist(
+    state.copyWith(models: {...state.models, state.provider: model}),
+  );
 
   Future<void> setEffort(ComposerEffort effort) {
+    final model = state.model;
+    if (model.isEmpty) return Future.value();
     final current = state.current;
     final presets = {
       ...state.presets,
-      state.model: ModelPreset(effort: effort, context: current.context),
+      model: ModelPreset(effort: effort, context: current.context),
     };
     return _persist(state.copyWith(presets: presets));
   }
 
   Future<void> setContext(ComposerContext context) {
+    final model = state.model;
+    if (model.isEmpty) return Future.value();
     final current = state.current;
     final presets = {
       ...state.presets,
-      state.model: ModelPreset(effort: current.effort, context: context),
+      model: ModelPreset(effort: current.effort, context: context),
     };
     return _persist(state.copyWith(presets: presets));
+  }
+
+  /// 模型目录到达后校准：下架的模型换成该引擎的默认模型，强度收拢到
+  /// 当前模型支持的档位。只在真的变了才写盘。
+  Future<void> ensureValid(ModelCatalog catalog) async {
+    if (catalog.isEmpty) return;
+    final models = {...state.models};
+    final presets = {...state.presets};
+    var changed = false;
+
+    for (final engine in ComposerEngine.values) {
+      final list = catalog.modelsFor(engine.id);
+      if (list.isEmpty) continue;
+      final current = models[engine.id] ?? _defaultModelIds[engine.id];
+      final valid = current != null && list.any((m) => m.id == current);
+      if (valid) continue;
+      final next = catalog.defaultModelFor(engine.id);
+      if (next != null && next != current) {
+        models[engine.id] = next;
+        changed = true;
+      }
+    }
+
+    final model = models[state.provider] ?? _defaultModelIds[state.provider];
+    final capability = catalog.modelById(model);
+    final efforts = capability?.efforts;
+    if (model != null &&
+        model.isNotEmpty &&
+        capability != null &&
+        capability.reasoning &&
+        efforts != null &&
+        efforts.isNotEmpty) {
+      final preset = presets[model] ?? _defaultPresets[model] ?? _fallbackPreset;
+      if (!efforts.contains(preset.effort.id)) {
+        presets[model] = ModelPreset(
+          effort: clampEffort(preset.effort, efforts),
+          context: preset.context,
+        );
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+    await _persist(state.copyWith(models: models, presets: presets));
   }
 }
 

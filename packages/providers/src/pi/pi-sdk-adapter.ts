@@ -29,6 +29,7 @@
 
 import os from 'os'
 import path from 'path'
+import { PI_LOCAL_COMMAND_NAMES } from './local-commands'
 
 let piModule: typeof import('@earendil-works/pi-coding-agent') | null = null
 
@@ -462,7 +463,9 @@ export function getContextBreakdown(session: any): PiContextBreakdown | undefine
  */
 export function listSlashCommands(session: any, resourceLoader?: any): string[] {
   const loader = resourceLoader ?? (session as any)?.resourceLoader
-  const names: string[] = []
+  // The commands Pi answers itself (provider-side, see local-commands.ts).
+  // Advertise them first so the menu matches what the provider actually runs.
+  const names: string[] = [...PI_LOCAL_COMMAND_NAMES]
   try {
     const skills = loader?.getSkills?.()?.skills ?? []
     for (const s of skills) if (s?.name) names.push(`skill:${s.name}`)
@@ -475,7 +478,7 @@ export function listSlashCommands(session: any, resourceLoader?: any): string[] 
   } catch {
     // ignore
   }
-  return names
+  return [...new Set(names)]
 }
 
 /**

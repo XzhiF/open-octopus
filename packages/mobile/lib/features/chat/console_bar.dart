@@ -15,6 +15,9 @@ class ConsoleBar extends StatelessWidget {
     required this.usage,
     required this.turns,
     this.turnsMore = false,
+    this.engine,
+    this.engineTone = Octo.teal,
+    this.onEngineTap,
     this.onCoreTap,
     this.onModelTap,
     this.onCtxTap,
@@ -26,6 +29,11 @@ class ConsoleBar extends StatelessWidget {
   final ContextUsage? contextUsage;
   final SessionUsage usage;
   final int turns;
+
+  /// 引擎签：`PI` / `CLAUDE`，待切时 `⇄ →PI`，交接中 `⇄ CLAUDE→PI`。
+  final String? engine;
+  final Color engineTone;
+  final VoidCallback? onEngineTap;
 
   /// 只加载了最近一页、前面还有更早的轮次（芯片写 `N+`，不冒充总数）。
   final bool turnsMore;
@@ -53,6 +61,15 @@ class ConsoleBar extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (engine != null && engine!.isNotEmpty) ...[
+                    _ConsoleChip(
+                      label: '',
+                      value: engine!,
+                      valueColor: engineTone,
+                      onTap: onEngineTap,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
                   _ConsoleChip(
                     label: 'model',
                     value: model,

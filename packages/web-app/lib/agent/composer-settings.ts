@@ -3,6 +3,14 @@ import type { EffortLevel } from '@octopus/shared'
 /** Composer 可调的思考强度（Claude Agent SDK effort；xhigh 暂不进 UI）。 */
 export type ComposerEffort = Extract<EffortLevel, 'low' | 'medium' | 'high' | 'max'>
 
+/** 对话可选的运行引擎；模型按引擎各记各的。 */
+export type ComposerProvider = 'claude' | 'pi'
+
+export const DEFAULT_COMPOSER_PROVIDER: ComposerProvider = 'claude'
+
+/** 各引擎的模型记忆初值：档位别名，选项就绪后由 ChatPane 映射成真实模型。 */
+export const DEFAULT_COMPOSER_MODEL = 'pro'
+
 /** 最大上下文两档：默认窗口 / 1M 模型变体（模型名后缀 `[1m]`）。 */
 export type ComposerContext = '200k' | '1m'
 

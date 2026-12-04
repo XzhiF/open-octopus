@@ -77,4 +77,108 @@ void main() {
     // 收掉周期计时器（120ms tick），免得测试结束时报 pending timer。
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('交接卡：单行统计，点开看摘要；降级转金色', (tester) async {
+    Map<String, dynamic> handoff({required bool fallback}) => {
+      'from': 'claude',
+      'to': 'pi',
+      'fallback': fallback,
+      'summary': '目标：把 M2 结算对账收口',
+      'model': fallback ? null : 'sonnet',
+      'tokens': {
+        'inputTokens': 1000,
+        'outputTokens': 200,
+        'cacheReadTokens': 0,
+        'cacheCreationTokens': 0,
+      },
+      'costUsd': fallback ? null : 0.001,
+      'durationMs': 2100,
+      'messageCount': 6,
+    };
+
+    ChatMessage card({required bool fallback}) => ChatMessage(
+      id: 'h1',
+      sessionId: 's1',
+      role: 'system',
+      type: 'text',
+      content: '目标：把 M2 结算对账收口',
+      createdAt: '2026-12-05T10:00:00Z',
+      meta: {'displayType': 'handoff', 'handoff': handoff(fallback: fallback)},
+    );
+
+    final parsed = HandoffMeta.fromJson(handoff(fallback: false));
+    expect(parsed.totalTokens, 1200);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TuiTranscript(messages: [card(fallback: false)]),
+        ),
+      ),
+    ));
+
+    expect(find.textContaining('上下文交接', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Claude SDK → Pi SDK', findRichText: true), findsOneWidget);
+    expect(find.textContaining('已完成', findRichText: true), findsOneWidget);
+    expect(find.textContaining('2.1s', findRichText: true), findsOneWidget);
+    expect(find.textContaining('1.2K tok', findRichText: true), findsOneWidget);
+    // 摘要默认收着。
+    expect(find.textContaining('把 M2 结算对账收口'), findsNothing);
+
+    await tester.tap(find.textContaining('上下文交接', findRichText: true));
+    await tester.pump();
+    expect(find.textContaining('把 M2 结算对账收口'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TuiTranscript(messages: [card(fallback: true)]),
+        ),
+      ),
+    ));
+    expect(find.textContaining('旧引擎不可用', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('切引擎分隔线单独成行', (tester) async {
+    final line = ChatMessage(
+      id: 'sw1',
+      sessionId: 's1',
+      role: 'system',
+      type: 'text',
+      content: '—— 引擎已切至 Pi SDK ——',
+      createdAt: '2026-12-05T10:00:00Z',
+      meta: const {'displayType': 'engine_switch', 'from': 'claude', 'to': 'pi'},
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(child: TuiTranscript(messages: [line])),
+      ),
+    ));
+    expect(find.text('—— 引擎已切至 Pi SDK ——'), findsOneWidget);
+    expect(find.textContaining('汐音', findRichText: true), findsNothing);
+  });
+
+  testWidgets('交接进行中：运行行 + 摘要随流（不画汐音行头 / 工作行）', (tester) async {
+    final live = HandoffLive(
+      from: 'claude',
+      to: 'pi',
+      text: '目标：把 M2 结算对账收口\n已定：3 处口径已统一',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TuiTranscript(messages: const [], handoffLive: live),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.textContaining('整理上下文中', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Claude SDK → Pi SDK', findRichText: true), findsOneWidget);
+    expect(find.textContaining('已定：3 处口径已统一'), findsOneWidget);
+    // 交接期不冒充「汐音进行中」。
+    expect(find.textContaining('汐音', findRichText: true), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

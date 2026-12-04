@@ -69,6 +69,23 @@ class ChatSession {
         lastMessageAt: lastMessageAt,
       );
 
+  /// 引擎交接完成后本地先把 provider 换过来（快照回来前芯片就不该再显示待切）。
+  ChatSession withProvider(String next) => ChatSession(
+        id: id,
+        workspaceId: workspaceId,
+        title: title,
+        isActive: isActive,
+        provider: next,
+        providerSessionId: next == provider ? providerSessionId : null,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        messages: messages,
+        totalMessageCount: totalMessageCount,
+        contextUsage: contextUsage,
+        hasMore: hasMore,
+        lastMessageAt: lastMessageAt,
+      );
+
   factory ChatSession.fromJson(Map<String, dynamic> json) {
     final rawMessages = json['messages'];
     return ChatSession(
@@ -459,6 +476,18 @@ class ChatMessage {
       (meta?['usage'] as Map?)?.cast<String, dynamic>();
   double? get costUsd => (meta?['costUsd'] as num?)?.toDouble();
 
+  /// 引擎交接卡（displayType='handoff'，落库行 content = 摘要正文）。
+  bool get isHandoff => displayType == 'handoff';
+
+  /// 切引擎分隔线（displayType='engine_switch'）。
+  bool get isEngineSwitch => displayType == 'engine_switch';
+
+  HandoffMeta? get handoffMeta {
+    final raw = meta?['handoff'];
+    if (raw is Map) return HandoffMeta.fromJson(raw.cast<String, dynamic>());
+    return null;
+  }
+
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
     id: (json['id'] as String?) ?? '',
     sessionId: (json['sessionId'] as String?) ?? '',
@@ -468,6 +497,99 @@ class ChatMessage {
     createdAt: (json['createdAt'] as String?) ?? '',
     meta: _decodeMetadata(json['metadata']),
   );
+}
+
+/// 引擎交接的最终账（SSE `handoff_done` 与落库行 metadata.handoff 同形）。
+class HandoffMeta {
+  const HandoffMeta({
+    required this.from,
+    required this.to,
+    this.fallback = false,
+    this.summary = '',
+    this.model,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheCreationTokens = 0,
+    this.costUsd,
+    this.durationMs = 0,
+    this.messageCount = 0,
+  });
+
+  final String from;
+  final String to;
+
+  /// 旧引擎摘要失败、走了确定性抽取（金色降级态）。
+  final bool fallback;
+  final String summary;
+
+  /// 摘要真正跑在哪个模型。
+  final String? model;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheCreationTokens;
+  final double? costUsd;
+  final int durationMs;
+  final int messageCount;
+
+  int get totalTokens =>
+      inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens;
+
+  Map<String, dynamic> toJson() => {
+    'from': from,
+    'to': to,
+    'fallback': fallback,
+    'summary': summary,
+    'model': model,
+    'tokens': {
+      'inputTokens': inputTokens,
+      'outputTokens': outputTokens,
+      'cacheReadTokens': cacheReadTokens,
+      'cacheCreationTokens': cacheCreationTokens,
+    },
+    'costUsd': costUsd,
+    'durationMs': durationMs,
+    'messageCount': messageCount,
+  };
+
+  factory HandoffMeta.fromJson(Map<String, dynamic> json) {
+    final tokens = json['tokens'];
+    int tok(String key) =>
+        tokens is Map ? ((tokens[key] as num?)?.toInt() ?? 0) : 0;
+    return HandoffMeta(
+      from: (json['from'] as String?) ?? 'claude',
+      to: (json['to'] as String?) ?? 'pi',
+      fallback: json['fallback'] == true,
+      summary: (json['summary'] as String?) ?? '',
+      model: json['model'] as String?,
+      inputTokens: tok('inputTokens'),
+      outputTokens: tok('outputTokens'),
+      cacheReadTokens: tok('cacheReadTokens'),
+      cacheCreationTokens: tok('cacheCreationTokens'),
+      costUsd: (json['costUsd'] as num?)?.toDouble(),
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+      messageCount: (json['messageCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 交接进行中（handoff_start → handoff_done 之间）：转录里画「整理上下文中」，
+/// 摘要正文边压边流；完成后由同位置的 HandoffMeta 卡接替。
+class HandoffLive {
+  HandoffLive({
+    required this.from,
+    required this.to,
+    this.text = '',
+    DateTime? startedAt,
+  }) : startedAt = startedAt ?? DateTime.now();
+
+  final String from;
+  final String to;
+
+  /// 已压出的摘要正文（逐段增长；空 = 还没吐字）。
+  String text;
+  final DateTime startedAt;
 }
 
 /// wire 上的 metadata 是 JSON 字符串；宽容读，坏数据不拖垮整条会话。

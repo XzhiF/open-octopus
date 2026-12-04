@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../core/ask_question.dart';
 import '../../core/composer_settings.dart';
+import '../../core/model_catalog.dart';
 import '../../core/models/chat.dart';
 import '../../core/models/quote.dart';
 import '../../core/models/telemetry.dart';
@@ -104,6 +105,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
   bool _olderLatch = false;
 
   bool _bootError = false;
+
+  /// 模型目录（能力 / tier 解析）已经校准过的那一版 —— 只用它决定要不要
+  /// 把旧设置迁到真实模型，避免每帧都写盘。
+  String? _catalogSyncedFor;
 
   /// 星核里挂到下一条消息的技能 / 一次性委派。
   String? _attachedSkill;
@@ -278,13 +283,26 @@ class ChatPaneState extends ConsumerState<ChatPane>
     );
   }
 
-  ChatSendOptions _sendOptions(ComposerSettings settings) => ChatSendOptions(
-    model: settings.model,
-    effort: settings.current.effort.id,
-    maxContext: settings.current.context.id,
-    skill: _attachedSkill,
-    subagent: _attachedSubagent,
-  );
+  /// 通讯台的设置 → 单条消息的选项：引擎随发送带上（服务端做交接 / 切换），
+  /// 强度按模型能力收拢，pi 不发 200K/1M（窗口由模型配置决定）。
+  ChatSendOptions _sendOptions(ComposerSettings settings, ModelCatalog catalog) {
+    final model = settings.model;
+    final capability = catalog.modelById(model);
+    final reasoning = capability?.reasoning ?? true;
+    final effort = reasoning
+        ? clampEffort(settings.current.effort, capability?.efforts)
+        : null;
+    return ChatSendOptions(
+      model: model.isEmpty ? null : model,
+      effort: effort?.id,
+      maxContext: settings.provider == 'claude'
+          ? settings.current.context.id
+          : null,
+      provider: settings.provider,
+      skill: _attachedSkill,
+      subagent: _attachedSubagent,
+    );
+  }
 
   Future<void> _send(String text) async {
     final chat = _chat;
@@ -317,9 +335,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
       return;
     }
     final settings = ref.read(composerSettingsProvider);
+    final catalog = ref.read(modelCatalogProvider).value ?? const ModelCatalog();
     // 键盘马上收，面板立刻贴底 —— 最新一条和运行态都在眼前。
     _stickToBottom();
-    await chat.send(text, options: _sendOptions(settings));
+    await chat.send(text, options: _sendOptions(settings, catalog));
     if (!mounted) return;
     // 挂载与委派都是一次性的：随这条消息消费掉。
     if (_attachedSkill != null || _attachedSubagent != null) {
@@ -335,14 +354,8 @@ class ChatPaneState extends ConsumerState<ChatPane>
     final chat = _chat;
     if (chat == null) return;
     final settings = ref.read(composerSettingsProvider);
-    await chat.send(
-      command,
-      options: ChatSendOptions(
-        model: settings.model,
-        effort: settings.current.effort.id,
-        maxContext: settings.current.context.id,
-      ),
-    );
+    final catalog = ref.read(modelCatalogProvider).value ?? const ModelCatalog();
+    await chat.send(command, options: _sendOptions(settings, catalog));
   }
 
   @override
@@ -351,6 +364,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
     final quote = widget.quote;
     final videoEnabled = ref.watch(crewVideoProvider);
     final settings = ref.watch(composerSettingsProvider);
+    final catalogAsync = ref.watch(modelCatalogProvider);
+    final catalog = catalogAsync.value ?? const ModelCatalog();
+    _syncCatalog(catalog);
+    final engineChip = chat == null ? null : _engineChip(chat, settings);
     final evidenceCount = quote == null
         ? null
         : countEvidence(chat?.session?.messages ?? const [], quote.messageId);
@@ -365,13 +382,16 @@ class ChatPaneState extends ConsumerState<ChatPane>
           ),
         if (widget.agent && chat != null)
           ConsoleBar(
-            model: settings.model,
+            engine: engineChip?.label,
+            engineTone: engineChip?.tone ?? Octo.teal,
+            onEngineTap: () => _openModel(settings, catalog),
+            model: shortModelName(settings.model),
             contextUsage: chat.contextUsage,
             usage: chat.usage,
             turns: _turnsOf(chat).length,
             turnsMore: chat.session?.hasMore == true,
             onCoreTap: () => _openCore(chat, 0),
-            onModelTap: () => _openModel(settings),
+            onModelTap: () => _openModel(settings, catalog),
             onCtxTap: () => _openCtx(chat, settings.model),
             onTokTap: () => _openTok(chat),
             onTurnsTap: () => _openTurns(chat),
@@ -452,7 +472,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
     // 运行态工作行（转字 / 短语 / 计时）钉在面板底部、输入框上面 ——
     // 不跟着消息流滚，跑多久都能一眼看到它此刻在干什么。
     // 远端尾随（agent 在电脑上跑）用快照里的 streaming 行投出阶段。
-    final running = (live.started && !live.done) || chat.remoteRunning;
+    // 交接期间让位给转录尾部的交接运行行（不叠两条）。
+    final running =
+        ((live.started && !live.done) || chat.remoteRunning) &&
+        chat.handoffLive == null;
     Widget panel = showEmpty
         ? _emptyPanel(videoEnabled)
         : _transcriptPanel(chat, messages, live);
@@ -558,6 +581,7 @@ class ChatPaneState extends ConsumerState<ChatPane>
                   TuiTranscript(
                     messages: messages,
                     live: live.hasAnything ? live : null,
+                    handoffLive: chat.handoffLive,
                     turnStats: chat.turnStats,
                     userKeys: userKeys,
                     flashUserId: _flashUserId,
@@ -628,16 +652,54 @@ class ChatPaneState extends ConsumerState<ChatPane>
     );
   }
 
-  Future<void> _openModel(ComposerSettings settings) async {
+  Future<void> _openModel(ComposerSettings settings, ModelCatalog catalog) async {
     if (!mounted) return;
     final notifier = ref.read(composerSettingsProvider.notifier);
     await showModelSheet(
       context,
       settings: settings,
+      catalog: catalog,
+      sessionProvider: _chat?.session?.provider ?? 'claude',
+      onProviderChanged: (provider) => notifier.selectProvider(provider),
       onModelChanged: (model) => notifier.selectModel(model),
       onEffortChanged: (effort) => notifier.setEffort(effort),
       onContextChanged: (mode) => notifier.setContext(mode),
     );
+  }
+
+  /// 模型目录一到就把旧设置校准一次（下架模型换默认、强度收拢到支持档）。
+  void _syncCatalog(ModelCatalog catalog) {
+    if (catalog.isEmpty) return;
+    final key = catalog.available.values
+        .expand((list) => list.map((m) => m.id))
+        .join('|');
+    if (key == _catalogSyncedFor) return;
+    _catalogSyncedFor = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref.read(composerSettingsProvider.notifier).ensureValid(catalog),
+      );
+    });
+  }
+
+  /// 引擎签：交接中显示 `⇄ CLAUDE→PI`（琥珀），待切 `⇄ →PI`，否则 `PI` / `CLAUDE`。
+  ({String label, Color tone}) _engineChip(
+    ChatController chat,
+    ComposerSettings settings,
+  ) {
+    final handoff = chat.handoffLive;
+    if (handoff != null) {
+      return (
+        label: '⇄ ${providerShort(handoff.from)}→${providerShort(handoff.to)}',
+        tone: Octo.amber,
+      );
+    }
+    final current = chat.session?.provider ?? 'claude';
+    if (settings.provider != current) {
+      return (label: '⇄ →${providerShort(settings.provider)}', tone: Octo.amber);
+    }
+    return (label: providerShort(current), tone: Octo.teal);
   }
 
   Future<void> _openCtx(ChatController chat, String aliasModel) async {

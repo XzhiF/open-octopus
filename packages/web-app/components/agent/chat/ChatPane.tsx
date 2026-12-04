@@ -18,6 +18,7 @@ import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
 import { useComposerSettings } from '@/hooks/useComposerSettings'
+import { readComposerProvider, writeComposerProvider } from '@/lib/agent/composer-provider'
 import { fetchResolvedModelTiers, fetchAvailableModels, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
 import { useKcFeed } from '@/hooks/use-kc-feed'
 import { useKcFindings } from '@/hooks/use-kc-findings'
@@ -508,19 +509,13 @@ export function ChatPane({
       setActiveTask(fresh)
     }
   }, [chatTasks, activeTask, setActiveTask])
-  // 模型别名 / 思考强度 / 最大上下文 —— 与任务草稿共用同一份本机设置。
-  const {
-    model, setModel,
-    effort, setEffort,
-    context: maxContext, setContext: setMaxContext,
-    presets: modelPresets,
-  } = useComposerSettings()
-
   // Agent provider：新会话在创建时选（'claude' 默认 / 'pi'），已存在的会话
   // 以服务端 sessions.provider 为准。中途切换走「待生效 → 发送后交接」：
   // 选了别的引擎先记 pending（只在 UI 上标出来），真正切发生在下一次发送时
   // （服务端先做交接摘要再换引擎，2026-12-03 用户）。
-  const [provider, setProvider] = useState<'claude' | 'pi'>('claude')
+  // 草稿的引擎本机记忆（2026-12-04）：不存的话每次重开都回落 claude。
+  const [provider, setProvider] = useState<'claude' | 'pi'>(readComposerProvider)
+  useEffect(() => { writeComposerProvider(provider) }, [provider])
   const [providerOverride, setProviderOverride] = useState<'claude' | 'pi' | null>(null)
   const [pendingProvider, setPendingProvider] = useState<'claude' | 'pi' | null>(null)
   const serverProvider: 'claude' | 'pi' = activeSession?.provider === 'pi' ? 'pi' : 'claude'
@@ -550,6 +545,14 @@ export function ChatPane({
   // 发生在下一次发送（服务端先交接再换引擎）。
   const pickerProvider: 'claude' | 'pi' = pendingProvider ?? currentProvider
   const modelOptions = availableModels[pickerProvider] ?? EMPTY_MODEL_OPTIONS
+  // 模型别名 / 思考强度 / 最大上下文 —— 与任务草稿共用同一份本机设置。
+  // 按 pickerProvider 取各自引擎记住的模型，切换引擎不会顶掉另一边的选择。
+  const {
+    model, setModel,
+    effort, setEffort,
+    context: maxContext, setContext: setMaxContext,
+    presets: modelPresets,
+  } = useComposerSettings(pickerProvider)
   const displayModel = resolvedTiers[pickerProvider]?.[model] ?? shortModelId(model)
   // 思考强度 / 上下文是模型能力，不是全局开关：pi 模型照 models.yaml 走
   // （reasoning / context_window），claude 仍用 SDK 的 effort 与 200K/1M 变体。
@@ -567,17 +570,21 @@ export function ChatPane({
     const next = (modelEfforts.includes('high') ? 'high' : modelEfforts[0]) as typeof effort
     setEffort(next)
   }, [modelEfforts, effort, setEffort])
-  // 老设置里可能还存着档位别名（pro/pro-max/se）——选项就绪后静默迁移成真实模型。
+  // 存的模型若已不在当前引擎的选项里（档位别名 / models.yaml 删了模型），在
+  // **该引擎内**回落到 pro 档。2026-12-04 前这里会跨引擎改写：重开时恢复的
+  // 会话引擎和上次选择不一致，就会把用户的选择顶成另一个引擎的默认模型。
   useEffect(() => {
     if (!modelOptions.length) return
+    const known = modelOptions.some(
+      (option) => option.id === model || shortModelId(option.id) === shortModelId(model),
+    )
+    if (known) return
     const mapped = modelForProvider(pickerProvider, model, availableModels, resolvedTiers)
     if (mapped !== model) setModel(mapped)
-  }, [modelOptions.length, availableModels, resolvedTiers, pickerProvider, model, setModel])
+  }, [modelOptions, pickerProvider, model, availableModels, resolvedTiers, setModel])
 
   const pickProvider = useCallback((next: 'claude' | 'pi') => {
-    // 对话里直接用真实模型：切引擎时把当前模型映射到目标引擎的可选模型。
-    const nextModel = modelForProvider(next, model, availableModels, resolvedTiers)
-    if (nextModel !== model) setModel(nextModel)
+    // 各引擎各记各的模型：切引擎只换当前选择，不动存储里的另一份。
     if (!sessionId) {
       // 新会话：创建时直接带上，不需要 pending。
       setProvider(next)
@@ -585,7 +592,7 @@ export function ChatPane({
     }
     if (next === currentProvider) setPendingProvider(null)
     else setPendingProvider(next)
-  }, [sessionId, currentProvider, model, availableModels, resolvedTiers, setModel])
+  }, [sessionId, currentProvider])
 
   // ── 全域座舱 telemetry（S5）────────────────────────────────────────────
   // 只读地把这一栏的对话能力交给 CockpitState。三条纪律：

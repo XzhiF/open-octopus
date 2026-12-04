@@ -30,7 +30,7 @@ import { resolveSessionExpertRoster } from '../../services/agent/session-expert-
 import { parseCloneMentions, resolveCloneInfo, resolveCloneSubagents } from '../../services/agent/clone-resolver'
 import { pendingRoleCard } from '../../services/agent/role-card'
 import { appendRoleSwitchEvent, roleSwitchEventPayload } from '../../services/agent/role-switch-event'
-import { withTransientReminder } from '../../services/agent/prompt-reminder'
+import { buildProviderMessage } from '../../services/agent/prompt-reminder'
 import { buildTaskPlaybookReminder } from '../../services/agent/turn-context'
 import { recordProviderResultUsage, ledgerStopReason } from '../../services/llm-call-ledger'
 import { SubagentRunService } from '../../services/agent/subagent-runs'
@@ -817,8 +817,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         }
         // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
         // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
-        const messageWithHandoff = handoffPreamble ? `${handoffPreamble}\n\n${userContent}` : userContent
-        const providerMessage = withTransientReminder(messageWithHandoff, turnReminder)
+        // Pi 的 /clear、/compact 由 provider 自己执行，命令正文不能加任何包装。
+        const providerMessage = buildProviderMessage(userContent, {
+          provider: session.provider,
+          handoffPreamble,
+          reminder: turnReminder,
+        })
         // 2026-11-25 用户：委派 doer 的回合开始 → 作战中（人刚答完，doer 接着干）；
         // 2026-11-27 用户：人自开会话从「待命」起下一轮同口径。
         if (doerDelegationId) {

@@ -1360,8 +1360,9 @@ export function ChatArea({
                 deny 让模型停下等回答）后这里是唯一可点入口。答案走 onSend
                 成为下一条 user 消息，clone 会话 resume 续流；用户一旦发言，
                 findUnansweredAsk 反向扫描先见 user → 卡片自动消失。
-                也覆盖重开弹窗/刷新后的恢复：持久化行 metadata.tool_calls。 */}
-            {!streaming && unansweredAsk && (
+                也覆盖重开弹窗/刷新后的恢复：持久化行 metadata.tool_calls。
+                队列非空 = 收轮后马上自动发出（2026-12-04）：先不画，避免闪一帧。 */}
+            {!streaming && queue.length === 0 && unansweredAsk && (
               <QuestionCard
                 key={unansweredAsk.key}
                 message={{ toolInput: unansweredAsk.input } as ChatMessage}
@@ -2066,9 +2067,15 @@ export function findUnansweredAsk(
 ): { key: string; input: unknown } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
-    if (m.role === 'user') return null
+    if (m.role === 'user') {
+      // 服务端事件卡（唤醒 / 任务工具）也是 role=user，不是用户发言 —— 不据此
+      // 判定问题已被消费，继续往回找（2026-12-04）。
+      if (m.displayType === 'event') continue
+      return null
+    }
     if (m.role !== 'assistant' || !m.tool_calls?.length) continue
-    const ask = m.tool_calls.find((tc) => tc.name === 'AskUserQuestion')
+    // 同一行可能问过多次（模型常在收尾再问一遍）：答案对应最后一次。
+    const ask = m.tool_calls.findLast((tc) => tc.name === 'AskUserQuestion')
     if (!ask) continue
     let raw: unknown = ask.input ?? ask.result
     if (typeof raw === 'string') {
