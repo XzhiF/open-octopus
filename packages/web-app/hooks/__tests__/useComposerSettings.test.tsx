@@ -8,7 +8,7 @@ beforeEach(() => {
 
 describe("useComposerSettings", () => {
   it("每个模型独立保存 effort/context，切换模型显示自己的 preset", async () => {
-    const { result } = renderHook(() => useComposerSettings())
+    const { result } = renderHook(() => useComposerSettings("claude"))
     await waitFor(() => expect(result.current.model).toBe("pro"))
     expect(result.current.effort).toBe("high")
     expect(result.current.context).toBe("200k")
@@ -28,5 +28,58 @@ describe("useComposerSettings", () => {
     act(() => result.current.setModel("pro-max"))
     expect(result.current.effort).toBe("max")
     expect(result.current.context).toBe("200k")
+  })
+
+  it("claude / pi 各记各的模型，切引擎不会顶掉另一边的选择", async () => {
+    const { result, rerender } = renderHook(
+      ({ provider }: { provider: "claude" | "pi" }) => useComposerSettings(provider),
+      { initialProps: { provider: "claude" as "claude" | "pi" } },
+    )
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+
+    act(() => result.current.setModel("opus"))
+    rerender({ provider: "pi" })
+    expect(result.current.model).toBe("pro")
+
+    act(() => result.current.setModel("gzmiyuan/deepseek-v4-flash"))
+    rerender({ provider: "claude" })
+    expect(result.current.model).toBe("opus")
+
+    rerender({ provider: "pi" })
+    expect(result.current.model).toBe("gzmiyuan/deepseek-v4-flash")
+
+    const stored = JSON.parse(window.localStorage.getItem("octopus.composer.settings.v3") ?? "{}")
+    expect(stored.models).toMatchObject({
+      claude: "opus",
+      pi: "gzmiyuan/deepseek-v4-flash",
+    })
+  })
+
+  it("同一页面的多个实例共享状态（分屏 / 舱聊 / 指挥舱）", async () => {
+    const a = renderHook(() => useComposerSettings("claude"))
+    const b = renderHook(() => useComposerSettings("claude"))
+    await waitFor(() => expect(a.result.current.model).toBe("pro"))
+
+    act(() => a.result.current.setModel("opus"))
+    await waitFor(() => expect(b.result.current.model).toBe("opus"))
+
+    act(() => b.result.current.setEffort("max"))
+    await waitFor(() => expect(a.result.current.effort).toBe("max"))
+  })
+
+  it("v2 老数据迁移：带 / 的模型归 pi，其余归 claude", async () => {
+    window.localStorage.setItem(
+      "octopus.composer.settings.v2",
+      JSON.stringify({
+        model: "gzmiyuan/deepseek-v4-flash",
+        presets: { "gzmiyuan/deepseek-v4-flash": { effort: "max", context: "200k" } },
+      }),
+    )
+    const { result } = renderHook(() => useComposerSettings("pi"))
+    await waitFor(() => expect(result.current.model).toBe("gzmiyuan/deepseek-v4-flash"))
+    expect(result.current.effort).toBe("max")
+
+    const claude = renderHook(() => useComposerSettings("claude"))
+    expect(claude.result.current.model).toBe("pro")
   })
 })
