@@ -32,10 +32,10 @@ import { pendingRoleCard } from '../../services/agent/role-card'
 import { appendRoleSwitchEvent, roleSwitchEventPayload } from '../../services/agent/role-switch-event'
 import { buildProviderMessage } from '../../services/agent/prompt-reminder'
 import { buildTaskPlaybookReminder } from '../../services/agent/turn-context'
-import { recordProviderResultUsage, ledgerStopReason } from '../../services/llm-call-ledger'
+import { recordProviderResultUsage, recordLlmCall, ledgerStopReason } from '../../services/llm-call-ledger'
 import { SubagentRunService } from '../../services/agent/subagent-runs'
 import { BackgroundRunService } from '../../services/agent/background-runs'
-import { SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
+import { BillingDAO, SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
 import { TurnDebugRecorder, type TurnDebugIdentity } from '../../services/agent/turn-debug-recorder'
 import { expertName, sanitizeLogText } from '@octopus/shared'
 import { createWorkflowToolServer } from '../../services/chat/workflow-tools'
@@ -735,6 +735,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           }
           let lastProgressAt = 0
           let lastProgressChars = 0
+          const handoffStartedAt = Date.now()
           const summary = await summarizeForHandoff({
             dao: sessionDao,
             sessionId: id,
@@ -755,6 +756,39 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 }
               : undefined,
           })
+          // 交接摘要是一次**真实 LLM 调用**（旧引擎把整段历史读一遍压成摘要）。
+          // 之前只把 SDK 的 total_cost_usd 塞进卡片展示，llm_calls 里没有这一行 ——
+          // 账单上凭空少一次调用（2026-12-04 用户查账对不上）。这里补两件事：
+          //   1. 入账（source_path='handoff'，归「系统」桶，同 session_compress）
+          //   2. 展示价改账本口径：SDK 报的是 Anthropic 官方价，跟平台价表
+          //      （billing_price_config）差一个数量级 —— 33.3K tok 的交接
+          //      SDK ￥0.43 vs 账本 ￥0.025。界面只认账本，SDK 价退化成诊断字段。
+          if (summary.usage && summary.model) {
+            if (tokenUsageDao) {
+              try {
+                recordLlmCall({
+                  id: crypto.randomUUID(),
+                  sourcePath: 'handoff',
+                  nodeExecutionId: null,
+                  executionId: null,
+                  turnIndex: 0,
+                  callIndex: 0,
+                  model: summary.model,
+                  usage: summary.usage,
+                  timestamp: handoffStartedAt,
+                  durationMs: summary.durationMs,
+                  org,
+                  sessionId: id,
+                }, tokenUsageDao)
+              } catch { /* 记账失败不挡切换 */ }
+            }
+            try {
+              summary.costUsd = new BillingDAO(sessionDao.getDb())
+                .previewCost(summary.model, handoffStartedAt, summary.usage)
+                .cost_usd
+            } catch { /* 未配价 / 报价失败 → 卡片不显示钱（不猜价，C2） */ }
+          }
+
           sessionDao.updateProvider(id, toProvider)
           session.provider = toProvider
           session.provider_session_id = null

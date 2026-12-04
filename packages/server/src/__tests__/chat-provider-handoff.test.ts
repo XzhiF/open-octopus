@@ -15,7 +15,7 @@ import path from "path"
 import os from "os"
 import { Hono } from "hono"
 import { applySchema } from "../db/schema"
-import { AgentSessionDAO } from "../db/dao"
+import { AgentSessionDAO, BillingDAO } from "../db/dao"
 import { TokenUsageDAO } from "../db/dao/token-usage-dao"
 import { createChatRoutes } from "../routes/agent/chat-routes"
 import { initAgentService } from "../services/agent/agent-service"
@@ -54,6 +54,8 @@ function installProvider() {
           sessionId: "sum-1",
           usage: { inputTokens: 120, outputTokens: 30, cacheReadTokens: 0, cacheCreationTokens: 0 },
           modelUsages: [{ model: "old-model" }],
+          // Claude SDK 的 total_cost_usd —— 外部官价，界面绝不能拿它当账单价
+          costUsd: 9.99,
         }
         return
       }
@@ -124,7 +126,7 @@ beforeEach(() => {
   process.env.CLAUDE_CONFIG_DIR = CLAUDE_DIR
   for (const table of [
     "messages", "sessions", "session_prompt_snapshots", "session_expert_rosters",
-    "session_role_states", "llm_calls",
+    "session_role_states", "llm_calls", "billing_price_config",
   ]) db.prepare(`DELETE FROM ${table}`).run()
   summaryMode = "ok"
   turnPrompts = []
@@ -288,5 +290,44 @@ describe("引擎交接（中途切换 provider）", () => {
     const row = sessionRow()
     expect(row.provider).toBe("pi")
     expect(row.provider_session_id).toBeNull()
+  })
+
+  // 2026-12-04 用户：切一次模型，卡片写「￥0.43」—— 查账单却对不上。
+  // 两个病根：① 交接的用量根本没入账（llm_calls 里没这一行）；
+  // ② 卡片用的是 Claude SDK 的 total_cost_usd（Anthropic 官价），
+  //    和平台价表（billing_price_config）差一个数量级。
+  it("交接是一次真实 LLM 调用：入账 + 卡片用账本口径，不用 SDK 官价", async () => {
+    // 价目：old-model 内部价 ¥2/M in、¥8/M out（就是账本派生用的那张表）
+    new BillingDAO(db).createPrice({
+      vendor: "TestVendor",
+      model_id: "old-model",
+      currency: "CNY",
+      input_unit_price: 2,
+      output_unit_price: 8,
+      cache_read_unit_price: 0.02,
+      cache_write_unit_price: 8,
+    })
+
+    const res = await chat("继续", "pi")
+    expect(res.ok).toBe(true)
+    await drain(res)
+
+    // ① 入账：source_path='handoff'，token 用旧引擎实测值
+    const calls = db.prepare(
+      "SELECT model, source_path, input_tokens, output_tokens FROM llm_calls WHERE session_id = ? ORDER BY rowid",
+    ).all(SESSION) as Array<{ model: string; source_path: string; input_tokens: number; output_tokens: number }>
+    const handoffCalls = calls.filter((c) => c.source_path === "handoff")
+    expect(handoffCalls, "交接调用没入账 —— 账单上会凭空少一次").toHaveLength(1)
+    expect(handoffCalls[0]).toMatchObject({ model: "old-model", input_tokens: 120, output_tokens: 30 })
+
+    // ② 展示价 = 账本口径：(120×2 + 30×8)/1e6 人民币 → /7 折美元
+    const expectedUsd = ((120 * 2) + (30 * 8)) / 1_000_000 / 7
+    const cards = systemRows()
+      .map((r) => (r.metadata ? JSON.parse(r.metadata) : null))
+      .filter((m) => m?.displayType === "handoff")
+    expect(cards).toHaveLength(1)
+    expect(cards[0].handoff.costUsd).toBeCloseTo(expectedUsd, 8)
+    // ③ mock 里 SDK 给了 9.99 —— 绝不能漏到卡片上
+    expect(cards[0].handoff.costUsd).not.toBe(9.99)
   })
 })

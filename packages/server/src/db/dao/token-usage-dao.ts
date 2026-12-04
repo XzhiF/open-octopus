@@ -356,7 +356,7 @@ export class TokenUsageDAO extends BaseDAO {
    * 全部走账本单一真相源（llm_calls + llm_calls_costed 派生），聚合表达式取
    * LEDGER_SQL / PRICED_AGG，不手写公式。来源按枚举归三桶：
    * 对话 = clone_chat|global_chat；任务 = workflow|interaction|harness；
-   * 其余（session_compress / unknown）归系统。
+   * 其余（session_compress / handoff / unknown）归系统。
    */
   todayLedger(sinceMs: number): {
     calls: number

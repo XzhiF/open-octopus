@@ -34,6 +34,7 @@ export const SOURCE_PATH_LABELS: Record<string, string> = {
   clone_chat: "分身聊天",
   global_chat: "全局聊天·主分身",
   session_compress: "会话压缩",
+  handoff: "引擎交接",
   unknown: "未知",
 }
 export function sourcePathLabel(v: string | null | undefined): string {
@@ -52,6 +53,8 @@ export const SOURCE_CHIP_TONES: Record<string, string> = {
   clone_chat: "bg-pop-pink-soft text-pop-ink",
   global_chat: "bg-pop-green-soft text-pop-ink",
   session_compress: "bg-pop-yellow-soft text-pop-ink",
+  // 交接摘要与压缩同族（都是「上下文整理」那一次调用），复用黄色不新增色值。
+  handoff: "bg-pop-yellow-soft text-pop-ink",
   unknown: "bg-muted text-pop-dim",
 }
 export function sourceChipTone(v: string | null | undefined): string {

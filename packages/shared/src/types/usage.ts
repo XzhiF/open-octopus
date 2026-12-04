@@ -50,7 +50,11 @@ export function emptyTokenUsage(): TokenUsage {
  */
 export const LLM_CALL_SOURCE_PATHS = [
   'workflow', 'interaction', 'harness',
-  'clone_chat', 'global_chat', 'session_compress',
+  // handoff：切引擎时旧引擎把整段历史读一遍压成交接摘要 —— 一次真实 LLM 调用，
+  // 之前只把 SDK 的 total_cost_usd 塞进卡片展示、账本里根本没有这一行（用户
+  // 2026-12-04：切一次模型看到 ￥0.43，查账单却对不上）。来源枚举补上，
+  // 归桶规则里落「系统」桶（与 session_compress 同类）。
+  'clone_chat', 'global_chat', 'session_compress', 'handoff',
   'unknown',
 ] as const
 export type LlmCallSourcePath = (typeof LLM_CALL_SOURCE_PATHS)[number]

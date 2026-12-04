@@ -92,7 +92,8 @@ const BREAKDOWN_BAR: Record<BillingReportGroupBy, string> = {
 }
 const SOURCE_BAR_SOLID: Record<string, string> = {
   workflow: "bg-pop-purple", interaction: "bg-pop-cyan", harness: "bg-pop-navy",
-  clone_chat: "bg-pop-pink", global_chat: "bg-pop-green", session_compress: "bg-pop-yellow", unknown: "bg-pop-dim",
+  clone_chat: "bg-pop-pink", global_chat: "bg-pop-green", session_compress: "bg-pop-yellow",
+  handoff: "bg-pop-yellow", unknown: "bg-pop-dim",
 }
 
 /** 分布条形行（KD26 选型内「条」；HTML 条避免图表库 jsdom 无尺寸问题，图例含 cost 与 share）。 */
