@@ -258,6 +258,68 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
     if (tab === path) setTab(next[Math.max(0, index - 1)] ?? null)
   }, [tabs, tab])
 
+  // 标签右键菜单（2026-12-03 用户）：关闭当前 / 其他 / 左侧 / 右侧 / 全部。
+  // 坐标相对窗框（.ck12-treewin 是 fixed + transform，子元素 absolute 以它为基准）。
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null)
+  const tabMenuRef = useRef<HTMLDivElement | null>(null)
+
+  const openTabMenu = useCallback((event: ReactMouseEvent<HTMLElement>, path: string) => {
+    event.preventDefault()
+    const win = event.currentTarget.closest('.ck12-treewin') as HTMLElement | null
+    const rect = win?.getBoundingClientRect()
+    // 菜单尺寸估算（132 宽 + 5 项）；靠右边 / 底边的标签要往回收，
+    // 否则会被窗框的 overflow:hidden 裁掉。
+    const MENU_W = 140
+    const MENU_H = 175
+    const rawX = event.clientX - (rect?.left ?? 0)
+    const rawY = event.clientY - (rect?.top ?? 0)
+    const maxX = Math.max(4, (rect?.width ?? MENU_W + 8) - MENU_W - 4)
+    const maxY = Math.max(4, (rect?.height ?? MENU_H + 8) - MENU_H - 4)
+    setTabMenu({
+      x: Math.max(4, Math.min(rawX, maxX)),
+      y: Math.max(4, Math.min(rawY, maxY)),
+      path,
+    })
+    // 右键的同时把该标签切到前台：后续「关闭其他」的心智模型才一致。
+    setTab(path)
+  }, [])
+
+  /** 批量关标签：保留区段由 mode 决定；活动标签被关掉时回落到邻位。 */
+  const closeCabinTabs = useCallback((mode: 'self' | 'others' | 'left' | 'right' | 'all', path: string) => {
+    const index = tabs.indexOf(path)
+    if (index < 0) return
+    const next =
+      mode === 'all' ? []
+        : mode === 'self' ? tabs.filter((p) => p !== path)
+          : mode === 'others' ? [path]
+            : mode === 'left' ? tabs.slice(index)
+              : tabs.slice(0, index + 1)
+    setTabs(next)
+    setTab((prev) => (prev && next.includes(prev) ? prev : next[Math.max(0, Math.min(index, next.length - 1))] ?? null))
+    setTabMenu(null)
+  }, [tabs])
+
+  // 菜单打开期间：Esc 先收菜单（优先级高于树窗本身），点窗外 / 失焦也收。
+  useEffect(() => {
+    if (!tabMenu) return
+    return layer.register('cockpit-tree-tabmenu', TREE_LAYER_PRIORITY + 1, () => setTabMenu(null))
+  }, [layer, tabMenu])
+
+  useEffect(() => {
+    if (!tabMenu) return
+    const onDown = (event: MouseEvent) => {
+      if (tabMenuRef.current?.contains(event.target as Node)) return
+      setTabMenu(null)
+    }
+    const onBlur = () => setTabMenu(null)
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [tabMenu])
+
   const expandAll = useCallback(() => {
     setOpen(new Set((entries ?? []).filter((e) => e.type === 'dir').map((e) => e.path.replace(/\/$/, ''))))
   }, [entries])
@@ -619,6 +681,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                       title={p}
                       data-testid={`cockpit-cabin-tab-${p}`}
                       onClick={() => setTab(p)}
+                      onContextMenu={(event) => openTabMenu(event, p)}
                     >
                       <span aria-hidden="true">{glyphOf(name)}</span>
                       <span className="ck12-ckt-tab-n">{name}</span>
@@ -636,8 +699,57 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                 })}
                 {tabs.length === 0 && <span className="ck12-ckt-tabs-empty">没有打开的标签 · 点左边文件</span>}
               </div>
+
               {renderCabinPreview()}
             </div>
+              {tabMenu && (
+                <div
+                  ref={tabMenuRef}
+                  className="ck12-ckt-tabmenu"
+                  role="menu"
+                  data-testid="cockpit-cabin-tab-menu"
+                  style={{ left: tabMenu.x, top: tabMenu.y }}
+                >
+                  <button type="button" role="menuitem" onClick={() => closeCabinTabs('self', tabMenu.path)}>
+                    关闭当前
+                  </button>
+                  <div className="ck12-ckt-tabmenu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={tabs.length <= 1}
+                    onClick={() => closeCabinTabs('others', tabMenu.path)}
+                  >
+                    关闭其他
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={tabs.indexOf(tabMenu.path) <= 0}
+                    onClick={() => closeCabinTabs('left', tabMenu.path)}
+                  >
+                    关闭左侧
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={tabs.indexOf(tabMenu.path) >= tabs.length - 1}
+                    onClick={() => closeCabinTabs('right', tabMenu.path)}
+                  >
+                    关闭右侧
+                  </button>
+                  <div className="ck12-ckt-tabmenu-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="is-danger"
+                    disabled={tabs.length === 0}
+                    onClick={() => closeCabinTabs('all', tabMenu.path)}
+                  >
+                    关闭全部
+                  </button>
+                </div>
+              )}
           </div>
         </div>
       ) : (

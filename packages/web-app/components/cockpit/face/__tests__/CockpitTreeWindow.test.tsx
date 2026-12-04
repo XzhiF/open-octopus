@@ -380,3 +380,90 @@ describe('CockpitTreeWindow · 可写根（doc 内容 + 编辑器）', () => {
     expect(screen.getByTestId('cockpit-treewin-head').textContent).toContain('可编辑')
   })
 })
+
+// 2026-12-03 用户：标签右键快捷操作（关闭当前 / 其他 / 左侧 / 右侧 / 全部）
+describe('CockpitTreeWindow · 标签右键菜单', () => {
+  const tabOf = (p: string) => screen.getByTestId(`cockpit-cabin-tab-${p}`)
+  const openThree = async () => {
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+    fireEvent.click(screen.getByText('接口约定.md'))
+    await screen.findByRole('heading', { level: 2, name: '退款' })
+    fireEvent.click(screen.getByText('架构总览.png'))
+    await screen.findByAltText('docs/架构总览.png')
+  }
+
+  it('右键 → 关闭其他：只留被点的那个', async () => {
+    render(
+      <Wrap>
+        <CockpitTreeWindow scope={CABIN_SCOPE} onClose={vi.fn()} />
+      </Wrap>,
+    )
+    await openThree()
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+
+    fireEvent.contextMenu(tabOf('docs/接口约定.md'))
+    expect(screen.getByTestId('cockpit-cabin-tab-menu')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭其他' }))
+
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(1))
+    expect(screen.getByTestId('cockpit-cabin-tab-docs/接口约定.md')).toBeInTheDocument()
+    expect(screen.queryByTestId('cockpit-cabin-tab-menu')).toBeNull()
+  })
+
+  it('关闭左侧 / 右侧 / 全部：按位置裁切，活动标签回落到邻位', async () => {
+    render(
+      <Wrap>
+        <CockpitTreeWindow scope={CABIN_SCOPE} onClose={vi.fn()} />
+      </Wrap>,
+    )
+    await openThree()
+
+    // 关闭左侧（右键中间那个）→ cabin.md 被裁掉
+    fireEvent.contextMenu(tabOf('docs/接口约定.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭左侧' }))
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(2))
+    expect(screen.queryByTestId('cockpit-cabin-tab-cabin.md')).toBeNull()
+
+    // 关闭右侧（右键第一个）→ 后边的被裁掉，只剩它
+    fireEvent.contextMenu(tabOf('docs/接口约定.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭右侧' }))
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(1))
+    expect(screen.getByTestId('cockpit-cabin-tab-docs/接口约定.md')).toBeInTheDocument()
+
+    // 关闭全部 → 空态文案
+    fireEvent.contextMenu(tabOf('docs/接口约定.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭全部' }))
+    await waitFor(() => expect(screen.queryAllByRole('tab')).toHaveLength(0))
+    expect(screen.getByText('没有打开的标签 · 点左边文件')).toBeInTheDocument()
+  })
+
+  it('只有 1 个标签时「关闭其他」禁用；第一个标签「关闭左侧」禁用', async () => {
+    render(
+      <Wrap>
+        <CockpitTreeWindow scope={CABIN_SCOPE} onClose={vi.fn()} />
+      </Wrap>,
+    )
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+
+    fireEvent.contextMenu(tabOf('cabin.md'))
+    expect(screen.getByRole('menuitem', { name: '关闭其他' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: '关闭左侧' })).toBeDisabled()
+    // 只有一个标签时它同时也是最后一个 → 关闭右侧 也禁用
+    expect(screen.getByRole('menuitem', { name: '关闭右侧' })).toBeDisabled()
+  })
+
+  it('点窗外关掉菜单（不关标签）', async () => {
+    render(
+      <Wrap>
+        <CockpitTreeWindow scope={CABIN_SCOPE} onClose={vi.fn()} />
+      </Wrap>,
+    )
+    await screen.findByRole('heading', { level: 1, name: '本舱' })
+    fireEvent.contextMenu(tabOf('cabin.md'))
+    expect(screen.getByTestId('cockpit-cabin-tab-menu')).toBeInTheDocument()
+
+    fireEvent.mouseDown(document.body)
+    await waitFor(() => expect(screen.queryByTestId('cockpit-cabin-tab-menu')).toBeNull())
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+  })
+})
