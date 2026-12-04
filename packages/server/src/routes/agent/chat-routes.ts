@@ -1034,7 +1034,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const org = c.req.header('X-Octopus-Org') || (c.get('org') as string) || ''
     const id = c.req.param('id')
 
-    let body: { message?: string }
+    let body: { message?: string; meta?: { via?: 'items'; itemIds?: string[] } }
     try {
       body = await c.req.json()
     } catch {
@@ -1043,9 +1043,31 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const message = body.message?.trim()
     if (!message) return c.json(createAgentError('INVALID_PARAM', 'message is required'), 400)
 
+    // 事项投递（2026-12-04 舱事项 IT-2）：后台等待期把事项投给会话，以前一律被
+    // 挡在队列里等「本轮收口」—— 而 pi 有常驻后台任务时那一轮根本不收口，
+    // 事项就一直吊着。注入通道能送达，但这条路径带不上 metadata，事项状态
+    // 永远停在 todo。这里补齐：正文按 todo 事项兜底、落库带 via/items，
+    // 并把事项标成 delivered（与普通 /chat 完全同口径）。
+    const itemIds = Array.isArray(body.meta?.itemIds)
+      ? body.meta!.itemIds.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 50)
+      : []
+    const viaItems = body.meta?.via === 'items' && itemIds.length > 0
+
     const session = sessionDao.findSessionById(id)
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+
+    // 正文兜底：客户端只带了标题时按 cabin_items 真源补齐（旧客户端 / 编辑
+    // 竞态），否则模型只看到一句话的标题，事项正文全丢。
+    let content = message
+    if (viaItems && session.cabin_id) {
+      try {
+        content = expandItemDelivery(
+          message,
+          new CabinItemService(sessionDao.getDb()).getMany(session.cabin_id, itemIds),
+        ).content
+      } catch { /* 事项表不可用不影响对话本身 */ }
     }
 
     const target = findBackgroundWaitStream(id)
@@ -1060,7 +1082,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 先注入再落库：通道已关（回合正好收尾）时，这条消息不该进转录。
     // id 同时作为 SDK uuid 注入，注入消息也能成为 /rewind 目标。
     const injectedId = crypto.randomUUID()
-    if (!target.inject(message, injectedId)) {
+    if (!target.inject(content, injectedId)) {
       return c.json(createAgentError('STREAM_IN_PROGRESS', '上一轮正在收尾，请稍后重试'), 409)
     }
 
@@ -1082,10 +1104,18 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const now = new Date().toISOString()
     sessionDao.insertMessage({
       id: injectedId, session_id: id, role: 'user',
-      content: message, created_at: now,
-      metadata: JSON.stringify({ checkpoint: true }),
+      content, created_at: now,
+      metadata: JSON.stringify(viaItems ? { via: 'items', items: itemIds, checkpoint: true } : { checkpoint: true }),
     })
     sessionDao.updateLastMessageAt(id, now)
+    // 投递 = 事项 todo → delivered（幂等）。落点写回事项，便于排障 / 回执对账。
+    if (viaItems && session.cabin_id) {
+      try {
+        new CabinItemService(sessionDao.getDb()).deliver(session.cabin_id, itemIds, {
+          sessionId: id, messageId: injectedId,
+        })
+      } catch { /* 事项表不可用不影响对话本身 */ }
+    }
     if (session.cabin_id) {
       try {
         getCabinToolsProvider()?.service.activity(session.cabin_id)

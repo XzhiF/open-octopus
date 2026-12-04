@@ -138,7 +138,7 @@ export interface UseAgentChatApiOverride {
   stopChat?: (id: string) => Promise<unknown>
   /** 后台等待期追加发送（2026-11-23 用户 #8）：注进服务端同一条 provider
    *  查询。缺省走 api.injectChat。 */
-  injectChat?: (id: string, message: string) => Promise<{ injected: boolean; session_id: string }>
+  injectChat?: (id: string, message: string, meta?: ChatSendMeta) => Promise<{ injected: boolean; session_id: string }>
   /** CLI-advertised slash commands for the session (composer `/` menu). */
   getSlashCommands?: (id: string) => Promise<{ commands: string[] }>
   /** Probe whether the session has an in-flight server-side turn (clone chat
@@ -285,7 +285,7 @@ export function useAgentChat(sessionId: string | null, options?: {
   const inflightSendRef = useRef<{ rowId: string; at: string } | null>(null)
   // 后台等待期追加发送（#8）：定义在 sendMessage 之后，409 分支经 ref 调用。
   // optimisticId：调用方已经有一条乐观行（409 弹回的那条）时复用它，不再加一行。
-  type InterjectFn = (message: string, opts?: { optimisticId?: string }) => Promise<boolean>
+  type InterjectFn = (message: string, opts?: { optimisticId?: string; meta?: ChatSendMeta }) => Promise<boolean>
   const interjectRef = useRef<InterjectFn | null>(null)
   // sendMessage 定义在 resume 轮询之后 —— 轮询退出分支经 ref 补发，避免 TDZ。
   const sendMessageRef = useRef<((message: string, opts?: ChatSendOptions) => Promise<void>) | null>(null)
@@ -1131,7 +1131,7 @@ export function useAgentChat(sessionId: string | null, options?: {
    *  （自建的那条乐观行撤掉，调用方回退普通发送 / 排队；调用方自带行时不动它）。 */
   const interject = useCallback(async (
     message: string,
-    opts?: { optimisticId?: string },
+    opts?: { optimisticId?: string; meta?: ChatSendMeta },
   ): Promise<boolean> => {
     if (!sessionId || !message.trim()) return false
     const injectFn = apiOverrideRef.current?.injectChat ?? api.injectChat
@@ -1151,7 +1151,9 @@ export function useAgentChat(sessionId: string | null, options?: {
       }])
     }
     try {
-      const res = await injectFn(sessionId, message)
+      // meta 一起送：事项投递要靠它落 via/items 并把事项标成 delivered
+      // （舱事项 IT-2：以前注入不带 meta，事项永远卡在 todo）。
+      const res = await injectFn(sessionId, message, opts?.meta)
       if (!res?.injected) throw new Error('not injected')
       // 直播期把注入行按到达位置画进流里（2026-12-01 用户）：历史区那条乐观
       // 行会被本轮已经很高的直播块顶到视口上方，用户看不到自己的输入。

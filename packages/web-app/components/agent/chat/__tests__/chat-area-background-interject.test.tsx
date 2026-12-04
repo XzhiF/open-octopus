@@ -6,7 +6,7 @@
 
 import { render, fireEvent, waitFor, act } from "@testing-library/react"
 import { describe, it, expect, vi } from "vitest"
-import { ChatArea } from "../ChatArea"
+import { ChatArea, type ChatComposerBridge } from "../ChatArea"
 import type { AgentMessage, ToolCallRecord } from "@/lib/agent/types"
 
 const baseProps = {
@@ -59,6 +59,36 @@ describe("ChatArea — 后台等待期可以直接说话（#8）", () => {
     expect(onInterject).toHaveBeenCalledWith("服务起来了吗？")
     expect(onSteer).not.toHaveBeenCalled()
     expect(onStop).not.toHaveBeenCalled()
+    expect(queuedText(container)).toBe("")
+  })
+
+  // 2026-12-04 用户实机（舱事项 IT-2）：后台等待期从 UI 投递「事项」时，以前
+  // 一律被塞进队列等本轮收口 —— 而 pi 有常驻后台任务时那一轮根本不收口，
+  // 事项永远吊着（界面上像「一直在激活」）。现在 meta 跟着注入一起走，
+  // 服务端落 via/items 并把事项标成 delivered。
+  it("事项投递（带 meta）在后台等待期走注入，不再排队（IT-2）", () => {
+    const onInterject = vi.fn()
+    const bridgeRef: { current: ChatComposerBridge | null } = { current: null }
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        tui
+        streaming
+        canInterject
+        onInterject={onInterject}
+        backgroundTasks={bgTasks}
+        composerBridgeRef={bridgeRef}
+      />,
+    )
+
+    act(() => {
+      bridgeRef.current!.submit("看看这个事项", { via: "items", itemIds: ["ci-1"] })
+    })
+
+    expect(onInterject).toHaveBeenCalledWith("看看这个事项", {
+      meta: { via: "items", itemIds: ["ci-1"] },
+    })
+    // 没有落进排队区（否则等不到收口就永远发不出去）
     expect(queuedText(container)).toBe("")
   })
 

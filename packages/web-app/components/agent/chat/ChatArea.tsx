@@ -99,7 +99,7 @@ interface ChatAreaProps {
    *  true 时输入不锁，⏎ 走 onInterject 注进同一条查询（不打断后台）。 */
   canInterject?: boolean
   /** 后台等待期的追加发送（useAgentChat.interject）。 */
-  onInterject?: (message: string) => boolean | Promise<boolean> | void
+  onInterject?: (message: string, opts?: { meta?: ChatSendMeta }) => boolean | Promise<boolean> | void
   onSend: (message: string, opts?: { subagents?: ChatSubagentRef[]; meta?: ChatSendMeta }) => void
   onStop: () => void
   onConfirm: (eventId: string, decision: 'accept' | 'reject') => void
@@ -576,11 +576,11 @@ export function ChatArea({
     const meta = seedMetaNow()
     // 后台等待期（#8）：注进同一条 provider 查询 —— 与 TUI 变体同语义。
     if (streaming) {
-      // 事项投递不能走 inject（注入不带 metadata，事项不会被标成 delivered）——
-      // 一律排到本轮收口后再发。
-      if (meta) pushQueue(text, expert, meta)
-      else if (!canInterject || !onInterject) return
-      else interjectOrQueue(text, expert)
+      // 有注入通道就注入（事项投递的 meta 会被服务端落成 via/items 并标
+      // delivered）；没有通道才排队等本轮收口。
+      if (canInterject && onInterject) interjectOrQueue(text, expert, meta)
+      else if (meta || tui) pushQueue(text, expert, meta)
+      else return
     } else {
       const sendOpts = { ...(opts ?? {}), ...(meta ? { meta } : {}) }
       onSend(text, Object.keys(sendOpts).length > 0 ? sendOpts : undefined)
@@ -692,7 +692,9 @@ export function ChatArea({
       }
     }
     try {
-      const result = onInterject(head.text)
+      // 队首带 meta（事项投递）也要透传给注入链路，否则补发时事项永远
+      // 标记不上 delivered（舱事项 IT-2）。
+      const result = head.meta ? onInterject(head.text, { meta: head.meta }) : onInterject(head.text)
       if (result && typeof (result as Promise<boolean>).then === 'function') {
         void (result as Promise<boolean>).then(restore, () => restore(false))
       } else {
@@ -736,14 +738,14 @@ export function ChatArea({
    * 用户的消息就凭空消失了。失败一律转入排队，等相位回到 background-wait
    * 或本轮收口后自动补发；排队的消息在输入框上方可见。
    */
-  const interjectOrQueue = (text: string, expert: ComposerExpertRef | null) => {
-    if (!onInterject) { pushQueue(text, expert); return }
+  const interjectOrQueue = (text: string, expert: ComposerExpertRef | null, meta?: ChatSendMeta) => {
+    if (!onInterject) { pushQueue(text, expert, meta); return }
     const fallback = (ok: boolean | void) => {
       if (ok !== false) return
       // 失败也落闸：pushQueue 会改动 queue.length，不落闸就立刻再注一次。
       injectArmedRef.current = false
       if (tui) {
-        pushQueue(text, expert)
+        pushQueue(text, expert, meta)
         setQueueHint('注入未成功 · 已转排队')
         setTimeout(() => setQueueHint(null), 1800)
       } else {
@@ -753,7 +755,9 @@ export function ChatArea({
       }
     }
     try {
-      const result = onInterject(text)
+      // meta 要一起注入：服务端靠它把事项标成 delivered（舱事项 IT-2）。
+      // 没有 meta 时只传一个参数 —— 保持既有调用形状（测试与调用方都按它断言）。
+      const result = meta ? onInterject(text, { meta }) : onInterject(text)
       if (result && typeof (result as Promise<boolean>).then === 'function') {
         void (result as Promise<boolean>).then(fallback, () => fallback(false))
       } else {
@@ -823,16 +827,18 @@ export function ChatArea({
         const take = takeComposerAttachments(text)
         const meta = seedMetaNow()
         clearSeedItems()
-        // 事项投递（2026-11-24）：不能 inject（带不上 metadata）—— 排队等本轮收口。
-        if (meta) {
-          pushQueue(take.text, take.expert, meta)
-          return
-        }
         // 后台等待期（2026-11-23 用户 #8）：模型空闲、只等后台唤醒 —— 直接把
         // 话注进同一条 provider 查询，不打断后台（2026-11-10 dev-up.sh 事故：
         // Enter 曾经会掐掉服务）。这是「发送」，不是「接管」。
+        // 事项投递（meta）同样走注入：2026-12-04 舱事项 IT-2 —— 以前一律排队
+        // 等「本轮收口」，而 pi 有常驻后台任务时那一轮根本不收口，事项永远
+        // 吊着（界面上像「一直在激活」）。注入链路已支持 meta 并会标 delivered。
         if (canInterject && !resumeTailing && onInterject) {
-          interjectOrQueue(take.text, take.expert)
+          interjectOrQueue(take.text, take.expert, meta)
+          return
+        }
+        if (meta) {
+          pushQueue(take.text, take.expert, meta)
           return
         }
         // 执行中一律排队（2026-11-24 用户：⏎ = 排队，⇧⏎ 才打断接管）：
@@ -867,14 +873,14 @@ export function ChatArea({
     }
     if (streaming) {
       const taken = takeComposerAttachments(trimmed)
-      // 事项投递（带 meta）不能 inject：排队等本轮收口，出队时随消息带上。
-      if (meta) {
-        pushQueue(taken.text, taken.expert, meta)
+      // 后台等待期：注入同一条查询（不打断后台）—— 与 ⏎ 分支同语义。
+      // 事项投递也走注入（服务端会标 delivered），否则常驻后台任务下永远排不上。
+      if (canInterject && !resumeTailing && onInterject) {
+        interjectOrQueue(taken.text, taken.expert, meta)
         return
       }
-      // 后台等待期：注入同一条查询（不打断后台）—— 与 ⏎ 分支同语义。
-      if (canInterject && !resumeTailing && onInterject) {
-        interjectOrQueue(taken.text, taken.expert)
+      if (meta) {
+        pushQueue(taken.text, taken.expert, meta)
         return
       }
       if (queueRef.current.length > 0 || resumeTailing || (backgroundTasks?.length ?? 0) > 0) {

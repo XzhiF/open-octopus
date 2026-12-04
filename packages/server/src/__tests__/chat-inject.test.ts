@@ -22,6 +22,7 @@ import { AgentSessionDAO } from "../db/dao"
 import { TokenUsageDAO } from "../db/dao/token-usage-dao"
 import { createChatRoutes } from "../routes/agent/chat-routes"
 import { initAgentService } from "../services/agent/agent-service"
+import { CabinItemService } from "../services/cabin/cabin-item-service"
 import * as providers from "@octopus/providers"
 
 const ORG = "E2E_TEST_chat_inject"
@@ -226,6 +227,14 @@ function inject(message: string) {
   })
 }
 
+function injectWithMeta(message: string, meta: { via?: "items"; itemIds?: string[] }) {
+  return app().request(`/api/agent/sessions/${SESSION}/chat/inject`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ message, meta }),
+  })
+}
+
 function running() {
   return app().request(`/api/agent/sessions/${SESSION}/running`, { headers: HEADERS })
 }
@@ -293,6 +302,8 @@ beforeEach(() => {
   db.prepare("DELETE FROM session_expert_rosters").run()
   db.prepare("DELETE FROM session_role_states").run()
   db.prepare("DELETE FROM llm_calls").run()
+  db.prepare("DELETE FROM cabin_items").run()
+  db.prepare("DELETE FROM cabins").run()
   behaviors = []
   compactBlocked = false
   compactRelease = null
@@ -431,6 +442,47 @@ describe("main chat — 后台等待期注入（#8）", () => {
       await new Promise((r) => setTimeout(r, 150))
     }
     expect(idle).toBe(true)
+  })
+
+  // 2026-12-04 用户实机（舱事项 IT-2）：后台等待期给会话投递「事项」时，消息只能
+  // 排队等本轮收口 —— 而 pi 有常驻后台任务时那一轮根本不收口，事项永远吊着
+  // （界面上像「一直在激活」）。注入通道现在收 meta：落库带 via/items，并把事项
+  // todo → delivered，与普通 /chat 完全同口径。
+  it("事项投递走注入：202、落库带 via/items、事项转 delivered（IT-2）", async () => {
+    behaviors.push("park")
+
+    // 舱 + 一条待投递事项（正文比标题长，验证服务端按库补全正文）
+    const now = new Date().toISOString()
+    db.prepare("INSERT INTO cabins (id, name, path, created_at, updated_at) VALUES (?,?,?,?,?)")
+      .run("cabin-inj", "测试舱", "/tmp/cabin-inj", now, now)
+    db.prepare("UPDATE sessions SET cabin_id = ? WHERE id = ?").run("cabin-inj", SESSION)
+    const items = new CabinItemService(db)
+    const item = items.create("cabin-inj", {
+      title: "排队问题",
+      body: "后台等待期投递事项时，事项应该真的送到模型面前。",
+      kind: "fix",
+    })
+
+    const first = await chat("起个服务")
+    const { reader } = await readUntil(first, '"phase":"background-wait"')
+
+    const injected = await injectWithMeta("看看这个事项", { via: "items", itemIds: [item.id] })
+    expect(injected.status).toBe(202)
+
+    // 落库带 via/items（转录行据此渲染「☑ 事项」来源签）
+    const row = db.prepare(
+      "SELECT content, metadata FROM messages WHERE session_id = ? AND role = 'user' AND content LIKE '%排队问题%'",
+    ).get(SESSION) as { content: string; metadata: string } | undefined
+    expect(row).toBeTruthy()
+    expect(JSON.parse(row!.metadata)).toMatchObject({ via: "items", items: [item.id] })
+    // 正文兜底：模型看到的不只是标题
+    expect(row!.content).toContain("后台等待期投递事项时")
+
+    // 投递 = 事项 todo → delivered
+    expect(items.get("cabin-inj", item.id).status).toBe("delivered")
+
+    try { await reader.cancel() } catch { /* already closed */ }
+    await stop()
   })
 
   it("生成中（没有 background-wait）→ inject 409，消息不落库", async () => {
