@@ -4,6 +4,7 @@ import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
 import { mapPiEventToChunks, MapperState, buildContextUsageChunk } from './event-mapper'
 import { loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
+import type { TokenUsage, ModelUsage } from '@octopus/shared'
 import { TokenAggregator } from './token-aggregator'
 import { SessionCache } from './session-cache'
 import { buildSessionEnv } from './security'
@@ -19,6 +20,52 @@ import { createBackgroundTasksExtension } from './extensions/background-tasks-to
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
 import { formatCompactTokens } from '../compact-format'
+
+/**
+ * pi 的 `Usage`（`@earendil-works/pi-ai`）在结构上就是 token-aggregator 的
+ * `PiUsage`：input/output/cacheRead/cacheWrite + cost.total。这里只取用得到的
+ * 字段，避免让 providers 多引一个 pi-ai 类型依赖。
+ */
+type PiUsageLike = {
+  input?: number
+  output?: number
+  cacheRead?: number
+  cacheWrite?: number
+  cost?: { total?: number }
+}
+
+/**
+ * 把压缩那次 LLM 调用的 usage 转成宿主记账用的形状（result.usage + modelUsages）。
+ * 为什么不用 tokenAgg：tokenAgg 是**整个 turn 的累计**，轮末压缩时它已经含了
+ * 本轮正常轮次的量 —— 直接拿它再发一个 result，账本上就把整轮记两遍。
+ * 压缩自己的账只能用 `CompactionResult.usage` 这个增量。
+ * 0 价 = 未定价（pi 注册表没填价），按 C2 宁缺不猜。
+ */
+function compactUsageFields(
+  usage: PiUsageLike | undefined,
+  model: string | undefined,
+): { usage: TokenUsage; modelUsages: ModelUsage[]; costUsd?: number } | null {
+  if (!usage) return null
+  const inputTokens = usage.input ?? 0
+  const outputTokens = usage.output ?? 0
+  const cacheReadTokens = usage.cacheRead ?? 0
+  const cacheCreationTokens = usage.cacheWrite ?? 0
+  const total = inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens
+  if (total <= 0) return null
+  const cost = usage.cost?.total ?? 0
+  return {
+    usage: { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens },
+    modelUsages: [{
+      model: model ?? 'unknown',
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      cacheCreationTokens,
+      ...(cost > 0 ? { costUsd: cost } : {}),
+    }],
+    ...(cost > 0 ? { costUsd: cost } : {}),
+  }
+}
 
 const PROVIDER_ENV_MAP: Record<string, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
@@ -71,21 +118,30 @@ export function resolveSystemPrompt(input: SystemPromptInput | undefined, modelI
  * Pi manual compaction — shared by prompt-time `/compact` and the same command
  * injected through the background-wait channel. Returns the receipt text plus
  * the post-compaction token estimate (Pi refuses to report usage until the next
- * assistant turn, so the host needs this to refresh the ctx chip immediately).
+ * assistant turn, so the host needs this to refresh the ctx chip immediately),
+ * and the real usage of the summarization call itself.
+ *
+ * 那个 usage 是压缩的**成本**（`CompactionResult.usage`，pi 注释原文：
+ * "Usage from the LLM call(s) that generated this summary"）：压缩摘要本身是
+ * 一次真实 LLM 调用，整段待压缩历史当 input。不当账就没有这轮的消耗。
+ * 入账统一走 `compaction_end` 事件（见 bridge 转换回调），这里只回传给调用方
+ * 做兜底/诊断，**不要在这里再 tokenAgg.add**，否则与事件双计。
  */
 async function compactSession(
   session: any,
   model: unknown,
   instructions?: string,
-): Promise<{ output: string; tokensAfter?: number }> {
+): Promise<{ output: string; tokensAfter?: number; usage?: PiUsageLike }> {
   let output = '上下文已压缩。'
   let tokensAfter: number | undefined
+  let usage: PiUsageLike | undefined
   try {
     if (model) {
       try { await session.setModel(model) } catch { /* model clamp is non-fatal */ }
     }
     if (PiSdk.getEntryCount(session) === 0) return { output: '当前没有可压缩的上下文。' }
     const res: any = await session.compact(instructions)
+    if (res?.usage) usage = res.usage
     if (typeof res?.tokensBefore === 'number') {
       if (typeof res.estimatedTokensAfter === 'number') tokensAfter = res.estimatedTokensAfter
       const after = typeof res.estimatedTokensAfter === 'number'
@@ -97,7 +153,7 @@ async function compactSession(
     const msg = err instanceof Error ? err.message : String(err)
     output = /nothing to compact|too small/i.test(msg) ? '当前上下文太小，无需压缩。' : `上下文压缩失败：${msg}`
   }
-  return { output, tokensAfter }
+  return { output, tokensAfter, usage }
 }
 
 export class PiAgentProvider implements IAgentProvider {
@@ -303,6 +359,19 @@ export class PiAgentProvider implements IAgentProvider {
       // { type, messages }，从不携带 usage——原「agent_end 也喂 aggregator」分支是
       // 永不命中的僵尸双源，已结构性删除（保留 = 上游一加 usage 字段即变双计）。
 
+      // 压缩摘要本身是一次真金白银的 LLM 调用：pi 的 compact() 内部跑
+      // generateSummaryWithUsage（整段待压缩历史作 input、摘要作 output；长历史还会
+      // 拆成「前缀 + 尾部」两次调用后用 combineUsage 合并）。它**不产生 message_end**，
+      // 所以不在这里入账，/compact 这一轮在账本上就是零消耗 —— 用户 2026-12-04 实机
+      // 看到的「已完成 1 步 / 工具 0 / 思考 0」正是这一轮（只有一条回执 + 空 result）。
+      // 手动与阈值触发的 auto 压缩都走这条事件，两条路一起补。
+      if (event.type === 'compaction_end') {
+        const compactUsage = event.result?.usage
+        if (compactUsage && !event.aborted) {
+          tokenAgg.add(resolvedModelName ?? 'unknown', compactUsage)
+        }
+      }
+
       const chunks = mapPiEventToChunks(event, mapperState)
       if (chunks === null) return null
 
@@ -489,13 +558,21 @@ export class PiAgentProvider implements IAgentProvider {
       // compaction_start/end, which the mapper turns into status + compaction
       // chunks for the host (same path as auto compaction).
       if (localCommand?.kind === 'compact') {
-        const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, localCommand.instructions)
+        const { output, tokensAfter, usage } = await compactSession(sr.session, resolvedModel, localCommand.instructions)
         pushContextUsageAfterCompact(tokensAfter)
         unsub()
         bridge.end()
         yield* bridge.generator()
         yield { type: 'local_command_output', content: output }
-        yield { type: 'result', content: '' }
+        // 这一轮只有一条回执，没有 assistant 正文/工具/思考 —— 若 result 也不带
+        // usage，宿主那边就是「1 步 / 工具 0 / 思考 0」且账本零行：压缩的成本
+        // 完全隐形。用量取 `CompactionResult.usage`（这次摘要调用的实测值）。
+        const compactBilling = compactUsageFields(usage, resolvedModelName)
+        yield {
+          type: 'result',
+          content: '',
+          ...(compactBilling ?? {}),
+        }
         return
       }
 
@@ -558,6 +635,11 @@ export class PiAgentProvider implements IAgentProvider {
             const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, cmd.instructions)
             pushContextUsageAfterCompact(tokensAfter)
             bridge.pushChunk({ type: 'local_command_output', content: output })
+            // 后台等待期的注入 compact：这里的用量已由 compaction_end 进了 tokenAgg，
+            // 不在这里单独收轮 —— 流还开着，下一次 result（用户下一轮 / 唤醒轮）会把它
+            // 带走记账。若用户不再说话就关页，这一笔会随流丢弃（流一关就没有
+            // result 了），是已知残留：宁可少数不算，也不在这个相位多发一个 result
+            // 去抢 turn 收尾信号。
           } finally {
             localCommandRunning = false
             runPendingCompact?.()
@@ -652,9 +734,22 @@ export class PiAgentProvider implements IAgentProvider {
           pendingInjectedCommand = null
           try {
             if (cmd.kind === 'compact') {
-              const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, cmd.instructions)
+              const { output, tokensAfter, usage } = await compactSession(sr.session, resolvedModel, cmd.instructions)
               pushContextUsageAfterCompact(tokensAfter)
               bridge.pushChunk({ type: 'local_command_output', content: output })
+              // 轮末排队的 compact：本轮的 result 早在正常轮次里发过了，流马上关。
+              // 压缩用量如果只停在 tokenAgg 里就永远到不了账本，所以这里补一个
+              // 只带 usage 的 result（手动 /compact 也是这么收轮的）。
+              // **只能发压缩这一笔的增量**：tokenAgg 是全 turn 累计，发它 = 整轮双计。
+              const tailBilling = compactUsageFields(usage, resolvedModelName)
+              if (tailBilling) {
+                bridge.pushChunk({
+                  type: 'result',
+                  content: '',
+                  sessionId: sessionResult?.sessionId,
+                  ...tailBilling,
+                })
+              }
             } else {
               bridge.pushChunk({ type: 'conversation_reset' })
               bridge.pushChunk({ type: 'local_command_output', content: '已清空上下文（对话记录保留）。' })
