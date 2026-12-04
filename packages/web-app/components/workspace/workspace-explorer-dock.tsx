@@ -41,6 +41,16 @@ import {
 import { listSessionSubagents, type SubagentRunSummary } from '@/lib/agent/api'
 import { listSessionDebugTurns } from '@/lib/agent/debug-api'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
+import { useTreeScope, workspaceTreeScope } from '@/lib/tree-scope'
+import { createTreeEntry, deleteTreeEntry, renameTreeEntry } from '@/lib/tree-api'
+import { ConfirmDialog } from '@/components/agent/shared/ConfirmDialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { SidebarFileTree, ymapToFileNodes } from '@/components/workspace/sidebar-file-tree'
 import { TextEditorTab, getYText } from '@/components/workspace/text-editor-tab'
 import { CloseLightGlyph } from '@/components/ui/close-light'
@@ -361,7 +371,7 @@ export function WorkspaceExplorerDock({
   const editorDragRef = useRef<{ direction: ResizeDirection; frame: PanelFrame } | null>(null)
   /** 聊天栏可视尺寸（offsetParent）：分屏时只有半栏，不能拿整幅视口当上限。 */
   const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null)
-  const { doc, connected } = useYDoc(workspaceId ?? '')
+  const { doc, connected } = useYDoc(workspaceId ? workspaceTreeScope(workspaceId) : '')
   const { map, version } = useYMap(doc, 'fileTree')
 
   const files = useMemo<FileNode[]>(() => {
@@ -561,6 +571,125 @@ export function WorkspaceExplorerDock({
       toast.error(err instanceof Error ? err.message : '保存失败')
     }
   }
+
+  // ── 文件树写操作（2026-12-03 与全域目录对齐）────────────────────────
+  // classic 坞的树一直画着「新建 / 重命名 / 删除」，但从来没人接回调 —— 点下去
+  // 是空的。这里接到 /api/tree：根能不能写 / 越不越界由服务端判，写完落盘由
+  // chokidar 回灌同一份 Y.Doc，树与打开的编辑器自动跟上。
+  const treeScope = workspaceId ? workspaceTreeScope(workspaceId) : ''
+  const scopeInfo = useTreeScope(treeScope || null)
+  const readOnly = !!treeScope && scopeInfo.info?.writable === false
+  const [pendingDelete, setPendingDelete] = useState<FileNode | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null)
+
+  // 树里的路径带前导斜杠（/a/b），接口要相对路径（a/b）
+  const relOf = (p: string) => p.replace(/^\/+/, '')
+  const joinRel = (parent: string, name: string) => {
+    const base = relOf(parent)
+    return base ? `${base}/${name}` : name
+  }
+  const treeWriteError = (err: unknown) =>
+    toast.error(err instanceof Error ? err.message : '操作失败')
+
+  const createEntry = async (parentPath: string, entryName: string, entryType: 'file' | 'directory') => {
+    if (!treeScope || !entryName) return
+    try {
+      await createTreeEntry(treeScope, {
+        path: joinRel(parentPath, entryName),
+        type: entryType,
+        content: '',
+      })
+      toast.success(entryType === 'directory' ? '已新建文件夹' : '已新建文件')
+    } catch (err) {
+      treeWriteError(err)
+    }
+  }
+
+  // 标签 / 内容里的路径是「带前导斜杠」的树路径（/a/b），接口给的是相对路径（a/b）：
+  // 改名时两边都要认，并且把前导斜杠原样保留。
+  const remapPath = (before: string, after: string) => (p: string) => {
+    const leading = p.startsWith('/')
+    const rel = relOf(p)
+    const next =
+      rel === before ? after : rel.startsWith(`${before}/`) ? `${after}${rel.slice(before.length)}` : rel
+    if (next === rel) return p
+    return leading ? `/${next}` : next
+  }
+
+  const renameEntry = async (node: FileNode, newName: string) => {
+    if (!treeScope) return
+    const name = newName.trim()
+    if (!name || name === node.name) return
+    const before = relOf(node.path)
+    try {
+      const res = await renameTreeEntry(treeScope, before, name)
+      const remap = remapPath(before, res.newPath)
+      // 标签 / 已载内容跟着改：目录改名连子路径一起搬，文件改名顺带换掉扩展名
+      setTabs((prev) =>
+        prev.map((tab) => {
+          const next = remap(tab.path)
+          if (next === tab.path) return tab
+          if (relOf(tab.path) !== before) return { ...tab, path: next }
+          const baseName = next.split('/').pop() ?? tab.name
+          return { ...tab, path: next, name: baseName, extension: fileExt(baseName) ?? tab.extension }
+        }),
+      )
+      setActivePath((prev) => (prev ? remap(prev) : prev))
+      setContents((prev) => {
+        const next: Record<string, string> = {}
+        for (const [key, value] of Object.entries(prev)) next[remap(key)] = value
+        return next
+      })
+      toast.success('已重命名')
+    } catch (err) {
+      treeWriteError(err)
+    }
+  }
+
+  const confirmDeleteEntry = async () => {
+    if (!treeScope || !pendingDelete) return
+    const target = relOf(pendingDelete.path)
+    const prefix = `${target}/`
+    setDeleting(true)
+    try {
+      await deleteTreeEntry(treeScope, target)
+      const nextTabs = tabs.filter((t) => t.path !== target && !t.path.startsWith(prefix))
+      setTabs(nextTabs)
+      setActivePath((prev) => (prev === target || (prev && prev.startsWith(prefix)) ? null : prev))
+      if (nextTabs.length === 0) setEditorOpen(false)
+      setPendingDelete(null)
+      toast.success('已删除')
+    } catch (err) {
+      treeWriteError(err)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  /** 标签右键：关闭当前 / 其他 / 左侧 / 右侧 / 全部（与全域目录窗一致）。 */
+  const closeTabGroup = (mode: 'self' | 'other' | 'left' | 'right' | 'all', path: string) => {
+    const index = tabs.findIndex((t) => t.path === path)
+    setTabMenu(null)
+    if (index < 0) return
+    const next =
+      mode === 'self' ? tabs.filter((t) => t.path !== path)
+        : mode === 'other' ? tabs.filter((t) => t.path === path)
+          : mode === 'left' ? tabs.slice(index)
+            : mode === 'right' ? tabs.slice(0, index + 1)
+              : []
+    setTabs(next)
+    setActivePath((prev) =>
+      prev && next.some((t) => t.path === prev)
+        ? prev
+        : next[Math.max(0, Math.min(index, next.length - 1))]?.path ?? null,
+    )
+    if (next.length === 0) setEditorOpen(false)
+  }
+
+  const tabMenuIndex = tabMenu ? tabs.findIndex((t) => t.path === tabMenu.path) : -1
+  // 标签右键菜单先于编辑器自己收（优先级高一级）
+  useEscapeClose(!!tabMenu, () => setTabMenu(null), 31)
 
   // 2026-11-01 dock 常驻：纯会话（没有 workspace）也挂坞，文件 / 活动降级为
   // 不可用，消耗 / 调试照常。否则「调试只放坞」在无工作区会话里没有入口。
@@ -769,6 +898,10 @@ export function WorkspaceExplorerDock({
                   key={entry.path}
                   type="button"
                   onClick={() => setActivePath(entry.path)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    setTabMenu({ x: event.clientX, y: event.clientY, path: entry.path })
+                  }}
                   className={cn(
                     'group/tab flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-[11px] transition-colors',
                     entry.path === activePath
@@ -799,6 +932,33 @@ export function WorkspaceExplorerDock({
               ))}
             </div>
           </div>
+          {tabMenu && (
+            <DropdownMenu open onOpenChange={(open) => { if (!open) setTabMenu(null) }}>
+              <DropdownMenuTrigger asChild>
+                <div style={{ position: 'fixed', left: tabMenu.x, top: tabMenu.y }} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent data-testid="workspace-tab-menu">
+                <DropdownMenuItem onClick={() => closeTabGroup('self', tabMenu.path)}>关闭当前</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => closeTabGroup('other', tabMenu.path)}>关闭其他</DropdownMenuItem>
+                <DropdownMenuItem disabled={tabMenuIndex <= 0} onClick={() => closeTabGroup('left', tabMenu.path)}>
+                  关闭左侧
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={tabMenuIndex < 0 || tabMenuIndex >= tabs.length - 1}
+                  onClick={() => closeTabGroup('right', tabMenu.path)}
+                >
+                  关闭右侧
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                  onClick={() => closeTabGroup('all', tabMenu.path)}
+                >
+                  关闭全部
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <div className="min-h-0 flex-1">
             {active ? (
               <TextEditorTab
@@ -844,6 +1004,10 @@ export function WorkspaceExplorerDock({
               onOpenDirectory={workspacePath ? () => void openDirectory() : undefined}
               selectedPath={activePath ?? undefined}
               onFileSelect={(file) => void openFile(file)}
+              onCreateEntryConfirm={(parentPath, entryName, entryType) => void createEntry(parentPath, entryName, entryType)}
+              onRenameConfirm={(node, newName) => void renameEntry(node, newName)}
+              onDeleteConfirm={(node) => setPendingDelete(node)}
+              readOnly={readOnly}
             />
           ) : pane === 'run' ? (
             <RunPicker
@@ -1100,6 +1264,17 @@ export function WorkspaceExplorerDock({
           )
         })}
       </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(null) }}
+        title="删除文件"
+        description={pendingDelete ? `删除 ${pendingDelete.name}？目录非空会失败。` : ''}
+        confirmLabel="删除"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={() => void confirmDeleteEntry()}
+      />
     </>
   )
 }

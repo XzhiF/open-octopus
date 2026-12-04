@@ -1543,6 +1543,91 @@ button.ck12-ev:hover { background: rgba(255, 255, 255, 0.04); }
   background: color-mix(in srgb, var(--ck-a) 16%, transparent);
 }
 .ck12-ckt-tab-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 标签右键菜单（2026-12-03 用户）：关闭当前 / 其他 / 左侧 / 右侧 / 全部。
+   绝对定位以 .ck12-treewin（fixed）为基准 —— 挂在 .ck12-ckt-main 外，
+   否则会被它的 overflow:hidden 裁掉。 */
+.ck12-ckt-tabmenu {
+  position: absolute;
+  z-index: 45;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--ck12-edge);
+  background: var(--ck12-glass2);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 14px 36px rgba(16, 13, 40, 0.6);
+  font-size: 10.5px;
+}
+.ck12-ckt-tabmenu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ck12-dim);
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ck12-ckt-tabmenu button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); color: var(--ck12-ink); }
+.ck12-ckt-tabmenu button:disabled { opacity: 0.35; cursor: default; }
+.ck12-ckt-tabmenu button.is-danger:not(:disabled) { color: var(--pop-red, #ff6b81); }
+.ck12-ckt-tabmenu-sep { height: 1px; margin: 4px 2px; background: var(--ck12-bd); }
+
+/* 左树节点右键（新建 / 重命名 / 删除）+ 输入提示框 */
+.ck12-node-menu { min-width: 150px; }
+.ck12-node-prompt-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 56px;
+  background: rgba(8, 6, 20, 0.45);
+  backdrop-filter: blur(2px);
+}
+.ck12-node-prompt {
+  width: min(340px, 80%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ck12-edge);
+  background: var(--ck12-glass2);
+  box-shadow: 0 18px 46px rgba(16, 13, 40, 0.6);
+}
+.ck12-node-prompt-h { display: flex; align-items: baseline; gap: 6px; font-size: 11px; font-weight: 700; color: var(--ck12-ink); }
+.ck12-node-prompt-sub {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 9px; font-weight: 400; color: var(--ck12-faint);
+}
+.ck12-node-prompt-q { font-size: 10.5px; line-height: 1.6; color: var(--ck12-dim); word-break: break-all; }
+.ck12-node-prompt-q b { font-family: var(--font-mono); font-size: 10px; color: var(--ck12-ink); }
+.ck12-node-prompt-i {
+  width: 100%; height: 28px; padding: 0 8px; border-radius: 7px;
+  border: 1px solid var(--ck12-bd); background: rgba(0, 0, 0, 0.25);
+  color: var(--ck12-ink); font-family: var(--font-mono); font-size: 11px; outline: none;
+}
+.ck12-node-prompt-i:focus { border-color: color-mix(in srgb, var(--ck-a) 55%, transparent); }
+.ck12-node-prompt-a { display: flex; justify-content: flex-end; gap: 8px; }
+.ck12-node-prompt-a button {
+  height: 26px; padding: 0 12px; border-radius: 7px; font-size: 10.5px; cursor: pointer;
+  border: 1px solid var(--ck12-bd); background: rgba(255, 255, 255, 0.04); color: var(--ck12-dim);
+}
+.ck12-node-prompt-a button:hover:not(:disabled) { color: var(--ck12-ink); background: rgba(255, 255, 255, 0.08); }
+.ck12-node-prompt-a button.is-primary {
+  border-color: color-mix(in srgb, var(--ck-a) 55%, transparent);
+  background: color-mix(in srgb, var(--ck-a) 18%, transparent); color: var(--ck12-ink);
+}
+.ck12-node-prompt-a button.is-danger {
+  border-color: color-mix(in srgb, var(--pop-red, #ff6b81) 50%, transparent);
+  color: var(--pop-red, #ff6b81);
+}
+.ck12-node-prompt-a button:disabled { opacity: 0.5; cursor: default; }
 .ck12-ckt-tab-x { flex: none; width: 14px; text-align: center; font-size: 9px; color: var(--ck12-faint); }
 .ck12-ckt-tab-x:hover { color: var(--pop-red, #ff6b81); }
 .ck12-ckt-view { flex: 1; min-height: 0; overflow: auto; padding: 9px 12px; }

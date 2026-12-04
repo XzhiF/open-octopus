@@ -1,13 +1,20 @@
 import http from "http"
-import WebSocket from "ws"
+import path from "path"
+import os from "os"
+import WebSocket, { WebSocketServer } from "ws"
 import * as Y from "yjs"
 import * as encoding from "lib0/encoding"
 import * as decoding from "lib0/decoding"
 import * as syncProtocol from "y-protocols/sync"
 import * as awarenessProtocol from "y-protocols/awareness"
-import os from "os"
 import { WorkspaceDAO } from "../db/dao"
 import { populateFromDisk, startWatch, closeWorkspace } from "../services/yjs"
+import {
+  resolveTreeScope,
+  parseScope,
+  rootKeyFor,
+  type TreeScopeTarget,
+} from "../services/tree-scope"
 
 const messageSync = 0
 const messageAwareness = 1
@@ -17,8 +24,12 @@ interface Room {
   doc: Y.Doc
   awareness: awarenessProtocol.Awareness
   conns: Map<WebSocket, Set<number>>
+  /** 原始 scope（诊断展示用；doc 的主键是 rootKey）。 */
+  scope: string
+  target: TreeScopeTarget
 }
 
+/** doc / watcher 的主键是 rootKey —— 同一根的两个入口共用一份。 */
 const docs = new Map<string, Room>()
 
 let _workspaceDAO: WorkspaceDAO | null = null
@@ -27,55 +38,84 @@ export function setYjsWorkspaceDAO(dao: WorkspaceDAO): void {
   _workspaceDAO = dao
 }
 
-function initWorkspaceRoom(roomName: string, doc: Y.Doc): void {
-  const wsPrefix = "workspace:"
-  if (!roomName.startsWith(wsPrefix)) return
+/**
+ * scope → 根。优先走已装配的 tree-scope resolver（能解析舱 / 项目）；
+ * 未装配（启动早期 / 单测）时退化成「只认 workspace:<id> 的旧行为」。
+ */
+function resolveScope(scope: string): TreeScopeTarget | null {
+  const resolved = resolveTreeScope(scope)
+  if (resolved) return resolved
 
-  const workspaceId = roomName.slice(wsPrefix.length)
-  try {
-    if (!_workspaceDAO) return
-    const wsPath = _workspaceDAO.findPathById(workspaceId)
-    if (!wsPath) return
-
-    const resolvedPath = wsPath.replace(/^~/, os.homedir())
-    const tree = doc.getMap("fileTree")
-    if (tree.size === 0) {
-      populateFromDisk(resolvedPath, tree)
-    }
-    startWatch(workspaceId, resolvedPath, doc)
-  } catch {
-    // DB may not be ready during startup
+  const parsed = parseScope(scope)
+  if (parsed?.kind !== "workspace" || !_workspaceDAO) return null
+  const wsPath = _workspaceDAO.findPathById(parsed.workspaceId!)
+  if (!wsPath) return null
+  const abs = path.resolve(wsPath.replace(/^~/, os.homedir()))
+  return {
+    scope,
+    kind: "workspace",
+    root: abs,
+    rootKey: rootKeyFor(abs),
+    // 旧行为：classic 工作区一直有内容 + 编辑器。
+    writable: true,
+    mode: "full",
   }
 }
 
-function getRoom(roomName: string): Room {
-  let room = docs.get(roomName)
+/** 首连时把磁盘灌进 doc（structure 模式只搬结构）。 */
+function initTreeRoom(target: TreeScopeTarget, doc: Y.Doc): void {
+  try {
+    const includeContent = target.mode === "full"
+    const tree = doc.getMap("fileTree")
+    if (tree.size === 0) {
+      populateFromDisk(target.root, tree, { includeContent })
+    }
+    startWatch(target.rootKey, target.root, doc, { includeContent })
+  } catch (err) {
+    // 根不存在 / 无权限：留一个空 doc，别把服务打挂（首连会看到空树 + connected）。
+    console.warn(`[yjs] init room failed for ${target.scope}:`, (err as Error)?.message ?? err)
+  }
+}
+
+function getRoom(scope: string, pre?: TreeScopeTarget | null): Room {
+  const target = pre !== undefined ? pre : resolveScope(scope)
+  // 解析不出来时用 scope 本身当 key（仍能拿到一个空 doc）；连接侧会主动拒连。
+  const key = target?.rootKey ?? `raw:${scope}`
+  let room = docs.get(key)
   if (!room) {
     const doc = new Y.Doc()
     const awareness = new awarenessProtocol.Awareness(doc)
     awareness.setLocalState(null)
     const conns = new Map<WebSocket, Set<number>>()
 
-    initWorkspaceRoom(roomName, doc)
+    const resolvedTarget: TreeScopeTarget =
+      target ?? {
+        scope,
+        kind: "workspace",
+        root: "",
+        rootKey: key,
+        writable: false,
+        mode: "structure",
+      }
+    if (target) initTreeRoom(target, doc)
 
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       const encoder = encoding.createEncoder()
       encoding.writeVarUint(encoder, messageSync)
       syncProtocol.writeUpdate(encoder, update)
       const msg = encoding.toUint8Array(encoder)
-      let sent = 0
-      for (const [conn] of conns) {
+      for (const [conn] of room!.conns) {
         if (conn !== origin && conn.readyState === WebSocket.OPEN) {
           send(conn, msg)
-          sent++
         }
       }
-      })
+    })
 
     const awarenessChangeHandler = ({ added, updated, removed }: any, conn: unknown) => {
+      const current = room!
       const changedClients = added.concat(updated, removed)
       if (conn !== null) {
-        const controlled = conns.get(conn as WebSocket)
+        const controlled = current.conns.get(conn as WebSocket)
         if (controlled) {
           for (const id of added) controlled.add(id)
           for (const id of removed) controlled.delete(id)
@@ -85,16 +125,17 @@ function getRoom(roomName: string): Room {
       encoding.writeVarUint(encoder, messageAwareness)
       encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients))
       const msg = encoding.toUint8Array(encoder)
-      for (const [c] of conns) {
+      for (const [c] of current.conns) {
         if (c !== conn && c.readyState === WebSocket.OPEN) {
           send(c, msg)
         }
       }
     }
+
     awareness.on("update", awarenessChangeHandler)
 
-    room = { doc, awareness, conns }
-    docs.set(roomName, room)
+    room = { doc, awareness, conns, scope, target: resolvedTarget }
+    docs.set(key, room)
   }
   return room
 }
@@ -109,11 +150,32 @@ function send(conn: WebSocket, msg: Uint8Array): void {
   }
 }
 
+export interface TreeRoomInfo {
+  scope: string
+  rootKey: string
+  root: string
+  writable: boolean
+  mode: "full" | "structure"
+  connections: number
+}
+
+/** 诊断：当前活着的 doc / watcher（验收「同一根只有一份」用）。 */
+export function listTreeRooms(): TreeRoomInfo[] {
+  return [...docs.entries()].map(([rootKey, room]) => ({
+    scope: room.scope,
+    rootKey,
+    root: room.target.root,
+    writable: room.target.writable,
+    mode: room.target.mode,
+    connections: room.conns.size,
+  }))
+}
+
 export function createYjsWebSocketServer(
   server: http.Server,
   authorize?: (req: http.IncomingMessage) => boolean,
 ): void {
-  const wss = new WebSocket.Server({
+  const wss = new WebSocketServer({
     server,
     maxPayload: 100 * 1024 * 1024,
     // M3：远程的 WS 升级也要令牌（HTTP 中间件管不到 upgrade 请求）。
@@ -131,9 +193,16 @@ export function createYjsWebSocketServer(
 
   wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     const url = new URL(req.url ?? "/", "http://localhost")
-    const roomName = url.pathname.slice(1) || "default"
+    const roomName = decodeURIComponent(url.pathname.slice(1) || "default")
 
-    const room = getRoom(roomName)
+    // 根只能由服务端解析（前端不能自造路径）；解析不出来直接拒连。
+    const target = resolveScope(roomName)
+    if (!target) {
+      closeQuietly(ws, 1008, "unknown tree scope")
+      return
+    }
+
+    const room = getRoom(roomName, target)
     room.conns.set(ws, new Set())
 
     // Send sync step 1
@@ -191,19 +260,22 @@ export function createYjsWebSocketServer(
         awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(controlledIds), null)
       }
       if (room.conns.size === 0) {
-        const wsPrefix = "workspace:"
-        if (roomName.startsWith(wsPrefix)) {
-          closeWorkspace(roomName.slice(wsPrefix.length))
-        }
+        closeWorkspace(room.target.rootKey)
         room.doc.destroy()
-        docs.delete(roomName)
+        docs.delete(room.target.rootKey)
       }
     })
   })
 }
 
+function closeQuietly(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.close(code, reason)
+  } catch {
+    try { ws.terminate() } catch { /* ignore */ }
+  }
+}
+
 export function getOrCreateYDoc(roomName: string): Y.Doc {
   return getRoom(roomName).doc
 }
-
-export { docs }

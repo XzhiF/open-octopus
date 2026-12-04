@@ -14,6 +14,7 @@
 import fs from "fs"
 import fsp from "fs/promises"
 import path from "path"
+import { TREE_PRUNE_DIRS } from "./tree-prune"
 
 export interface LocalTreeEntry {
   path: string
@@ -38,11 +39,8 @@ export const TREE_MAX_DEPTH = 14
 export const TREE_MAX_FILES = 20_000
 /** 目录条目上限（防止空目录海把内存吃满）。 */
 export const TREE_MAX_DIRS = 20_000
-/** 重目录跳过：与旧口径一致，补上常见的构建产物目录。 */
-export const TREE_SKIP_DIRS = new Set([
-  ".git", "node_modules", "dist", ".next", ".nuxt", ".output", "target",
-  "__pycache__", ".venv", "build", "out", "coverage", ".cache", ".turbo",
-])
+/** 重目录跳过：唯一实现见 services/tree-prune.ts（与 Yjs 文件树同一口径）。 */
+export const TREE_SKIP_DIRS = TREE_PRUNE_DIRS
 
 const READ_CONCURRENCY = 8
 const CACHE_TTL_MS = 10_000

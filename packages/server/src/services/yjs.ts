@@ -1,9 +1,10 @@
 import * as Y from "yjs"
 import fs from "fs"
 import path from "path"
-import os from "os"
+import crypto from "crypto"
 import { watch, FSWatcher } from "chokidar"
 import { BINARY_EXTENSIONS } from "./file-service"
+import { isPrunedForYjs, YJS_IGNORE_RE } from "./tree-prune"
 
 const watchers = new Map<string, FSWatcher>()
 
@@ -36,27 +37,32 @@ export function getNestedYMap(root: Y.Map<unknown>, segments: string[]): Y.Map<u
   return current
 }
 
-const MAX_FILE_SIZE = 512 * 1024 // 512KB — skip large files from YDoc
+/** 进屋的内容上限：超过就只留 size/extension（与大文件编辑策略一致）。 */
+export const MAX_FILE_SIZE = 512 * 1024 // 512KB — skip large files from YDoc
 
-const SKIP_DIRS = new Set([
-  "node_modules", ".next", ".nuxt", ".output", ".cache",
-  "dist", "build", "coverage", "__pycache__", "vendor",
-  "bower_components", "target", ".worktrees",
-])
+export interface PopulateOptions {
+  /** false = structure 模式：只同步结构，不搬文件内容（只读根 / 大仓）。 */
+  includeContent?: boolean
+}
 
-export function populateFromDisk(dirPath: string, tree: Y.Map<unknown>): void {
+export function populateFromDisk(
+  dirPath: string,
+  tree: Y.Map<unknown>,
+  opts: PopulateOptions = {},
+): void {
   tree.clear()
   if (!fs.existsSync(dirPath)) return
+  populateInto(dirPath, tree, opts.includeContent !== false)
+}
 
+function populateInto(dirPath: string, tree: Y.Map<unknown>, includeContent: boolean): void {
   const entries = fs.readdirSync(dirPath, { withFileTypes: true })
   const dirs: fs.Dirent[] = []
   const files: fs.Dirent[] = []
 
   for (const entry of entries) {
-    // Skip dot dirs except .claude/.octopus/.scratch/.task (but skip their large content later)
-    if (entry.name.startsWith(".") && entry.name !== ".claude" && entry.name !== ".octopus" && entry.name !== ".scratch" && entry.name !== ".task") continue
-    // Skip known heavy directories entirely
-    if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue
+    // dot 规则 + 重目录：与 watcher 的 ignored 同一口径（services/tree-prune.ts）。
+    if (isPrunedForYjs(entry.name)) continue
     if (entry.isDirectory()) dirs.push(entry)
     else files.push(entry)
   }
@@ -67,7 +73,7 @@ export function populateFromDisk(dirPath: string, tree: Y.Map<unknown>): void {
   for (const dir of dirs) {
     const childMap = new Y.Map()
     tree.set(dir.name, childMap)
-    populateFromDisk(path.join(dirPath, dir.name), childMap)
+    populateInto(path.join(dirPath, dir.name), childMap, includeContent)
   }
 
   for (const file of files) {
@@ -76,7 +82,7 @@ export function populateFromDisk(dirPath: string, tree: Y.Map<unknown>): void {
     const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : undefined
     const meta = new Y.Map()
     const isBinary = ext ? BINARY_EXTENSIONS.has(ext) : false
-    if (!isBinary && stat.size <= MAX_FILE_SIZE) {
+    if (includeContent && !isBinary && stat.size <= MAX_FILE_SIZE) {
       const ytext = new Y.Text()
       try {
         const content = fs.readFileSync(fullPath, "utf-8")
@@ -92,9 +98,73 @@ export function populateFromDisk(dirPath: string, tree: Y.Map<unknown>): void {
   }
 }
 
-export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Doc): void {
-  if (watchers.has(workspaceId)) return
+// ── 自写抑制 ────────────────────────────────────────────────────────
+// 保存链路：Y.Text → HTTP PUT → 磁盘 → chokidar → 回灌 doc。
+// 回灌前若发现「这份内容就是刚刚自己写下去的」，跳过整篇替换 —— 否则用户（或别人）
+// 在这 1~2 秒里继续输入的内容会被磁盘快照覆盖掉。
+const SELF_WRITE_TTL_MS = 2_000
+const selfWrites = new Map<string, { hash: string; at: number }>()
 
+function contentHash(content: string): string {
+  return crypto.createHash("sha1").update(content).digest("hex")
+}
+
+/** 保存成功后登记（由写接口调用），供 watcher 判定「这是我自己写的」。 */
+export function markSelfWrite(absPath: string, content: string): void {
+  selfWrites.set(path.resolve(absPath), { hash: contentHash(content), at: Date.now() })
+  if (selfWrites.size > 200) {
+    const cutoff = Date.now() - SELF_WRITE_TTL_MS * 5
+    for (const [key, value] of selfWrites) {
+      if (value.at < cutoff) selfWrites.delete(key)
+    }
+  }
+}
+
+function isSelfWrite(absPath: string, content: string): boolean {
+  const hit = selfWrites.get(path.resolve(absPath))
+  if (!hit) return false
+  if (Date.now() - hit.at > SELF_WRITE_TTL_MS) {
+    selfWrites.delete(path.resolve(absPath))
+    return false
+  }
+  return hit.hash === contentHash(content)
+}
+
+/** 只替换变化区间（前后缀 diff），避免整篇 delete+insert 打散远端编辑位置。 */
+function applyText(doc: Y.Doc, ytext: Y.Text, content: string): void {
+  const previous = ytext.toString()
+  if (previous === content) return
+  let start = 0
+  const min = Math.min(previous.length, content.length)
+  while (start < min && previous[start] === content[start]) start += 1
+  let endOld = previous.length
+  let endNew = content.length
+  while (endOld > start && endNew > start && previous[endOld - 1] === content[endNew - 1]) {
+    endOld -= 1
+    endNew -= 1
+  }
+  const insert = content.slice(start, endNew)
+  doc.transact(() => {
+    if (endOld > start) ytext.delete(start, endOld - start)
+    if (insert) ytext.insert(start, insert)
+  })
+}
+
+export interface WatchOptions extends PopulateOptions {}
+
+/**
+ * 监听一个根并把变化灌进 doc。
+ * `key` 是 doc 的主键（rootKey），同一个根只挂一个 watcher。
+ */
+export function startWatch(
+  key: string,
+  workspacePath: string,
+  doc: Y.Doc,
+  opts: WatchOptions = {},
+): void {
+  if (watchers.has(key)) return
+
+  const includeContent = opts.includeContent !== false
   const tree = doc.getMap("fileTree")
 
   const handleAdd = createBatchHandler(50, (paths: string[]) => {
@@ -103,8 +173,8 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
         const rel = path.relative(workspacePath, filePath)
         if (!rel) continue
         const segs = rel.split(path.sep)
-        // Skip if any path segment is in SKIP_DIRS
-        if (segs.some(s => SKIP_DIRS.has(s))) continue
+        // 与扫描同一口径：任何一段被剪枝就不进屋。
+        if (segs.some((s) => isPrunedForYjs(s))) continue
         const baseName = segs[segs.length - 1]
         const stat = safeStat(filePath)
         if (!stat) continue
@@ -115,12 +185,12 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
         if (stat.isDirectory()) {
           const childMap = new Y.Map()
           parentMap.set(baseName, childMap)
-          populateFromDisk(filePath, childMap)
+          populateInto(filePath, childMap, includeContent)
         } else {
           const ext = baseName.includes(".") ? baseName.split(".").pop()!.toLowerCase() : undefined
           const isBinary = ext ? BINARY_EXTENSIONS.has(ext) : false
           const meta = new Y.Map()
-          if (!isBinary && stat.size <= MAX_FILE_SIZE) {
+          if (includeContent && !isBinary && stat.size <= MAX_FILE_SIZE) {
             const ytext = new Y.Text()
             try {
               const content = fs.readFileSync(filePath, "utf-8")
@@ -140,8 +210,9 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
 
   const handleChange = (filePath: string) => {
     const rel = path.relative(workspacePath, filePath)
+    if (!rel) return
     const segs = rel.split(path.sep)
-    if (segs.some(s => SKIP_DIRS.has(s))) return
+    if (segs.some((s) => isPrunedForYjs(s))) return
     const dirSegs = segs.slice(0, -1)
     const baseName = segs[segs.length - 1]
     const ext = baseName.includes(".") ? baseName.split(".").pop()!.toLowerCase() : undefined
@@ -152,17 +223,15 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
     if (parentMap && parentMap.has(baseName)) {
       const node = parentMap.get(baseName) as Y.Map<unknown>
       node.set("size", stat.size)
-      // Skip content updates for binary files
-      if (isBinary) return
+      // Skip content updates for binary files / structure 模式。
+      if (isBinary || !includeContent) return
       const ytext = node.get("content") as Y.Text
       if (ytext instanceof Y.Text && stat.size <= MAX_FILE_SIZE) {
         try {
           const content = fs.readFileSync(filePath, "utf-8")
-          if (ytext.toString() === content) return
-          doc.transact(() => {
-            ytext.delete(0, ytext.length)
-            ytext.insert(0, content)
-          })
+          // 自己刚写下去的内容：不回灌（避免覆盖保存后仍在进行的编辑）。
+          if (isSelfWrite(filePath, content)) return
+          applyText(doc, ytext, content)
         } catch {
           // truly unreadable file — remove content from YDoc
           doc.transact(() => {
@@ -197,7 +266,7 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
   })
 
   const watcher = watch(workspacePath, {
-    ignored: /(^|[\/\\])(\.(?!claude|octopus|scratch|task)|node_modules|target|dist|build|\.next|\.nuxt|\.output|\.cache|coverage|__pycache__|vendor|bower_components|\.worktrees)|\.(class|jar|war|ear|o|so|dll|exe|pyc|rbc|beam|node|wasm)$/,
+    ignored: YJS_IGNORE_RE,
     persistent: true,
     ignoreInitial: true,
     depth: 22,
@@ -209,7 +278,7 @@ export function startWatch(workspaceId: string, workspacePath: string, doc: Y.Do
   watcher.on("addDir", handleAdd)
   watcher.on("unlinkDir", handleRemove)
 
-  watchers.set(workspaceId, watcher)
+  watchers.set(key, watcher)
 }
 
 function findNestedMap(root: Y.Map<unknown>, segs: string[]): Y.Map<unknown> | null {
@@ -241,16 +310,21 @@ function safeStat(filePath: string): fs.Stats | null {
 
 export async function initWorkspace(workspaceId: string, workspaceDbPath: string): Promise<Y.Doc> {
   const { getOrCreateYDoc } = await import("../routes/yjs-ws")
-  const doc = getOrCreateYDoc(`workspace:${workspaceId}`)
-  const resolvedPath = workspaceDbPath.replace(/^~/, os.homedir())
-  startWatch(workspaceId, resolvedPath, doc)
-  return doc as Y.Doc
+  // room 自身在 getOrCreateYDoc 里完成首次 populate + watch（含 mode 结算），
+  // 这里只负责把 scope 交给它 —— 与 WS 首连走同一条路，避免两套初始化口径。
+  void workspaceDbPath
+  return getOrCreateYDoc(`workspace:${workspaceId}`)
 }
 
-export function closeWorkspace(workspaceId: string): void {
-  const watcher = watchers.get(workspaceId)
+export function closeWorkspace(key: string): void {
+  const watcher = watchers.get(key)
   if (watcher) {
     watcher.close()
-    watchers.delete(workspaceId)
+    watchers.delete(key)
   }
+}
+
+/** 是否还有 watcher（诊断 / 单例断言用）。 */
+export function watchedRoots(): string[] {
+  return [...watchers.keys()]
 }
