@@ -45,6 +45,65 @@ export function stringifyToolOutput(output: unknown): string {
   return JSON.stringify(output ?? '')
 }
 
+export type ContextUsageSnapshot = {
+  tokens: number | null
+  contextWindow: number
+  percent: number | null
+}
+
+export type ContextBreakdownSnapshot = {
+  systemTokens: number
+  toolTokens: number
+  skillTokens: number
+  memoryTokens: number
+  memoryFiles: { path: string; type: string; tokens: number }[]
+}
+
+/**
+ * Composer ctx chunk from Pi's aggregate + reconstructed category split.
+ * Shared by message_end and manual `/compact` (the transcript shrinks then,
+ * so the chip must refresh without waiting for the next assistant message).
+ */
+export function buildContextUsageChunk(
+  usage: ContextUsageSnapshot | undefined,
+  breakdown: ContextBreakdownSnapshot | undefined,
+  model: string,
+): Extract<MC, { type: 'context_usage' }> | null {
+  if (!usage || usage.tokens == null || usage.contextWindow <= 0) return null
+  const percentage = usage.percent ?? (usage.tokens / usage.contextWindow) * 100
+  let categories: { name: string; tokens: number; color: string }[] = [
+    { name: '上下文', tokens: usage.tokens, color: '#7c8899' },
+  ]
+  let memoryFiles: { path: string; type: string; tokens: number }[] | undefined
+  if (breakdown) {
+    const fixed = breakdown.systemTokens + breakdown.toolTokens + breakdown.skillTokens + breakdown.memoryTokens
+    const rows = [
+      { name: '系统提示词', tokens: breakdown.systemTokens, color: '#8d86b8' },
+      { name: '技能', tokens: breakdown.skillTokens, color: '#c9b6ff' },
+      { name: '记忆文件', tokens: breakdown.memoryTokens, color: '#6fd3a0' },
+      { name: '工具定义', tokens: breakdown.toolTokens, color: '#35c7f0' },
+      { name: '消息', tokens: Math.max(0, usage.tokens - fixed), color: '#f5c542' },
+    ]
+    categories = rows.filter((row) => row.tokens > 0)
+    memoryFiles = breakdown.memoryFiles.length > 0 ? breakdown.memoryFiles : undefined
+  }
+  return {
+    type: 'context_usage',
+    data: {
+      categories,
+      totalTokens: usage.tokens,
+      maxTokens: usage.contextWindow,
+      rawMaxTokens: usage.contextWindow,
+      percentage,
+      model,
+      ...(memoryFiles ? { memoryFiles } : {}),
+      // The category split is reconstructed with chars/4 — never claim it
+      // is exact, even when the aggregate came from real usage.
+      estimated: true,
+    },
+  }
+}
+
 export class MapperState {
   messageId = ''
   /** Last resolved model name — stamped onto context_usage chunks. */
@@ -54,20 +113,14 @@ export class MapperState {
    * the mapper appends a `context_usage` chunk after each assistant message so
    * the composer's ctx chip behaves the same as under Claude.
    */
-  getContextUsage?: () => { tokens: number | null; contextWindow: number; percent: number | null } | undefined
+  getContextUsage?: () => ContextUsageSnapshot | undefined
   /**
    * Provider-injected reader for a per-category token breakdown. Pi's SDK only
    * reports an aggregate, so the provider reconstructs an approximate split
    * (system prompt / tools / skills / memory) from the live session. When absent
    * the mapper falls back to a single "上下文" row.
    */
-  getContextBreakdown?: () => {
-    systemTokens: number
-    toolTokens: number
-    skillTokens: number
-    memoryTokens: number
-    memoryFiles: { path: string; type: string; tokens: number }[]
-  } | undefined
+  getContextBreakdown?: () => ContextBreakdownSnapshot | undefined
   private toolStartTimes = new Map<string, number>()
   private textBuffer = ''
 
@@ -121,42 +174,12 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
       { type: 'text_done', messageId: ctx.messageId },
       { type: 'message_stop', messageId: ctx.messageId },
     ]
-    const usage = ctx.getContextUsage?.()
-    if (usage && usage.tokens != null && usage.contextWindow > 0) {
-      const percentage = usage.percent ?? (usage.tokens / usage.contextWindow) * 100
-      const breakdown = ctx.getContextBreakdown?.()
-      let categories: { name: string; tokens: number; color: string }[] = [
-        { name: '上下文', tokens: usage.tokens, color: '#7c8899' },
-      ]
-      let memoryFiles: { path: string; type: string; tokens: number }[] | undefined
-      if (breakdown) {
-        const fixed = breakdown.systemTokens + breakdown.toolTokens + breakdown.skillTokens + breakdown.memoryTokens
-        const rows = [
-          { name: '系统提示词', tokens: breakdown.systemTokens, color: '#8d86b8' },
-          { name: '技能', tokens: breakdown.skillTokens, color: '#c9b6ff' },
-          { name: '记忆文件', tokens: breakdown.memoryTokens, color: '#6fd3a0' },
-          { name: '工具定义', tokens: breakdown.toolTokens, color: '#35c7f0' },
-          { name: '消息', tokens: Math.max(0, usage.tokens - fixed), color: '#f5c542' },
-        ]
-        categories = rows.filter((row) => row.tokens > 0)
-        memoryFiles = breakdown.memoryFiles.length > 0 ? breakdown.memoryFiles : undefined
-      }
-      out.push({
-        type: 'context_usage',
-        data: {
-          categories,
-          totalTokens: usage.tokens,
-          maxTokens: usage.contextWindow,
-          rawMaxTokens: usage.contextWindow,
-          percentage,
-          model: ctx.model ?? '',
-          ...(memoryFiles ? { memoryFiles } : {}),
-          // The category split is reconstructed with chars/4 — never claim it
-          // is exact, even when the aggregate came from real usage.
-          estimated: true,
-        },
-      })
-    }
+    const usage = buildContextUsageChunk(
+      ctx.getContextUsage?.(),
+      ctx.getContextBreakdown?.(),
+      ctx.model ?? '',
+    )
+    if (usage) out.push(usage)
     return out
   },
 

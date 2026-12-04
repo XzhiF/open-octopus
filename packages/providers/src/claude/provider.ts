@@ -1,3 +1,4 @@
+import { formatCompactTokens } from '../compact-format'
 import { query, forkSession, type Options, type AgentDefinition, type CanUseTool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { IAgentProvider, SendQueryOptions, MessageChunk, OctopusAgentDef, GoalTerminalReason, SystemInitData, BackgroundTaskInfo, SubagentEvent, SubagentLogBlock, ContextUsageData } from '../types'
 import type { ModelUsage, TokenUsage, TokenUsageDelta } from '@octopus/shared'
@@ -309,7 +310,7 @@ function formatCompactReceipt(meta?: {
   cumulative_dropped_tokens?: number
 }): string {
   const fmt = (n?: number) =>
-    typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-US') : undefined
+    typeof n === 'number' && Number.isFinite(n) ? formatCompactTokens(n) : undefined
   const pre = fmt(meta?.pre_tokens)
   const post = fmt(meta?.post_tokens)
   if (pre && post) return `上下文已压缩：${pre} → ${post} tokens`

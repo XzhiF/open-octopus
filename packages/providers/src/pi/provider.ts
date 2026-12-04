@@ -2,7 +2,7 @@ import type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput 
 import type { LLMCallRecord } from '../llm-call-tracker'
 import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
-import { mapPiEventToChunks, MapperState } from './event-mapper'
+import { mapPiEventToChunks, MapperState, buildContextUsageChunk } from './event-mapper'
 import { loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
 import { TokenAggregator } from './token-aggregator'
 import { SessionCache } from './session-cache'
@@ -18,6 +18,7 @@ import { BackgroundTaskManager, toTaskInfo, type BackgroundTaskRecord } from './
 import { createBackgroundTasksExtension } from './extensions/background-tasks-tool'
 import { classifyProviderError } from '../errors'
 import * as PiSdk from './pi-sdk-adapter'
+import { formatCompactTokens } from '../compact-format'
 
 const PROVIDER_ENV_MAP: Record<string, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
@@ -68,25 +69,35 @@ export function resolveSystemPrompt(input: SystemPromptInput | undefined, modelI
 
 /**
  * Pi manual compaction — shared by prompt-time `/compact` and the same command
- * injected through the background-wait channel. Returns the receipt text.
+ * injected through the background-wait channel. Returns the receipt text plus
+ * the post-compaction token estimate (Pi refuses to report usage until the next
+ * assistant turn, so the host needs this to refresh the ctx chip immediately).
  */
-async function compactSession(session: any, model: unknown, instructions?: string): Promise<string> {
-  let output = '已压缩上下文。'
+async function compactSession(
+  session: any,
+  model: unknown,
+  instructions?: string,
+): Promise<{ output: string; tokensAfter?: number }> {
+  let output = '上下文已压缩。'
+  let tokensAfter: number | undefined
   try {
     if (model) {
       try { await session.setModel(model) } catch { /* model clamp is non-fatal */ }
     }
-    if (PiSdk.getEntryCount(session) === 0) return '当前没有可压缩的上下文。'
+    if (PiSdk.getEntryCount(session) === 0) return { output: '当前没有可压缩的上下文。' }
     const res: any = await session.compact(instructions)
     if (typeof res?.tokensBefore === 'number') {
-      const after = typeof res.estimatedTokensAfter === 'number' ? res.estimatedTokensAfter : '?'
-      output = `已压缩上下文：${res.tokensBefore} → ${after} tokens`
+      if (typeof res.estimatedTokensAfter === 'number') tokensAfter = res.estimatedTokensAfter
+      const after = typeof res.estimatedTokensAfter === 'number'
+        ? formatCompactTokens(res.estimatedTokensAfter)
+        : '?'
+      output = `上下文已压缩：${formatCompactTokens(res.tokensBefore)} → ${after} tokens`
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
     output = /nothing to compact|too small/i.test(msg) ? '当前上下文太小，无需压缩。' : `上下文压缩失败：${msg}`
   }
-  return output
+  return { output, tokensAfter }
 }
 
 export class PiAgentProvider implements IAgentProvider {
@@ -365,6 +376,27 @@ export class PiAgentProvider implements IAgentProvider {
       // single opaque number like under Claude.
       mapperState.getContextBreakdown = () => PiSdk.getContextBreakdown(sr.session)
 
+      // `/compact` 后转录已缩小：立即重读占用并推给宿主，角标不用等下一轮
+      // assistant 消息（与 Claude 的 compact_boundary 同口径）。Pi 压缩后会
+      // 返回 tokens:null（要等压缩后的第一条 assistant usage），此时用压缩
+      // 结果里的估算值顶上，否则角标要等到下一轮才回落。
+      const pushContextUsageAfterCompact = (estimatedTokens?: number) => {
+        let usage = PiSdk.getContextUsageRaw(sr.session)
+        if (usage && usage.tokens == null && typeof estimatedTokens === 'number' && usage.contextWindow > 0) {
+          usage = {
+            tokens: estimatedTokens,
+            contextWindow: usage.contextWindow,
+            percent: (estimatedTokens / usage.contextWindow) * 100,
+          }
+        }
+        const chunk = buildContextUsageChunk(
+          usage,
+          PiSdk.getContextBreakdown(sr.session),
+          resolvedModelName ?? '',
+        )
+        if (chunk) bridge.pushChunk(chunk)
+      }
+
       // Advertise the skills/prompts this session loaded so the composer `/`
       // menu behaves like under Claude (where it rides on `system:init`). Pi has
       // no system:init event, so build one from the resource loader. Emitted
@@ -431,6 +463,8 @@ export class PiAgentProvider implements IAgentProvider {
       let budgetExceeded = false
       let turnActive = false
       let turnEndHook: (() => void) | null = null
+      /** 注入的本地命令（/compact）：每轮结束/注入时尝试执行，见 runPendingCompact。 */
+      let runPendingCompact: (() => void) | null = null
       const unsub = PiSdk.subscribeEvents(sr.session, (event: any) => {
         if (budgetExceeded) return // stop processing after budget limit
         bridge.push(event)
@@ -438,6 +472,7 @@ export class PiAgentProvider implements IAgentProvider {
         if (event.type === 'agent_start') turnActive = true
         else if (event.type === 'agent_end') {
           turnActive = false
+          runPendingCompact?.()
           turnEndHook?.()
         }
 
@@ -454,7 +489,8 @@ export class PiAgentProvider implements IAgentProvider {
       // compaction_start/end, which the mapper turns into status + compaction
       // chunks for the host (same path as auto compaction).
       if (localCommand?.kind === 'compact') {
-        const output = await compactSession(sr.session, resolvedModel, localCommand.instructions)
+        const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, localCommand.instructions)
+        pushContextUsageAfterCompact(tokensAfter)
         unsub()
         bridge.end()
         yield* bridge.generator()
@@ -511,12 +547,37 @@ export class PiAgentProvider implements IAgentProvider {
       // 注入的 `/clear`、`/compact` 不能打断在途轮次：先记下来，等本轮空闲
       // （quiescence）再执行 —— 语义同 Claude CLI 的排队本地命令；绝不当普通
       // 文本交给模型（2026-12-03 用户实机：/clear 被模型当正文回答）。
+      // `/compact` 只需要模型空闲，不必等后台 shell 任务退出（2026-12-04 用户
+      // 实机：dev server 常驻时 quiescence 永远不到，/compact 石沉大海）。
       let pendingInjectedCommand: PiLocalCommand | null = null
+      let localCommandRunning = false
+      const runInjectedCompact = (cmd: Extract<PiLocalCommand, { kind: 'compact' }>) => {
+        localCommandRunning = true
+        void (async () => {
+          try {
+            const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, cmd.instructions)
+            pushContextUsageAfterCompact(tokensAfter)
+            bridge.pushChunk({ type: 'local_command_output', content: output })
+          } finally {
+            localCommandRunning = false
+            runPendingCompact?.()
+            scheduleQuiesce?.()
+          }
+        })()
+      }
+      runPendingCompact = () => {
+        if (pendingInjectedCommand?.kind !== 'compact') return
+        if (turnActive || localCommandRunning || (sr.session as any)?.isStreaming) return
+        const cmd = pendingInjectedCommand
+        pendingInjectedCommand = null
+        runInjectedCompact(cmd)
+      }
       options?.onInputChannel?.((text, uuid) => {
         if (!text.trim()) return false
         const injected = parseLocalCommand(text)
         if (injected) {
           pendingInjectedCommand = injected
+          runPendingCompact?.()
           scheduleQuiesce?.()
           return true
         }
@@ -558,7 +619,7 @@ export class PiAgentProvider implements IAgentProvider {
         const tryFinish = () => {
           timer = null
           if (done) return
-          if (this.bgTasks.hasRunning(piSessionId) || turnActive || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
+          if (this.bgTasks.hasRunning(piSessionId) || turnActive || localCommandRunning || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
             return // still busy — a later change or agent_end re-checks
           }
           cleanup()
@@ -591,7 +652,8 @@ export class PiAgentProvider implements IAgentProvider {
           pendingInjectedCommand = null
           try {
             if (cmd.kind === 'compact') {
-              const output = await compactSession(sr.session, resolvedModel, cmd.instructions)
+              const { output, tokensAfter } = await compactSession(sr.session, resolvedModel, cmd.instructions)
+              pushContextUsageAfterCompact(tokensAfter)
               bridge.pushChunk({ type: 'local_command_output', content: output })
             } else {
               bridge.pushChunk({ type: 'conversation_reset' })
