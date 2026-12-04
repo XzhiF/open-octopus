@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>手机端 · Pi 引擎接入 · 原型 v1</title>
+<style>
+  :root{
+    --teal:#2EE6D6; --teal-lite:#69F2E4; --sky:#35C7F0; --violet:#7B4DFF; --purple:#C9BFFF;
+    --pink:#FF6FB5; --green:#3DDC97; --amber:#FFB020; --red:#FF3B5C; --gold:#F5C542;
+    --ink:#EDEBFA; --ink2:#A9A3C8; --dim:#8D86B8; --metal:#B9B3D9; --faint:#6F6A8F;
+    --indigo:#0D0A1E; --indigo2:#1B1638; --screen:#08060F;
+    --hair:rgba(185,179,217,.15); --hair-soft:rgba(185,179,217,.14); --edge:rgba(46,230,214,.28);
+    --r-s:10px; --r-m:14px; --r-l:18px; --r-xl:22px;
+    --ui:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;
+    --mono:'SF Mono','JetBrains Mono',Consolas,ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;padding:30px 28px 90px;color:var(--ink);font-family:var(--ui);font-size:13px;
+    background:
+      radial-gradient(90% 50% at 50% 0%,rgba(46,230,214,.07),transparent 62%),
+      radial-gradient(60% 40% at 85% 20%,rgba(123,77,255,.08),transparent 60%),
+      linear-gradient(180deg,#0d0a1e,#070611 70%);
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1500px;margin:0 auto}
+  h1{font-size:19px;margin:0 0 6px;color:#fff;letter-spacing:.2px}
+  h1 .v{font:800 10px/1 var(--mono);letter-spacing:.16em;color:var(--teal);border:1px solid rgba(46,230,214,.45);
+        padding:4px 9px;margin-left:10px;vertical-align:3px;border-radius:999px}
+  .sub{font-size:12px;color:var(--dim);margin:0 0 16px;line-height:1.85;max-width:1080px}
+  .sub code{font-family:var(--mono);color:var(--teal);font-size:11.5px}
+  .rule{border-left:2px solid var(--teal);border-radius:0 var(--r-m) var(--r-m) 0;padding:8px 14px 8px 13px;margin:0 0 26px;
+        font-size:12.5px;line-height:1.8;color:var(--metal);max-width:1080px;
+        background:linear-gradient(90deg,rgba(46,230,214,.08),rgba(46,230,214,.01) 70%)}
+  .rule b{color:var(--teal)}
+
+  .top{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin:0 0 30px}
+  @media (max-width:1080px){.top{grid-template-columns:1fr}}
+  .panel{border:1px solid var(--edge);background:linear-gradient(180deg,rgba(16,13,40,.55),rgba(16,13,40,.22));
+         padding:15px 17px;border-radius:var(--r-l)}
+  .panel h3{margin:0 0 11px;font:800 9.5px/1 var(--mono);letter-spacing:.16em;color:var(--teal)}
+  .dots{display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:var(--metal);font-family:var(--mono);line-height:1.65}
+  .dots div{display:flex;gap:9px;align-items:baseline}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none;margin-top:5px}
+  .d-ok{background:var(--green);box-shadow:0 0 8px rgba(61,220,151,.7)}
+  .d-warn{background:var(--amber);box-shadow:0 0 8px rgba(255,176,32,.6)}
+  .d-new{background:var(--teal);box-shadow:0 0 8px rgba(46,230,214,.7)}
+  .dots b{color:#fff;font-weight:600}
+  .dots code{color:var(--teal);font-size:10.5px}
+
+  .grp{margin:0 0 40px}
+  .grp>h2{font:800 11px/1 var(--mono);letter-spacing:.16em;color:var(--teal);margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .grp>h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(46,230,214,.3),transparent 70%)}
+  .grp>.gd{font-size:11.5px;color:var(--dim);margin:0 0 16px;font-family:var(--mono);line-height:1.7}
+  .row{display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start}
+
+  /* ═══ 手机壳 ═══ */
+  figure{margin:0;width:390px;flex:none}
+  .frame{width:390px;height:844px;border-radius:46px;padding:10px;position:relative;
+    background:linear-gradient(160deg,#2b2748,#141126 45%,#0a0817);
+    box-shadow:0 26px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09)}
+  .frame::after{content:"";position:absolute;right:-2px;top:210px;width:2px;height:86px;border-radius:2px;
+    background:linear-gradient(180deg,rgba(185,179,217,.5),rgba(185,179,217,.15))}
+  .screen{position:relative;width:100%;height:100%;border-radius:38px;overflow:hidden;
+    display:flex;flex-direction:column;background:var(--screen)}
+  .island{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:118px;height:29px;
+    border-radius:16px;background:#05040c;z-index:9}
+
+  .scene{position:absolute;inset:0;z-index:0;
+    background:
+      radial-gradient(70% 46% at 78% 24%,rgba(123,77,255,.22),transparent 62%),
+      radial-gradient(52% 36% at 18% 78%,rgba(46,230,214,.12),transparent 64%),
+      linear-gradient(180deg,#120e2c,#08060f 62%)}
+  .scene::after{content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(1.2px 1.2px at 18% 22%,rgba(237,235,250,.6),transparent 60%),
+      radial-gradient(1px 1px at 72% 14%,rgba(237,235,250,.5),transparent 60%),
+      radial-gradient(1.4px 1.4px at 84% 46%,rgba(105,242,228,.55),transparent 60%),
+      radial-gradient(1px 1px at 32% 62%,rgba(237,235,250,.4),transparent 60%),
+      radial-gradient(1.2px 1.2px at 62% 78%,rgba(201,191,255,.45),transparent 60%)}
+  .grade{position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:linear-gradient(180deg,rgba(10,8,24,.66),rgba(10,8,24,.18) 24%,rgba(10,8,24,.4) 62%,rgba(8,6,18,.9))}
+
+  .sbar{position:relative;z-index:3;height:52px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;
+    padding:0 30px 6px;font:600 12px/1 var(--mono);color:rgba(237,235,250,.9)}
+  .sbar .r{display:flex;align-items:center;gap:7px;font-size:10.5px;color:rgba(237,235,250,.72)}
+  .bat{width:20px;height:10px;border:1px solid rgba(237,235,250,.5);border-radius:3px;position:relative}
+  .bat::before{content:"";position:absolute;inset:1.5px;width:62%;background:var(--ink);border-radius:1.5px;opacity:.85}
+
+  .bar{position:relative;z-index:3;flex:none;display:flex;align-items:center;gap:11px;padding:4px 18px 10px}
+  .bar .back{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:var(--dim);
+    font-size:16px;line-height:1;background:rgba(255,255,255,.05);border:1px solid var(--hair)}
+  .bar .t{font:600 15px/1.3 var(--ui);letter-spacing:.01em;color:#fff}
+  .bar .t .num{font:800 8.5px/1 var(--mono);letter-spacing:.16em;color:var(--teal);margin-left:7px;vertical-align:2px}
+  .bar .s{font:10px/1.4 var(--mono);color:var(--dim);letter-spacing:.04em;margin-top:3px}
+  .bar .sp{flex:1}
+  .bar .icon{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:var(--dim);
+    font-size:14px;background:rgba(255,255,255,.04);border:1px solid var(--hair)}
+  .bar .icon.on{color:var(--teal);border-color:rgba(46,230,214,.35);background:rgba(46,230,214,.08)}
+
+  /* ═══ 通讯台头（console bar）═══ */
+  .console{position:relative;z-index:3;flex:none;display:flex;align-items:center;gap:6px;padding:6px 10px 0}
+  .orb{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:12px;color:var(--teal);
+    border:1px solid rgba(46,230,214,.4);
+    background:radial-gradient(circle at 50% 32%,rgba(46,230,214,.18),rgba(10,8,24,.62));
+    box-shadow:0 0 12px rgba(46,230,214,.2)}
+  .chips{display:flex;align-items:center;gap:5px;flex:1;min-width:0;overflow:hidden}
+  .chp{height:24px;flex:none;display:inline-flex;align-items:center;gap:3px;padding:0 7px;border-radius:999px;
+    background:rgba(16,13,40,.66);border:1px solid var(--hair);font-family:var(--mono);font-size:10.5px;letter-spacing:.2px;white-space:nowrap}
+  .chp .lb{color:var(--dim)}
+  .chp b{font-weight:700}
+  .chp .ar{font-size:8px;color:rgba(141,134,184,.7)}
+  .chp.eng{color:var(--teal);border-color:rgba(46,230,214,.32);font-weight:800;letter-spacing:.6px}
+  .chp.eng.pend{color:var(--amber);border-color:rgba(255,176,32,.42);background:rgba(255,176,32,.08)}
+  .chp.model b{color:var(--green)}
+  .chp.ctx b{color:var(--teal)}
+  .chp.ctx{position:relative;overflow:hidden}
+  .chp.ctx i{position:absolute;left:0;bottom:0;height:2px;background:var(--teal);width:42%}
+  .chp.tok b{color:var(--teal)}
+  .chp.turn{margin-left:auto;color:var(--teal);border-color:rgba(46,230,214,.38);font-weight:700}
+
+  /* ═══ 转录面板 ═══ */
+  .streamWrap{position:relative;z-index:3;flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 12px 0}
+  .stream{flex:1;min-height:0;overflow:hidden;border-radius:var(--r-l);
+    border:1px solid rgba(46,230,214,.14);
+    background:linear-gradient(180deg,rgba(10,8,24,.42),rgba(10,8,24,.64))}
+  .sheetIn{flex:1;min-height:0;overflow:hidden;padding:12px 12px 0;display:flex;flex-direction:column;gap:13px;
+    -webkit-mask-image:linear-gradient(180deg,transparent,#000 12%)}
+
+  .u{position:relative;padding:7px 10px 7px 13px;border-radius:8px;color:var(--ink);font-size:12.5px;line-height:1.65;
+    background:linear-gradient(90deg,rgba(255,176,32,.07),transparent 70%);border-left:3px solid rgba(245,197,66,.55)}
+  .u .mk{color:var(--gold);font-family:var(--mono);font-weight:800;margin-right:5px}
+
+  .meta{font:10.5px/1.7 var(--mono);color:var(--dim);display:flex;flex-wrap:wrap;gap:5px;align-items:baseline}
+  .meta .who{color:var(--teal);font-weight:700}
+  .meta .st{color:var(--green)}
+  .meta .du{color:var(--pink)}
+  .meta .tok{color:var(--green)}
+  .meta .cost{color:var(--amber)}
+  .meta .ar{color:var(--dim);font-size:8.5px}
+  .atext{margin-top:3px;font-size:12.5px;line-height:1.7;color:var(--ink2)}
+
+  /* 交接卡（已完成） */
+  .ho{font-family:var(--mono);font-size:10.5px;line-height:1.75}
+  .ho-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px;color:var(--dim)}
+  .ho-head .ic{color:var(--teal);font-weight:700;font-size:11px}
+  .ho-head .nm{color:var(--teal);font-weight:700}
+  .ho-head .du{color:var(--pink);font-variant-numeric:tabular-nums}
+  .ho-head .tok{color:var(--green)}
+  .ho-head .cost{color:var(--amber)}
+  .ho-head .ar{margin-left:auto;color:var(--faint);font-size:9px}
+  .ho.ok .st{color:var(--green);font-weight:700}
+  .ho.fb .st{color:var(--gold);font-weight:700}
+  .ho.fb .nm{color:var(--gold)}
+  .ho.fb{border-left:2px solid rgba(245,197,66,.5);padding-left:8px}
+  .ho-body{margin:6px 0 0 9px;padding-left:10px;border-left:1px solid rgba(46,230,214,.22);
+    color:var(--ink2);font-size:11.5px;line-height:1.8;white-space:pre-wrap}
+
+  /* 交接进行中 */
+  .hlive{margin:2px 0}
+  .hlive .hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px;font-family:var(--mono);font-size:10.5px;line-height:1.75;color:var(--dim)}
+  .hlive .nm{color:var(--teal);font-weight:800}
+  .hlive .run{color:var(--amber);font-weight:700;animation:pl 1.4s ease-in-out infinite}
+  .hlive .du{color:var(--pink);font-variant-numeric:tabular-nums}
+  .hlive .txt{margin:6px 0 0 10px;padding-left:11px;border-left:1px solid rgba(46,230,214,.24);
+    font-size:11.5px;line-height:1.85;color:var(--ink2);white-space:pre-wrap}
+  .caret{display:inline-block;width:6px;height:12px;margin-left:2px;vertical-align:-1px;
+    background:rgba(46,230,214,.7);animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  @keyframes pl{0%,100%{opacity:1}50%{opacity:.45}}
+
+  /* 切引擎分隔线 */
+  .esw{display:flex;align-items:center;gap:9px;color:var(--faint);font:9.5px/1 var(--mono);letter-spacing:.08em}
+  .esw::before,.esw::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(185,179,217,.22),transparent)}
+
+  /* 工作行 */
+  .work{display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:10px;
+    border:1px solid rgba(46,230,214,.2);
+    background:linear-gradient(90deg,rgba(46,230,214,.1),rgba(16,13,40,.48));
+    font-family:var(--mono);font-size:10.5px;color:rgba(237,235,250,.9)}
+  .work .sp{color:var(--teal);width:12px;text-align:center}
+  .work .tm{margin-left:auto;color:var(--teal);font-variant-numeric:tabular-nums}
+  .workWrap{padding:0 12px 10px}
+
+  /* ═══ 输入区 ═══ */
+  .composer{position:relative;z-index:3;flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px 14px}
+  .cbox{flex:1;min-width:0;height:44px;display:flex;align-items:center;padding:0 13px;border-radius:16px;
+    border:1px solid rgba(185,179,217,.18);background:rgba(16,13,40,.68);
+    font:11.5px/1 var(--mono);color:var(--faint)}
+  .send{width:44px;height:44px;flex:none;border-radius:16px;display:grid;place-items:center;font-size:15px;
+    color:#06131a;background:linear-gradient(180deg,#69f2e4,#22d9c8);box-shadow:0 8px 20px rgba(46,230,214,.28)}
+  .send.stop{background:rgba(255,59,92,.9);color:#fff;box-shadow:0 8px 20px rgba(255,59,92,.28)}
+  .send.off{background:rgba(255,255,255,.06);color:var(--faint);box-shadow:none;border:1px solid var(--hair)}
+  .homebar{position:relative;z-index:3;flex:none;height:22px;display:flex;align-items:center;justify-content:center}
+  .homebar i{width:128px;height:4px;border-radius:3px;background:rgba(237,235,250,.3)}
+
+  /* ═══ 模型抽屉 ═══ */
+  .scrim{position:absolute;inset:0;z-index:20;background:rgba(4,3,10,.58)}
+  .sheet{position:absolute;left:0;right:0;bottom:0;z-index:21;max-height:78%;
+    border-radius:24px 24px 38px 38px;border:1px solid var(--hair);border-bottom:none;
+    background:linear-gradient(180deg,#151132,#0a0818 80%);
+    box-shadow:0 -20px 54px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
+  .grab{width:38px;height:4px;border-radius:3px;background:rgba(185,179,217,.32);margin:9px auto 10px;flex:none}
+  .shHead{display:flex;align-items:baseline;gap:8px;padding:0 14px 10px;flex:none}
+  .shHead .tt{font-size:14px;font-weight:700;color:#fff}
+  .shHead .num{font:800 8.5px/1 var(--mono);letter-spacing:1.4px;color:var(--teal)}
+  .shHead .tr{margin-left:auto;font:9.5px/1.2 var(--mono);color:var(--dim)}
+  .shBody{flex:1;min-height:0;overflow:hidden;padding:0 14px 16px}
+  .ssec{display:flex;align-items:baseline;gap:8px;padding:8px 2px 6px;
+    font:800 8.5px/1 var(--mono);letter-spacing:1.4px;color:rgba(46,230,214,.8)}
+  .ssec .tr{margin-left:auto;font-weight:400;font-size:9px;letter-spacing:0;color:var(--faint)}
+
+  .engRow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}
+  .engOpt{height:40px;border-radius:11px;border:1px solid var(--hair-soft);
+    background:rgba(255,255,255,.03);display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:12px;color:var(--dim)}
+  .engOpt .hint{font:9px/1 var(--ui);opacity:.7}
+  .engOpt.on{border-color:var(--teal);background:rgba(46,230,214,.1);color:var(--teal);font-weight:700;
+    box-shadow:0 0 0 1px rgba(46,230,214,.12) inset}
+  .engNote{margin:2px 2px 4px;font:9.5px/1.7 var(--mono);color:var(--faint)}
+  .engNote b{color:var(--amber);font-weight:600}
+
+  .mrow{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:12px;margin-bottom:6px;
+    border:1px solid var(--hair-soft);background:rgba(255,255,255,.03)}
+  .mrow.on{border-color:rgba(46,230,214,.4);background:rgba(46,230,214,.06)}
+  .radi{width:16px;height:16px;flex:none;border-radius:50%;border:1.5px solid rgba(185,179,217,.36);display:grid;place-items:center}
+  .mrow.on .radi{border-color:var(--teal)}
+  .mrow.on .radi i{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 6px rgba(46,230,214,.7)}
+  .mrow .mid{flex:1;min-width:0}
+  .mrow .nm{font:600 12.5px/1.3 var(--mono);color:#fff;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .mrow .nm .tag{font:800 8px/1 var(--mono);letter-spacing:.5px;color:var(--teal);
+    border:1px solid rgba(46,230,214,.34);border-radius:999px;padding:2.5px 6px}
+  .mrow .id{font:9.5px/1.5 var(--mono);color:var(--dim);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mrow .cap{flex:none;text-align:right;font:9.5px/1.6 var(--mono);color:var(--dim);white-space:nowrap}
+  .mrow .cap .cur{display:block;font-size:9px;color:rgba(141,134,184,.6)}
+  .mrow.on .cap .cur{color:var(--teal)}
+
+  .stabs{display:flex;gap:3px;padding:3px;border-radius:999px;border:1px solid var(--hair-soft);
+    background:rgba(10,8,24,.7);margin-bottom:8px}
+  .stabs .tb{flex:1;text-align:center;padding:7px 0;border-radius:999px;font-size:11px;font-weight:600;color:var(--dim)}
+  .stabs .tb.on{background:linear-gradient(180deg,#69f2e4,#22d9c8);color:#06131a;font-weight:700}
+  .stabs .tb.off{opacity:.32;text-decoration:line-through}
+  .ro{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 11px;border-radius:10px;
+    border:1px solid var(--hair);background:rgba(255,255,255,.03);font:11px/1 var(--mono)}
+  .ro b{color:var(--ink);font-weight:600}
+  .ro span{font:9px/1 var(--mono);color:var(--faint)}
+  .sfoot{margin-top:8px;font:9.5px/1.65 var(--mono);color:var(--faint)}
+  .sfoot b{color:var(--metal)}
+
+  .cap{margin:10px 0 0 2px;font:10.5px/1.7 var(--mono);color:var(--faint);max-width:390px}
+  .cap b{color:var(--metal)}
+  .cap .k{color:var(--teal)}
+
+  /* 协议面板 */
+  .proto{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin:6px 0 0}
+  @media (max-width:1080px){.proto{grid-template-columns:1fr}}
+  .proto .panel{font-family:var(--mono);font-size:10.5px;line-height:1.8;color:var(--metal)}
+  .proto .panel b{color:#fff}
+  .proto .panel .ev{color:var(--teal)}
+  .proto .panel .am{color:var(--amber)}
+  .proto .panel .gr{color:var(--green)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>手机端 · Pi 引擎接入<span class="v">原型 V1</span></h1>
+  <p class="sub">
+    对齐桌面 <code>feat-pi-sdk-1.7</code>（#80）的引擎能力：会话可跑 <code>pi</code>，中途可切引擎（先压交接摘要再换），
+    模型 / 思考强度 / 上下文按模型能力出。手机端目前只发档位别名、抽屉只有三档、交接行与切引擎分隔线不渲染。
+  </p>
+  <div class="rule">
+    <b>先确认这四处交互，再动 Dart 代码：</b>① 引擎选择放在模型抽屉顶部（发送后生效）；② 手机用真实模型列表，
+    控制台 model 芯片显示真实模型名 + 引擎小签；③ 交接运行行钉在转录尾部，摘要正文不限高随流增长，完成后收成单行可展开；
+    ④ 舱内「新会话」继承最近选择的引擎（不另加选择步骤）。
+  </div>
+
+  <div class="top">
+    <div class="panel">
+      <h3>已覆盖（桌面已有的行为）</h3>
+      <div class="dots">
+        <div><span class="dot d-ok"></span><span><b>引擎选择</b>：<code>sessions.provider</code> claude / pi；新建会话可带。</span></div>
+        <div><span class="dot d-ok"></span><span><b>中途切换</b>：只挂在真实发送上；<code>wake</code> / <code>ephemeral</code> 不参与。</span></div>
+        <div><span class="dot d-ok"></span><span><b>交接摘要</b>：旧引擎压上下文 → 失败降级确定性抽取 → 新引擎冷转录 + 前言。</span></div>
+        <div><span class="dot d-ok"></span><span><b>流式反馈</b>：<code>handoff_start</code> → <code>handoff_progress</code>（节流）→ <code>handoff_done</code>。</span></div>
+        <div><span class="dot d-ok"></span><span><b>落库两行</b>：<code>displayType=handoff</code> 摘要卡 + <code>engine_switch</code> 分隔线。</span></div>
+        <div><span class="dot d-ok"></span><span><b>能力接口</b>：<code>/api/system/models/available</code>（reasoning / efforts / contextWindow）+ <code>/models/resolved</code>。</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>手机端要补的</h3>
+      <div class="dots">
+        <div><span class="dot d-warn"></span><span><b>API</b>：接 <code>models/available</code> / <code>models/resolved</code>；chat 带 <code>provider</code>；建会话带 <code>provider</code>。</span></div>
+        <div><span class="dot d-warn"></span><span><b>设置</b>：composer 设置加引擎 + 真实模型（旧 pro-max/pro/se 静默迁移）；强度按 efforts 收拢。</span></div>
+        <div><span class="dot d-warn"></span><span><b>控制器</b>：<code>handoff_*</code> 三种事件 → 运行行状态；<code>done</code> 后本地插两行再等快照。</span></div>
+        <div><span class="dot d-warn"></span><span><b>转录</b>：handoff 卡 / engine_switch 分隔线 / 运行中交接行（含降级金态）。</span></div>
+        <div><span class="dot d-new"></span><span><b>决策</b>：交接摘要正文不设最大高度（沿用 2026-12-05 桌面口径）。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════ 第一行 ══════════ -->
+  <div class="grp">
+    <h2>A · 模型抽屉（Pi 选中）</h2>
+    <p class="gd">引擎段在最上：点 Pi 立即把下方模型列表换成 pi 的真实模型；真正切换发生在下一次发送。抽屉不自动收起，方便逐项调。</p>
+    <div class="row">
+
+      <!-- 屏 1：模型抽屉 -->
+      <figure>
+        <div class="frame"><div class="screen">
+          <div class="island"></div>
+          <div class="scene"></div><div class="grade"></div>
+          <div class="sbar"><span>9:41</span><span class="r">5G<span class="bat"></span></span></div>
+          <div class="bar">
+            <div class="back">‹</div>
+            <div><div class="t">会话<span class="num">CHAT</span></div><div class="s">书房 PC · 舱会话</div></div>
+            <div class="sp"></div>
+            <div class="icon">⟳</div>
+          </div>
+          <div class="console">
+            <div class="orb">✦</div>
+            <div class="chips">
+              <span class="chp eng pend">⇄ →PI</span>
+              <span class="chp model"><span class="lb">model</span><b>deepseek-v4-flash</b><span class="ar">▾</span></span>
+              <span class="chp ctx"><span class="lb">ctx</span><b>42.1%</b><i></i></span>
+              <span class="chp tok"><span class="lb">tok</span><b>1.2K</b></span>
+            </div>
+            <span class="chp turn">≡ 12轮</span>
+          </div>
+          <div class="streamWrap">
+            <div class="stream"><div class="sheetIn">
+              <div class="u"><span class="mk">❯</span>把 M2 的结算对账收口，先看一下现在的差异在哪。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">9s</span><span>·</span><span>3 步</span><span>·</span><span class="tok">1.2K tok</span><span>·</span><span class="cost">¥0.06</span><span class="ar">▸</span></div>
+                <div class="atext">差异集中在两笔跨日退款：对账口径按入账日，结算表按发生日。已经列好逐笔清单。</div>
+              </div>
+              <div class="u"><span class="mk">❯</span>那就按入账日统一，改完把单号列给我。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">6s</span><span>·</span><span class="tok">860 tok</span><span class="ar">▸</span></div>
+                <div class="atext">改好了：3 处口径统一，2 笔补录。单号回执在下面。</div>
+              </div>
+            </div></div>
+          </div>
+          <div class="composer">
+            <div class="cbox">说点什么…</div>
+            <div class="send">↑</div>
+          </div>
+          <div class="homebar"><i></i></div>
+
+          <!-- 抽屉 -->
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="shHead"><span class="tt">模型设置</span><span class="num">MODEL</span><span class="tr">每个模型独立预设</span></div>
+            <div class="shBody">
+              <div class="ssec">运行引擎<span class="tr">发送后生效</span></div>
+              <div class="engRow">
+                <div class="engOpt">Claude SDK<span class="hint">完整</span></div>
+                <div class="engOpt on">Pi SDK<span class="hint">实验</span></div>
+              </div>
+              <div class="engNote">与会话当前引擎不同 → <b>下一条发送先压交接摘要</b>，再换引擎；摘要几秒，聊天里能看到过程。</div>
+
+              <div class="ssec">模型 · Pi SDK<span class="tr">来自 models.yaml</span></div>
+              <div class="mrow on">
+                <span class="radi"><i></i></span>
+                <span class="mid">
+                  <span class="nm">DeepSeek V4 Flash<span class="tag">当前</span></span>
+                  <span class="id">gzmiyuan/deepseek-v4-flash</span>
+                </span>
+                <span class="cap">高 · 1M<span class="cur">预设</span></span>
+              </div>
+              <div class="mrow">
+                <span class="radi"></span>
+                <span class="mid">
+                  <span class="nm">DeepSeek V3.2</span>
+                  <span class="id">gzmiyuan/deepseek-v3.2</span>
+                </span>
+                <span class="cap">高 · 128K<span class="cur">预设</span></span>
+              </div>
+              <div class="mrow">
+                <span class="radi"></span>
+                <span class="mid">
+                  <span class="nm">Qwen3 Coder<span class="tag">无思考</span></span>
+                  <span class="id">gzmiyuan/qwen3-coder</span>
+                </span>
+                <span class="cap">— · 64K<span class="cur">预设</span></span>
+              </div>
+
+              <div class="ssec">思考强度<span class="tr">只给模型支持的档位</span></div>
+              <div class="stabs">
+                <div class="tb on">低</div>
+                <div class="tb off">标准</div>
+                <div class="tb">高</div>
+                <div class="tb">极深</div>
+              </div>
+              <div class="engNote">DeepSeek 官方只给 low / high / max（medium 映射成 high）；换到 reasoning:false 的模型时，这一栏换成一行说明，不给按钮。</div>
+
+              <div class="ssec">上下文窗口<span class="tr">pi 走模型配置</span></div>
+              <div class="ro"><b>1M</b><span>模型配置 · 不可改</span></div>
+              <div class="sfoot">只影响下一条消息起；跑动中换模型要等这一轮跑完。</div>
+            </div>
+          </div>
+        </div></div>
+        <p class="cap"><b>屏 1 · 抽屉</b>：引擎选择置顶（<span class="k">点 Pi 立即换模型列表</span>）；模型行右侧是「预设 · 能力」，思考强度按 <code>efforts</code> 出档，pi 的上下文窗口只读。</p>
+      </figure>
+
+      <!-- 屏 2：交接进行中 -->
+      <figure>
+        <div class="frame"><div class="screen">
+          <div class="island"></div>
+          <div class="scene"></div><div class="grade"></div>
+          <div class="sbar"><span>9:41</span><span class="r">5G<span class="bat"></span></span></div>
+          <div class="bar">
+            <div class="back">‹</div>
+            <div><div class="t">会话<span class="num">CHAT</span></div><div class="s">书房 PC · 舱会话</div></div>
+            <div class="sp"></div>
+            <div class="icon">⟳</div>
+          </div>
+          <div class="console">
+            <div class="orb">✦</div>
+            <div class="chips">
+              <span class="chp eng pend">⇄ CLAUDE→PI</span>
+              <span class="chp model"><span class="lb">model</span><b>deepseek-v4-flash</b><span class="ar">▾</span></span>
+              <span class="chp ctx"><span class="lb">ctx</span><b>42.1%</b><i></i></span>
+              <span class="chp tok"><span class="lb">tok</span><b>1.2K</b></span>
+            </div>
+            <span class="chp turn">≡ 12轮</span>
+          </div>
+          <div class="streamWrap">
+            <div class="stream"><div class="sheetIn">
+              <div class="u"><span class="mk">❯</span>把 M2 的结算对账收口，先看一下现在的差异在哪。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">9s</span><span>·</span><span>3 步</span><span>·</span><span class="tok">1.2K tok</span><span class="cost">¥0.06</span><span class="ar">▸</span></div>
+                <div class="atext">差异集中在两笔跨日退款：对账口径按入账日，结算表按发生日。已经列好逐笔清单。</div>
+              </div>
+              <div class="u"><span class="mk">❯</span>那就按入账日统一，改完把单号列给我。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">6s</span><span>·</span><span class="tok">860 tok</span><span class="ar">▸</span></div>
+                <div class="atext">改好了：3 处口径统一，2 笔补录。单号回执在下面。</div>
+              </div>
+
+              <!-- 运行中的交接 -->
+              <div class="hlive">
+                <div class="hd">
+                  <span class="nm">⇄ 上下文交接</span>
+                  <span>Claude SDK → Pi SDK</span>
+                  <span>·</span>
+                  <span class="run">整理上下文中</span>
+                  <span>·</span>
+                  <span class="du">3s</span>
+                </div>
+                <div class="txt">目标：把 M2 结算对账收口，口径统一按入账日。
+已定：3 处口径已统一，2 笔跨日退款已补录。
+进行中：验证对账报表；待办：输出单号回执清单，交给财务复核。
+约束：不改动生产库，先出 dry-run 结果。<span class="caret"></span></div>
+              </div>
+            </div></div>
+          </div>
+          <div class="composer">
+            <div class="cbox">整理完会自动发出这条 —— 不用再点</div>
+            <div class="send stop">■</div>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div></div>
+        <p class="cap"><b>屏 2 · 交接进行中</b>：控制台引擎签变琥珀 <code>⇄ CLAUDE→PI</code>；转录尾部画运行行，摘要正文<span class="k">不限高、随流往下长</span>，转录保持贴底；这时不叠工作行。</p>
+      </figure>
+    </div>
+  </div>
+
+  <!-- ══════════ 第二行 ══════════ -->
+  <div class="grp">
+    <h2>B · 交接完成 / 降级</h2>
+    <p class="gd">完成后同一位置收成单行统计（样式与轮次行头同款），摘要收在 ▸ 里；引擎签回青色并显示 <code>pi</code>。</p>
+    <div class="row">
+
+      <!-- 屏 3：交接完成（收起 + 展开） -->
+      <figure>
+        <div class="frame"><div class="screen">
+          <div class="island"></div>
+          <div class="scene"></div><div class="grade"></div>
+          <div class="sbar"><span>9:41</span><span class="r">5G<span class="bat"></span></span></div>
+          <div class="bar">
+            <div class="back">‹</div>
+            <div><div class="t">会话<span class="num">CHAT</span></div><div class="s">书房 PC · 舱会话</div></div>
+            <div class="sp"></div>
+            <div class="icon">⟳</div>
+          </div>
+          <div class="console">
+            <div class="orb">✦</div>
+            <div class="chips">
+              <span class="chp eng">PI</span>
+              <span class="chp model"><span class="lb">model</span><b>deepseek-v4-flash</b><span class="ar">▾</span></span>
+              <span class="chp ctx"><span class="lb">ctx</span><b>3.4%</b><i style="width:3.4%"></i></span>
+              <span class="chp tok"><span class="lb">tok</span><b>1.4K</b></span>
+            </div>
+            <span class="chp turn">≡ 13轮</span>
+          </div>
+          <div class="streamWrap">
+            <div class="stream"><div class="sheetIn">
+              <div class="u"><span class="mk">❯</span>那就按入账日统一，改完把单号列给我。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">6s</span><span>·</span><span class="tok">860 tok</span><span class="ar">▸</span></div>
+                <div class="atext">改好了：3 处口径统一，2 笔补录。单号回执在下面。</div>
+              </div>
+
+              <!-- 完成态：收起 -->
+              <div class="ho ok">
+                <div class="ho-head">
+                  <span class="ic">⇄</span><span class="nm">上下文交接</span>
+                  <span>Claude SDK → Pi SDK</span><span>·</span>
+                  <span class="st">已完成</span><span>·</span>
+                  <span class="du">2s</span><span>·</span>
+                  <span class="tok">1.5K tok</span><span>·</span>
+                  <span class="cost">¥0.01</span>
+                  <span class="ar">▸</span>
+                </div>
+              </div>
+
+              <!-- 完成态：展开 -->
+              <div class="ho ok">
+                <div class="ho-head">
+                  <span class="ic">⇄</span><span class="nm">上下文交接</span>
+                  <span>Claude SDK → Pi SDK</span><span>·</span>
+                  <span class="st">已完成</span><span>·</span>
+                  <span class="du">2s</span><span>·</span>
+                  <span class="tok">1.5K tok</span><span>·</span>
+                  <span class="cost">¥0.01</span>
+                  <span class="ar" style="color:var(--teal)">▾</span>
+                </div>
+                <div class="ho-body">目标：把 M2 结算对账收口，口径统一按入账日。
+已定：3 处口径已统一，2 笔跨日退款已补录。
+待办：输出单号回执清单，交给财务复核。
+约束：不改动生产库，先出 dry-run 结果。</div>
+              </div>
+
+              <div class="esw">—— 引擎已切至 Pi SDK ——</div>
+
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span>·</span><span class="st">生成中</span><span class="ar">▸</span></div>
+                <div class="atext">接着上面的进度，我先跑一遍对账的 dry-run，确认报表口径一致，再把单号按日期倒序列出来。</div>
+              </div>
+            </div></div>
+          </div>
+          <div class="workWrap">
+            <div class="work"><span class="sp">◐</span><span>在跑工具 · 读文件 · 对账报表.xlsx</span><span class="tm">0:04</span></div>
+          </div>
+          <div class="composer">
+            <div class="cbox">说点什么…</div>
+            <div class="send stop">■</div>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div></div>
+        <p class="cap"><b>屏 3 · 完成</b>：运行行原地收成统计行（<span class="k">耗时 / tok / 费用</span>），摘要默认收起；下一行是切引擎分隔线；工作行恢复显示新引擎的进度。</p>
+      </figure>
+
+      <!-- 屏 4：降级 + 切回 Claude -->
+      <figure>
+        <div class="frame"><div class="screen">
+          <div class="island"></div>
+          <div class="scene"></div><div class="grade"></div>
+          <div class="sbar"><span>9:41</span><span class="r">5G<span class="bat"></span></span></div>
+          <div class="bar">
+            <div class="back">‹</div>
+            <div><div class="t">会话<span class="num">CHAT</span></div><div class="s">书房 PC · 舱会话</div></div>
+            <div class="sp"></div>
+            <div class="icon">⟳</div>
+          </div>
+          <div class="console">
+            <div class="orb">✦</div>
+            <div class="chips">
+              <span class="chp eng pend">⇄ PI→CLAUDE</span>
+              <span class="chp model"><span class="lb">model</span><b>sonnet</b><span class="ar">▾</span></span>
+              <span class="chp ctx"><span class="lb">ctx</span><b>2.8%</b><i style="width:2.8%"></i></span>
+              <span class="chp tok"><span class="lb">tok</span><b>2.1K</b></span>
+            </div>
+            <span class="chp turn">≡ 14轮</span>
+          </div>
+          <div class="streamWrap">
+            <div class="stream"><div class="sheetIn">
+              <div class="u"><span class="mk">❯</span>换个引擎重试一下，刚才那轮好像卡住了。</div>
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span class="st">已完成</span><span>·</span><span class="du">6s</span><span>·</span><span class="tok">860 tok</span><span class="ar">▸</span></div>
+                <div class="atext">收到，这轮换 Claude 跑。</div>
+              </div>
+
+              <!-- 降级态 -->
+              <div class="ho fb">
+                <div class="ho-head">
+                  <span class="ic" style="color:var(--gold)">⇄</span><span class="nm">上下文交接</span>
+                  <span>Pi SDK → Claude SDK</span><span>·</span>
+                  <span class="st">旧引擎不可用</span><span>·</span>
+                  <span class="du">1s</span>
+                  <span class="ar">▸</span>
+                </div>
+                <div class="ho-body" style="border-left-color:rgba(245,197,66,.3)">已按确定性抽取整理最近 8 条对话与 2 个工具结果。
+未完成事项：dry-run 结果未回读；交接时旧引擎没有正常返回摘要。</div>
+              </div>
+
+              <div class="esw">—— 引擎已切至 Claude SDK ——</div>
+
+              <div>
+                <div class="meta"><span class="who">✦ 汐音</span><span>·</span><span class="st">已完成</span><span>·</span><span class="du">11s</span><span>·</span><span class="tok">2.1K tok</span><span class="cost">¥0.11</span><span class="ar">▸</span></div>
+                <div class="atext">我重新读了交接记录：dry-run 没回读，我重跑一次并核对报表。</div>
+              </div>
+            </div></div>
+          </div>
+          <div class="composer">
+            <div class="cbox">说点什么…</div>
+            <div class="send">↑</div>
+          </div>
+          <div class="homebar"><i></i></div>
+        </div></div>
+        <p class="cap"><b>屏 4 · 降级</b>：旧引擎摘要失败 → 金色「旧引擎不可用」，展开看确定性抽取的摘要；引擎签显示 <code>⇄ PI→CLAUDE</code>，其余交互与完成态一致。</p>
+      </figure>
+    </div>
+  </div>
+
+  <!-- ══════════ 协议 ══════════ -->
+  <div class="grp">
+    <h2>C · 接入点（实现时对照）</h2>
+    <p class="gd">服务端已经全部就绪，手机端只消费这些契约 —— 不改服务端。</p>
+    <div class="proto">
+      <div class="panel">
+        <h3>请求</h3>
+        <b>POST /api/agent/sessions/:id/chat</b><br>
+        <span class="ev">{ message, model, effort, maxContext, provider }</span><br><br>
+        <b>POST /api/agent/sessions</b><br>
+        <span class="ev">{ workspace_id, provider }</span><br><br>
+        <b>GET /api/system/models/available</b><br>
+        <span class="ev">{ claude: [{id,label}], pi: [{id,label,reasoning,efforts,contextWindow}] }</span><br><br>
+        <b>GET /api/system/models/resolved</b><br>
+        <span class="ev">{ pi: { pro: 'deepseek-v4-flash' }, claude: { pro: 'sonnet' } }</span>
+      </div>
+      <div class="panel">
+        <h3>SSE</h3>
+        <span class="ev">handoff_start</span> { from, to }<br>
+        <span class="ev">handoff_progress</span> { from, to, text } <span class="am">（节流 120ms / +60 字）</span><br>
+        <span class="ev">handoff_done</span> HandoffMeta { summary, fallback, model, tokens, costUsd, durationMs, messageCount }<br><br>
+        空窗口（刚 <code>/clear</code> 就切）<b>不发</b>这三种事件，只落 engine_switch 分隔线。
+      </div>
+      <div class="panel">
+        <h3>落库行</h3>
+        <span class="ev">role=system · displayType=handoff</span><br>
+        metadata.handoff = HandoffMeta；content = 摘要正文（展开用）<br><br>
+        <span class="ev">role=system · displayType=engine_switch</span><br>
+        content = 「—— 引擎已切至 Pi SDK ——」<br><br>
+        <span class="gr">手机端现状</span>：两行都按普通系统行画 / 或直接不显示 → 要按屏 3 / 屏 4 还原。
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="max-width:1080px">
+    <h3>待你拍板</h3>
+    <div class="dots">
+      <div><span class="dot d-warn"></span><span>① 引擎选择放抽屉顶部 —— 还是像桌面新会话那样只在「新建」时给？<b>推荐前者</b>（手机上会话里换引擎是主要场景）。</span></div>
+      <div><span class="dot d-warn"></span><span>② 控制台要不要常驻引擎签？手机芯片行已挤（5 枚）。<b>方案</b>：model 芯片前缀改成引擎色的小签，或按屏 2–4 的独立小签（会占 ~44px）。</span></div>
+      <div><span class="dot d-warn"></span><span>③ 舱内「新会话」继承最近选择的引擎，不另加步骤 —— 可以吗？</span></div>
+      <div><span class="dot d-warn"></span><span>④ 旧设置（pro-max/pro/se）静默迁移成真实模型：pro-max→opus、pro→sonnet、se→haiku；pi 侧解析结果同理。</span></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

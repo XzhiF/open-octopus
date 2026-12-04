@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
 import '../core/api.dart';
+import '../core/composer_settings.dart';
 import '../core/work_phrases.dart';
 import '../core/ask_question.dart';
 import '../core/format.dart';
@@ -27,6 +28,7 @@ class TuiTranscript extends StatelessWidget {
     super.key,
     required this.messages,
     this.live,
+    this.handoffLive,
     this.turnStats = const {},
     this.userKeys = const {},
     this.flashUserId,
@@ -39,6 +41,10 @@ class TuiTranscript extends StatelessWidget {
 
   final List<ChatMessage> messages;
   final LiveTurn? live;
+
+  /// 引擎交接进行中：尾部画「整理上下文中」运行行，摘要正文随流增长；
+  /// 这时不画本轮 live 块（新引擎还没开始吐字）。
+  final HandoffLive? handoffLive;
 
   /// 用户自己摊开 / 收起过程行时的滚动锚点：外层用它脱离「自动贴底」，
   /// 这一层用它把摊开的那一块钉在原地。为空就只是普通展开。
@@ -80,6 +86,22 @@ class TuiTranscript extends StatelessWidget {
         case _SystemSegment(:final message):
           if (message.content.trim().isEmpty) continue;
           rows.add(_TuiSystemRow(text: message.content));
+        case _HandoffSegment(:final message):
+          final meta = message.handoffMeta;
+          if (meta == null) {
+            // 老行 / 坏 metadata：退回普通系统行，至少看得见摘要在说什么。
+            rows.add(_TuiSystemRow(text: message.content));
+          } else {
+            rows.add(
+              _HandoffCard(
+                meta: meta,
+                summary: message.content,
+                anchor: anchor,
+              ),
+            );
+          }
+        case _EngineSwitchSegment(:final message):
+          rows.add(_EngineSwitchRow(text: message.content));
         case _AssistantSegment(rows: final part):
           rows.add(
             _AssistantBlockView(
@@ -98,7 +120,13 @@ class TuiTranscript extends StatelessWidget {
     }
 
     final l = live;
-    if (l != null && l.hasAnything) {
+    final handoff = handoffLive;
+    if (handoff != null) {
+      // 交接期：同一位置先画运行行，完成后这里换成落库的交接卡。
+      rows.add(
+        _HandoffLiveRow(key: const ValueKey('__handoff_live__'), live: handoff),
+      );
+    } else if (l != null && l.hasAnything) {
       rows.add(
         _LiveBlockView(
           key: const ValueKey('__live__'),
@@ -151,6 +179,11 @@ class TuiTranscript extends StatelessWidget {
     for (final m in messages) {
       if (m.isUser) {
         out.add(_UserSegment(m));
+      } else if (m.isHandoff) {
+        // 交接卡 / 分隔线虽然 role=system，但必须独立成行，不能并进 assistant 块。
+        out.add(_HandoffSegment(m));
+      } else if (m.isEngineSwitch) {
+        out.add(_EngineSwitchSegment(m));
       } else if (m.displayType == 'system') {
         out.add(_SystemSegment(m));
       } else {
@@ -231,6 +264,18 @@ class _SystemSegment extends _Segment {
   final ChatMessage message;
 }
 
+class _HandoffSegment extends _Segment {
+  const _HandoffSegment(this.message);
+
+  final ChatMessage message;
+}
+
+class _EngineSwitchSegment extends _Segment {
+  const _EngineSwitchSegment(this.message);
+
+  final ChatMessage message;
+}
+
 class _AssistantSegment extends _Segment {
   const _AssistantSegment(this.rows);
 
@@ -260,6 +305,308 @@ class _TuiSystemRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 交接完成卡（桌面 EngineHandoffCard 的手机版）：单行统计，摘要收在 ▸ 里。
+/// 旧引擎摘要失败走确定性抽取时整行转金色（「旧引擎不可用」）。
+class _HandoffCard extends StatefulWidget {
+  const _HandoffCard({required this.meta, this.summary = '', this.anchor});
+
+  final HandoffMeta meta;
+
+  /// 落库行的 content = 摘要正文（展开看全文）。
+  final String summary;
+  final TuiScrollAnchor? anchor;
+
+  @override
+  State<_HandoffCard> createState() => _HandoffCardState();
+}
+
+class _HandoffCardState extends State<_HandoffCard> {
+  bool _expanded = false;
+
+  void _toggle() {
+    void apply() => setState(() => _expanded = !_expanded);
+    final anchor = widget.anchor;
+    if (anchor == null) {
+      apply();
+      return;
+    }
+    anchor.toggle(context, apply);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = widget.meta;
+    final fallback = meta.fallback;
+    final tone = fallback ? Octo.gold : Octo.teal;
+    final summary = widget.summary.trim().isNotEmpty
+        ? widget.summary.trim()
+        : meta.summary.trim();
+    final hasBody = summary.isNotEmpty;
+    final duration = _handoffDuration(meta.durationMs);
+    final tokens = meta.totalTokens;
+    final cost = meta.costUsd == null ? null : formatCny(meta.costUsd);
+
+    return Container(
+      padding: fallback
+          ? const EdgeInsets.only(left: 8)
+          : EdgeInsets.zero,
+      decoration: fallback
+          ? BoxDecoration(
+              border: Border(
+                left: BorderSide(color: Octo.gold.withValues(alpha: .5)),
+              ),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: hasBody ? _toggle : null,
+            borderRadius: BorderRadius.circular(6),
+            child: Text.rich(
+              TextSpan(
+                style: const TextStyle(
+                  fontFamily: Octo.mono,
+                  fontSize: 10.5,
+                  height: 1.75,
+                  color: Octo.dim,
+                ),
+                children: [
+                  TextSpan(
+                    text: '⇄ ',
+                    style: TextStyle(color: tone, fontWeight: FontWeight.w700),
+                  ),
+                  TextSpan(
+                    text: '上下文交接',
+                    style: TextStyle(color: tone, fontWeight: FontWeight.w800),
+                  ),
+                  TextSpan(
+                    text:
+                        '  ${providerLabel(meta.from)} → ${providerLabel(meta.to)}',
+                  ),
+                  const TextSpan(text: ' · '),
+                  TextSpan(
+                    text: fallback ? '旧引擎不可用' : '已完成',
+                    style: TextStyle(
+                      color: fallback ? Octo.gold : Octo.green,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (duration.isNotEmpty) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text: duration,
+                      style: const TextStyle(color: Octo.pink),
+                    ),
+                  ],
+                  if (tokens > 0) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text: '${formatTokNum(tokens)} tok',
+                      style: const TextStyle(color: Octo.green),
+                    ),
+                  ],
+                  if (cost != null) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text: cost,
+                      style: const TextStyle(color: Octo.gold),
+                    ),
+                  ],
+                  if (hasBody)
+                    TextSpan(
+                      text: _expanded ? '  ▾' : '  ▸',
+                      style: TextStyle(fontSize: 8.5, color: tone),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded && hasBody)
+            Container(
+              margin: const EdgeInsets.only(top: 6, left: 9),
+              padding: const EdgeInsets.only(left: 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: tone.withValues(alpha: .22)),
+                ),
+              ),
+              child: SelectableText(
+                summary,
+                style: const TextStyle(
+                  fontFamily: Octo.mono,
+                  fontSize: 11.5,
+                  height: 1.8,
+                  color: Octo.ink2,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 切引擎分隔线（displayType='engine_switch'）：`—— 引擎已切至 Pi SDK ——`。
+class _EngineSwitchRow extends StatelessWidget {
+  const _EngineSwitchRow({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.trim().isEmpty) return const SizedBox.shrink();
+    return Row(
+      children: [
+        Expanded(child: Container(height: 1, color: Octo.hairline)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            text.trim(),
+            style: const TextStyle(
+              fontFamily: Octo.mono,
+              fontSize: 9.5,
+              height: 1.4,
+              letterSpacing: .4,
+              color: Octo.faint,
+            ),
+          ),
+        ),
+        Expanded(child: Container(height: 1, color: Octo.hairline)),
+      ],
+    );
+  }
+}
+
+/// 交接进行中（SSE handoff_start → done）：摘要正文不限高、随流往下长。
+class _HandoffLiveRow extends StatefulWidget {
+  const _HandoffLiveRow({super.key, required this.live});
+
+  final HandoffLive live;
+
+  @override
+  State<_HandoffLiveRow> createState() => _HandoffLiveRowState();
+}
+
+class _HandoffLiveRowState extends State<_HandoffLiveRow> {
+  Timer? _tick;
+  Duration _elapsed = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _elapsed = DateTime.now().difference(widget.live.startedAt);
+    _tick = Timer.periodic(
+      const Duration(milliseconds: 200),
+      (_) => _sync(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    setState(() {
+      _elapsed = DateTime.now().difference(widget.live.startedAt);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = widget.live;
+    final text = live.text.trimRight();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            style: const TextStyle(
+              fontFamily: Octo.mono,
+              fontSize: 10.5,
+              height: 1.75,
+              color: Octo.dim,
+            ),
+            children: [
+              const TextSpan(
+                text: '⇄ ',
+                style: TextStyle(color: Octo.teal, fontWeight: FontWeight.w700),
+              ),
+              const TextSpan(
+                text: '上下文交接',
+                style: TextStyle(
+                  color: Octo.teal,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              TextSpan(
+                text:
+                    '  ${providerLabel(live.from)} → ${providerLabel(live.to)}',
+              ),
+              const TextSpan(text: ' · '),
+              const TextSpan(
+                text: '整理上下文中',
+                style: TextStyle(
+                  color: Octo.amber,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const TextSpan(text: ' · '),
+              TextSpan(
+                text: formatWorkElapsed(_elapsed.inSeconds),
+                style: const TextStyle(color: Octo.pink),
+              ),
+            ],
+          ),
+        ),
+        if (text.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6, left: 10),
+            padding: const EdgeInsets.only(left: 11),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: Octo.teal.withValues(alpha: .24)),
+              ),
+            ),
+            child: SelectableText.rich(
+              TextSpan(
+                style: const TextStyle(
+                  fontFamily: Octo.mono,
+                  fontSize: 11.5,
+                  height: 1.85,
+                  color: Octo.ink2,
+                ),
+                children: [
+                  TextSpan(text: text),
+                  const WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: EdgeInsets.only(left: 2),
+                      child: _Caret(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 交接耗时：`0.8s` / `2.3s` / `14s`。
+String _handoffDuration(int ms) {
+  if (ms <= 0) return '';
+  final seconds = ms / 1000;
+  if (seconds < 10) return '${seconds.toStringAsFixed(1)}s';
+  return '${seconds.round()}s';
 }
 
 /// 我说的那句：原来的 `❯` + 细金线，只在下面垫一层淡琥珀底、左边加粗到 3px。

@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octopus_mobile/features/chat/chat_controller.dart';
 
@@ -228,4 +233,172 @@ void main() {
     final ok = await chat.inject('发不出去');
     expect(ok, isFalse);
   });
+
+  test('引擎交接：start/progress/done → 运行态、本地两行、session.provider 切到 pi', () async {
+    final bodies = <Map<String, dynamic>>[];
+    StreamController<Uint8List>? chatStream;
+    var provider = 'claude';
+    final api = apiFor(FakeHttpAdapter((options) {
+      if (options.path.endsWith('/chat')) {
+        bodies.add(Map<String, dynamic>.from(options.data as Map));
+        chatStream = StreamController<Uint8List>();
+        return ResponseBody(
+          chatStream!.stream,
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/event-stream'],
+          },
+        );
+      }
+      if (options.path.endsWith('/running')) {
+        return jsonBody({'running': false, 'partial': false});
+      }
+      return jsonBody({
+        'id': 's1',
+        'provider': provider,
+        'last_message_at': '2026-12-05T10:00:00Z',
+        'messages': {
+          'items': [_user('u1', '换个引擎', '2026-12-05T10:00:00Z')],
+          'total': 1,
+          'has_more': false,
+        },
+      });
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      idleEvery: const Duration(minutes: 5),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+
+    await chat.load();
+    expect(chat.session!.provider, 'claude');
+
+    final sending = chat.send(
+      '换个引擎',
+      options: const ChatSendOptions(
+        provider: 'pi',
+        model: 'gzmiyuan/deepseek-v4-flash',
+      ),
+    );
+    await _waitFor(() => bodies.isNotEmpty && chatStream != null);
+    // 交接只在本轮真实发送时由服务端触发：请求带上本轮引擎。
+    expect(bodies.single['provider'], 'pi');
+    expect(bodies.single['model'], 'gzmiyuan/deepseek-v4-flash');
+
+    _feed(
+      chatStream!,
+      'event: handoff_start\ndata: {"from":"claude","to":"pi"}\n\n',
+    );
+    await _waitFor(() => chat.handoffLive != null);
+    expect(chat.handoffLive!.from, 'claude');
+    expect(chat.handoffLive!.to, 'pi');
+
+    _feed(
+      chatStream!,
+      'event: handoff_progress\ndata: {"from":"claude","to":"pi","text":"目标：收口"}\n\n',
+    );
+    await _waitFor(() => chat.handoffLive?.text == '目标：收口');
+
+    _feed(
+      chatStream!,
+      'event: handoff_done\ndata: '
+      '{"from":"claude","to":"pi","fallback":false,"summary":"目标：收口",'
+      '"model":"sonnet","tokens":{"inputTokens":900,"outputTokens":120},'
+      '"costUsd":0.001,"durationMs":2100,"messageCount":6}\n\n',
+    );
+    await _waitFor(() => chat.handoffLive == null);
+
+    expect(chat.session!.provider, 'pi');
+    final handoff = chat.session!.messages.firstWhere((m) => m.isHandoff);
+    expect(handoff.content, '目标：收口');
+    expect(handoff.handoffMeta!.totalTokens, 1020);
+    expect(handoff.handoffMeta!.fallback, isFalse);
+    final switchLine = chat.session!.messages.firstWhere((m) => m.isEngineSwitch);
+    expect(switchLine.content, '—— 引擎已切至 Pi SDK ——');
+
+    // 新引擎的正文接着落进本轮 live；快照回来清掉临时行。
+    provider = 'pi';
+    _feed(chatStream!, 'event: text_delta\ndata: {"delta":"新引擎接上了"}\n\n');
+    _feed(chatStream!, 'event: done\ndata: {}\n\n');
+    await chatStream!.close();
+    await sending;
+  });
+
+  test('交接降级：fallback 交接卡也落两行，状态可读', () async {
+    StreamController<Uint8List>? chatStream;
+    final api = apiFor(FakeHttpAdapter((options) {
+      if (options.path.endsWith('/chat')) {
+        chatStream = StreamController<Uint8List>();
+        return ResponseBody(
+          chatStream!.stream,
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/event-stream'],
+          },
+        );
+      }
+      if (options.path.endsWith('/running')) {
+        return jsonBody({'running': false, 'partial': false});
+      }
+      return jsonBody({
+        'id': 's1',
+        'provider': 'claude',
+        'messages': {
+          'items': [_user('u1', '换回去', '2026-12-05T10:00:00Z')],
+          'total': 1,
+        },
+      });
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      idleEvery: const Duration(minutes: 5),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+    await chat.load();
+
+    final sending = chat.send(
+      '换回去',
+      options: const ChatSendOptions(provider: 'claude'),
+    );
+    await _waitFor(() => chatStream != null);
+    _feed(
+      chatStream!,
+      'event: handoff_done\ndata: '
+      '{"from":"pi","to":"claude","fallback":true,'
+      '"summary":"已按确定性抽取整理最近 8 条对话","tokens":null,'
+      '"durationMs":0,"messageCount":8}\n\n',
+    );
+    await _waitFor(() => chat.session!.messages.any((m) => m.isHandoff));
+    final handoff = chat.session!.messages.firstWhere((m) => m.isHandoff);
+    expect(handoff.handoffMeta!.fallback, isTrue);
+    expect(handoff.handoffMeta!.totalTokens, 0);
+    expect(chat.session!.provider, 'claude');
+
+    _feed(chatStream!, 'event: done\ndata: {}\n\n');
+    await chatStream!.close();
+    await sending;
+  });
+}
+
+void _feed(StreamController<Uint8List> stream, String frame) =>
+    stream.add(Uint8List.fromList(utf8.encode(frame)));
+
+Future<void> _waitFor(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(condition(), isTrue);
 }

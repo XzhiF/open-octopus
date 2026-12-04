@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/composer_settings.dart';
 import '../../core/models/cabin.dart';
 import '../../core/models/device.dart';
 import '../../core/models/quote.dart';
@@ -316,7 +317,12 @@ class _CabinScreenState extends ConsumerState<CabinScreen>
     if (api == null || _creating) return;
     setState(() => _creating = true);
     try {
-      final session = await api.createAgentSession(workspaceId);
+      // 新会话继承通讯台最近选择的引擎（不另加一步选择）。
+      final provider = ref.read(composerSettingsProvider).provider;
+      final session = await api.createAgentSession(
+        workspaceId,
+        provider: provider,
+      );
       await api.registerCabinSession(widget.cabinId, session.id);
       if (!mounted) return;
       ref.invalidate(cabinSessionsProvider(widget.cabinId));

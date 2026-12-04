@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/api.dart';
+import '../../core/composer_settings.dart';
 import '../../core/http.dart';
 import '../../core/models/chat.dart';
 import '../../core/models/sse.dart';
@@ -17,6 +18,7 @@ class ChatSendOptions {
     this.model,
     this.effort,
     this.maxContext,
+    this.provider,
     this.skill,
     this.subagent,
   });
@@ -24,6 +26,9 @@ class ChatSendOptions {
   final String? model;
   final String? effort;
   final String? maxContext;
+
+  /// 本轮的引擎选择：与会话当前 provider 不同 → 服务端先压交接摘要再切。
+  final String? provider;
 
   /// 星核 · 技能里选中的一把：服务端按斜杠命令消费（`/skill 你的话`）。
   final String? skill;
@@ -77,6 +82,10 @@ class ChatController extends ChangeNotifier {
 
   LiveTurn live = LiveTurn();
 
+  /// 引擎交接进行中（handoff_start → handoff_done）：转录尾部画运行行，
+  /// 摘要正文随流增长；完成 / 收口后清空。
+  HandoffLive? handoffLive;
+
   /// 服务端还有一轮在跑、但手机没有本地流（agent 在电脑上干活）——进会话时
   /// 接上尾巴：探测 `/running` + 轮询快照，正文随服务端 500ms 一次的 partial
   /// 落库一起长出来。桌面的「关掉再打开接着看」就是这套口径。
@@ -123,6 +132,7 @@ class ChatController extends ChangeNotifier {
     loading = true;
     loadingOlder = false;
     loadError = null;
+    handoffLive = null;
     _notify();
     try {
       session = agent
@@ -227,6 +237,7 @@ class ChatController extends ChangeNotifier {
 
     sending = true;
     pendingUserText = trimmed;
+    handoffLive = null;
     live = LiveTurn()
       ..started = true
       ..startedAt = DateTime.now();
@@ -243,6 +254,7 @@ class ChatController extends ChangeNotifier {
               model: options.model,
               effort: options.effort,
               maxContext: options.maxContext,
+              provider: options.provider,
               subagents: options.subagent == null
                   ? const []
                   : [options.subagent!],
@@ -336,11 +348,13 @@ class ChatController extends ChangeNotifier {
       session = fresh;
       contextUsage = fresh.contextUsage ?? contextUsage;
       live = LiveTurn();
+      handoffLive = null;
       pendingUserText = null;
       _notify();
       if (agent) await _loadTelemetry();
     } catch (e) {
       if (_disposed) return;
+      handoffLive = null;
       // 快照失败不吞掉已有内容：把错误挂到 live 上，让用户能重试。
       live.errorMessage ??= describeError(e);
       live.errorCode ??= e is ApiException ? e.kind : 'error';
@@ -437,6 +451,7 @@ class ChatController extends ChangeNotifier {
     }
     pendingUserText = null;
     live = LiveTurn();
+    handoffLive = null;
     _notify();
     unawaited(_loadTelemetry());
   }
@@ -617,6 +632,33 @@ class ChatController extends ChangeNotifier {
           contextUsage = ContextUsage.fromJson(data);
         }
         break;
+      case 'handoff_start':
+        handoffLive = HandoffLive(
+          from: (data?['from'] as String?) ?? 'claude',
+          to: (data?['to'] as String?) ?? 'pi',
+        );
+        l.started = true;
+        break;
+      case 'handoff_progress':
+        final text = (data?['text'] as String?) ?? '';
+        final handoff = handoffLive;
+        if (handoff != null) {
+          handoff.text = text;
+        } else {
+          handoffLive = HandoffLive(
+            from: (data?['from'] as String?) ?? 'claude',
+            to: (data?['to'] as String?) ?? 'pi',
+            text: text,
+          );
+        }
+        break;
+      case 'handoff_done':
+        // 落库两行（交接卡 + 分隔线）要等下一次快照才回来；本地先插上，
+        // 新引擎的正文进来时它们已经在正确的位置上。
+        final meta = data == null ? null : HandoffMeta.fromJson(data);
+        handoffLive = null;
+        if (meta != null) _insertHandoffRows(meta);
+        break;
       case 'slash_commands':
         final commands = data?['commands'];
         if (commands is List) {
@@ -632,6 +674,39 @@ class ChatController extends ChangeNotifier {
         // heartbeat / context_usage / status / background_tasks … 手机端不需要
         break;
     }
+  }
+
+  /// 引擎交接完成：把服务端已落库的两行先画进本地转录（快照回来时按 id 换成真行）。
+  void _insertHandoffRows(HandoffMeta meta) {
+    final base = session;
+    if (base == null) return;
+    final at = DateTime.now().toUtc().toIso8601String();
+    final rows = [...base.messages];
+    if (meta.summary.trim().isNotEmpty) {
+      rows.add(
+        ChatMessage(
+          id: '__handoff__',
+          sessionId: sessionId,
+          role: 'system',
+          type: 'text',
+          content: meta.summary,
+          createdAt: at,
+          meta: {'displayType': 'handoff', 'handoff': meta.toJson()},
+        ),
+      );
+    }
+    rows.add(
+      ChatMessage(
+        id: '__engine_switch__',
+        sessionId: sessionId,
+        role: 'system',
+        type: 'text',
+        content: '—— 引擎已切至 ${providerLabel(meta.to)} ——',
+        createdAt: at,
+        meta: {'displayType': 'engine_switch', 'from': meta.from, 'to': meta.to},
+      ),
+    );
+    session = base.withMessages(rows).withProvider(meta.to);
   }
 
   /// agent 域的 tool_call 是一条事件带三种 `type`：start / input / result。

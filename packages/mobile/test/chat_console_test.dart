@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:octopus_mobile/app/theme.dart';
 import 'package:octopus_mobile/core/models/chat.dart';
 import 'package:octopus_mobile/core/models/telemetry.dart';
 import 'package:octopus_mobile/core/ask_question.dart';
@@ -409,5 +410,27 @@ void main() {
 
     await tester.tap(find.text('6.2%'));
     expect(ctxTap, 1);
+  });
+
+  testWidgets('通讯台引擎签：PI 常驻，待切琥珀 ⇄ →PI', (tester) async {
+    Widget bar({required String engine, required bool pending}) => MaterialApp(
+      home: Scaffold(
+        body: ConsoleBar(
+          engine: engine,
+          engineTone: pending ? Octo.amber : Octo.teal,
+          model: 'deepseek-v4-flash',
+          contextUsage: null,
+          usage: const SessionUsage(),
+          turns: 3,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(bar(engine: 'PI', pending: false));
+    expect(find.text('PI'), findsOneWidget);
+    expect(find.text('deepseek-v4-flash'), findsOneWidget);
+
+    await tester.pumpWidget(bar(engine: '⇄ →CLAUDE', pending: true));
+    expect(find.text('⇄ →CLAUDE'), findsOneWidget);
   });
 }

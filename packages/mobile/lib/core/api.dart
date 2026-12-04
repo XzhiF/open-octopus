@@ -7,6 +7,7 @@ import 'http.dart';
 import 'chat_media.dart';
 import 'models/cabin.dart';
 import 'models/chat.dart';
+import 'models/model_catalog.dart';
 import 'models/sse.dart';
 import 'models/task.dart';
 import 'models/telemetry.dart';
@@ -164,13 +165,60 @@ class OctopusApi {
         .toList(growable: false);
   }
 
-  Future<ChatSession> createAgentSession(String workspaceId) async {
+  Future<ChatSession> createAgentSession(
+    String workspaceId, {
+    String? provider,
+  }) async {
     final data = await _postJson(
       '/api/agent/sessions',
-      body: {'workspace_id': workspaceId},
+      body: {
+        'workspace_id': workspaceId,
+        if (provider != null && provider.isNotEmpty) 'provider': provider,
+      },
     );
     if (data is! Map) throw ApiException('新会话返回格式不对', kind: 'parse');
     return ChatSession.fromAgentJson(data.cast<String, dynamic>());
+  }
+
+  /// 每个引擎可选的真实模型 + 能力（reasoning / efforts / contextWindow）。
+  /// 老服务没有这条路由时返回空表，界面退回档位别名。
+  Future<Map<String, List<AvailableModel>>> availableModels() async {
+    try {
+      final data = await _getJson('/api/system/models/available');
+      if (data is! Map) return const {};
+      final out = <String, List<AvailableModel>>{};
+      for (final entry in data.entries) {
+        final value = entry.value;
+        if (value is! List) continue;
+        out['${entry.key}'] = value
+            .whereType<Map>()
+            .map((e) => AvailableModel.fromJson(e.cast<String, dynamic>()))
+            .where((m) => m.id.isNotEmpty)
+            .toList(growable: false);
+      }
+      return out;
+    } on ApiException {
+      return const {};
+    }
+  }
+
+  /// tier 别名 → 真实模型短名，按 provider 分组。
+  Future<Map<String, Map<String, String>>> resolvedModelTiers() async {
+    try {
+      final data = await _getJson('/api/system/models/resolved');
+      if (data is! Map) return const {};
+      final out = <String, Map<String, String>>{};
+      for (final entry in data.entries) {
+        final tiers = entry.value;
+        if (tiers is! Map) continue;
+        out['${entry.key}'] = tiers.map(
+          (k, v) => MapEntry('$k', '$v'),
+        );
+      }
+      return out;
+    } on ApiException {
+      return const {};
+    }
   }
 
   /// 舱会话发消息：POST 响应体内联 SSE（与桌面主对话同一条管道）。
@@ -183,6 +231,7 @@ class OctopusApi {
     String? model,
     String? effort,
     String? maxContext,
+    String? provider,
     List<ChatSubagentRef> subagents = const [],
     CancelToken? cancelToken,
   }) {
@@ -196,6 +245,8 @@ class OctopusApi {
           if (effort != null && effort.isNotEmpty) 'effort': effort,
           if (maxContext != null && maxContext.isNotEmpty)
             'maxContext': maxContext,
+          // 与会话当前引擎不同 → 服务端先压交接摘要再切（SSE 里能看到过程）。
+          if (provider != null && provider.isNotEmpty) 'provider': provider,
           if (subagents.isNotEmpty)
             'subagents': [
               for (final s in subagents) {'id': s.id, 'label': s.label},
