@@ -312,6 +312,17 @@ function CockpitMessageActs({ message }: { message: AgentMessage }) {
 const TUI_QUEUE_MAX = 3
 const TUI_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
+/** 后台任务描述就是命令行：单条最多展示 40 字，全文放 title。 */
+const BACKGROUND_LABEL_CHARS = 40
+
+function clipBackgroundLabel(text: string): string {
+  // Array.from 按码点切，避免把 emoji 之类的代理对削成半个。
+  const chars = Array.from(text)
+  return chars.length > BACKGROUND_LABEL_CHARS
+    ? `${chars.slice(0, BACKGROUND_LABEL_CHARS).join('')}…`
+    : text
+}
+
 /** TUI 队列项：消息文本 + 发送时选中的专家（SKILL 已编码进 /命令前缀）+ 来源元数据。 */
 interface QueuedComposerMessage {
   text: string
@@ -954,9 +965,11 @@ export function ChatArea({
   const bgTasks = backgroundTasks ?? []
   const backgroundWait = streaming && bgTasks.length > 0
   const backgroundTitle = bgTasks.map((task) => task.description).join(' / ')
-  const backgroundLabel = bgTasks.length <= 2
-    ? backgroundTitle
-    : `${bgTasks.slice(0, 2).map((task) => task.description).join(' / ')} +${bgTasks.length - 2}`
+  // 描述截短 + 行宽收口（w-fit）：否则长命令会把整行撑满、计时器被顶到最右。
+  // 多个任务只露前两条，其余折成 +N（2026-11-04 口径，未变）。
+  const backgroundLabel = (bgTasks.length <= 2 ? bgTasks : bgTasks.slice(0, 2))
+    .map((task) => clipBackgroundLabel(task.description))
+    .join(' / ') + (bgTasks.length > 2 ? ` +${bgTasks.length - 2}` : '')
   const contextUsageTitle = contextUsage
     ? `上下文占用 · ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.percentage.toFixed(1)}%${contextUsage.estimated ? '（估算：按 chars/4 盘点，仅作量级参考）' : ''}` // fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率
     : ''
@@ -1333,16 +1346,16 @@ export function ChatArea({
                 交接进行中先不挂 —— 同屏已有「整理上下文中」运行行，两句状态会打架。 */}
             {streaming && tui && !handoffLive && (backgroundWait ? (
               <div
-                className="flex items-center gap-2 py-1 text-[12.5px] text-pop-dim"
+                className="flex w-fit max-w-full items-center gap-2 py-1 text-[12.5px] text-pop-dim"
                 data-tui-workline="background"
                 title={backgroundTitle}
               >
-                <span className={workTone.spin} aria-hidden>{spinGlyph}</span>
-                <span className="truncate text-pop-ink/80">
+                <span className={`shrink-0 ${workTone.spin}`} aria-hidden>{spinGlyph}</span>
+                <span className="min-w-0 truncate text-pop-ink/80">
                   后台运行中：{backgroundLabel}
                   {canInterject && <span className="ml-2 text-pop-green">· 可以直接说话</span>}
                 </span>
-                <span className={`tabular-nums ${workTone.secs}`}>{formatStopwatch(workElapsed * 1000)}</span>
+                <span className={`shrink-0 tabular-nums ${workTone.secs}`}>{formatStopwatch(workElapsed * 1000)}</span>
               </div>
             ) : (
               <div
