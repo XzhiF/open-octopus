@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import { sanitizeLogText } from '@octopus/shared'
 
 export type BackgroundTaskStatus = 'running' | 'completed' | 'failed' | 'stopped'
 
@@ -81,16 +82,24 @@ function readTail(filePath: string, maxBytes: number): BackgroundTaskOutputTail 
     const start = Math.max(0, stat.size - maxBytes)
     const length = stat.size - start
     const fd = fs.openSync(filePath, 'r')
+    let raw: string
     try {
       const buf = Buffer.alloc(length)
       fs.readSync(fd, buf, 0, length, start)
-      return {
-        output: buf.toString('utf8'),
-        total_bytes: stat.size,
-        truncated: start > 0,
-      }
+      raw = buf.toString('utf8')
     } finally {
       fs.closeSync(fd)
+    }
+    if (start > 0) {
+      // 截断点可能落在字节中间：丢掉第一行残片（与 server 的 output_file 兜底同口径）。
+      const nl = raw.indexOf('\n')
+      if (nl >= 0) raw = raw.slice(nl + 1)
+    }
+    return {
+      // 子进程会带 ANSI 颜色（vitest / maven / pnpm…），UI 的 <pre> 只会显示成乱码。
+      output: sanitizeLogText(raw),
+      total_bytes: stat.size,
+      truncated: start > 0,
     }
   } catch {
     return { output: '', total_bytes: 0, truncated: false }

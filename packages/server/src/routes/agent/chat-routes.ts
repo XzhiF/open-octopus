@@ -37,7 +37,7 @@ import { SubagentRunService } from '../../services/agent/subagent-runs'
 import { BackgroundRunService } from '../../services/agent/background-runs'
 import { SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
 import { TurnDebugRecorder, type TurnDebugIdentity } from '../../services/agent/turn-debug-recorder'
-import { expertName } from '@octopus/shared'
+import { expertName, sanitizeLogText } from '@octopus/shared'
 import { createWorkflowToolServer } from '../../services/chat/workflow-tools'
 import { createTaskToolServer } from '../../services/chat/task-tools'
 import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
@@ -72,7 +72,8 @@ function readFileTail(
       const nl = output.indexOf('\n')
       if (nl >= 0) output = output.slice(nl + 1)
     }
-    return { output, total_bytes: stat.size, truncated: start > 0 }
+    // CLI / 构建工具的输出带 ANSI 颜色，直接给 UI 就是乱码。
+    return { output: sanitizeLogText(output), total_bytes: stat.size, truncated: start > 0 }
   } catch {
     return null
   }
@@ -269,7 +270,11 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (live) {
       try {
         const out = await live.control.getTaskOutput(taskId)
-        return c.json({ ...out, source: 'live' as const })
+        return c.json({
+          ...out,
+          output: sanitizeLogText(out.output ?? ''),
+          source: 'live' as const,
+        })
       } catch {
         // 任务已结束 / 该 SDK 不支持 —— 落到下面的文件兜底。
       }

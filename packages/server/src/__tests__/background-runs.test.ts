@@ -45,6 +45,7 @@ describe('BackgroundRunService', () => {
   })
 
   it('电平移除 → 收口 stopped；结束边沿补 summary / output_file', () => {
+    const esc = String.fromCharCode(27)
     const service = new BackgroundRunService(db)
     service.syncLevel('s-main', [{ id: 'bg-1', description: 'pnpm dev', taskType: 'local_bash' }])
     service.syncLevel('s-main', [])
@@ -56,7 +57,8 @@ describe('BackgroundRunService', () => {
     service.markEnded('s-main', {
       id: 'bg-2',
       status: 'completed',
-      summary: 'Tests 42 passed',
+      // 摘要来自日志尾：颜色转义不该原样落库。
+      summary: `${esc}[32mTests 42 passed${esc}[0m`,
       outputFile: 'C:/tmp/bg-2.log',
     })
     const done = service.find('s-main', 'bg-2')!
