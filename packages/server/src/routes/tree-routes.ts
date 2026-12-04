@@ -14,7 +14,7 @@ import { Hono } from "hono"
 import { resolveTreeScope, type TreeScopeTarget } from "../services/tree-scope"
 import { FileService } from "../services/file-service"
 import { markSelfWrite, populateFromDisk } from "../services/yjs"
-import { getOrCreateYDoc } from "./yjs-ws"
+import { peekYDoc } from "./yjs-ws"
 
 /** 写请求的统一守卫：根可解析 + 可写 + 目标不越界。 */
 function requireWritableTarget(scope: string | undefined): { target: TreeScopeTarget } | { error: string; status: 400 | 403 | 404 } {
@@ -179,18 +179,28 @@ export function createTreeRoutes(): Hono {
     }
   })
 
-  /** POST /api/tree/refresh?scope=... —— 手动重扫磁盘（↻ 的兜底）。 */
+  /**
+   * POST /api/tree/refresh?scope=... —— 手动重扫磁盘（↻ 的兜底）。
+   *
+   * 只重生「已经存在的房间」。没有人在看这棵树时（无活跃 WS 连接）直接回 no-op：
+   * 连接建立时本来就会全量重建。这里绝不能新建房间 —— getOrCreateYDoc 造出的
+   * 无连接房间永远不会进回收分支（没有连接可断），doc + watcher 常驻到重启。
+   */
   router.post("/refresh", (c) => {
     const scope = c.req.query("scope")
     if (!scope) return c.json({ error: "scope required" }, 400)
     const target = resolveTreeScope(scope)
     if (!target) return c.json({ error: "unknown tree scope" }, 404)
     if (!fs.existsSync(target.root)) return c.json({ error: "root does not exist" }, 404)
+    const doc = peekYDoc(scope)
+    if (!doc) return c.json({ ok: true, rebuilt: false })
     try {
-      const doc = getOrCreateYDoc(scope)
-      const tree = doc.getMap("fileTree")
-      populateFromDisk(target.root, tree, { includeContent: target.mode === "full" })
-      return c.json({ ok: true })
+      doc.transact(() => {
+        populateFromDisk(target.root, doc.getMap("fileTree"), {
+          includeContent: target.mode === "full",
+        })
+      })
+      return c.json({ ok: true, rebuilt: true })
     } catch (err) {
       const message = err instanceof Error ? err.message : "refresh failed"
       return c.json({ error: message }, 400)

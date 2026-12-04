@@ -106,8 +106,10 @@ import { createSchedulerRoutes } from "./routes/scheduler"
 import { createTasksRoutes, createSessionUsageRoutes } from "./routes/tasks"
 import { createCabinRoutes } from "./routes/cabins"
 import { createYjsRoomRoutes } from "./routes/yjs-room"
+import { treeRoomStats } from "./routes/yjs-ws"
 import { createTreeRoutes } from "./routes/tree-routes"
 import { createTreeScopeResolver, setTreeScopeResolver } from "./services/tree-scope"
+import { setTreeRoomStatsProvider } from "./services/yjs"
 import { resolveCabinRepo } from "./services/cabin/cabin-repos"
 import { createChatMediaRoutes } from "./routes/chat-media"
 import { createTaskWorkflowDevRoutes } from "./routes/task-workflow-dev"
@@ -1555,6 +1557,9 @@ if (shouldServe) {
       }))
       app.route('/api/yjs', createYjsRoomRoutes())
       app.route('/api/tree', createTreeRoutes())
+      // 诊断：/api/actuator/system 里的 tree 段（rooms / connections / watchers）。
+      // 三个数应该同向变化 —— watchers 远多于 rooms、或 rooms 只增不减 = 泄漏。
+      setTreeRoomStatsProvider(treeRoomStats)
       const cabinInitService = new CabinInitService({ cabin: daos!.cabin, sse })
       // design 25 §4.2：独立委派实体（无 phase / worktree / 验收 / 归档）。
       const cabinDelegationDAO = new CabinDelegationDAO(db)

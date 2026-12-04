@@ -42,7 +42,7 @@ import { listSessionSubagents, type SubagentRunSummary } from '@/lib/agent/api'
 import { listSessionDebugTurns } from '@/lib/agent/debug-api'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
 import { useTreeScope, workspaceTreeScope } from '@/lib/tree-scope'
-import { createTreeEntry, deleteTreeEntry, renameTreeEntry } from '@/lib/tree-api'
+import { createTreeEntry, deleteTreeEntry, refreshTree, renameTreeEntry } from '@/lib/tree-api'
 import { ConfirmDialog } from '@/components/agent/shared/ConfirmDialog'
 import {
   DropdownMenu,
@@ -647,6 +647,18 @@ export function WorkspaceExplorerDock({
     }
   }
 
+  /** 重扫磁盘（↻）：常态不需要，只兜 chokidar 漏事件与外部改动留下的漂移。 */
+  const rescanTree = async () => {
+    if (!treeScope) return
+    try {
+      const res = await refreshTree(treeScope)
+      // rebuilt=false = 这会儿没人在看这棵树，连接建立时自然重建，不是失败
+      if (res.rebuilt === false) return
+    } catch (err) {
+      treeWriteError(err)
+    }
+  }
+
   const confirmDeleteEntry = async () => {
     if (!treeScope || !pendingDelete) return
     const target = relOf(pendingDelete.path)
@@ -1007,6 +1019,8 @@ export function WorkspaceExplorerDock({
               onCreateEntryConfirm={(parentPath, entryName, entryType) => void createEntry(parentPath, entryName, entryType)}
               onRenameConfirm={(node, newName) => void renameEntry(node, newName)}
               onDeleteConfirm={(node) => setPendingDelete(node)}
+              // 重扫磁盘（↻）：chokidar 漏事件时唯一的自愈入口。之前没传，按钮一直是禁用的。
+              onRefresh={treeScope ? () => void rescanTree() : undefined}
               readOnly={readOnly}
             />
           ) : pane === 'run' ? (

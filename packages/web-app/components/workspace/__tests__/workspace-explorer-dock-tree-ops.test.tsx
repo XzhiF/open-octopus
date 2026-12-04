@@ -26,6 +26,7 @@ vi.mock('@/lib/tree-api', () => ({
   createTreeEntry: vi.fn().mockResolvedValue({ path: 'docs/new.md' }),
   deleteTreeEntry: vi.fn().mockResolvedValue({ ok: true, path: 'docs/a.md' }),
   renameTreeEntry: vi.fn().mockResolvedValue({ path: 'docs/a.md', newPath: 'docs/b.md' }),
+  refreshTree: vi.fn().mockResolvedValue({ ok: true, rebuilt: true }),
 }))
 vi.mock('@/components/workspace/text-editor-tab', () => ({
   getYText: () => ({ toString: () => '' }),
@@ -45,7 +46,7 @@ vi.mock('@/lib/agent/debug-api', () => ({
   listSessionDebugTurns: vi.fn().mockResolvedValue({ session_id: 's-1', total: 0, turns: [] }),
 }))
 
-import { createTreeEntry, deleteTreeEntry, renameTreeEntry } from '@/lib/tree-api'
+import { createTreeEntry, deleteTreeEntry, refreshTree, renameTreeEntry } from '@/lib/tree-api'
 import { WorkspaceExplorerDock } from '../workspace-explorer-dock'
 
 const draftTask = { id: 'task-1', name: '演示任务', status: 'draft', org: 'xzf' } as unknown as TaskView
@@ -159,6 +160,15 @@ describe('WorkspaceExplorerDock · 文件树写操作', () => {
       fireEvent.click(buttons[buttons.length - 1])
     })
     await waitFor(() => expect(deleteTreeEntry).toHaveBeenCalledWith('workspace:ws-1', 'docs/a.md'))
+  })
+
+  it('重扫磁盘（↻）：接上了 /api/tree/refresh（之前 onRefresh 没传，按钮点了没反应）', async () => {
+    await openDock()
+    const btn = screen.getByRole('button', { name: '刷新' }) as HTMLButtonElement
+    expect(btn.disabled).toBe(false)
+
+    await act(async () => { fireEvent.click(btn) })
+    await waitFor(() => expect(refreshTree).toHaveBeenCalledWith('workspace:ws-1'))
   })
 
   it('标签右键：关闭其他 / 关闭全部', async () => {

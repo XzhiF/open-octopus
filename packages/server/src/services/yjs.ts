@@ -328,3 +328,23 @@ export function closeWorkspace(key: string): void {
 export function watchedRoots(): string[] {
   return [...watchers.keys()]
 }
+
+// ── 房间统计（actuator /system 诊断，2026-12-04）────────────────────────
+// 房间注册表在 routes/yjs-ws.ts（本文件被它 import，不能反向依赖），
+// 所以用 provider 注入 —— 和 setTreeScopeResolver 同一套写法。
+export interface TreeRoomStats {
+  rooms: number
+  connections: number
+  watchers: number
+}
+
+let _treeRoomStatsProvider: (() => TreeRoomStats) | null = null
+
+export function setTreeRoomStatsProvider(fn: (() => TreeRoomStats) | null): void {
+  _treeRoomStatsProvider = fn
+}
+
+/** 未装配（启动早期 / 单测）返回 null —— 调用方如实除字段，不造假数据。 */
+export function getTreeRoomStats(): TreeRoomStats | null {
+  return _treeRoomStatsProvider?.() ?? null
+}

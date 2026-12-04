@@ -75,10 +75,10 @@ export async function renameTreeEntry(
 }
 
 /** 手动重扫磁盘（↻）：Yjs 常态由 chokidar 增量维护，这里只兜底「漏事件」。 */
-export async function refreshTree(scope: string): Promise<{ ok: boolean }> {
+export async function refreshTree(scope: string): Promise<{ ok: boolean; rebuilt?: boolean }> {
   const res = await fetch(treeUrl("/refresh", scope), {
     method: "POST",
     credentials: "include",
   })
-  return handleResponse<{ ok: boolean }>(res)
+  return handleResponse<{ ok: boolean; rebuilt?: boolean }>(res)
 }

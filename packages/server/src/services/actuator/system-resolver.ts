@@ -1,6 +1,7 @@
 import os from 'os'
 import type { ExecutionDAO } from '../../db/dao/execution-dao'
 import type { EventLoopMonitor } from './event-loop-monitor'
+import { getTreeRoomStats } from '../yjs'
 
 export interface SystemResponse {
   process: {
@@ -26,6 +27,15 @@ export interface SystemResponse {
   event_loop: {
     lag_ms: number
     utilization_percent: number
+  }
+  /**
+   * 目录树 Yjs 房间的现场（2026-12-04）：rooms/connections/watchers 三个数应该
+   * 呈同向变化 —— watchers 明显多于 rooms、或 rooms 只增不减，就是房间/监听泄漏。
+   */
+  tree?: {
+    rooms: number
+    connections: number
+    watchers: number
   }
   executions: {
     total: number
@@ -78,6 +88,7 @@ export class SystemResolver {
         lag_ms: Math.round(this.eventLoopMonitor.getLagMs() * 100) / 100,
         utilization_percent: Math.round(this.eventLoopMonitor.getUtilization() * 100) / 100,
       },
+      tree: getTreeRoomStats(),
       executions: {
         total: (stats.total_executions as number) ?? 0,
         running: (stats.running as number) ?? 0,
