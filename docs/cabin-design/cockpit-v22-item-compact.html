@@ -4843,9 +4843,11 @@ function startCompactPlan(text){
  setTimeout(()=>{
   const p=state.ckPlan;
   if(!p||p.halted||p.cancelled)return;
+  /* 2026-12-05 用户：计划开始时转录里不展示计划卡（进度只看输入框上方）；
+     全部收口后由 finishCompactDemo 补一条完整计划卡作为回执。 */
   const plan={who:'plan',steps:steps.map(s=>({...s,done:false,active:false})),compacts:0,t:nowHM()};
   p.msg=plan;
-  pushMsg('main',plan);renderPlanStrip();
+  renderPlanStrip();
   runCompactStep(plan,0);
  },1800);}
 function renderPlanStrip(){
@@ -4951,12 +4953,18 @@ function runCompactBetween(plan,si){
 function finishCompactDemo(plan){
  if(!planAlive(plan))return;
  const n=(plan.steps||[]).length,c=((state.ckPlan&&state.ckPlan.compacts)||0);
- pushReply('main',{who:'xy',name:'汐音',text:`全部 ${n} 步完成，共压缩 ${c} 次上下文。每步的证据都落了盘，您随时验收。`,t:nowHM(),mood:'happy'},600);
- const p=state.ckPlan;
- /* 完成态保持在输入框上方，由折叠钮收起 / 展开（没有用户侧关闭钮，计划只能由 Agent 取消） */
- if(p&&p.msg===plan){p.running=false;renderPlanStrip();}
+ pushReply('main',{who:'xy',name:'汐音',text:`全部 ${n} 步完成，共压缩 ${c} 次上下文。每步的证据都落了盘，您随时验收。`,t:nowHM(),mood:'happy'},500);
+ /* 2026-12-05 用户：收口后转录末尾补一条完整计划卡（三步全 ✓）作为回执，
+    同时输入框上方的常驻计划卡消失 —— 不再常驻「完成 · N/N」。 */
+ setTimeout(()=>{
+  if(!planAlive(plan))return;
+  plan.steps.forEach(s=>{s.done=true;s.active=false;});
+  plan.t=nowHM();
+  pushMsg('main',plan);
+  state.ckPlan=null;
+  renderPlanStrip();renderConsole();
+ },900);
  setMood('happy',4000);
- /* 完成态由输入框上方的计划卡直接呈现（完成 · N/N + 进度条满格），不再 toast 遮住输入框。 */
 }
 function closeReceipt(rid,outcome){
  const m=threadOf('main').find(x=>x.who==='receipt'&&x.rid===rid);

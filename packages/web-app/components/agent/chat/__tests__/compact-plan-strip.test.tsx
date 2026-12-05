@@ -56,4 +56,11 @@ describe('CompactPlanStrip', () => {
     const { container } = render(<CompactPlanStrip plan={{ ...run, cancelled: true }} />)
     expect(container.firstChild).toBeNull()
   })
+
+  it('收口态：整卡不渲染（回执由转录末尾的完整计划卡承担）', () => {
+    const { container } = render(
+      <CompactPlanStrip plan={{ ...run, done: 3, running: false, halted: false }} />,
+    )
+    expect(container.firstChild).toBeNull()
+  })
 })

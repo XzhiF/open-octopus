@@ -1191,7 +1191,6 @@ export function ChatArea({
                           message={msg}
                           compactEvent={compactEvent}
                           docLinks
-                          planRun={compactPlan ?? undefined}
                           lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
                           userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
                           trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
@@ -1199,7 +1198,7 @@ export function ChatArea({
                             : undefined}
                         />
                       </div>
-                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks planRun={compactPlan ?? undefined} />
+                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
                   ) : <ChatBubble message={msg} />}
                   {messageExtras?.(msg)}
                 </>

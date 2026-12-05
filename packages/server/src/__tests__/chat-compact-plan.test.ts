@@ -185,7 +185,15 @@ describe('design 38 · 轮末压缩 → 续跑循环', () => {
     expect(autos).toHaveLength(2)
     expect(autos[0]!.content).toContain('继续下一步：S2')
     expect(autos[1]!.content).toContain('继续下一步：S3')
-    expect((text.match(/event: plan_message/g) ?? []).length).toBe(2)
+    // 2 条续跑行 + 1 条收口回执
+    expect((text.match(/event: plan_message/g) ?? []).length).toBe(3)
+
+    // 收口回执：最后一步之后补一条完整计划卡（三步全 ✓ 由前端渲染）
+    const doneRows = systemRows().filter((r) => r.metadata?.includes('"displayType":"compact_plan_done"'))
+    expect(doneRows).toHaveLength(1)
+    expect(doneRows[0]!.content).toContain('3 步')
+    const doneMeta = JSON.parse(doneRows[0]!.metadata!) as { plan: { runId: string; steps: Array<{ n: number }> } }
+    expect(doneMeta.plan.steps.map((s) => s.n)).toEqual([1, 2, 3])
 
     // 压缩回执两次（assistant 行），检查点 3 次由计划工具落库（这里直接走账本，
     // 工具行由 compact-plan.test 覆盖），计划最终收口。
@@ -213,6 +221,8 @@ describe('design 38 · 轮末压缩 → 续跑循环', () => {
     expect(sys).toHaveLength(1)
     expect(sys[0]!.content).toContain('停在 1/3 步')
     expect(text).toContain('compact_plan_cancel')
+    // 取消不产生收口回执
+    expect(systemRows().some((r) => r.metadata?.includes('compact_plan_done'))).toBe(false)
     // 模型本轮收到「计划已移除、不要续跑」的提示
     expect(prompts[0]).toContain('取消之前的多任务计划')
     expect(prompts[0]).toContain('1/3 步')

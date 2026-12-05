@@ -130,7 +130,7 @@ const typeSend = async (page, text) => {
     head: document.querySelector('#conPlan .ckp-h span')?.textContent || '',
   }));
   ok(!strip0.hidden && strip0.steps === 3 && strip0.cps === 3 && strip0.run === 1, '输入框上方常驻完整计划框（3 行步骤 · 每行 ◆ 完成后压缩 · S1 进行中）', JSON.stringify(strip0));
-  ok(strip0.head.includes('✦ 步骤计划') && strip0.head.includes('每步收轮后 ⛁ 压缩一次'), '计划框标题与转录计划卡同款', strip0.head);
+  ok(strip0.head.includes('✦ 步骤计划') && strip0.head.includes('每步收轮后 ⛁ 压缩一次'), '计划框标题与收口卡同款', strip0.head);
   // 2026-12-05 用户反馈：整框圆角矩形（四边都有边框，不用切角），顶部有进度条
   const planBox = await page.evaluate(() => {
     const el = document.querySelector('#conPlan');
@@ -149,12 +149,6 @@ const typeSend = async (page, text) => {
   ok(planBox.clip === 'none', '计划卡不再用切角（clip-path:none）', planBox.clip);
   ok(planBox.barW > 0, '计划卡顶部进度条可见', String(planBox.barW));
   ok(planBox.beforeInput, '计划卡在输入框上方（composer 内、#conIn 之前）');  // 计划卡片本身也改成整框圆角矩形
-  const cardBox = await page.evaluate(() => {
-    const el = document.querySelector('.ckplan');
-    const cs = getComputedStyle(el);
-    return { radius: cs.borderTopLeftRadius, clip: cs.clipPath };
-  });
-  ok(parseFloat(cardBox.radius) >= 10 && cardBox.clip === 'none', '转录计划卡同为圆角矩形', `${cardBox.radius}/${cardBox.clip}`);
   // 2026-12-05 用户：计划框可收缩 / 展开；收起时只留一行，展示「当前 · 下一个 · 进度 1/N」
   await page.click('#conPlan [data-plan-fold]');
   await page.waitForTimeout(250);
@@ -212,6 +206,8 @@ const typeSend = async (page, text) => {
   ok(qBox.border.every(w => parseFloat(w) > 0), '排队卡四边都有边框（无缺失）', qBox.border.join('/'));
   ok(parseFloat(qBox.radius) >= 10, '排队卡是圆角矩形', qBox.radius);
   ok(qBox.items === 1 && qBox.hint && qBox.beforeInput, '排队 prompt 逐条成 pill · 标「计划进行中」· 同在输入框上方', JSON.stringify(qBox));
+  const duringPlanMsgs = await page.evaluate(() => threadOf('main').filter(m => m.who === 'plan').length);
+  ok(duringPlanMsgs === 0, '计划开始时转录里不展示计划卡（进度只看输入框上方）', String(duringPlanMsgs));
   await page.screenshot({ path: path.join(SHOTS, 'item-compact-plan-running.png') });
   // 等全程跑完：3 步 × ~5.6s + 压缩间隔 ≈ 19s，再等排队送达
   await page.waitForTimeout(24000);
@@ -234,6 +230,9 @@ const typeSend = async (page, text) => {
       planStillVisible: !document.querySelector('#conPlan').hidden,
       planDoneLab: document.querySelector('#conPlan .pl-run')?.textContent || '',
       planBar: document.querySelector('#conPlan .pl-track i')?.style.width || '',
+      planLast: th.length > 0 && th[th.length - 1].who === 'plan',
+      planAfterLastCompact: th.findIndex(m => m.who === 'plan') > th.map((m, i) => (m.who === 'cmpct' ? i : -1)).filter(i => i >= 0).pop(),
+      planAllDone: [...log.querySelectorAll('.ckplan .ckp-row .st')].every(el => (el.textContent || '').includes('✓ 完成')),
       cmpctLine: [...log.querySelectorAll('.tline.xy')].map(el => el.textContent || '').find(t => t.includes('上下文已压缩')) || '',
       cmpctBar: !!log.querySelector('.cmpct-bar'),
     };
@@ -245,9 +244,17 @@ const typeSend = async (page, text) => {
   ok(r.cmpctLine.includes('上下文已压缩：') && r.cmpctLine.includes('→') && r.cmpctLine.includes('tokens') && !r.cmpctBar,
     '压缩回执 = 生产真实文案（上下文已压缩：A → B tokens）', r.cmpctLine.trim());
   ok(r.cont === 2 && r.contChips === 2, '⟳ 自动续跑轮 ×2', `${r.cont}/${r.contChips}`);
-  ok(r.compacts === 2 && r.tokens < tokBefore, '计次 + 上下文遥测回落', `${tokBefore} → ${r.tokens}`);
-  ok(r.running === false, '计划收口（running=false）');
-  ok(r.planStillVisible && r.planDoneLab.includes('完成 · 3/3') && r.planBar === '100%', '完成后计划框仍保持在输入框上方（完成 · 3/3 · 进度满格）', `${r.planDoneLab}/${r.planBar}`);
+  ok(r.cmpct === 2 && r.tokens < tokBefore, '计次 + 上下文遥测回落', `${tokBefore} → ${r.tokens}`);
+  ok(!r.running, '计划收口（running=false）');
+  ok(!r.planStillVisible, '收口后输入框上方的常驻计划卡消失', String(r.planStillVisible));
+  ok(r.planLast && r.planAllDone && r.planAfterLastCompact, '转录末尾补一条完整计划卡（三步全 ✓，位于最后一条压缩回执之后）', JSON.stringify({last:r.planLast, allDone:r.planAllDone, afterCompact:r.planAfterLastCompact}));
+  const cardBox = await page.evaluate(() => {
+    const el = document.querySelector('.ckplan');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { radius: cs.borderTopLeftRadius, clip: cs.clipPath };
+  });
+  ok(!!cardBox && parseFloat(cardBox.radius) >= 10 && cardBox.clip === 'none', '收口卡同为圆角矩形（不用切角）', cardBox ? `${cardBox.radius}/${cardBox.clip}` : 'missing');
   ok(r.queueLeft === 0 && r.flushed && r.acked, '排队指令收口后自动送达并回执');
   await page.screenshot({ path: path.join(SHOTS, 'item-compact-plan.png') });
   ok(errs.length === 0, '全程无 console 错误', errs.join(' | '));

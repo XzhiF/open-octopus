@@ -1060,8 +1060,23 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           let compactFailures = 0
           while (!aborted && !llmResult.failed) {
             const run = compactPlanRegistry.get(id)
-            if (!run || run.cancelled || run.halted || !run.running) break
-            if (doneSteps(run) >= run.steps.length) { compactPlanRegistry.finish(id); break }
+            if (!run || run.cancelled || run.halted) break
+            // 最后一步的检查点会把 running 置 false —— 必须先判「是否已走完」，
+            // 否则收口回执永远发不出来。
+            if (doneSteps(run) >= run.steps.length) {
+              compactPlanRegistry.finish(id)
+              // 2026-12-05 用户：计划开始时转录里不展示计划卡（进度只在输入框上方）；
+              // 全部收口后，在最后一条内容之后补一条完整计划卡作为收口回执。
+              try {
+                await emitPlanRow(insertPlanRow(
+                  'system',
+                  `✦ 步骤计划 · ${run.steps.length} 步 · 每步收轮后 ⛁ 压缩一次`,
+                  { displayType: 'compact_plan_done', plan: { runId: run.runId, steps: run.steps } },
+                ))
+              } catch { /* 收口回执失败不挡收轮 */ }
+              break
+            }
+            if (!run.running) break
             if (turns >= DEFAULT_COMPACT_MAX_TURNS) {
               await haltPlan('超过自动续跑上限')
               break

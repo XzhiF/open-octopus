@@ -79,6 +79,30 @@ describe('deriveCompactPlanRun', () => {
     expect(run.halted).toBe(true)
   })
 
+  it('收口回执 → done=3、不 halted（输入框上方卡隐藏，转录留回执卡）', () => {
+    const doneRow = msg({
+      id: 'd1', role: 'system', displayType: 'compact_plan_done',
+      plan: { runId: 'r1', steps },
+    })
+    const run = deriveCompactPlanRun([
+      planRow, checkpoint('k1', 1), checkpoint('k2', 2), checkpoint('k3', 3), doneRow,
+    ], false)!
+    expect(run.done).toBe(3)
+    expect(run.running).toBe(false)
+    expect(run.halted).toBe(false)
+    expect(run.cancelled).toBe(false)
+  })
+
+  it('只有收口回执、检查点行缺失 → 也按走完处理', () => {
+    const doneRow = msg({
+      id: 'd1', role: 'system', displayType: 'compact_plan_done',
+      plan: { runId: 'r1', steps },
+    })
+    const run = deriveCompactPlanRun([planRow, checkpoint('k1', 1), doneRow], false)!
+    expect(run.done).toBe(3)
+    expect(run.halted).toBe(false)
+  })
+
   it('第二个计划行覆盖旧计划', () => {
     const second = msg({
       id: 'p2', role: 'system', displayType: 'compact_plan',

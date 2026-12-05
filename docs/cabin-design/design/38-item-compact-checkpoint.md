@@ -94,7 +94,7 @@ Turn k：模型做第 k 步 → 汇报 → compact_checkpoint(remaining=N-k)
    │
    ▼ 轮末钩子（streamSSE finally 之后）
 检查点存在？
-   ├─ 否 / remaining=0 ──→ 收工：汇总回执，计划条收成「完成」态后收起 ✓
+   ├─ 否 / remaining=0 ──→ 收工：输入框上方计划条消失，转录末尾补一条全 ✓ 计划卡 ✓
    └─ 是
        ├─ 最小增量守卫：本步期间上下文增量 < 阈值？
        │     ├─ 是 → 跳过压缩（计划条/转录记「增量不足，跳过」）→ 直接续跑
@@ -138,9 +138,9 @@ Turn k+1 …… 循环直到 remaining=0 或失败停
 
 | 位置 | 展示 | 与既有元素的关系 |
 |---|---|---|
-| **输入框上方 · 计划卡** | **就是转录里那张「✦ 步骤计划」框，常驻在输入框上方**（不随对话滚走）：整框圆角矩形（12px 圆角、四边 1px 边框，不用切角）；标题行 `✦ 步骤计划 · 3 步 · 每步收轮后 ⛁ 压缩一次` + 右侧 `进行中 · S1/3`（完成后 `完成 · 3/3`）+ `⛁ 已压缩 N 次`；标题下 2px 进度条；步骤行 `S1 标题 ◆ 完成后压缩 ● 进行中`（等待→进行中→✓ 实时翻）。**标题行最右侧折叠钮可收缩 / 展开**：收起后整卡只剩一行 `✦ 步骤计划 · S2 当前标题 ● 进行中 → S3 下一步标题 · 1/4`（当前 / 下一个 / 进度）+ 底部 2px 进度条。**没有用户侧关闭钮**——终止 = 输入框右侧停止钮（停当前轮）+ 指挥官说「取消这个多任务」由 Agent 回话并移除计划卡 | 新增槽位 `#conPlan`，**紫/青调圆角卡**；在 `#conIn` 之前、不在滚动转录区内——滚动对话时进度始终可见 |
+| **输入框上方 · 计划卡** | **就是转录里那张「✦ 步骤计划」框，常驻在输入框上方**（不随对话滚走）：整框圆角矩形（12px 圆角、四边 1px 边框，不用切角）；标题行 `✦ 步骤计划 · 3 步 · 每步收轮后 ⛁ 压缩一次` + 右侧 `进行中 · S1/3`（停止时 `已停止 · S1/3`）+ `⛁ 已压缩 N 次`；标题下 2px 进度条；步骤行 `S1 标题 ◆ 完成后压缩 ● 进行中`（等待→进行中→✓ 实时翻）。**标题行最右侧折叠钮可收缩 / 展开**：收起后整卡只剩一行 `✦ 步骤计划 · S2 当前标题 ● 进行中 → S3 下一步标题 · 1/4`（当前 / 下一个 / 进度）+ 底部 2px 进度条。**计划收口后整卡从输入框上方消失**（不再常驻「完成 · N/N」），回执由转录末尾的收口卡承担。**没有用户侧关闭钮**——终止 = 输入框右侧停止钮（停当前轮）+ 指挥官说「取消这个多任务」由 Agent 回话并移除计划卡 | 新增槽位 `#conPlan`，**紫/青调圆角卡**；在 `#conIn` 之前、不在滚动转录区内——滚动对话时进度始终可见 |
 | **排队卡** | 计划跑着时人再输入 → 琥珀圆角卡：标题行 `⏳ 排队 N` + `计划进行中 · 收口后自动送达` + `全部撤回`；每条 prompt 单独成 pill（序号 / 指令·事项 / 正文 / 单条撤回 ✕），最多折行，不再挤成一行 | 既有 `#conQueue` 重绘，**琥珀调圆角卡**；与计划卡上下同屏、颜色区分，账本复用 `state.msgQueue` |
-| 转录 · 步骤计划卡 | 汐音接单后举出 S1..SN 清单，每行标「◆ 完成后压缩」+ 状态签；卡片同样是整框圆角矩形（不再用切角） | 新消息类型 `who='plan'` |
+| 转录 · 收口计划卡 | **计划开始时不在转录里出现**（进度只看输入框上方）；全部收口后，在最后一条内容之后补一条完整计划卡：S1..SN 全 ✓ 完成，卡片同样是整框圆角矩形（不用切角） | 新消息类型 `who='plan'`（收口回执行 `compact_plan_done`） |
 | 转录 · 检查点行 | `◆ compact_checkpoint · S1「…」完成 · 剩余 2 步` | 新消息类型 `who='ckpt'` |
 | 转录 · 压缩行 | **按生产 provider 的真实回执渲染**：`✳ 上下文已压缩：422.6K → 114.2K tokens`（`formatCompactReceipt` / `formatCompactTokens` 逐字一致）；摘要行是 statsOnly 的 TuiMeta（✦ 汐音 / 已完成 / 耗时 / tok / 费用，无步数/工具/思考、无 ▸） | 沿用 assistant 行（`who='cmpct'`）；不再用旧 TUI 的 `⛁ /compact + 前后对比条`。守卫跳过时用系统行记「增量不足，跳过」 |
 | 转录 · 续跑行 | `⟳ 自动续跑` 签的 user 轮（服务端代发，与人发的可区分） | meta `via='auto-continue'` |
@@ -166,6 +166,11 @@ Turn k+1 …… 循环直到 remaining=0 或失败停
 > → 指挥官输入「取消这个多任务」→ 模型回话确认并移除计划卡，转录留一行 `✕ 多任务计划已取消`。
 > 理由：计划的生死应由 Agent 的执行语义决定；用户直接关掉卡会出现「计划还在跑但看不见」，而
 > 「停下来 + 一句话取消」能让模型把已停步骤、已落证据交代清楚。
+>
+> 2026-12-05 用户决策（**再次修正转录形态**）：**计划开始时转录里不展示计划卡** —— 进度只看输入框
+> 上方常驻卡（避免一开头就顶一大块）；**全部步骤收口后**，在最后一条内容（最后一次压缩回执 /
+> 末轮汇报）之后**补一条完整计划卡**（S1..SN 全 ✓ 完成）作为收口回执；同一时刻输入框上方的常驻卡
+> **消失**，不再常驻「完成 · N/N」。停止态常驻卡保留（等人决定继续 / 取消）；取消仍由 Agent 移除。
 
 ---
 
@@ -173,8 +178,9 @@ Turn k+1 …… 循环直到 remaining=0 或失败停
 
 - **不新增表**。计划 / 检查点 / 压缩 / 续跑都是消息流上的行；事项状态机不变。
 - 消息 meta 新增（可空）：
-  - `plan:{steps:[{n,title}]}`（计划消息；计划条与计划卡同源于它）
-  - `checkpoint:{step,remaining,note}`（检查点行）
+  - `displayType:'compact_plan'` + `plan:{steps:[{n,title}]}`（计划开始行；**转录不渲染**，只供输入框上方常驻卡派生进度）
+  - `displayType:'compact_checkpoint'` + `checkpoint:{step,remaining,note}`（检查点行）
+  - `displayType:'compact_plan_done'` + `plan:{steps}`（收口回执行；服务端在最后一步之后补，转录渲染为全 ✓ 计划卡）
   - `via:'auto-continue'`（服务端代发的续跑轮）
 - 配置：`compact.minDeltaTokens`（默认 20000 (估)）、`compact.maxAutoTurns`（默认 12）。
 
@@ -188,6 +194,7 @@ Turn k+1 …… 循环直到 remaining=0 或失败停
 | 模型误判进计划模式（其实不想压） | 计划卡举出来后人才看见；人说一句「不用压」即退出循环——误判成本 = 一次收轮 |
 | 模型漏调工具、一轮包办 | 不纠错不重试——只是没压，auto compact 兜底 |
 | 人在循环中插话 | 指令进排队条，计划收口后送达；人按停止钮 → 本轮终止、计划停在当前步骤（不自动续跑） |
+| 计划正常完成 | 输入框上方的常驻卡消失；转录末尾补一条完整计划卡（S1..SN 全 ✓）作为收口回执 |
 | 用户想结束计划 | 停止钮停轮 → 输入「取消这个多任务」→ 模型回话并移除计划卡；**界面不提供关闭钮**，计划不会「看不见但还在跑」 |
 | remaining 与实际对不上 | 信模型 + 绝对上限兜底；步骤数以计划消息为准，不二次猜 |
 | 压缩后 note 丢失 | 续跑消息逐字带下一步 + note，不依赖摘要保真 |
@@ -222,12 +229,39 @@ Turn k+1 …… 循环直到 remaining=0 或失败停
 | 层 | 文件 | 内容 |
 |---|---|---|
 | 服务端账本 / 工具 | `packages/server/src/services/chat/compact-plan.ts` | 进程内 `CompactPlanRegistry`；`compact_plan` / `compact_checkpoint`；取消意图、续跑提示词、进度快照、最小增量守卫 |
-| 服务端循环 | `packages/server/src/routes/agent/chat-routes.ts` | 挂 `octopus-compact-plan` MCP server（自由主对话 / 舱主会话）；轮末 `/compact` → 代发续跑 user 轮 → 再跑一步；停止 / 连续两次压缩失败 / 12 轮上限 → 落「已停止」行；取消 prompt → 收账本 + 落「已取消」行 |
+| 服务端循环 | `packages/server/src/routes/agent/chat-routes.ts` | 挂 `octopus-compact-plan` MCP server（自由主对话 / 舱主会话）；轮末 `/compact` → 代发续跑 user 轮 → 再跑一步；停止 / 连续两次压缩失败 / 12 轮上限 → 落「已停止」行；全部走完 → 落 `compact_plan_done` 收口行；取消 prompt → 收账本 + 落「已取消」行 |
 | 目录 | `packages/server/src/services/chat/mcp-catalog.ts` | 「计划检查点」server 元数据（与源码集合断言同步） |
 | 前端派生 | `packages/web-app/lib/agent/compact-plan.ts` | `deriveCompactPlanRun(messages, streaming)`：计划 / 检查点 / 停止 / 取消 / 压缩计次，唯一真相是消息行 |
-| 前端卡 | `packages/web-app/components/agent/chat/CompactPlanStrip.tsx` | 输入框上方常驻卡：整框圆角、标题行 + 状态 + 计次 + 进度条 + 步骤行；折叠钮最右；无关闭钮 |
-| 前端接入 | `ChatArea.tsx` / `TuiTranscript.tsx` / `useAgentChat.ts` / `lib/agent/sse.ts` / `types.ts` / `api.ts` | `plan_message` SSE 行；转录计划卡 / 检查点 / 停止 / 取消行；`⟳ 自动续跑` 来源签 |
-| 测试 | `packages/server/src/services/chat/__tests__/compact-plan.test.ts`（11）· `packages/server/src/__tests__/chat-compact-plan.test.ts`（2）· `packages/web-app/lib/agent/__tests__/compact-plan.test.ts`（7）· `compact-plan-strip.test.tsx`（4）· `chat-area-compact-plan.test.tsx`（2） | 账本 / 工具 / 轮末循环 / 取消 / 派生 / 卡片交互 / ChatArea 接入 |
+| 前端卡 | `packages/web-app/components/agent/chat/CompactPlanStrip.tsx` | 输入框上方常驻卡：整框圆角、标题行 + 状态 + 计次 + 进度条 + 步骤行；折叠钮最右；无关闭钮；**收口后整卡消失** |
+| 前端接入 | `ChatArea.tsx` / `TuiTranscript.tsx` / `useAgentChat.ts` / `lib/agent/sse.ts` / `types.ts` / `api.ts` | `plan_message` SSE 行；计划开始行不渲染；`compact_plan_done` 渲染为全 ✓ 收口卡；检查点 / 停止 / 取消行；`⟳ 自动续跑` 来源签 |
+| 测试 | `packages/server/src/services/chat/__tests__/compact-plan.test.ts`（11）· `packages/server/src/__tests__/chat-compact-plan.test.ts`（2）· `packages/web-app/lib/agent/__tests__/compact-plan.test.ts`（9）· `compact-plan-strip.test.tsx`（5）· `chat-area-compact-plan.test.tsx`（2）· `packages/web-app/e2e/tests/compact-plan-fidelity.spec.ts`（5） | 账本 / 工具 / 轮末循环 + 收口回执 / 取消 / 派生 / 卡片交互 / ChatArea 接入 / 真座舱四态与造型 |
 
 未覆盖：真模型 E2E（需要实机 provider；建议用 matt-e2e 跑「3 个任务每完成一个 compact 一次」）。
 `chat-inject.test.ts` 的 IT-1 用例在本地环境偶发超时（stash 掉本次改动后同样失败），与本次实现无关。
+
+---
+
+## 12. 真机验收记录（2026-12-05 · 服务已启动）
+
+服务：`pnpm dev` → web `http://localhost:3000` · server `http://localhost:3001`（dev DB）。
+
+| 轮次 | 命令 | 结果 |
+|---|---|---|
+| 原型 | `node docs/cabin-design/_verify-item-compact.mjs` | **ALL PASS**（运行 / 折叠 / 停止 / 取消 / 排队共存） |
+| 真座舱 UI | `npx playwright test e2e/tests/compact-plan-fidelity.spec.ts` | **5 passed**：完成态（常驻卡消失 + 末尾收口卡）/ 已停止 / 已取消 / 进行中（命中流挂起，不烧模型）/ 无计划 |
+| 组件 + 派生 | `npx vitest run components/agent/chat lib/agent` | **344 passed / 71 files** |
+| 服务端计划链 | 3 个计划测试文件 | **19 passed**（含收口回执行落库 / `plan_message` ×3） |
+| 前端构建 | `npm run build`（web-app） | ✅ |
+| 类型 / 静态 | `tsc --noEmit` 改动文件无报错（仓库既有其它报错未动）· `eslint` 改动文件干净 | ✅ |
+
+造型按原型逐项核对：整框 **12px** 圆角、1px 紫边（`rgba(123,77,255,.5)`）、紫→青渐变、
+顶部 2px 进度条、折叠钮标题行**最右**、卡内**只有折叠这一个按钮**（无关闭钮）。
+生命周期：**开始时转录不展示计划卡**（进度只看输入框上方）→ 全部收口后常驻卡消失、
+转录末尾补一条三步全 ✓ 的收口卡。
+截图（生产座舱，1600×900）：
+`../shots-v22/prod-design38/01-complete-done-card.png` · `02-running-folded.png` ·
+`03-halted-folded.png` · `04-cancelled.png` · `05-no-plan.png` · `06-running.png`
+
+测试实现备注：静态会话（冷加载、无在飞流）下未完成的计划按产品语义显示「已停止」；
+「进行中」用例用 Playwright 挂起本轮命中流（不触发模型）驱动真实 ChatArea `streaming`
+状态，断言青色状态签、当前步 `● 进行中` 与 50% 进度条。
