@@ -26,7 +26,7 @@ The one enhancement: every ticket carries a **Verification Method** beside its A
 - integration: token → 记 DB 前态 → 调 API → 断业务字段 → DB/缓存回查 → 三方交叉 → 清理
 - contract: VO ↔ 前端 interface 的字段、路径、类型逐条对（盯 String vs Number）
 - manual: V1/V2… 具体核对项
-- walkthrough（仅走查票，形状见 ④）: 登录 → 进入页面 → 操作 → 断言业务值 → 留证据
+- walkthrough（仅走查票，形状见 ④）: 登录 → 进入页面 → 操作 → 断言业务值 → 对照原型验高保真 → 留证据
 
 **Pass criteria**: All steps PASS, evidence chain complete
 **Failure handling**: Max 3 fix attempts, then mark SKIP with reason
@@ -38,7 +38,9 @@ Apply in order; cite as ①–④.
 
 ### ① Verification is executable, and only this ticket's own
 
-具体命令、具体 SQL、具体断言 —— 不是 "test the API"。**只列本票改动/新增的用例**（`vitest run <files>`、`-t <name>`）；**全量套件归 code-review 终检，票内禁跑**。
+具体命令、具体 SQL、具体断言 —— 不是 "test the API"。**只列本票改动/新增的用例**（`vitest run <files>`、`-t <name>`）；全量套件不归票内。
+
+**精准纪律（防偏离）**：票面写具体文件/模块、API path/method、字段名与期望值；不写「相关模块」「适当处理」「优化一下」。每张票必须能让实现者不读完整 spec 也知道改哪里、怎么验。
 
 ### ② DAG depth ≤ 2
 
@@ -55,9 +57,9 @@ grep -lEi '浏览器|playwright|puppeteer|chromium|selenium|screenshot' issues/*
 # 必须为空；非空 → 把这些步骤移进末张 NN-e2e-* 票，功能票只留 API/DB 断言
 ```
 
-走查票**是声明，不是开发票**：只写「动作 → 断言」，禁写「编写 Playwright 套件 / 补全量 E2E / 跑全量回归」—— 真起浏览器、选什么框架归 `e2e-verify` 节点（几何见 `task-author`「验证声明」）。它不进 ticket-dag；绑自己按 DAG 跑票的流时它就是普通票、`Blocked by` 是真依赖，两种流票面写法不变。
+走查票**是声明，不是开发票**：只写「动作 → 断言」，禁写「编写 Playwright 套件 / 补全量 E2E / 跑全量回归」—— 真起浏览器、选什么框架归执行走查票的节点（matt-spec-dev 的动态规划器会为它单独建走查节点，skills = `matt-e2e-test-methodology` + `diagnosing-bugs`）。它**进 ticket-dag**，`Blocked by` 就是真实依赖，按依赖排在全部功能票之后；不再有独立的 e2e-verify 主链节点。**有 UI 时，走查步骤必须包含「对照 spec 链接的 prototype.html 验高保真」**（布局/间距/颜色/字号/圆角/状态/文案/交互反馈），截图证据落 `e2e-data/`。
 
-中间 phase 不产票，改在 spec 写 `Verification Tier: unit-only` 让节点整轮跳过（单节点 25min+），正确性由票的 unit/integration + code-review 兜底；攒下的验收面并进末 phase 那张。模式随验收面自动选：有 UI → browser 走查，无 UI → API 级走查（curl + sqlite + 手算，不给不存在的页面烧成本；spec 显式拍板不做浏览器 E2E 时同样降级，但功能票那条禁令无条件）。既不产票又不写 `unit-only` → 入队 gate 409 `no-final-verification`。
+中间 phase 不产票，改在 spec 写 `Verification Tier: unit-only`，DAG 只有功能票（不再有整节点跳过这一说），正确性由票的 unit/integration + code-review 兜底；攒下的验收面并进末 phase 那张。模式随验收面自动选：有 UI → browser 走查，无 UI → API 级走查（curl + sqlite + 手算，不给不存在的页面烧成本；spec 显式拍板不做浏览器 E2E 时同样降级，但功能票那条禁令无条件）。既不产票又不写 `unit-only` → 入队 gate 409 `no-final-verification`。
 
 ### ④ 走查票形状 —— 验货台的「验收剧本」从它机械解析
 

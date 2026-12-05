@@ -235,9 +235,9 @@ export function buildConfigRequires(
 const BATCH_CONSUMING_FLOWS = new Set(['matt-spec-dev'])
 
 /** 功能票（非 `*-e2e-*`）里出现这些词 = 写了浏览器/UI 走查 ——
- *  author-verified-tickets ③ 明令禁止（浏览器唯一归属 = 末张走查票，由
- *  e2e-verify 执行）。2026-11-09 octopus-demo 批次实测：功能票写了
- *  「手动清单（浏览器）」，执行 agent 照做就会与 e2e-verify 双跑。 */
+ *  author-verified-tickets ③ 明令禁止（浏览器唯一归属 = 末张走查票，它作为
+ *  DAG 末节点执行）。2026-11-09 octopus-demo 批次实测：功能票写了
+ *  「手动清单（浏览器）」，执行 agent 照做就会与走查票双跑。 */
 const BROWSER_STEP_RE =
   /浏览器|\bbrowser\b|playwright|puppeteer|chromium|selenium|screenshot|截图|打开\s*https?:\/\//i
 
@@ -285,7 +285,7 @@ function verificationSection(text: string): string {
  *        c. 每个 phase 至多一张 `*-e2e-*` 票 ⇒ 多了报 `phase:<i>:multiple-e2e-tickets`；
  *        d. 非 `*-e2e-*` 功能票的 Verification Method 出现浏览器步骤 ⇒
  *           `phase:<i>:browser-in-feature-ticket:<票文件>`（功能票不起浏览器，
- *           UI 断言收编为走查步 —— 否则与 e2e-verify 双跑）。
+ *           UI 断言收编为走查步 —— 否则与走查票双跑）。
  *
  * ① and ② run independently so the UI sees every defect at once; ③ only runs when ②
  * hit (no workflow content to parse otherwise); ④ needs a spec on disk, so it is
@@ -365,12 +365,12 @@ export function resolveV4Phases(args: {
       }
     }
     // ④ batch-consuming flows must declare HOW the phase is verified — one of:
-    //    (a) issues/ has a final acceptance ticket (`*-e2e-*.md`) → the flow's
-    //        e2e-verify node (post code-review) walks it; or
+    //    (a) issues/ has a final acceptance ticket (`*-e2e-*.md`) → the dynamic
+    //        DAG builds a walkthrough node for it as the last node; or
     //    (b) spec.md carries an explicit `Verification Tier: unit-only` line →
     //        the author judged this phase needs no browser/API walkthrough
     //        (pure refactor / thin backend slice covered by functional tickets'
-    //        unit/API tests), so e2e-verify is skipped and no token is burned.
+    //        unit/API tests), so no walkthrough node exists and no token is burned.
     //    Geometric refactor (2026-09-18): e2e is no longer forced-every-batch —
     //    it's conditional on this declaration. Neither present ⇒ miss.
     if (specOk) {

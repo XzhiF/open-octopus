@@ -8,7 +8,7 @@ version: 3.5.3
 
 # Task-Author 规格作者（v4 phase 化）
 
-把用户的模糊需求转成 **v4 task_spec**：可拆成多个 Phase 的任务契约，经 [拆分确认] → [逐 phase 绑定] → 用户 [入队]，看板按 phase 逐轮调度，每 phase 末一道**人工验收 Gate**。
+把用户的模糊需求转成 **v4 task_spec**：默认单 Phase、复杂最多 2 Phase 的任务契约，经 [拆分确认] → [逐 phase 绑定] → 用户 [入队]，看板按 phase 逐轮调度，每 phase 末一道**人工验收 Gate**。
 
 > 本技能**不再起草 v3**（goal/ac 双确认 + skill_groups + preset 选流）；存量 v3/generic 走旧链（K13 停用不物理删）。你产出的一律 `task_spec.format = "v4"`。
 
@@ -24,7 +24,7 @@ version: 3.5.3
 
 ```
 ① 领域阅读          Read context.md → 各 project 绝对路径 + 惯例 probe（缺则降级标注）
-② 需求澄清+拆 phase  列故事 + 结构 grilling（≤15 轮，fog-or-ticket）→ 拆分草案（phase 序表 + 卡头风险行）
+② 需求澄清+拆 phase  列故事 + 结构 grilling（≤6 轮，简单 0–2 轮直接出稿；fog-or-ticket）→ 拆分草案（**默认 1 phase，复杂最多 2**：MVP → 完整；phase 序表 + 卡头风险行）
 ③ 拆分确认 gate      多 phase 时一表批问 —— 批准后先 spec-field 写 slug + phases 骨架，再产 spec；批准前不写 phases、不绑工作流
 ④ 逐 phase 产 spec   每 phase 走 matt 族内容轮，产 spec.md + issues/ 进 ./.scratch/<main-slug>/<sub-slug>/
 ⑤ 逐 phase 绑定      GET /api/workflow-presets → 推荐 + 骨架预填 input_values → 用户确认 → spec-field field=phases
@@ -135,13 +135,13 @@ version: 3.5.3
 
 ## 拆 Phase 方法论
 
-> **phase 集 = 故事集**：每 phase = 一个**完整用户故事**，叠加在 MVP 之上。拆的对象是产品叙事，不是技术分层，也不是时间块 —— 「DB 层 phase」「前端 phase」是反面教材，「1h 小块」（票层容量借位给 phase，ADR-0020）同样是。deliverable 判据（phase 末可运行、一屏可验收、写得出「验收时我看什么」）只是**必要条件**：验收主题得是一个故事，不是功能清单。
+> **phase 集 = 故事集，但默认只有一个**：正常需求 1 个 phase 收口；只有复杂需求才拆 2 个 —— phase1 = MVP 薄切片（叠在最薄端到端路径上，切穿最高风险段），phase2 = 在已验收态上把剩余故事/完善项做全。拆的对象是产品叙事，不是技术分层，也不是时间块 —— 「DB 层 phase」「前端 phase」「3+ 个时间块」都是反面教材（「1h 小块」是票层容量借位给 phase，ADR-0020，同样禁止）。deliverable 判据（phase 末可运行、一屏可验收、写得出「验收时我看什么」）只是**必要条件**：验收主题得是一个故事，不是功能清单。
 
-1. **先列故事，再定 phase**：第一步回答「这需求能讲出哪几个完整故事？」→ **phase1 = MVP 薄切片**（tracer bullet：最薄但端到端贯穿，且**切穿需求最高风险段**，不是挑最简易功能做）→ 其后每 phase = 在已验收态上叠一个完整故事，验收叙事天然连续（「上次这样 → 现在这样」）。
-2. **下界 = 摊得起一次人工 gate**：一次看板验收 = 人的注意力一整次。一个故事摊不出**功能票 ≥3**（走查票不计）就太小 → 合进邻故事。**MVP 豁免下限**（薄而穿正是它的形态）。列不出 ≥2 个达界故事 → 单 phase 完全合法，小需求别硬拆。
-3. **上界 = 一次讲得完，phase 层不设时间硬顶**：上界由叙事钉 —— 交付物内聚成一个故事、一次坐得下验收。讲不成故事 → 合；故事大到一次验不完 → 故事本身不成立，拆故事或问用户砍范围，**不掰成几个时间块小 phase**。运行期超时仅出 ⏳ advisory 徽标（D18），不自动中断 —— 防线全在拆分期判据。
+1. **先列故事，再定 phase：默认 1 个 phase；复杂需求最多 2 个**。phase1 = MVP 薄切片（tracer bullet：最薄但端到端贯穿，且**切穿需求最高风险段**，不是挑最简易功能做）；只有需要先验收 MVP、再完整完善时，才加 phase2 = 在已验收态上把剩余故事/完善项做全。**不允许 3+ phase** —— 拆不出 1–2 个故事，说明需求本身还没谈清，回澄清层，不要切成时间块。
+2. **下界 = 摊得起一次人工 gate**：一个 phase 的功能票少于 3 张（走查票不计）就太小 → 并进同 phase，**不要为了凑故事硬拆**。**MVP 豁免下限**（薄而穿正是它的形态）。正常需求单 phase 就够；只有确实需要「先验 MVP 再做完整」时才多一个 phase。
+3. **上界 = 一次讲得完，phase 数 ≤2**：默认单 phase；只有「先 MVP 验收、再完整实现」确实需要两次人工 gate 时才拆 2 个。phase 层不设时间硬顶，讲不成故事 → 合；故事大到一次验不完 → 拆故事或问用户砍范围，**不掰成几个时间块小 phase**。运行期超时仅出 ⏳ advisory 徽标（D18），不自动中断 —— 防线全在拆分期判据。
 4. **时间预算降到票层**：**≤1h/票**（走查票可 1.5h）是票粒度纪律（装进一个 context window），票按 DAG 并行但 **深度 ≤2 是硬纪律**（时长由关键路径决定，见 author-verified-tickets ②）。phase ≠ 大票：票层容量尺不构成 phase 判据，「按小时数拆 phase」是把两层混谈。
-5. **两段式对话预算 —— 拆相轮只谈结构**：工作总览② = 结构 grilling，10~15 轮封顶，问题对象只有故事边界/验收物/依赖/票量/范围剪裁；**禁下钻 phase 内部**，表结构、API 字段、组件切分留给批准后的④内容轮。fog-or-ticket：此刻能精确成问的才在拆相轮问，只能感到形状的留给对应 phase 轮。15 轮收不敛或故事 >7 个 = 上面一层出问题 → 转 wayfinder 或需求再澄清，不在本层继续拆细。
+5. **两段式对话预算 —— 拆相轮只谈结构**：工作总览② = 结构 grilling，**6 轮封顶**（简单需求 0–2 轮，直接出拆分草案）；问题对象只有故事边界/验收物/依赖/票量/范围剪裁；**禁下钻 phase 内部**，表结构、API 字段、组件切分留给批准后的④内容轮。fog-or-ticket：此刻能精确成问的才在拆相轮问，只能感到形状的留给对应 phase 轮。6 轮收不敛 = 上面一层出问题 → 转 wayfinder 或需求再澄清，不在本层继续拆细。**先出稿、让用户改**：不要反复问「这样可以吗」，草案写出来，用户指哪改哪。
 6. **写全 + 不画雾**：phase i 的交付物是 i+1 的输入，拆分卡「依赖前序」列显式写依赖**什么**；无相互依赖也保持可独立验收的顺序叙事。入队前所有 phase 的 spec **全部写全**，但后段**不画雾**：故事/范围/验收物写实，依赖前序的接口细节**一律不抄不猜** —— 写「依赖 phase <i> 的 Confirmed Interfaces（运行时衔接信道读取）」；凡以自己的前提为前序决策处，写「见 phase i KD#n」行引用，散文转述是退役写法。**毕业** = 前序 accepted 后、本 phase 开轮时由衔接信道自动对位：spec-resolve 探测前序 handoff.md → 票节点实现时就位（复用 Confirmed Interfaces、不回退 Protected Decisions），规格随 collect 回流 home —— **不另设「毕业重写」轮**；起草侧不预写执行细节。
 7. **Key Decisions 纪律（K8）**：每 phase 的 spec.md 必含 `## Key Decisions` 表（`| # | Decision | Conclusion | Reason |`）。rN 修订**保持表行与编号稳定**：改行内结论、不删行不改号，新增行标 `NEW-rN` —— 决策传播比对的是**表格行 diff** 而非散文，编号一乱影响清单就失效。K8 表同时是**对下游的唯一预告账本**：各 phase 的 Key Decisions 草稿态 = 候选 Protected Decisions，ship 的 handoff.md 是其运行态精选，一本账两态，不另立第三账（拆分卡不加「传给下游」列、spec 不加 For Downstream 节）。切账分界：本 task 生命周期内可逆的决策只进 K8 表；满足三判据（难以逆转／无上下文会惊讶／真实权衡）且活过本 task 的进 `docs/adr/`。
 8. **非故事工作的安放**：spike／「技术铺路」**不立 phase**（纯调研无产品验收物，纯重构单列会重新合法化水平切分）。最高风险前置进 phase1 选题；大重构/依赖升级并入首个需要它的故事 phase，作 prefactor 票；拆相期该答而答不了的判断题立 `<artifacts.dir>/decisions/` 决策票，拆卡批准前解掉。
@@ -150,12 +150,12 @@ version: 3.5.3
 
 会话内置六技能（clone 专属 plugin 层，按名直接调用）：`author-verified-requirement`（澄清总入口，grilling/wayfinder 双路径）、`grilling`、`wayfinder`、`domain-modeling`（术语+ADR）、`author-verified-spec`、`author-verified-tickets`（spec/tickets 写作方法论）。
 
-**逐 phase 产出**：拆卡确认后，每 phase 一次完整澄清-产出循环（小 phase 走 `grilling` 一次一问，大/雾 phase 走 `wayfinder` map + decision tickets）；调用时**显式指定产物路径 = 该 phase 的 Batch 目录**。产物齐全标准（= v4 gate 检查对象）：`spec.md` 含 Key Decisions 表 + User Stories，`issues/` 非空且票带 Verification Method。
+**逐 phase 产出**：拆卡确认后，每 phase 一次完整澄清-产出循环（小 phase 走 `grilling` 一次一问，大/雾 phase 走 `wayfinder` map + decision tickets）；调用时**显式指定产物路径 = 该 phase 的 Batch 目录**。**澄清预算 ≤6 轮（简单 phase 0–2 轮直接出稿）**，先出 spec 草稿再让用户改，不反复问确认。产物齐全标准（= v4 gate 检查对象）：`spec.md` 含 Key Decisions 表 + User Stories，`issues/` 非空且票带 Verification Method，**有 UI 必须有自包含 `prototype.html` 且 spec 的 `## Design Specs / Prototype` 链接它**（无 UI 写 `Prototype: none`）。
 
 **验证声明（写票前先定这一层，二选一）**：批次消费型流要求每个 phase 声明它怎么被验证 ——
 
-- **走查层**：有「单测够不着」的整链路用户可见行为 → 产末张 `NN-e2e-*` 票。模式随验收面自动选：含 UI → browser 走查；纯后端（API/DB/CLI 态）→ API 级走查。跨仓复用任务在票里加「消费方契约探针」断言真复用非就地重写。票面形状与零实现工作量纪律见 author-verified-tickets ③④。
-- **`unit-only` 层**：验收面被功能票的 unit / integration(API↔DB) / contract 测完整覆盖（典型＝纯重构、薄后端切片、内部 util、无新增用户可见行为）→ **不产走查票**，在 `spec.md` 写一行 `Verification Tier: unit-only`，gate 靠它放行、e2e-verify 节点整体跳过。
+- **走查层**：有「单测够不着」的整链路用户可见行为 → 产末张 `NN-e2e-*` 票。模式随验收面自动选：含 UI → browser 走查；纯后端（API/DB/CLI 态）→ API 级走查。跨仓复用任务在票里加「消费方契约探针」断言真复用非就地重写。**该票进 DAG，作为末节点执行**（matt-spec-dev 的动态规划器为它单独建走查节点），不再有独立 e2e-verify 主链节点。票面形状与零实现工作量纪律见 author-verified-tickets ③④。
+- **`unit-only` 层**：验收面被功能票的 unit / integration(API↔DB) / contract 测完整覆盖（典型＝纯重构、薄后端切片、内部 util、无新增用户可见行为）→ **不产走查票**，在 `spec.md` 写一行 `Verification Tier: unit-only`，gate 靠它放行、DAG 只有功能票。
 - **集中走查**：需要端到端证据但本 phase 不是末站 → 判 `unit-only`，把该验收面并进末 phase 那张票的走查步（≤8 步预算内）。安全侧「宁可产票」只适用于末 phase（那是唯一走查载体，缺了就真没人验）。
 - **功能票无条件禁浏览器**：功能票的 Verification Method 只写 unit / integration(API↔DB) / contract / 非浏览器的 API 直查；「手动清单（浏览器）」「打开页面点一遍」同样禁止。UI 断言一律进末张走查票，中间 phase 不产 e2e 票。入队 gate 会硬拦 `browser-in-feature-ticket` / `e2e-not-final-phase` / `multiple-e2e-tickets`。
 - 判据是「验收面是否需要端到端证据」，不是「图省事」。
