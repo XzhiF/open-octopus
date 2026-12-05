@@ -46,7 +46,11 @@ export function parseMessageMetadata(msg: any): AgentMessage {
       roleSwitch: meta.role_switch ?? normalized.roleSwitch,
       via: meta.via ?? normalized.via,
       items: meta.items ?? normalized.items,
-      checkpoint: meta.checkpoint ?? normalized.checkpoint,
+      plan: meta.plan ?? normalized.plan,
+      planCheckpoint: meta.checkpoint && typeof meta.checkpoint === 'object'
+        ? meta.checkpoint
+        : normalized.planCheckpoint,
+      checkpoint: typeof meta.checkpoint === 'boolean' ? meta.checkpoint : normalized.checkpoint,
       rewind: meta.rewind ?? normalized.rewind,
     }
   } catch {

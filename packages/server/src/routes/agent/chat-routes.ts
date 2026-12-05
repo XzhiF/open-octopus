@@ -43,6 +43,7 @@ import { createTaskToolServer } from '../../services/chat/task-tools'
 import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
 import { createMemoryToolServer, resolveLongTermConsent } from '../../services/chat/memory-tools'
 import { createCabinToolServer, createCabinDelegationToolServer, getCabinToolsProvider, buildCabinSummaryReminder } from '../../services/chat/cabin-tools'
+import { compactPlanRegistry, createCompactPlanToolServer, doneSteps, compactContinuePrompt, compactPlanCancelText, compactPlanHaltText, isCompactPlanCancelPrompt, DEFAULT_COMPACT_MAX_TURNS } from '../../services/chat/compact-plan'
 import { parseDecisionEnvelope } from '../../services/cabin/cabin-brief'
 import { CabinItemService } from '../../services/cabin/cabin-item-service'
 import { expandItemDelivery } from '../../services/cabin/cabin-item-delivery'
@@ -417,6 +418,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
     const userContent = itemDelivery?.content ?? body.message!
 
+    // design 38（2026-12-05 用户决策）：计划卡没有用户侧关闭钮。结束多任务 =
+    // 停止钮先停本轮，再由指挥官说「取消这个多任务」—— 这里收掉账本，并在
+    // 本轮落一行系统回执 + 告诉模型「确认即可，不要再续跑」。
+    const planCancelRun = !body.wake && !body.ephemeral && isCompactPlanCancelPrompt(userContent)
+      ? compactPlanRegistry.cancel(id)
+      : null
+
     // Store user message. Ephemeral wakes (task-thread event cards) reach the
     // model but are NOT persisted — the bridge already wrote the card.
     const userMsgId = crypto.randomUUID()
@@ -594,7 +602,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         + `请逐条处理，并在最后按条目汇报（做了什么 / 证据）；正文若被截断，可用 cabin_list_items / cabin_get_item 读取完整原文。`
         + `关项 / 重开用 cabin_set_item_status：用户本轮明确说「关掉 / 完成 / 搁置」就按原话执行；只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认。`
       : null
-    const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder].filter(Boolean).join('\n\n')
+    const planCancelReminder = planCancelRun
+      ? `用户这条消息在取消之前的多任务计划（已停在 ${doneSteps(planCancelRun)}/${planCancelRun.steps.length} 步）。计划卡已移除，未完成步骤不要再续跑；请回话确认停在哪一步、已经落地的证据保留。`
+      : null
+    // design 38：Pi 的自定义工具没有 server instructions，这条约定随消息常驻，
+    // 保证两个 provider 都能识别「多步骤 + 每完成一步压缩一次」。
+    const planModeReminder = !thread
+      ? '计划模式（仅当指令同时包含「多步骤/任务」与「每完成一步压缩一次」时）：先调用 compact_plan 举出步骤清单，再一步一步做；每完成一步汇报证据并调用 compact_checkpoint 收轮，系统会压缩上下文并自动续跑下一步。普通「compact 一下」不进计划模式。'
+      : null
+    const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder, planModeReminder, planCancelReminder].filter(Boolean).join('\n\n')
     // Workflow control tools (list/run/status/cancel/approve/retry) are
     // registered as an in-process MCP server bound to this chat's workspace.
     // A task thread also gets the read/action tools (spec + confirm cards).
@@ -716,6 +732,73 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             }
           }
         : undefined
+
+      // design 38：计划 / 检查点 / 续跑 / 取消都是转录里的普通行，落库后
+      // 刷新可回看；运行期同时推 `plan_message` 让输入框上方的计划卡即时刷新。
+      const planRunId = crypto.randomUUID()
+      const insertPlanRow = (
+        role: 'user' | 'system',
+        content: string,
+        meta: Record<string, unknown>,
+      ): Record<string, unknown> => {
+        const rid = crypto.randomUUID()
+        const at = new Date().toISOString()
+        sessionDao.insertMessage({
+          id: rid, session_id: id, role, content, created_at: at,
+          metadata: JSON.stringify(meta),
+        })
+        sessionDao.updateLastMessageAt(id, at)
+        return {
+          id: rid, session_id: id, role, content, created_at: at,
+          is_summary: false, is_compressed: false, is_edited: false,
+          ...meta,
+        }
+      }
+      const emitPlanRow = async (row: Record<string, unknown>) => {
+        await turnStream.writeSSE({ event: 'plan_message', data: JSON.stringify(row) })
+      }
+      // 计划工具只挂自由主对话 / 舱主会话（任务线程的写面归任务自己的闸）。
+      const compactPlanToolServer = !thread && !body.wake && !body.ephemeral
+        ? createCompactPlanToolServer({
+            sessionId: id,
+            runId: planRunId,
+            hooks: {
+              onPlan: async (run) => {
+                await emitPlanRow(insertPlanRow(
+                  'system',
+                  `✦ 步骤计划 · ${run.steps.length} 步 · 每步收轮后 ⛁ 压缩一次`,
+                  { displayType: 'compact_plan', plan: { runId: run.runId, steps: run.steps } },
+                ))
+              },
+              onCheckpoint: async (run, cp) => {
+                await emitPlanRow(insertPlanRow(
+                  'system',
+                  `◆ 检查点 · ${cp.step} · 剩余 ${cp.remaining} 步`,
+                  {
+                    displayType: 'compact_checkpoint',
+                    checkpoint: { step: cp.step, remaining: cp.remaining, done: cp.done, note: cp.note ?? null },
+                    plan: { runId: run.runId },
+                  },
+                ))
+              },
+            },
+          })
+        : null
+      const turnMcpServers = compactPlanToolServer
+        ? { ...(mcpServers ?? {}), 'octopus-compact-plan': compactPlanToolServer }
+        : mcpServers
+
+      // 取消回执（用户按下停止后说的那句「取消这个多任务」）：先落一行系统回执，
+      // 让计划卡立刻从输入框上方消失；模型本轮只负责确认，不会再续跑。
+      if (planCancelRun) {
+        try {
+          await emitPlanRow(insertPlanRow(
+            'system',
+            compactPlanCancelText(planCancelRun),
+            { displayType: 'compact_plan_cancel', plan: { runId: planCancelRun.runId, cancelled: true } },
+          ))
+        } catch { /* 展示行落库失败不挡本轮 */ }
+      }
 
       try {
         // ── 引擎交接（2026-12-05 用户：过程要看得见）────────────────────
@@ -910,7 +993,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 resume: resumeSessionId ?? null,
                 cwd: effectiveCwd,
                 agents: Object.keys(agents ?? {}),
-                mcpServers: Object.keys(mcpServers ?? {}),
+                mcpServers: Object.keys(turnMcpServers ?? {}),
                 plugins: thread?.plugins ?? [],
                 interruptible: true,
                 settingSources: ['project', 'user'],
@@ -918,7 +1001,19 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 transientReminder: !!turnReminder,
               },
             })
-        const llmResult = await tryClaudeSDK(userContent, systemPrompt, turnStream, id, org, sessionDao, undefined, undefined, model, effort, {
+        const onTurnResult = roleCard || playbookReminder?.full
+          ? () => {
+              if (roleCard) {
+                cacheCtx.markRoleDelivered(id, roleState.revision)
+                appendRoleSwitchEvent(sessionDao.getDb(), id, roleSwitchEventPayload(roleState, roleCard))
+              }
+              // Only a full send puts the playbook into the transcript.
+              if (playbookReminder?.full) {
+                cacheCtx.savePlaybookHash(id, playbookReminder.playbookHash)
+              }
+            }
+          : undefined
+        let llmResult = await tryClaudeSDK(userContent, systemPrompt, turnStream, id, org, sessionDao, undefined, undefined, model, effort, {
           streamId,
           resumeSessionId,
           // checkpoint：本轮用户消息 id 作为 SDK user uuid，transcript 里可按它 fork。
@@ -926,7 +1021,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           providerMessage,
           agents,
           cwd: effectiveCwd,
-          mcpServers,
+          mcpServers: turnMcpServers,
           plugins: thread?.plugins,
           onBeforeToolCall: thread?.guard,
           onTurnComplete,
@@ -935,19 +1030,131 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           abortSignal: abortController.signal,
           env: maxContext ? contextWindowEnv(maxContext) : undefined,
           onContextInvalidated: () => { contextInvalidated = true },
-          onResult: roleCard || playbookReminder?.full
-            ? () => {
-                if (roleCard) {
-                  cacheCtx.markRoleDelivered(id, roleState.revision)
-                  appendRoleSwitchEvent(sessionDao.getDb(), id, roleSwitchEventPayload(roleState, roleCard))
-                }
-                // Only a full send puts the playbook into the transcript.
-                if (playbookReminder?.full) {
-                  cacheCtx.savePlaybookHash(id, playbookReminder.playbookHash)
+          onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
+          onResult: onTurnResult,
+        })
+
+        // ── design 38 · 轮末「压缩 → 续跑」循环 ──────────────────────────
+        // 检查点存在且 remaining>0：注入 /compact（provider 本地命令）→ 代发
+        // 「继续下一步」user 轮 → 再跑一步。停止钮 / 连续失败 / 上限都会把计划
+        // 停在原地（卡不消失，等指挥官说「取消这个多任务」由 Agent 移除）。
+        if (!thread && !body.wake && !body.ephemeral && !planCancelRun) {
+          const currentResume = () => {
+            const row = sessionDao.findSessionById(id)
+            return row
+              ? resumeIdForProvider(row.provider === 'pi' ? 'pi' : 'claude', effectiveCwd, row.provider_session_id)
+              : undefined
+          }
+          const haltPlan = async (reason?: string) => {
+            const halted = compactPlanRegistry.halt(id)
+            if (!halted || halted.cancelled) return
+            try {
+              await emitPlanRow(insertPlanRow(
+                'system',
+                compactPlanHaltText(halted, reason),
+                { displayType: 'compact_plan_halt', plan: { runId: halted.runId, halted: true } },
+              ))
+            } catch { /* 展示行失败不挡收轮 */ }
+          }
+          let turns = 0
+          let compactFailures = 0
+          while (!aborted && !llmResult.failed) {
+            const run = compactPlanRegistry.get(id)
+            if (!run || run.cancelled || run.halted) break
+            // 最后一步的检查点会把 running 置 false —— 必须先判「是否已走完」，
+            // 否则收口回执永远发不出来。
+            if (doneSteps(run) >= run.steps.length) {
+              compactPlanRegistry.finish(id)
+              // 2026-12-05 用户：计划开始时转录里不展示计划卡（进度只在输入框上方）；
+              // 全部收口后，在最后一条内容之后补一条完整计划卡作为收口回执。
+              try {
+                await emitPlanRow(insertPlanRow(
+                  'system',
+                  `✦ 步骤计划 · ${run.steps.length} 步 · 每步收轮后 ⛁ 压缩一次`,
+                  { displayType: 'compact_plan_done', plan: { runId: run.runId, steps: run.steps } },
+                ))
+              } catch { /* 收口回执失败不挡收轮 */ }
+              break
+            }
+            if (!run.running) break
+            if (turns >= DEFAULT_COMPACT_MAX_TURNS) {
+              await haltPlan('超过自动续跑上限')
+              break
+            }
+            turns++
+            // 1) 轮末确定性压缩（最小增量守卫；失败最多容忍一次）
+            if (compactPlanRegistry.shouldCompact(id)) {
+              const compactOutcome = await tryClaudeSDK('/compact', systemPrompt, turnStream, id, org, sessionDao, undefined, undefined, model, effort, {
+                streamId,
+                resumeSessionId: currentResume(),
+                // 本地命令正文不能加任何包装（provider 靠它识别 /compact）。
+                providerMessage: '/compact',
+                agents,
+                cwd: effectiveCwd,
+                mcpServers: turnMcpServers,
+                isAborted: () => aborted,
+                abortSignal: abortController.signal,
+                env: maxContext ? contextWindowEnv(maxContext) : undefined,
+                onContextInvalidated: () => { contextInvalidated = true },
+                onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
+              })
+              if (compactOutcome.aborted) { llmResult = compactOutcome; break }
+              if (compactOutcome.failed) {
+                compactFailures++
+                if (compactFailures >= 2) {
+                  await haltPlan('连续压缩失败，停下等人')
+                  break
                 }
               }
-            : undefined,
-        })
+            }
+            // 2) 代发续跑轮（用户可见，带 via='auto-continue' 标记）
+            const live = compactPlanRegistry.get(id)
+            if (!live || live.cancelled) break
+            const prompt = compactContinuePrompt(live)
+            if (!prompt) break
+            const continueRowId = crypto.randomUUID()
+            const at = new Date().toISOString()
+            const continueMeta = { via: 'auto-continue', planId: live.runId, step: doneSteps(live) + 1, checkpoint: false }
+            sessionDao.insertMessage({
+              id: continueRowId, session_id: id, role: 'user',
+              content: prompt, created_at: at, metadata: JSON.stringify(continueMeta),
+            })
+            sessionDao.updateLastMessageAt(id, at)
+            await emitPlanRow({
+              id: continueRowId, session_id: id, role: 'user', content: prompt, created_at: at,
+              is_summary: false, is_compressed: false, is_edited: false,
+              ...continueMeta,
+            })
+            llmResult = await tryClaudeSDK(
+              prompt, systemPrompt, turnStream, id, org, sessionDao, undefined, undefined, model, effort,
+              {
+                streamId,
+                resumeSessionId: currentResume(),
+                messageUuid: continueRowId,
+                providerMessage: buildProviderMessage(prompt, {
+                  provider: session.provider,
+                  reminder: turnReminder,
+                }),
+                agents,
+                cwd: effectiveCwd,
+                mcpServers: turnMcpServers,
+                plugins: thread?.plugins,
+                onTurnComplete,
+                isAborted: () => aborted,
+                abortSignal: abortController.signal,
+                env: maxContext ? contextWindowEnv(maxContext) : undefined,
+                onContextInvalidated: () => { contextInvalidated = true },
+                onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
+              },
+            )
+          }
+          // 失败 / 停止 / 上限收尾：计划只要没走完且没被取消，就留在输入框上方
+          // 标「已停止」，绝不由界面自己关掉。
+          const leftover = compactPlanRegistry.get(id)
+          if (leftover && !leftover.cancelled && leftover.running) {
+            await haltPlan(aborted ? undefined : llmResult.error?.message)
+          }
+        }
 
         // Step 3: exactly one terminal frame, always. The old canned
         // `sendFallbackResponse` made every SDK failure look like an assistant
@@ -1301,6 +1508,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
        *  The route resets one-shot delivery state when the turn settles, so the
        *  NEXT turn re-sends the role card and the full task playbook. */
       onContextInvalidated?: () => void
+      /** design 38：本轮真的发生了一次压缩（计划卡计次 / token 基线）。 */
+      onCompacted?: (postTokens?: number) => void
       /** Dock 「调试」 recorder — observes the provider stream + finalizes the row. */
       turnDebug?: TurnDebugRecorder
       /** Stop-button probe: the owning stream's abort flag (checked每 chunk). */
@@ -1591,6 +1800,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               // the profile, so the session row is the only source a cold load
               // (refresh / server restart / another browser) can paint from.
               try { sessionDao.updateContextUsage(sessionId, JSON.stringify(chunk.data)) } catch { /* telemetry — never break the turn */ }
+              // design 38 · 最小增量守卫：记下计划运行期的实时 token 水位。
+              try { compactPlanRegistry.noteContext(sessionId, Number(chunk.data?.totalTokens)) } catch { /* plan bookkeeping */ }
               await stream.writeSSE({ event: 'context_usage', data: JSON.stringify(chunk.data) })
               break
             case 'compaction':
@@ -1598,6 +1809,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               // 重置推迟到轮次收尾（streamSSE finally）——manual /compact 就是本轮，
               // 先重置会被本轮 result 的 markRoleDelivered 覆盖。
               extra?.onContextInvalidated?.()
+              // design 38：计划账本记一次压缩，并把基线换成压缩后的 token 水位。
+              try { extra?.onCompacted?.((chunk as { postTokens?: number }).postTokens) } catch { /* plan bookkeeping */ }
               break
             case 'tool_call_start':
               currentToolCalls.push({ id: chunk.toolCallId, name: chunk.toolName, status: 'start' })

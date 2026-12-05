@@ -885,6 +885,55 @@ function askCardMessage(message: AgentMessage, call: ToolCallRecord): ChatMessag
   }
 }
 
+/** design 38 · 转录里的「收口计划卡」（displayType='compact_plan_done'）。
+ *  2026-12-05 用户：计划开始时不在转录里展示计划卡（进度只看输入框上方）；
+ *  全部步骤收口后，由服务端补一条完整计划卡作为回执 —— 三步全 ✓。 */
+function CompactPlanCard({ message }: { message: AgentMessage }) {
+  const steps = message.plan?.steps ?? []
+  const done = steps.length
+  return (
+    <div
+      data-tui-msg="compact-plan"
+      className="my-1 overflow-hidden rounded-[12px] border border-[rgba(123,77,255,.38)] bg-[linear-gradient(180deg,rgba(123,77,255,.12),rgba(46,230,214,.04)_60%,rgba(10,8,24,.45))] shadow-[0_4px_16px_rgba(6,4,18,.28),inset_0_1px_0_rgba(255,255,255,.04)]"
+    >
+      <div className="border-b border-[rgba(53,199,240,.18)] px-2.5 py-[5px] text-[9px] font-extrabold tracking-[.08em] text-[#35C7F0]">
+        ✦ 步骤计划 · {steps.length} 步 · 每步收轮后 ⛁ 压缩一次
+      </div>
+      {steps.map((s, i) => {
+        const isDone = i < done
+        return (
+          <div key={`${s.n}:${s.title}`} className="flex items-center gap-2 border-t border-[rgba(185,179,217,.07)] px-2.5 py-1 text-[10.5px] text-[#A9A3C8]">
+            <span className="shrink-0 font-mono text-[9px] font-extrabold text-[#35C7F0]">S{s.n}</span>
+            <span className={'min-w-0 flex-1 truncate ' + (isDone ? 'text-[#8D86B8] line-through' : 'text-white')}>{s.title}</span>
+            <span className="shrink-0 font-mono text-[8.5px] text-[#B79CFF]">◆ 完成后压缩</span>
+            <span
+              className={
+                'shrink-0 rounded-[5px] px-[7px] text-[8px] font-extrabold leading-[15px] tracking-[.05em] ' +
+                (isDone ? 'bg-[rgba(61,220,151,.16)] text-[#3DDC97]' : 'bg-[rgba(185,179,217,.1)] text-[#8D86B8]')
+              }
+            >
+              {isDone ? '✓ 完成' : '· 等待'}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** design 38 · 检查点 / 停止 / 取消行。 */
+function CompactPlanMarker({ message }: { message: AgentMessage }) {
+  const kind = message.displayType
+  const tone = kind === 'compact_plan_cancel'
+    ? 'text-pop-red'
+    : kind === 'compact_plan_halt' ? 'text-pop-amber' : 'text-pop-purple'
+  return (
+    <div className={`py-0.5 text-[11.5px] ${tone}`} data-tui-msg={kind}>
+      <span className="break-words">{message.content}</span>
+    </div>
+  )
+}
+
 export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead, trail, userLead }: {
   message: AgentMessage
   compactEvent?: boolean
@@ -933,6 +982,19 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
     return <ActivityEventCard message={message} compactEvent={compactEvent} />
   }
 
+  if (message.displayType === 'compact_plan_done') {
+    return <CompactPlanCard message={message} />
+  }
+  // 计划开始行只用于派生进度（输入框上方常驻卡），转录里不展示。
+  if (message.displayType === 'compact_plan') return null
+  if (
+    message.displayType === 'compact_checkpoint'
+    || message.displayType === 'compact_plan_halt'
+    || message.displayType === 'compact_plan_cancel'
+  ) {
+    return <CompactPlanMarker message={message} />
+  }
+
   if (isUser) {
     // 代理发言（design 25 §2 / §5.5）：doer 侧收到的每条 user 消息都要能看出
     // 「这是汐音代我说的」。样式可区分 + 逐字块保留，否则追溯时分不清谁是谁。
@@ -962,6 +1024,15 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
             data-testid="cockpit-items-via-tag"
           >
             ☑ 事项 ×{message.items.length}
+          </span>
+        )}
+        {message.via === 'auto-continue' && (
+          <span
+            className="ml-1.5 rounded border border-pop-cyan/35 bg-pop-cyan/10 px-1 text-[9.5px] font-bold text-pop-cyan"
+            title="服务端代发的续跑轮 · 计划模式下自动继续下一步"
+            data-testid="cockpit-auto-continue-tag"
+          >
+            ⟳ 自动续跑
           </span>
         )}
       </div>

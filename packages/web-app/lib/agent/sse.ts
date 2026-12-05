@@ -12,6 +12,8 @@ export interface SSEHandlers {
   onToolCall?: (data: Extract<AgentSSEEvent, { event: 'tool_call' }>['data']) => void
   /** AskUserQuestion 显式标记（server interactionSession 拦截后发出）。 */
   onAskUserQuestion?: (data: Extract<AgentSSEEvent, { event: 'ask_user_question' }>['data']) => void
+  /** design 38 · 计划模式：计划 / 检查点 / 取消 / 自动续跑行，直接追加进转录。 */
+  onPlanMessage?: (data: Extract<AgentSSEEvent, { event: 'plan_message' }>['data']) => void
   onStatus?: (data: Extract<AgentSSEEvent, { event: 'status' }>['data']) => void
   /** 后台任务电平（REPLACE 语义）：非空 = 本轮正在等后台任务。 */
   onBackgroundTasks?: (data: { tasks: BackgroundTaskInfo[] }) => void
@@ -176,6 +178,9 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
                   break
                 case 'ask_user_question':
                   handlers.onAskUserQuestion?.(data)
+                  break
+                case 'plan_message':
+                  handlers.onPlanMessage?.(data)
                   break
                 case 'status':
                   handlers.onStatus?.(data)

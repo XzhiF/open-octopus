@@ -969,6 +969,11 @@ export function useAgentChat(sessionId: string | null, options?: {
           setStreamTimeline(timelineRef.current)
         }
       },
+      onPlanMessage: (message) => {
+        // design 38：服务端在工具调用 / 检查点 / 自动续跑时落库并同推这一行；
+        // 轮末 loadMessages 会用同 id 的行替换，不重复。计划卡从 messages 派生。
+        setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]))
+      },
       onStatus: (data) => {
         setStatusMessage(data.message)
       },
