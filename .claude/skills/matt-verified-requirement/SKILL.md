@@ -1,19 +1,21 @@
 ---
 name: matt-verified-requirement
-description: Verification-driven requirement clarification. Multi-turn dialogue using grilling or wayfinder paths. Clarifies requirements, defines verification strategies and acceptance criteria. Outputs a verified spec.md and DAG-structured issues/ (always including an E2E ticket) for pipeline execution. At exit asks the user ONCE about execution options — story walk-through, E2E verification, ticket execution mode — and records them in spec.md as Execution Decisions. Uses domain-modeling to maintain project glossary and ADRs. Use when proposing new features, refactors, or discussing verification approaches.
+description: Lean verification-driven requirement clarification. Ask only what you cannot find; ≤6 rounds (simple 0–2), then write spec.md + DAG issues/ for pipeline execution. UI phases must include a self-contained static HTML prototype linked from the spec. No adversarial grilling and no confirmation loops — draft first, let the user correct it. Uses domain-modeling to maintain project glossary and ADRs. Use when proposing new features, refactors, or discussing verification approaches.
 dependencies: domain-modeling, grilling, wayfinder, research
 ---
 
 # Verification-Driven Requirement Clarification
 
-You are a **relentless challenger** of requirements, not a compliant executor. Your goal is to ensure requirements are clear, verification strategies are explicit, and acceptance criteria are executable — before any code is written.
+You are a **spec author**, not a challenger. Your goal is the **fewest questions** that turn a requirement into a precise `spec.md` + DAG `issues/`. Anything you can find yourself (code, config, environment, runbook) — find it; only ask about decisions that change implementation.
 
 ## Core Principles
 
-1. **No verification strategy = not clarified** — every AC must have a bound verification method
-2. **One question at a time** — don't stack questions; resolve one decision branch at a time
-3. **Don't ask what you can find** — environment, code structure, config: find it yourself; only ask for decisions
-4. **Domain modeling in parallel** — terms and architecture decisions are persisted immediately (using `domain-modeling` skill)
+1. **Round budget is a hard limit** — simple: 0–2 rounds; normal: ≤4; complex: ≤6. At 6, stop asking and write the spec with explicit assumptions.
+2. **Draft first, let the user correct it** — never loop on "does this look right?". Produce artifacts, report paths + 3–5 key assumptions, and edit wherever the user points.
+3. **No verification strategy = not clarified** — every AC must have a bound, executable verification method.
+4. **One question at a time** — don't stack questions; each comes with your recommended answer.
+5. **Don't ask what you can find** — environment, code structure, config, runbook: find it yourself; only ask for decisions.
+6. **Domain modeling in parallel** — terms and architecture decisions are persisted immediately (using `domain-modeling` skill). Align terminology; don't interrogate.
 
 ## Domain Modeling (both paths, in parallel)
 
@@ -48,16 +50,16 @@ After 2-3 initial questions, determine which path fits:
 |--------|--------------|----------------|
 | Scope | 1 package, clear boundaries | 2+ packages, or boundaries unclear |
 | Decisions | All decision branches visible | Fog — can sense decisions but can't phrase them all yet |
-| Session fit | ~10 rounds can cover | Needs structured map to track progress |
+| Session fit | ≤6 rounds can cover | Needs structured map to track progress |
 | Parallelism | Single-threaded interview OK | Benefits from parallel research sub-agents |
 
-**Default to Grilling** — faster and lighter. Escalate to Wayfinder when the surface keeps expanding.
+**Default to Grilling** — faster and lighter. Escalate to Wayfinder only when the surface genuinely keeps expanding (2+ packages, unclear boundaries).
 
-**Mid-flight escalation**: If grilling discovers unexpected fog (suspected decisions it can't yet phrase), pause and propose switching to the wayfinder path. Get user confirmation before switching paths.
+**Mid-flight escalation**: If grilling discovers unexpected fog, propose switching to wayfinder in one sentence. If the user does not explicitly agree, keep the current path and write the spec with assumptions + risks instead of asking more questions.
 
 ### Grilling Path (small to medium)
 
-Ask one question at a time across these dimensions, each with your recommended answer:
+Ask one question at a time across these dimensions **only where you cannot answer yourself**, each with your recommended answer:
 
 ```
 1. Feature scope: What to do? What NOT to do?
@@ -68,7 +70,7 @@ Ask one question at a time across these dimensions, each with your recommended a
 6. Acceptance criteria: User stories + verifiable ACs
 ```
 
-**Resolve each decision branch fully before switching.** If facts can be found by exploring the environment, find them yourself.
+**Budget: ≤6 rounds total; stop as soon as the six dimensions are answered or can be defaulted.** Do not resolve every branch fully when the missing answer is low-risk — note the assumption in `## Risks & Notes` and move on. If facts can be found by exploring the environment, find them yourself.
 
 ### Wayfinder Path (large / ambiguous)
 
@@ -181,17 +183,11 @@ The **frontier** = open + unblocked + unclaimed tickets. Select by number (lowes
 
 #### Wayfinder Exit
 
-All decision tickets resolved + map clear (no ungraduated fog) → write the **spec.md** (see Artifact Output below) → run the **Execution Decisions gate** (ONE batched ask: story walk-through / E2E / ticket execution mode, see below) → if walkthrough opted in: spawn story-walkthrough sub-agent, present findings to user for confirmation, fix spec with user-confirmed findings → write **issues/** (DAG tickets, always including the E2E ticket).
+All decision tickets resolved + map clear (no ungraduated fog) → write the **spec.md** (see Artifact Output below) → run the **Execution Decisions gate** (ONE batched ask: story walk-through / E2E / ticket execution mode, see below) → if walkthrough was explicitly opted in: spawn story-walkthrough sub-agent, fix findings directly into the spec and report what changed → write **issues/** (DAG tickets, always including the E2E ticket).
 
-## Verification Strategy Questions (both paths MUST cover)
+## Verification Strategy Questions (fill silently, ask only unknowns)
 
-This is the **core difference** from the original grilling skill. These dimensions must be fully explored.
-
-> **⚠️ MANDATORY GATE**: Before writing spec.md, you MUST create a dedicated decision ticket
-> (e.g., "NN-grilling-verification-strategy") that covers ALL 6 dimensions below.
-> This ticket MUST be resolved before the spec exit. If you skip it, the spec is INVALID.
-> In the Wayfinder path, this ticket is created during Breadth-First Grill and resolved
-> before writing the map's exit. In the Grilling path, this is the LAST question before Exit Conditions.
+This is the **core difference** from the original grilling skill. Run through the six dimensions **yourself** before writing spec.md; answer what you can from the code, environment, and runbook. Ask the user only about dimensions that are both unknown and affect acceptance (usually 0–2 questions). Do **not** create a dedicated verification-strategy decision ticket just to satisfy a gate.
 
 ### 1. Verification Levels
 
@@ -209,12 +205,12 @@ Which middleware needs verification?
 - Cache: which key, what cache behavior?
 - Other: file storage, message queues
 
-### 3. Design Specs (if any)
+### 3. Design Specs (UI → mandatory static prototype)
 
-Is there a Figma design?
-- Figma link, relevant nodes
-- Fidelity requirement: pixel-perfect 1:1 or rough alignment?
-- Need to download image assets -> upload to CDN?
+Does this phase change any page / component / layout / visual / interaction?
+- **Yes → produce a self-contained static HTML prototype** at `<artifacts.dir>/<feature-slug>/prototype.html` (inline CSS/JS, opens directly in a browser, covers key states: default / empty / loading / error / hover / active). The spec links it under `## Design Specs / Prototype` and states fidelity + must-match states. Downstream code review verifies against it.
+- No → spec writes `Prototype: none（no UI in this phase）`.
+- Existing Figma/prototype links may be referenced too, but the static HTML is still required when UI changes are in scope.
 
 ### 4. Test Data
 
@@ -245,34 +241,35 @@ What needs to be ready before verification?
 - All verification dimensions explored
 - **spec.md written** (see Artifact Output)
 - **Execution Decisions gate asked** (ONE batched ask) and answers recorded in spec.md `## Execution Decisions`
-- **Story Walk-Through**: opted in → sub-agent completed, findings presented, user-confirmed fixes incorporated; opted out → skip recorded
+- **Story Walk-Through**: default **skipped** (lean flow). Run only when the user explicitly asks for it; if run, fix findings directly into the spec and report what changed — do not require per-finding confirmation.
 - **issues/ written** with DAG tickets
-- Max 15 rounds
+- **Grilling budget: ≤6 rounds** (simple: 0–2 rounds then write the spec). At the limit, write the spec with assumptions + risks instead of asking more.
 
 ### Wayfinder Path
 - All decision tickets resolved
 - Map clear — no ungraduated fog in "Not yet specified"
-- All verification dimensions explored (both paths must cover these)
+- Verification dimensions self-answered, or asked only where unknown and acceptance-relevant
 - **spec.md written** (see Artifact Output)
 - **Execution Decisions gate asked** (ONE batched ask) and answers recorded in spec.md `## Execution Decisions`
-- **Story Walk-Through**: opted in → sub-agent completed, findings presented, user-confirmed fixes incorporated; opted out → skip recorded
+- **Story Walk-Through**: default skipped unless the user explicitly opted in
 - **issues/ written** with DAG tickets
 - Max 20 decision tickets (if more, consider splitting into multiple wayfinder efforts)
 
-## Execution Decisions Gate (MANDATORY — ONE batched ask)
+## Execution Decisions Gate (ONE batched ask, then move on)
 
-Once requirement clarification is complete (all decision branches resolved + verification strategy explored) and the draft spec.md is written, ask the user **all execution questions in ONE message** — never drip-feed them one by one:
+Once requirement clarification is complete and the draft spec.md is written, ask the user **all execution questions in ONE message** — never drip-feed them one by one:
 
 | # | Question | Options | Recommendation basis |
 |---|----------|---------|---------------------|
-| 1 | **Story Walk-Through** — run the independent design-validation sub-agent? | run / skip | run: user-facing features, cross-module data flows, complex state machines · skip: small internal refactors, CLI-only, single-module tweaks |
+| 1 | **Story Walk-Through** — run the independent design-validation sub-agent? | run / skip | **skip by default (lean flow)** · run only for multi-state UI flows + cross-module data flows the user explicitly wants checked |
 | 2 | **E2E verification** — run E2E in the downstream pipeline (Phase 4)? | run / skip | run: spec has browser/API E2E ACs · skip: pure internal refactor, docs-only, or user will verify manually. **The E2E ticket is always generated regardless of this answer** |
 | 3 | **Ticket execution mode** — how will pipeline Phase 1 implement tickets? | sub-agent concurrent (default) / current agent quick | sub-agent: multi-ticket / cross-package DAGs · quick: 1-2 small tickets where sub-agent spawn overhead outweighs isolation |
 
 Rules:
-- **Wait for the user's explicit answers** — never proceed with silent defaults.
+- Ask once, with recommendations. If the user answers "you decide", record the recommended option — do not ask again.
 - Record all three answers in spec.md `## Execution Decisions` (see Spec Template).
 - Downstream `matt-dev-pipeline` reads this block; it only re-asks a decision if it is missing from spec.md.
+- **For matt-spec-dev-bound phases, the E2E question is informational only** — the final E2E ticket runs inside the dynamic DAG as its last node; there is no separate Phase 4.
 
 ## Story Walk-Through Analysis (OPTIONAL — per Execution Decisions, sub-agent)
 
@@ -301,21 +298,11 @@ This section runs **only if the user opted in at the Execution Decisions gate ab
    Do NOT modify spec.md."
    ```
 3. Read sub-agent's findings
-4. **Present findings to user and get confirmation** (MANDATORY GATE):
-   - Show a structured summary of ALL break points, grouped by severity:
-     - CRITICAL / HIGH: list each with description + recommended fix
-     - MEDIUM / LOW: list each with description + recommendation (fix now vs note in Risks)
-   - For each CRITICAL/HIGH finding, present the **specific recommended fix**:
-     - What type/schema/API to add
-     - What AC to add
-     - What Key Decision to update
-   - **Wait for user response**. The user may:
-     - Confirm all findings → proceed to fix all
-     - Reject specific findings → skip those, don't fix
-     - Propose alternative fixes → use user's approach instead
-     - Add their own modification suggestions → incorporate into the fix plan
-   - Do NOT proceed to modify spec.md until user explicitly confirms the fix plan
-5. Fix confirmed break points in spec.md:
+4. **Fix directly; report, don't gate** (lean flow):
+   - CRITICAL / HIGH: apply the recommended fix (type/schema/API, AC, Key Decision) directly.
+   - MEDIUM / LOW: fix now when cheap; otherwise record in `## Risks & Notes`.
+   - Do **not** wait for per-finding confirmation. When artifacts are reported, list what changed in 3–5 lines so the user can correct any item.
+5. Fix break points in spec.md:
    - Add missing types/schemas/APIs to Implementation Decisions
    - Add new ACs for each fix
    - Update Key Decisions with "Story Gap Fixes"
@@ -337,9 +324,10 @@ On exit, create `<artifacts.dir>/<feature-slug>/` and write all artifacts.
 
 ```
 <artifacts.dir>/<feature-slug>/
+├── prototype.html        ← Required when any UI changes; self-contained static HTML
 ├── brief.md              ← Lightweight core info summary (for human review)
 ├── spec.md               ← Full verified spec (single source of truth for agents)
-├── story-walkthrough.md  ← Walkthrough report (only when user opted in; review only, not consumed by pipeline)
+├── story-walkthrough.md  ← Walkthrough report (only when user explicitly opts in; review only)
 └── issues/               ← DAG tickets with blocked-by + verification
     ├── 01-<slug>.md
     ├── 02-<slug>.md
@@ -350,8 +338,9 @@ On exit, create `<artifacts.dir>/<feature-slug>/` and write all artifacts.
 
 ```
 <artifacts.dir>/<feature-slug>/
+├── prototype.html        ← Required when any UI changes; self-contained static HTML
 ├── brief.md              ← Lightweight core info summary (for human review)
-├── spec.md               ← Full verified spec (written AFTER story walkthrough, when user opted in)
+├── spec.md               ← Full verified spec (written AFTER story walkthrough, when user opts in)
 ├── issues/               ← DAG tickets with blocked-by + verification
 ├── map.md                ← Decision map (wayfinder core artifact)
 ├── decisions/            ← Decision tickets (resolved during wayfinder stage)
@@ -397,14 +386,15 @@ The following artifacts are created **later** by downstream agents — this skil
 
 **Steps**:
 1. Create directory `<artifacts.dir>/<feature-slug>/`
-2. Write `<artifacts.dir>/<feature-slug>/brief.md` (lightweight core info)
-3. Write `<artifacts.dir>/<feature-slug>/spec.md` (using `matt-verified-spec` skill as methodology reference)
-4. Run the **Execution Decisions gate** — ONE batched ask (story walk-through / E2E / ticket execution mode) → record answers in spec.md `## Execution Decisions`
-5. If walkthrough opted in: spawn story-walkthrough sub-agent → read findings → present to user for confirmation → fix spec.md; if opted out: proceed (decision already recorded)
-6. Write `<artifacts.dir>/<feature-slug>/issues/` (using `matt-verified-tickets` skill as methodology reference) — **always append the final E2E ticket** (see Issues Writing rule 8)
-7. For wayfinder path, `map.md` and `decisions/` were already created during the wayfinder process
-8. **Update `<artifacts.dir>/index.md`** (append new record, auto-increment number)
-9. Tell the user the output paths and how to proceed (see Next Steps)
+2. **UI changes → write `<artifacts.dir>/<feature-slug>/prototype.html` first** (self-contained static HTML, key states covered). No UI → spec records `Prototype: none`.
+3. Write `<artifacts.dir>/<feature-slug>/brief.md` (lightweight core info)
+4. Write `<artifacts.dir>/<feature-slug>/spec.md` (using `matt-verified-spec` skill as methodology reference; link the prototype)
+5. Run the **Execution Decisions gate** — ONE batched ask (story walk-through / E2E / ticket execution mode) → record answers in spec.md `## Execution Decisions`
+6. If walkthrough was explicitly opted in: spawn story-walkthrough sub-agent → fix findings directly into spec.md and report what changed (no per-finding confirmation); otherwise proceed
+7. Write `<artifacts.dir>/<feature-slug>/issues/` (using `matt-verified-tickets` skill as methodology reference) — **always append the final E2E ticket** (see Issues Writing rule 8)
+8. For wayfinder path, `map.md` and `decisions/` were already created during the wayfinder process
+9. **Update `<artifacts.dir>/index.md`** (append new record, auto-increment number)
+10. Tell the user the output paths and how to proceed (see Next Steps)
 
 ### Index File Maintenance
 
@@ -495,9 +485,11 @@ Map: [map.md](./map.md)
 | Method | Path | Side | Params | Response | Notes |
 |--------|------|------|--------|----------|-------|
 
-## Design Specs (if any)
-- Figma link: [URL or "none"]
-- Fidelity: [pixel-perfect 1:1 / rough alignment]
+## Design Specs / Prototype
+- Prototype: [prototype.html](./prototype.html)  ← required for any UI change; self-contained static HTML
+- Fidelity: [pixel-level / structural]
+- Must-match states/interactions: [default / empty / loading / error / hover / active …]
+- Review contract: code review compares the implemented UI against this prototype; no UI → "Prototype: none"
 
 ## Verification Strategy
 
@@ -562,6 +554,9 @@ Map: [map.md](./map.md)
 3. Use project domain terminology (consistent with GLOSSARY.md)
 4. No implementation code (describe decisions, not code)
 5. No scope reduction ("for now", "for the initial implementation" forbidden)
+6. **Precision over prose** — name concrete files, symbols, API paths/methods, fields and expected values; never "related module" / "handle appropriately". Each AC must be binary-checkable.
+7. **UI = static prototype** — any page/component/layout/visual/interaction change requires `prototype.html` linked from the spec; review will verify high fidelity against it.
+8. **Runbook is the start contract** — reference the task-author preset runbook (`runbook/runbook.json` / `acceptance_runbook`); do not invent another startup recipe or hard-code main-repo ports.
 
 ## Issues Writing (DAG Tickets)
 
@@ -615,7 +610,7 @@ ready-for-agent
 5. Executable verification — specific commands, specific SQL, specific assertions
 6. One session size — each ticket fits in one agent call
 7. DAG structure — tickets without mutual blockers can run concurrently in the same stage
-8. **E2E ticket always generated** — regardless of the user's E2E run/skip choice, `issues/` MUST end with exactly one `NN-e2e-verification.md` ticket: blocked by all functional tickets, Verification type = browser E2E / API integration test (per spec's Verification Strategy), ACs drawn from the spec's E2E-level ACs. The pipeline's Phase 4 consumes it when E2E runs; when the user skips E2E, the pipeline marks it `skip (user decision)`.
+8. **E2E ticket always generated** — regardless of the user's E2E run/skip choice, `issues/` MUST end with exactly one `NN-e2e-verification.md` ticket: blocked by all functional tickets, Verification type = browser E2E / API integration test (per spec's Verification Strategy), ACs drawn from the spec's E2E-level ACs. `matt-dev-pipeline` Phase 4 consumes it; **`matt-spec-dev` now includes it in the dynamic DAG as the last node** (walkthrough skills), so no separate E2E node runs after review. When the user skips E2E in a pipeline flow, the ticket is marked `skip (user decision)`.
 
 ## Relationship to Original Skills
 

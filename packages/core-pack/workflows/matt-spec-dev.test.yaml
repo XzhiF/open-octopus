@@ -14,7 +14,7 @@
 scenarios:
   # =============================================================
   # Scenario 1: 首跑（round 1）— spec-resolve 定位底本 + 票自检通过
-  #   → 票 DAG → review（含终检）→ ship
+  #   → 票 DAG（含末张 e2e 走查票）→ review（UI 高保真 + 确认过的 bug）→ ship
   # =============================================================
   - name: "first round — spec executed directly"
     inputs:

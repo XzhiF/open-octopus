@@ -9,23 +9,22 @@ kind: Workflow
 # 用户拆分确认过），零澄清、零 spec 再生成：
 #   spec-resolve (bash — 确定性核对 + 票目录静态自检 + spec 定位 + 前序交接探测，不烧 agent token)
 #     ├─ ok=false → fail-fast (bash — 当场失败并说明原因)
-#     └─ ok=true  → ticket-dag  (dynamic_sub_workflow — 功能票 DAG；跳过 NN-e2e 票)
-#                  → code-review (判→批修→一测；终检在此)
-#                  → e2e-verify  (agent — 仅 has_e2e：对最终 HEAD 走查，review 之后)
+#     └─ ok=true  → ticket-dag  (dynamic_sub_workflow — 功能票 + 末张 e2e 走查票一起进 DAG)
+#                  → code-review (只做两件事：UI 高保真对照 + 确认过的 bug；不另设终检)
 #                  → ship-pr (Git PR)
 #
 # 快线化 (2026-09-16 实测 Round2=27.6min 的复盘): decode-bound —— 56.5K 输出
-# tokens 里 ~60% 是转述散文，全量 mvn 同轮跑 4-5 遍。对策 = ①review 回合硬预算
-# (≤8 回合, 批修一测, 零编辑零测)；②integration-verify 节点删除，终检并入
-# review 收尾；③ship-pr 基于共享会话禁重读 + 产物契约节名逐字 (核对 tab 正则
-# 消费者)；④票探路上限。
+# tokens 里 ~60% 是转述散文，全量 mvn 同轮跑 4-5 遍。对策 = ①review 只做 UI 高保真
+# 与确认过的 bug，不再全量三轴/终检；②走查票回到 DAG 末节点，独立 e2e-verify 节点删除；
+# ③ship-pr 只做 commit/push/PR，不 build/test；产物契约节名逐字；④票探路上限。
 #
-# 验证归属：e2e 是 code-review **之后**的独立 e2e-verify 节点（验最终 HEAD），且不再
-# 每批恒有 —— gate 放宽为「验证声明二选一」：有 `NN-e2e-*` 票，或 spec 写
-# `Verification Tier: unit-only`。无票 → has_e2e=false → e2e-verify 跳过，轻 phase
-# 不烧最贵的走查成本。（曾有过的 integration-gate 兜底节点仍是死码，保持删除。）
-# 浏览器唯一归属 = 那张走查票（author-verified-tickets ③）：功能票不起浏览器，
-# 票面若写了浏览器步骤，票节点一律不执行、留一行移交备注，避免与 e2e-verify 双跑。
+# 验证归属（2026-12-06 用户）：端到端走查 = 票 DAG 的末张 `NN-e2e-*` 票 —— 动态规划器
+# 为它单独建节点（skills = matt-e2e-test-methodology + diagnosing-bugs），按票面 `Blocked by`
+# 在全部功能票之后执行。**不再有独立的 e2e-verify 节点**：DAG 末节点本来就做验证测试，
+# 独立节点只会重复读文件、重复起服务，砍掉它把整条流压短。unit-only phase 不产走查票，
+# DAG 只有功能票，验证由票内 unit/integration + code-review 兜底。
+# 浏览器唯一归属仍是末张走查票：功能票不起浏览器，票面若写了浏览器步骤，票节点不执行并
+# 留一行移交备注（入队 gate 本会硬拦，这里只是运行期兜底）。
 #
 # 多仓：spec-resolve 枚举**全部** projects/*/ 仓及各自分支写入 $vars.repos（旧实现只认
 # 第一个仓 → 第二仓分支/PR 会丢）。code-review / ship-pr 逐仓循环，每个有改动的仓各出
@@ -33,7 +32,7 @@ kind: Workflow
 # e2e 票的 e2e-harness 依赖按需 —— 仅 browser 走查票挂（它是 web-app 专用 Playwright
 # 库），API 级走查票不挂。
 # 会话几何 (2026-09-21 起)：票层声明式隔离 (context:new + 可选 resume_from)，
-# 主链 code-review/e2e-verify/ship-pr 亦各自新会话、以文件为真相 —— TTFT 全程快，
+# 主链 code-review/ship-pr 亦各自新会话、以文件为真相 —— TTFT 全程快，
 # 慢的一直是逐字生成。
 #
 # spec 权威（ADR-0018）：入队后批次目录的最终权威在 **ws 侧**；spec-rN.md 仅属
@@ -51,8 +50,9 @@ kind: Workflow
 name: matt-spec-dev
 description: |
   规格直执行流：读 phase Batch 目录（spec.md + issues/，seed 下行后的 ws 同构位）
-  直接执行 —— 票 DAG 实现 → Code Review → ship 出 PR。零需求澄清、零 spec 再生成；
-  验收打回后由 task doer 在工作区原地修（不重跑本流）。
+  直接执行 —— 功能票 + 末张 e2e 走查票一起进动态 DAG → 精简 Code Review
+  （只看 UI 高保真 + 确认过的 bug）→ ship（commit/push/PR，不重跑构建测试）。
+  零需求澄清、零 spec 再生成；验收打回后由 task doer 在工作区原地修（不重跑本流）。
 version: 1.0.0
 stage: release
 
@@ -95,8 +95,6 @@ variables:
   has_e2e: "false"
   e2e_ticket: ""
   review_status: ""
-  verify_status: ""
-  e2e_status: ""
   pr_url: ""
   prev_handoffs: ""
   prev_handoff_count: "0"
@@ -106,7 +104,6 @@ requires:
   skills:
     - mattpocock-skills/implement
     - mattpocock-skills/tdd
-    - mattpocock-skills/code-review
     - mattpocock-skills/diagnosing-bugs
     - mattpocock-skills/handoff
 
@@ -168,16 +165,7 @@ hooks:
       template:
         severity: info
         title: "🔍 Code Review 完成"
-        body: "📁 $inputs.batch_dir\n🔧 review: $vars.review_status · 终检: $vars.verify_status"
-
-    - id: notify-e2e
-      type: notify
-      nodes: [e2e-verify]
-      channel: xzf_hermes
-      template:
-        severity: info
-        title: "🧪 E2E 走查完成"
-        body: "📁 $inputs.batch_dir\n🧪 e2e: $vars.e2e_status（unit-only 批次本节点跳过、不发此通知）"
+        body: "📁 $inputs.batch_dir\n🔧 review: $vars.review_status"
 
     - id: notify-ship
       type: notify
@@ -198,15 +186,6 @@ hooks:
       template:
         severity: warn
         title: "🔴 Code Review 未完成（不阻断，待人工裁决）"
-        body: "📁 $inputs.batch_dir\n⚠️ ${hook.error | default:详见节点日志}"
-
-    - id: notify-e2e-failed
-      type: notify
-      nodes: [e2e-verify]
-      channel: xzf_hermes
-      template:
-        severity: warn
-        title: "🔴 E2E 走查未完成（不阻断，待人工裁决）"
         body: "📁 $inputs.batch_dir\n⚠️ ${hook.error | default:详见节点日志}"
 
 # ============================================================
@@ -250,19 +229,18 @@ nodes:
         fi
       fi
 
-      # e2e 探测：issues/ 有 `NN-e2e-*` 票 → has_e2e=true。该票不进 ticket-dag（planner
-      # 跳过），改由 code-review 之后的 e2e-verify 节点对最终 HEAD 走查。作者判定本
-      # phase 免走查（spec 写 Verification Tier: unit-only）时不产 e2e 票 →
-      # has_e2e=false → e2e-verify 整节点跳过，省掉最贵的走查成本。
+      # e2e 探测：issues/ 有 `NN-e2e-*` 票 → has_e2e=true。该票和其它功能票一起进
+      # ticket-dag，由动态规划器为它单独建节点（走查 skills），按 Blocked by 最后执行。
+      # 作者判定本 phase 免走查（spec 写 Verification Tier: unit-only）时不产 e2e 票 →
+      # has_e2e=false，DAG 只有功能票；ship 的 round-report 据此写「unit-only 免走查」。
       HAS_E2E="false"; E2E_FILE=""
       if [ -z "$REASON" ]; then
         E2E_FILE=$(ls "$BATCH"/issues/*-e2e-*.md 2>/dev/null | head -1)
         [ -n "$E2E_FILE" ] && HAS_E2E="true"
       fi
 
-      # code-review 熔断丝：随票数 + 仓数伸缩。10 + 5×票 + 3×仓 —— 3 票批实测 review 用
-      # 8-17 回合，定长者对复杂批必爆(三单 r1 的 max_turns=8 实证)；跨仓终检按 reactor 序
-      # 每仓多跑一轮 mvn，故再并入仓数。实际预算在下方仓枚举算出 RC 后再定。
+      # code-review 熔断丝：review 已收窄为「UI 高保真 + 确认过的 bug」，预算相应调小。
+      # 8 + 3×票 + 2×仓 是保险丝，不是绩效目标；无 UI 无疑似 bug 时 prompt 要求 ≤3 回合收尾。
 
       # 票目录静态自检：待执行票 = Status 首词不是 done/skip 者 —— 与 ticket-dag 的跳过判据
       # 同词表（planner 只为非 done/skip 建节点），词表正源 = task-author SKILL
@@ -345,8 +323,8 @@ nodes:
         RC=$((RC+1))
       done
 
-      # 熔断丝现在算（依赖 RC — 见上方仓枚举）：10 + 5×票 + 3×仓
-      REVIEW_BUDGET=$(( 10 + 5 * ${TICKETS:-0} + 3 * RC ))
+      # 熔断丝现在算（依赖 RC — 见上方仓枚举）：8 + 3×票 + 2×仓
+      REVIEW_BUDGET=$(( 8 + 3 * ${TICKETS:-0} + 2 * RC ))
 
       if [ -n "$REASON" ]; then
         echo "PRECHECK FAILED: $REASON"
@@ -390,17 +368,18 @@ nodes:
          - "Blocked by" 字段（依赖关系）
          - "Status" 字段（跳过 status: done 或 skip 的）
          - "Verification Method" 字段（票节点必须执行它）
-      3. 构建依赖图 —— **但把末张 `NN-e2e-*` 验收票排除出 DAG**（不给它建节点）：
-         它改由下游独立的 e2e-verify 节点在 code-review 之后执行（验最终 HEAD）。
-         DAG 只规划功能票；功能票依赖里若引用了 e2e 票 ID 也一并忽略。
-      4. 为每个待执行的功能 ticket 创建一个 agent 节点:
+      3. 构建依赖图 —— **所有票都进 DAG**，包括末张 `NN-e2e-*` 走查票。
+         走查票的 `Blocked by` 通常指全部功能票，按依赖最后执行；功能票若引用了走查票 ID
+         （不应发生）按票面原样连线，规划器不猜。
+      4. 为每个待执行的 ticket 创建一个 agent 节点:
+         功能票用普通票格式；`NN-e2e-*` 走查票用走查票格式（skills 与 prompt 都不同）。
 
       普通票节点格式:
       ```json
       {
         "id": "ticket-NN",
         "type": "agent",
-        "prompt": "你是实现者，执行 ticket NN。\n\nSpec: <spec 文件>\nTicket: $inputs.batch_dir/issues/NN-slug.md\n代码仓: projects/ 下可能有多个仓（跨仓任务：提供方仓产出符号、消费方仓引用）。先定位本票改动落在哪个仓。\n跨仓依赖：若本票引用另一仓本次新产出的符号，其构建/安装步骤以被依赖票自己的 Verification Method 为准（作者按各仓构建系统写好），票间 Blocked by 保证顺序——本票编译前先确认依赖方产物已就绪。\n前序交接（有则先读；空则本 phase 无前序）: $vars.prev_handoffs — 不得回退其中 Protected Decisions；接口/表/组件/命令直接复用其中 Confirmed Interfaces 给的现物，不回炉重设计。\n\n使用 implement skill 和 tdd skill 方法论:\n1. Read spec + ticket 理解需求（各一次读全，不回读）\n2. 探路 ≤2 次 grep/Read：定位到源文件与测试目录即止——**已续接前序会话（你唯一依赖的那张票）探过的路**禁止重走；无续接的票（并行票/汇聚票）各自探自己的，别为别人的重复劳动买单\n3. TDD 实现（DB → API → UI → test）\n4. 运行 ticket 的 Verification Method —— **只跑本票相关的测试文件/用例（如 vitest run <files>、-t <name>），票内禁跑全量测试套件**（全量终检归 code-review 恰一次）；修复轮只重跑失败用例\n4b. 若票的 Verification Method 含浏览器/UI 走查步骤（打开页面、Playwright、截图…），**本节点一律不执行**——浏览器唯一归属是 code-review 之后的 e2e-verify 走查票；跳过这些步骤并在票尾记一行「浏览器步骤已移交 e2e-verify」，其余步骤照跑\n5. 更新 ticket Status: done 或 skip（原位回写票文件）\n═══ 速度纪律 ═══ 直接编辑文件，不口播实现过程；最终回复 = 票状态一行 + vars_update JSON。**相互独立的 Read/Grep 在同一回合并发发起**（一个回合放多个工具调用），不要一回合一个工具排队。\n\n你是多个并发实现者之一。只关注你的 ticket。\n不要修改其他 ticket 的文件。不要改 spec*.md。不要 commit。\n\n最后输出 vars_update: {\"vars_update\": {\"ticket_NN_status\": \"done|skip\"}}",
+        "prompt": "你是实现者，执行 ticket NN。\n\nSpec: <spec 文件>\nTicket: $inputs.batch_dir/issues/NN-slug.md\n代码仓: projects/ 下可能有多个仓（跨仓任务：提供方仓产出符号、消费方仓引用）。先定位本票改动落在哪个仓。\n跨仓依赖：若本票引用另一仓本次新产出的符号，其构建/安装步骤以被依赖票自己的 Verification Method 为准（作者按各仓构建系统写好），票间 Blocked by 保证顺序——本票编译前先确认依赖方产物已就绪。\n前序交接（有则先读；空则本 phase 无前序）: $vars.prev_handoffs — 不得回退其中 Protected Decisions；接口/表/组件/命令直接复用其中 Confirmed Interfaces 给的现物，不回炉重设计。\n\n使用 implement skill 和 tdd skill 方法论:\n1. Read spec + ticket 理解需求（各一次读全，不回读）\n2. 探路 ≤2 次 grep/Read：定位到源文件与测试目录即止——**已续接前序会话（你唯一依赖的那张票）探过的路**禁止重走；无续接的票（并行票/汇聚票）各自探自己的，别为别人的重复劳动买单\n3. TDD 实现（DB → API → UI → test）\n4. 运行 ticket 的 Verification Method —— **只跑本票相关的测试文件/用例（如 vitest run <files>、-t <name>），票内禁跑全量测试套件**；修复轮只重跑失败用例\n4b. 功能票**不执行浏览器步骤**：若票面仍写了打开页面/Playwright/截图（作者本应把它收编进末张走查票），跳过并在票尾记一行「浏览器步骤已移交走查票」，其余步骤照跑\n5. 更新 ticket Status: done 或 skip（原位回写票文件）\n═══ 速度纪律 ═══ 直接编辑文件，不口播实现过程；最终回复 = 票状态一行 + vars_update JSON。**相互独立的 Read/Grep 在同一回合并发发起**（一个回合放多个工具调用），不要一回合一个工具排队。\n\n你是多个并发实现者之一。只关注你的 ticket。\n不要修改其他 ticket 的文件。不要改 spec*.md。不要 commit。\n\n最后输出 vars_update: {\"vars_update\": {\"ticket_NN_status\": \"done|skip\"}}",
         "skills": ["implement", "tdd"],
         "depends_on": ["ticket-XX"],
         "context": "new",
@@ -408,12 +387,23 @@ nodes:
       }
       ```
 
+      走查票节点格式（末张 `NN-e2e-*` 专用 —— skills 必须换成走查这两个）:
+      ```json
+      {
+        "id": "ticket-NN",
+        "type": "agent",
+        "prompt": "你是端到端走查者，执行末张验收票 NN。\n\nSpec: <spec 文件>\nTicket: $inputs.batch_dir/issues/NN-e2e-*.md\nBatch 目录: $inputs.batch_dir\n\n1. 读票面「走查步骤」+ spec 的 Verification Strategy / AC 表 / Design Specs；有原型链接一并读\n2. 起服务优先用批次里的 runbook: $inputs.batch_dir/runbook/runbook.json（task-author 落盘、随 seed 下行）；没有则按 spec 的 Verification Environment 自行起。端口按分支 hash（worktree 3100–3598），不要写死 3000/3001。已有 dist/产物是热的，**禁无端全量 rebuild**；只有走查中 Quick Fix 改了代码才重建受影响部分\n3. 按票面逐步执行「动作 → 断言」：真实服务、断言业务值、≥2 种证据、E2E_TD_ 前缀数据、测后清理。UI 走查必须对照 spec 链接的静态 HTML 原型验高保真（布局/间距/颜色/字号/圆角/各状态/文案/交互反馈），截图存 $inputs/batch_dir/e2e-data/e2e-screenshots/\n4. 失败项：Quick Fix 一轮 → 修不动用 diagnosing-bugs 深挖 → 仍失败如实标 failed + 原因（不得伪造通过）\n5. 证据写 $inputs.batch_dir/e2e-data/（截图 / 脚本 / 响应体 / SQL 原样输出），票文件原位回写 Status: done 或 skip，票尾贴证据索引\n═══ 速度纪律 ═══ 文件即真相，同一回合并发读齐；直接执行，不口播。\n\n只关注这张票。不要改 spec*.md。不要 commit。\n\n最后输出 vars_update: {\"vars_update\": {\"ticket_NN_status\": \"done|skip\"}}",
+        "skills": ["matt-e2e-test-methodology", "diagnosing-bugs"],
+        "depends_on": ["ticket-XX", "..."],
+        "context": "new"
+      }
+      ```
+
       会话纪律（context / resume_from 由你在每个票节点上显式声明）:
       - 一切票节点 **"context": "new"** —— 各票独立会话，并行的票绝不共享/续接彼此的上下文（实测：共享会话把上下文互灌到 270k+/回合，decode 全线拖慢、账目重复）。
       - **resume_from** 仅给「恰好一个 Blocked-by 前驱、且你判断继承它的探路成果值得」的票：值 = 那个前驱节点 id，且它必须同时在 depends_on 里。多前驱的汇聚票**不写** resume_from（汇聚票的输入真相在文件里——票状态/handoff——不在任何单一分支的记忆里）。
       - 首票 / 无前驱票不写 resume_from。
-
-      （E2E 票不在这里建节点 —— 见下方 e2e-verify 独立节点。）
+      走查票（多前驱汇聚）不写 resume_from。
 
       ═══ 约束 ═══
       - 所有节点必须是 type: "agent"
@@ -421,11 +411,11 @@ nodes:
       - 无依赖的 ticket 并行执行
       - depends_on 引用 ticket ID（如 "ticket-01"）
       - 已完成（done/skip）的 ticket 不创建节点
-      - **`NN-e2e-*` 票不创建节点**（由 code-review 之后的 e2e-verify 独立节点执行）
+      - **末张 `NN-e2e-*` 必须创建节点**，用走查票格式，且按 Blocked by 排在全部功能票之后
 
   # ------------------------------------------------------------
-  # Stage 2: Code Review（裁判 ≠ 球员；对照 spec.md 现态。2026-09-16 快线化:
-  #          判→批修→一测，终检并入本节点，原 integration-verify 吸收于此）
+  # Stage 2: Code Review（2026-12-06 收窄：只做 UI 高保真 + 确认过的 bug。
+  #          不设终检、不做三轴审查 —— 动态 DAG 的末张走查票已经验过最终代码）
   # ------------------------------------------------------------
 
   - id: code-review
@@ -440,168 +430,94 @@ nodes:
     # 验收台 (引擎 on_error:continue → completed_with_failures, 人 gate 裁决)。
     on_error: continue
     prompt: |
-      使用 code-review skill 独立审查所有代码变更。
-      主 agent 从没看过实现过程，天然独立 → 直接审查。
-      三轴不变: Standards / Spec 对照 $inputs.batch_dir/spec.md / Completeness。
-      审查范围: $vars.repos 列出的**每个**代码仓（每行 `path|branch|base|target`）。逐仓取工作树
-      变更，合并进同一份审查；某仓工作树无改动则跳过该仓。单仓时只有一行，行为同旧流。
+      你只做两件事，别做全量三轴审查（2026-12-06 用户：review 只保 UI 高保真 + 修确认过的 bug）：
+      A. **UI 高保真**：spec 有 `## Design Specs / Prototype` 链接的静态 HTML 原型时，对照原型验
+         本轮 UI 变更 —— 布局、间距、颜色、字号、字重、圆角、边框、状态（默认/hover/active/空/错误/加载）、
+         文案、交互反馈。证据优先取 DAG 末张走查票已落的截图与断言；证据不足或看不出时，才起一次服务截图对照。
+         有偏差 → 直接改到与原型一致；改完再截一张确认（不再重跑整张走查票）。
+      B. **确认过的 bug**：只处理有具体证据的疑点（走查票 failed、测试红、读改动时看到的确定逻辑错误）。
+         先写一条最小复现测试确认；确认是 bug 才修，修完只跑这条 + 受影响文件。确认不了就记一行
+         「疑似但不复现」，不要猜着改。
+      其他一律不审：风格、命名、架构、覆盖率、无证据的猜测、纯散文润色都不碰。
+      无 UI 且无疑似 bug → code-review.md 写一行「无 UI / 无疑似 bug，跳过」，直接收尾（≤3 回合）。
 
-      ═══ 审查锚点（别探索、别就此成文）═══
-      审查发生在 ship 之前 —— 每仓 HEAD == origin/<base>，全部变更在**工作树**:
-      锚点 = 逐仓 `git -C <path> status --porcelain` + `git -C <path> diff HEAD` + 未跟踪清单。
-      base = repos 行第三列（任务分支的 fork 点）；空则 `git -C <path> symbolic-ref refs/remotes/origin/HEAD` 取默认分支。
-      origin/<base>...HEAD 必为空是流水线几何，不是异常：不探测、不成文。
+      审查范围: $vars.repos 每行 `path|branch|base|target` 的**每个**仓；变更锚点 = 逐仓
+      `git -C <path> status --porcelain` + `git -C <path> diff HEAD` + 未跟踪清单。某仓无改动则跳过。
+      ship 之前 HEAD == origin/<base>，origin/<base>...HEAD 必为空是流水线几何，不探测、不成文。
 
-      ═══ 回合预算（目标 ≤10 回合；熔断丝 = 10+5×票数，保险丝不是绩效目标）═══
-      1. 清单一条 bash 拿全，然后**同一回合并发 Read** 全部变更文件全文 + spec.md
-      2. findings 一次成表后**立即落盘** code-review.md 初版（每条 ≤2 行:
-         🔴/🟡/🔵 + 文件:行 + 一句）—— 报告先存在，再好起来
-      3. 🔴/🟡 一批全部 Edit 完（禁止修一个测一个；🔴 修不动/持续 → 如实
-         保留进报告，人 gate = 看板验收，不阻断）
-      4. 测一次:
-         - 第 3 步零编辑 → 不测（功能票的相关测试绿仍是现物；票内已禁全量，
-           全量套件在本节点才有 — 零编辑即无新风险面，不补测）
-         - 有编辑 → 每仓按各自构建系统全量 test **各恰一次**（本轮终检，不可跳过；
-           此后禁止再补任何测试）。仓间有依赖时按依赖序：先构建/安装被依赖仓，再测消费仓。
-      5. 终稿补全: 修复记录 + 「## 终检」节（零编辑未测则写明"零编辑未测，绿引功能票测试现物"）
-
-      ═══ 修复轮增量（批目录已有上一轮 code-review.md 时）═══
-      只审上一轮之后的工作树变化 + 上轮每条 finding 的处置状态（已修/仍开/
-      不修原因），**不重做全量三轴**。上轮报告是你本轮的输入。
+      报告: $inputs.batch_dir/code-review.md（≤30 行：UI 偏差与修复 / 确认的 bug 与复现测试 / 证据）。
+      修复轮增量：只处理上一轮之后的变化与上轮 findings 的处置，不重做全量。
 
       最后输出 vars_update JSON:
-      {"vars_update": {"review_status": "passed|has_notes|has_fixes", "verify_status": "passed|failed|not_needed"}}
-
-  # ------------------------------------------------------------
-  # Stage 2.5: E2E 走查 —— code-review 之后，对最终 HEAD 执行 NN-e2e 票；
-  #   has_e2e=false 则整节点跳过，走查挂了 on_error:continue 不阻断 ship（人 gate 裁决）
-  # ------------------------------------------------------------
-
-  - id: e2e-verify
-    type: agent
-    depends_on: [code-review]
-    execute_when: '$vars.has_e2e == "true"'
-    on_error: continue
-    timeout: 1800
-    context: new
-    skills: [matt-e2e-test-methodology, diagnosing-bugs]
-    prompt: |
-      你是 E2E 验证者，对**已 review 修复后的最终代码**执行验收票 $vars.e2e_ticket 定义的走查。
-      本节点在 code-review 之后 —— 你现在验的正是即将 ship 的那版，别再回头改代码（除 Quick Fix）。
-
-      ═══ 双模式（先读票上「类型」声明选路）═══
-      - 「browser 走查」→ Playwright 真起浏览器 + 截图/vision 证据（仅 web-app 类；可用 e2e-harness 库）
-      - 「API 级走查（不开浏览器）」→ 真实服务 curl + sqlite 直查 + 手算交叉；
-
-      ═══ 步骤 ═══
-      1. 读票的 Verification Method + spec 的 Verification Strategy / AC 表
-      2. 需要真实服务时，优先复用项目自带的验收运行契约：若工作区/代码仓有
-         `.octopus/acceptance/{up,health,down}.sh`（或 spec 指明的启动契约），跑
-         up → 轮询 health(退出码0=就绪) → 走查 → down 收尾；没有再自行起服务
-         （端口冲突用 --isolated）。契约与验收台「跑起来看」同源，别各起一套。
-         **禁无端全量 rebuild**
-         —— code-review 终检刚过，构建产物是热的，直接以现有 dist/产物起服务；
-         仅当本节点 Quick Fix 真改了代码，才只重建受影响的部分。
-      3. 反假跑纪律：真实服务、断言业务值、≥2 种证据、E2E_TD_ 前缀数据、测后清理恢复
-      4. **跨仓复用契约探针（消费方视角）**：若本 phase 跨仓（消费仓引用了产出仓本次新增
-         的符号），加一条断言证明「真复用而非就地重写」——用该仓构建系统的依赖解析或
-         import/字节码级检查，确认消费方编译产物真的链到了产出方的实现。只看端点返回值
-         证不了复用的是别人的实现。
-      5. 证据写 $inputs.batch_dir/e2e-data/（截图 e2e-screenshots/，脚本 e2e-scripts/；
-         API 级写响应体/SQL 原样输出/手算记录）
-      6. 失败项：Quick Fix 一轮 → 修不动则 diagnosing-bugs 深挖 → 仍失败如实标 Status +
-         原因（不得伪造通过；本节点 on_error continue，挂了也不阻断 ship，人 gate 裁决）
-      7. 票文件原位回写 Status + 结果摘要
-
-      最后输出 vars_update JSON:
-      {"vars_update": {"e2e_status": "passed|failed"}}
+      {"vars_update": {"review_status": "passed|has_notes|has_fixes"}}
 
   # ------------------------------------------------------------
   # Stage 3: Ship（代码仓 Git PR + 批次目录 round-report.md + handoff.md 阶段交接；
 #          末 phase 不产 handoff —— 无下游执行会话，见 §2 产物 2 的末站跳过）
-  # 快线化: 文件快照一遍读齐 + 事实一条 bash 采齐 + 产物契约节名逐字
-  # （round-report「票执行摘要」「Changed Files」与 handoff 三节是核对 tab /
-  #   下一 phase 的解析锚点 —— 压缩只压正文，不压节名与表头）
+  # 快线化 (2026-12-06 用户): ship 只做 commit/push/PR；不 build/test/lint/typecheck，
+  # 不跑验收命令。事实一条 bash 采齐 + 只读 code-review.md；产物契约节名逐字。
   # ------------------------------------------------------------
 
   - id: ship-pr
     type: agent
-    depends_on: [e2e-verify]
+    depends_on: [code-review]
     timeout: 1800
     context: new
     tools: [Read, Bash, Grep, Glob]
     prompt: |
-      完成 Ship 交付: Round Report + Git PR。
-      使用 handoff skill 方法论记录本轮交接（**仅当本 phase 非末站** —— 见产物 2 的末站跳过）。
+      完成 Ship 交付: Round Report + Git PR。**只做文本与 git；禁止 build / test / lint /
+      typecheck / 起服务** —— 这些在票节点和 code-review 已经做过，本节点再跑就是浪费
+      时间与 token。
+      使用 handoff skill 方法论记录本轮交接（**仅当本 phase 非末站**）。
 
       ═══ 上下文 ═══
-      Batch 目录（ws 根下，与 task home 同构）: $inputs.batch_dir
-      代码仓: $vars.repos 列出的**每个** git repo（每行 `path|branch|base|target`，跨项目任务多仓；
-              base = 任务分支 fork 点，target = PR 落点，空则按仓库默认分支）
-      前序交接（有则先读，其 Gap Targets 未闭环项须承接或显式关闭；空则本 phase 无前序）: $vars.prev_handoffs
-      本 phase 是否末站: $inputs.is_final_phase（true ⇒ 无下游执行会话，跳过产物 2）
+      Batch 目录（ws 根下）: $inputs.batch_dir
+      代码仓: $vars.repos 每行 `path|branch|base|target`（target 空则仓库默认分支）
+      前序交接（非末站时读）: $vars.prev_handoffs
+      本 phase 是否末站: $inputs.is_final_phase（true ⇒ 跳过 handoff）
 
-      ═══ 速度纪律 ═══
-      - 你是独立会话（主链已瘦身）—— 文件即真相：**同一回合并发 Read** 拿齐
-        spec.md、末张 e2e 票的走查结果节、code-review.md、（有则）fix-feedback 最新一份，
-        此后这些文件不再回读。
-      - 事实采集一条 bash 拿全: **逐仓** `git -C <path> diff --stat origin/<base>...HEAD`
-        （base = repos 行第三列；空则 `git -C <path> symbolic-ref refs/remotes/origin/HEAD`）
-        + grep -H "Status:" $inputs.batch_dir/issues/*.md
-        + code-review.md 的结论行。此后除落笔与 git 操作外不再探索。
+      ═══ 读什么（只读这些，读完不再回读）═══
+      1. 一条 bash 拿全事实：逐仓 `git -C <path> status --porcelain` +
+         `git -C <path> diff --stat origin/<base>...HEAD`（base 空则 origin/HEAD）+
+         `grep -H "Status:" $inputs.batch_dir/issues/*.md`。
+      2. Read `$inputs.batch_dir/code-review.md`（一次）。
+      3. 仅当非末站：Read `$inputs.batch_dir/spec.md` 的 `## Key Decisions` 段 + 已有 handoff。
+      不读走查票全文、不读票正文、不重跑任何构建/测试命令。
 
-      ═══ 产物契约（下游消费者是正则解析器，节名/表头一字不能改）═══
-      1. $inputs.batch_dir/round-report.md 必须依次含四节，节名逐字:
-           ## 票执行摘要      表格: | 票 | 状态 | 判据结果 |（每票一行，含 skip）
-           ## Code Review 结论 findings/fixed/noted，对照 code-review.md
-              （review_status 为空/failed —— 评审熔断或出错 → 本节如实写
-              "评审未完成（原因）"，code-review.md 有初稿则引用已落盘部分，
-              并把该缺口记进 Remaining Issues；货照常交付，人 gate 裁决）
-           ## E2E 证据索引    e2e-verify 节点产物：$vars.e2e_status + e2e-data/ 关键文件与
-              结果（e2e_status=passed/failed 如实写；has_e2e=false 的免走查 phase 写
-              "本批 unit-only 免走查（spec 声明）"）
-           ## Changed Files   逐仓 git -C <path> diff --stat 分节原样贴入，不重排不截断
-         可另加 ## Remaining Issues（如实，含终检 failed 时的详情）。
-      2. $inputs.batch_dir/handoff.md — 面向下游 phase 执行会话的精选交接短页
-         （每轮整页重写、禁止追加 — 头块轮次 rN 即最新终态）:
-         - 头块：phase 名与 batch slug · 终态轮次 rN（当前轮号 — 从批内
-           fix-feedback-rN.md / round-report.md 现态判定，首跑 = r1）· PR 链接 · 批次路径
-         - `## Protected Decisions` — 本 phase 定死、下游不得回退的决策（对照 spec.md
-           Key Decisions 表）
-         - `## Confirmed Interfaces` — 下游可直接复用的接口/表/组件/命令，给路径不给描述
-         - `## Gap Targets` — 如实遗留：skip 票、noted 风险、未竟事项（含承接的前序 Gap 去向）
-         节名逐字不可改（下一 phase 的 prompt 逐字引用）；正文 ≤25 行，压正文不压节。
-         ⚠️ **末站跳过**（$inputs.is_final_phase == "true"）：本 phase 是任务最后一个，
-         没有下游执行会话会读它（server 只在 index < 目标 phase 的范围内注入前序交接，
-         归档链也不读）—— 此时**不产 handoff.md**（已有旧版则一并删掉，留着是误导），
-         改为在 round-report 的 `## Remaining Issues` 写一行
-         "末 phase（无下游）：按 ADR-0019 §1 边界跳过 handoff.md"。验收人要看本轮全貌有
-         round-report，不缺这一页。
+      ═══ 产物契约（节名/表头一字不能改）═══
+      1. $inputs.batch_dir/round-report.md 四节:
+           ## 票执行摘要       | 票 | 状态 | 判据结果 |（每票一行，含 skip）
+           ## Code Review 结论  findings/fixed/noted，对照 code-review.md；
+                              评审未完成如实写，货照常交付
+           ## E2E 证据索引     末张走查票 Status（done=passed / skip=failed）+ e2e-data/ 关键文件；
+                              unit-only phase 写「本批 unit-only 免走查（spec 声明）」
+           ## Changed Files    逐仓 diff --stat 原样贴入，不重排不截断
+         可另加 ## Remaining Issues。
+      2. $inputs.batch_dir/handoff.md（仅非末站；每轮整页重写）:
+         - 头块：phase 名与 batch slug · 轮次 rN · PR 链接 · 批次路径
+         - `## Protected Decisions` / `## Confirmed Interfaces` / `## Gap Targets`（节名逐字，正文 ≤25 行）
+         ⚠️ 末站跳过：不产 handoff.md（旧版删掉），在 round-report 写一行
+         "末 phase（无下游）：按 ADR-0019 §1 边界跳过 handoff.md"。
       3. issues/ 有票漏回写 Status → 补写。
-      3.5 **验收台「当场复检」回填（fire-safe，绝不为它失败本轮）**——$inputs.task_id 与
-         $inputs.octopus_api 均非空时：curl -s $inputs.octopus_api/api/tasks/$inputs.task_id
-         看 task_spec.acceptance_verify.command —— 已存在 → **绝不覆盖，跳过**；缺失 → 按你
-         本轮**实际跑过**的构建/测试命令回填一条仓根可重跑的（禁编没跑过的命令；命令值保持
-         纯 ASCII，别塞中文）：
-           单仓:  value = {"command":"<cmd>","cwd":"projects/<仓目录名>","timeoutS":900}
-           多仓($vars.repo_count>1): value = {"command":"<仓根相对 cmd,不带 cd/仓名>","per_repo":true,"timeoutS":900}
-         POST $inputs.octopus_api/api/tasks/$inputs.task_id/spec-field，body
-         {"field":"acceptance_verify","value":<上述 value>}。任何非 200 → 静默放弃，
-         人会在验货台抽屉自己配——这一步是锦上添花，不是交付条件。
 
-      ═══ Git（逐仓交付：$vars.repos 每个有改动的仓各出一个 PR）═══
-      4. 对 $vars.repos 每行 `path|branch|base|target`:
-         - git -C <path> status --porcelain 为空 → 该仓无改动，跳过（不出 PR）
-         - 否则在该仓内: git add -A && git commit -m "feat(<batch slug>): spec-dev round" && git push origin <branch>
-      5. 每个已 push 的仓创建或更新 PR（在该仓目录内执行）:
-         - gh pr list --head <branch> --state open
-         - 已有 → gh pr edit <url> --base <target>（保留 MANUAL 区块；target 空则不带 --base）
-         - 无 → gh pr create --head <branch> --base <target>（target 空则不带 --base —— 仓库默认分支）
-         ⚠️ target 是舱绑定/任务显式给出的落点：**不得省略、不得改成 master**。
-      6. pr_url 汇总所有已出 PR 的链接（多个用换行连接，单仓时就是一个）。
+      ═══ Git（逐仓交付）═══
+      4. 对每行 `path|branch|base|target`:
+         - status 为空 → 跳过（不出 PR）
+         - 否则 `git -C <path> add -A && git -C <path> commit -m "feat(<batch slug>): spec-dev round" && git -C <path> push origin <branch>`
+      5. 创建或更新 PR/MR（仓目录内）:
+         - `gh pr list --head <branch> --state open` 取 url
+         - 无 → `gh pr create --head <branch> [--base <target>] --title "<title>" --body-file <tmp>`
+         - 有 → **push 后更新标题与正文**：
+           `gh pr edit <url> [--base <target>] --title "<title>" --body-file <tmp>`；
+           正文里的 MANUAL 区块先 `gh pr view <url> --json body` 取出并原样附回
+         - title = `feat(<batch slug>): <phase 名或 spec 标题>`；
+           body = 精简版 round-report（票表 + review 结论 + changed files 摘要，≤40 行）
+         ⚠️ target 是显式落点：不得省略、不得改成 master。
+      6. pr_url 汇总所有已出 PR 的链接（多仓换行连接）。
 
       ═══ 纪律 ═══
       - 只 commit 代码仓变更；批次目录（ws 根 .scratch/ 下）不进代码仓 git。
+      - 不 build / test / lint / typecheck，不查 PR checks，不跑验收命令。
       - 终态由看板 collect 回流 home — 你只管写 ws。
 
       最后输出 vars_update JSON:

@@ -158,7 +158,10 @@ describe("session turn debug — recorder + inspector API", () => {
     const row = rows[0]
     expect(row.turn_index).toBe(1)
     expect(row.status).toBe("ok")
-    expect(row.provider_message).toBe("原始用户消息")
+    // 设计 38 起，主对话每轮会在用户消息后附一段 planModeReminder（system-reminder 包裹），
+    // 因此这里断「原文仍在、提醒附带」，不再逐字等于裸消息。
+    expect(row.provider_message).toContain("原始用户消息")
+    expect(row.provider_message).toContain("<system-reminder>")
     expect(row.system_prompt).toBe("测试 system prompt")
     expect(row.model).toBeNull()
 
@@ -203,7 +206,8 @@ describe("session turn debug — recorder + inspector API", () => {
     expect(detailRes.status).toBe(200)
     const detail = await detailRes.json() as any
     expect(detail.user_message).toBe("原始用户消息")
-    expect(detail.provider_message).toBe("原始用户消息")
+    expect(detail.provider_message).toContain("原始用户消息")
+    expect(detail.provider_message).toContain("<system-reminder>")
     expect(detail.system_prompt).toBe("测试 system prompt")
     expect(detail.system_prompt_frozen).toBe(false) // no snapshot written by system_prompt override
     expect(detail.ledger_calls).toHaveLength(1)

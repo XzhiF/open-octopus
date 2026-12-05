@@ -19,6 +19,31 @@ Follow `to-spec` for:
 
 The core enhancement: replace `to-spec`'s **Testing Decisions** section with a comprehensive **Verification Strategy** block.
 
+### UI Prototype（有 UI 必写）
+
+Before Verification Strategy, add:
+
+```markdown
+## Design Specs / Prototype
+
+- Prototype: [prototype.html](./prototype.html)   ← 自包含静态 HTML，双击可开
+- Fidelity: [pixel-level / structural]
+- Must-match states/interactions:
+  - [default / empty / loading / error / hover / active …]
+  - [interaction feedback: click, submit, toast, disabled …]
+- Review contract: code review will compare the implemented UI against this prototype for high fidelity.
+```
+
+No UI → write `Prototype: none（本 phase 无 UI）`. Never leave the section empty.
+
+### Precision Rules（防偏离，比格式更重要）
+
+1. **名字要落地**：写具体文件路径、导出符号、API path/method、字段名、表名、组件名；不写「相关模块」「适当处理」。
+2. **AC 二值可判**：每条给输入 / 动作 / 期望值或可见结果；避免「正确显示」「体验流畅」这类不可判表述。
+3. **票级可执行**：每张票写清改哪些文件/模块、依赖哪张票、跑哪条验证命令。
+4. **不转述**：spec 只写实现者需要的事实与决策，不抄票面、不写散文复盘。
+5. **不缩小范围**：禁「先做」「初版」「后续再加」；技术限制写明并给方案。
+
 ### Add after Implementation Decisions:
 
 ```markdown
@@ -117,3 +142,5 @@ Every integration/E2E test must satisfy ALL criteria:
 2. **Verification methods must be executable** — not "test the API" but "POST /api/xxx, assert response.data.field == expected"
 3. **Verification environment info must be complete** — MCP connections, test accounts, data strategy
 4. **No scope reduction** — the spec MUST NOT silently reduce requirements using phrases like "for the initial implementation", "for now", "future iteration", "body: empty for now", "can be added later". If the brief requires it, the spec must design it. If a technical constraint prevents full implementation, state the constraint explicitly and propose a solution path — do NOT skip
+5. **UI = prototype** — any page/component/layout/visual/interaction change requires a self-contained static HTML prototype at `<artifacts.dir>/<feature-slug>/prototype.html`; the spec links it and lists fidelity + states. Downstream code review verifies against it.
+6. **Runbook is the start contract** — the Verification Environment must reference the task-author preset runbook (`runbook/runbook.json` or `acceptance_runbook`) instead of inventing another startup recipe. Do not hard-code main-repo ports 3000/3001; worktree ports are hash-derived.

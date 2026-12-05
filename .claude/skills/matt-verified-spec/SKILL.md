@@ -19,6 +19,23 @@ Follow `to-spec` for:
 
 The core enhancement: replace `to-spec`'s **Testing Decisions** section with a comprehensive **Verification Strategy** block.
 
+### UI Prototype (mandatory when UI changes)
+
+Add before Verification Strategy:
+
+```markdown
+## Design Specs / Prototype
+
+- Prototype: [prototype.html](./prototype.html)   ← self-contained static HTML, opens directly
+- Fidelity: [pixel-level / structural]
+- Must-match states/interactions:
+  - [default / empty / loading / error / hover / active …]
+  - [interaction feedback: click, submit, toast, disabled …]
+- Review contract: code review compares the implemented UI against this prototype for high fidelity.
+```
+
+Any page/component/layout/visual/interaction change requires this section and the HTML file. No UI → `Prototype: none（no UI in this phase）`.
+
 ### Add after Implementation Decisions:
 
 ```markdown
@@ -117,3 +134,6 @@ Every integration/E2E test must satisfy ALL criteria:
 2. **Verification methods must be executable** — not "test the API" but "POST /api/xxx, assert response.data.field == expected"
 3. **Verification environment info must be complete** — MCP connections, test accounts, data strategy
 4. **No scope reduction** — the spec MUST NOT silently reduce requirements using phrases like "for the initial implementation", "for now", "future iteration", "body: empty for now", "can be added later". If the brief requires it, the spec must design it. If a technical constraint prevents full implementation, state the constraint explicitly and propose a solution path — do NOT skip
+5. **Precision over prose** — name concrete files, symbols, API paths/methods, fields and expected values; never "related module" / "handle appropriately". Each AC must be binary-checkable.
+6. **UI = static prototype** — any page/component/layout/visual/interaction change requires a self-contained `prototype.html` linked from the spec; downstream review verifies high fidelity against it.
+7. **Runbook is the start contract** — reference the task-author preset runbook (`runbook/runbook.json` / `acceptance_runbook`); do not invent another startup recipe or hard-code main-repo ports.
