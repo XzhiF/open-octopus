@@ -19,6 +19,8 @@ import { ContextUsagePanel } from './context-usage-panel'
 import { TaskCostChip } from './task-cost-chip'
 import type { TaskUsagePayload } from '@/lib/tasks-api'
 import { TuiLive, TuiMessage, EngineHandoffLive } from './TuiTranscript'
+import { CompactPlanStrip } from './CompactPlanStrip'
+import { deriveCompactPlanRun } from '@/lib/agent/compact-plan'
 import { displayContentFor } from '@/lib/agent/display-content'
 import { ToolCallCard } from './ToolCallCard'
 import { TaskProgressPanel } from './task-progress-panel'
@@ -379,6 +381,8 @@ export function ChatArea({
     const persisted = dedupedMessages.flatMap((m) => (Array.isArray(m.tool_calls) ? m.tool_calls : []))
     return deriveTaskProgress([...persisted, ...toolCalls])
   }, [messages, toolCalls])
+  // design 38：计划卡的唯一真相 = 转录消息（plan / checkpoint / halt / cancel 行）。
+  const compactPlan = useMemo(() => deriveCompactPlanRun(messages, streaming), [messages, streaming])
   // ＋ 面板的开合提到 ChatArea：hero 态的身份 chip 也要能打开同一个面板。
   const [attachOpen, setAttachOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -1187,6 +1191,7 @@ export function ChatArea({
                           message={msg}
                           compactEvent={compactEvent}
                           docLinks
+                          planRun={compactPlan ?? undefined}
                           lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
                           userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
                           trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
@@ -1194,7 +1199,7 @@ export function ChatArea({
                             : undefined}
                         />
                       </div>
-                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
+                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks planRun={compactPlan ?? undefined} />
                   ) : <ChatBubble message={msg} />}
                   {messageExtras?.(msg)}
                 </>
@@ -1525,9 +1530,9 @@ export function ChatArea({
                 onClose={() => setRewindOpen(false)}
               />
             )}
+            <CompactPlanStrip plan={compactPlan} />
             {queue.length > 0 && (
-              <div className="mb-1.5 space-y-0.5" data-tui-queue>
-                {queue.map((q, i) => (
+              <div className="mb-1.5 space-y-0.5" data-tui-queue>                {queue.map((q, i) => (
                   <button
                     key={`${i}:${q.text.slice(0, 12)}`}
                     type="button"
@@ -1876,6 +1881,7 @@ export function ChatArea({
               onClose={() => setRewindOpen(false)}
             />
           )}
+          <CompactPlanStrip plan={compactPlan} />
           {/* 方案 2（2026-09-12 拍板）：输入 + 工具 = 一个整体贴纸块。
               上格打字；框内虚线底行左侧挂工具 chip（composerLeading 槽 = 专家
               咨询…），右侧发送/停止。模型选择与上下文计数从框外状态行搬进底行。 */}

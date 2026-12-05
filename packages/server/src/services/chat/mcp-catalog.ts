@@ -94,8 +94,17 @@ const CABIN_TOOL_NAMES = [
 
 const CABIN_DOER_TOOL_NAMES = ["cabin_delegation_done"] as const
 
+const COMPACT_PLAN_TOOL_NAMES = ["compact_plan", "compact_checkpoint"] as const
+
 export function buildMcpCatalog(): McpServerMeta[] {
   return [
+    {
+      server: "octopus-compact-plan",
+      label: "计划检查点",
+      description: "多任务逐项计划：举出步骤清单；每完成一步记检查点并收轮，由服务端压缩上下文后自动续跑下一步。取消由 Agent 回话并移除计划卡。",
+      when: "自由主对话 / 舱主会话挂载（任务线程除外）",
+      tools: COMPACT_PLAN_TOOL_NAMES.map((name) => ({ name, description: COMPACT_PLAN_TOOL_DESC[name] })),
+    },
     {
       server: "octopus-workflow",
       label: "工作流驾驶",
@@ -153,6 +162,11 @@ const CABIN_TOOL_DESC: Record<string, string> = {
 
 const CABIN_DOER_TOOL_DESC: Record<string, string> = {
   cabin_delegation_done: "交委派结论（一句话 + 产物路径/链接）；ok=false 表示没做成并说明卡在哪。",
+}
+
+const COMPACT_PLAN_TOOL_DESC: Record<string, string> = {
+  compact_plan: "举出多任务步骤计划（仅当指令同时含「多步骤」与「每完成一步压缩一次」）。",
+  compact_checkpoint: "标记一步完成并结束本轮：服务端压缩后自动续跑下一步。",
 }
 
 const MEMORY_TOOL_DESC: Record<string, string> = {

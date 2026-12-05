@@ -180,6 +180,20 @@ export interface AgentMessage {
     revision: number
     card: string
   }
+  /** design 38 · 计划模式：步骤计划（displayType='compact_plan'）。 */
+  plan?: {
+    runId?: string
+    steps?: Array<{ n: number; title: string }>
+    cancelled?: boolean
+    halted?: boolean
+  }
+  /** design 38 · 检查点（displayType='compact_checkpoint'）。 */
+  planCheckpoint?: {
+    step: string
+    remaining: number
+    done: number
+    note?: string | null
+  }
   /** /rewind：这条用户消息在 provider transcript 里有检查点，可作回溯目标。 */
   checkpoint?: boolean
   /** /rewind 标记行的内容（displayType='rewind'）。 */
@@ -413,6 +427,8 @@ export type AgentSSEEvent =
   | { event: 'text_delta'; data: { content: string } }
   | { event: 'tool_call'; data: { id: string; name: string; input: unknown; status: 'pending' | 'success' | 'fail'; result?: unknown } }
   | { event: 'ask_user_question'; data: { tool_call_id: string; questions: unknown } }
+  /** design 38 · 计划模式：计划 / 检查点 / 取消 / 自动续跑行（落库后同推给在线端）。 */
+  | { event: 'plan_message'; data: AgentMessage }
   | { event: 'status'; data: { status?: 'compacting' | 'requesting' | null; phase?: string; message: string } }
   | { event: 'confirm'; data: { event_id: string; type: 'dangerous_command' | 'evolution_major'; operation: string; detail: string } }
   | { event: 'context_usage'; data: ContextUsageData }

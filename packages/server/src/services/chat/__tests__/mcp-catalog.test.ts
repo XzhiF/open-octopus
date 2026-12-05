@@ -57,6 +57,12 @@ describe("mcp-catalog ↔ tools 源码 集合一致", () => {
     expect([...(byServer.get("octopus-cabin-doer") ?? [])].sort()).toEqual(namesIn(doerPart))
   })
 
+  it("octopus-compact-plan 工具集合 = compact-plan.ts", () => {
+    expect([...(byServer.get("octopus-compact-plan") ?? [])].sort()).toEqual(
+      [...toolNamesIn("compact-plan.ts")].sort(),
+    )
+  })
+
   it("每个工具都配了非空描述", () => {
     for (const server of catalog) {
       for (const t of server.tools) {
