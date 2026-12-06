@@ -27,7 +27,7 @@ import { resolveCloneInfo } from '../../services/agent/clone-resolver'
 import { isBuiltinClone } from '../../services/agent/builtin-clones'
 import type { CloneDef } from '@octopus/shared'
 import { recordProviderResultUsage, ledgerStopReason } from '../../services/llm-call-ledger'
-import { rememberSlashCommands } from '../../services/chat/slash-commands'
+import { rememberSlashCommands, mergeServerSlashCommands } from '../../services/chat/slash-commands'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import { IngestError } from '../../services/knowledge/raw'
 import type { CurationInput, CurationReceipt } from '../../services/knowledge/session-curation'
@@ -404,12 +404,15 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
             case 'status':
               await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status }) })
               break
-            case 'slash_commands':
+            case 'slash_commands': {
               // CLI-advertised command set (skills/plugins included) — cache for
               // the composer menu; the main chat route serves it back on reload.
-              rememberSlashCommands(sessionId!, chunk.commands)
-              await stream.writeSSE({ event: 'slash_commands', data: JSON.stringify({ sessionId, commands: chunk.commands }) })
+              // Server-implemented commands (/moa) are merged in.
+              const merged = mergeServerSlashCommands(chunk.commands)
+              rememberSlashCommands(sessionId!, merged)
+              await stream.writeSSE({ event: 'slash_commands', data: JSON.stringify({ sessionId, commands: merged }) })
               break
+            }
             case 'local_command_output':
               fullContent += chunk.content
               await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ delta: chunk.content, content: fullContent }) })

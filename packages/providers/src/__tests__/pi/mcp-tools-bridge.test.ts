@@ -58,6 +58,27 @@ describe('mcpServersToPiTools', () => {
     expect(res.isError).toBe(true)
   })
 
+  it('forwards the Pi AbortSignal into extra.signal (stop-button propagation)', async () => {
+    let seen: any
+    const servers = {
+      srv: fakeServer([
+        {
+          name: 'moa_run',
+          description: 'run',
+          inputSchema: {},
+          handler: async (_args: any, extra: any) => {
+            seen = extra?.signal
+            return { content: [{ type: 'text', text: 'ok' }] }
+          },
+        },
+      ]),
+    }
+    const [tool] = mcpServersToPiTools(servers)
+    const controller = new AbortController()
+    await tool.execute('c', {}, controller.signal)
+    expect(seen).toBe(controller.signal)
+  })
+
   it('ignores servers without __octopusTools and empty input', () => {
     expect(mcpServersToPiTools(undefined)).toEqual([])
     expect(mcpServersToPiTools({ plain: { type: 'stdio', command: 'x' } as any })).toEqual([])

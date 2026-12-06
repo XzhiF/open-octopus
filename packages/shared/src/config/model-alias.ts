@@ -49,6 +49,47 @@ const CustomProviderSchema = z.object({
 export const CustomProvidersMapSchema = z.record(z.string(), CustomProviderSchema)
 export type CustomProviderDef = z.infer<typeof CustomProviderSchema>
 
+// ── 对话 MoA（/moa）配置 ─────────────────────────────────────────────
+// 只有对话侧用：主 Agent 拉起 2–5 个 Pi 专家独立作答。工作流引擎的 swarm
+// mode=moa 是另一条链路，不读这段配置。
+
+export const MoaModelRefSchema = z.object({
+  /** Pi 模型引用：建议写 provider/model 全称（模型 id 自身可带 `/`）。 */
+  id: z.string().min(1),
+  /** 展示名；缺省用 custom_providers 里的 name。 */
+  label: z.string().optional(),
+  /** 可选视角提示，拼进该专家的 system prompt。 */
+  role: z.string().optional(),
+  /** 可选思考强度；缺省不设置（用模型默认）。 */
+  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+})
+
+export const MoaPresetSchema = z.object({
+  label: z.string().min(1),
+  models: z.array(z.string().min(1)).min(2).max(5),
+})
+
+export const MoaConfigSchema = z.object({
+  /** 硬上限，代码里再夹一次，防止配置写大。 */
+  max_models: z.number().int().min(2).max(5).default(5),
+  /** 用户没指定数量时的默认数量（2–5）。 */
+  default_count: z.number().int().min(2).max(5).default(3),
+  /** 单个专家超时（秒）。 */
+  timeout_seconds: z.number().int().positive().default(900),
+  /** 没写产物是否失败（true = 重试一次后仍无产物则标 artifact_missing）。 */
+  artifact_required: z.boolean().default(true),
+  /** 回给主 Agent 的单专家摘要上限（字符）。 */
+  max_summary_chars: z.number().int().positive().default(1200),
+  /** 候选模型；为空时回落到 custom_providers 下全部模型。 */
+  models: z.array(MoaModelRefSchema).default([]),
+  /** AskUserQuestion 的预设组合。 */
+  presets: z.array(MoaPresetSchema).default([]),
+})
+
+export type MoaConfig = z.infer<typeof MoaConfigSchema>
+export type MoaModelRef = z.infer<typeof MoaModelRefSchema>
+export type MoaPreset = z.infer<typeof MoaPresetSchema>
+
 export const ModelAliasConfigSchema = z.object({
   default: z.string().default('pro'),
   providers: z.record(z.string(), ModelTierMapSchema).default({}),
@@ -56,6 +97,8 @@ export const ModelAliasConfigSchema = z.object({
   // 模型预设层（id 可为裸 model 名或 provider/model）：custom 条目缺省字段的供给源，
   // 兼作定价裸键终审者。见 ADR-0015 §model_presets。
   model_presets: z.array(ModelPresetSchema).default([]),
+  // 对话 MoA（/moa）：老 yaml 不含这一段也能跑，全部字段有默认值。
+  moa: MoaConfigSchema.default({}),
 })
 
 export type ModelAliasConfig = z.infer<typeof ModelAliasConfigSchema>
@@ -76,6 +119,15 @@ export const DEFAULT_MODEL_ALIASES: ModelAliasConfig = {
   },
   custom_providers: {},
   model_presets: [],
+  moa: {
+    max_models: 5,
+    default_count: 3,
+    timeout_seconds: 900,
+    artifact_required: true,
+    max_summary_chars: 1200,
+    models: [],
+    presets: [],
+  },
 }
 
 /**

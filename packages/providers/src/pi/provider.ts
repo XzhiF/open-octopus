@@ -83,19 +83,12 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
 /**
  * Map Octopus effort levels to Pi SDK thinkingLevel values.
  * Numeric effort values are passed as-is.
+ *
+ * Implementation lives in ./effort so the MoA runner can share it without
+ * importing this module; re-exported here for existing callers.
  */
-export function effortToThinkingLevel(effort: "low" | "medium" | "high" | "xhigh" | "max" | number | undefined): string | undefined {
-  if (effort === undefined) return undefined
-  if (typeof effort === 'number') return String(effort)
-  const map: Record<string, string> = {
-    low: 'minimal',
-    medium: 'low',
-    high: 'medium',
-    xhigh: 'high',
-    max: 'maximum',
-  }
-  return map[effort] ?? undefined
-}
+export { effortToThinkingLevel } from './effort'
+import { effortToThinkingLevel } from './effort'
 
 function extractProvider(model: string | undefined): string | undefined {
   if (!model) return undefined

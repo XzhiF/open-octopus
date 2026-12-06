@@ -37,7 +37,8 @@ import { SubagentRunService } from '../../services/agent/subagent-runs'
 import { BackgroundRunService } from '../../services/agent/background-runs'
 import { BillingDAO, SessionTurnDebugDAO, hashPrompt } from '../../db/dao'
 import { TurnDebugRecorder, type TurnDebugIdentity } from '../../services/agent/turn-debug-recorder'
-import { expertName, sanitizeLogText } from '@octopus/shared'
+import { expertName, sanitizeLogText, loadModelAliasConfig } from '@octopus/shared'
+import type { ModelAliasConfig, MoaConfig } from '@octopus/shared'
 import { createWorkflowToolServer } from '../../services/chat/workflow-tools'
 import { createTaskToolServer } from '../../services/chat/task-tools'
 import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
@@ -47,7 +48,11 @@ import { compactPlanRegistry, createCompactPlanToolServer, doneSteps, compactCon
 import { parseDecisionEnvelope } from '../../services/cabin/cabin-brief'
 import { CabinItemService } from '../../services/cabin/cabin-item-service'
 import { expandItemDelivery } from '../../services/cabin/cabin-item-delivery'
-import { getSlashCommands, rememberSlashCommands } from '../../services/chat/slash-commands'
+import { getSlashCommands, rememberSlashCommands, mergeServerSlashCommands } from '../../services/chat/slash-commands'
+import { parseMoaCommand, buildMoaReminder, formatMoaRow, MOA_USAGE_TEXT } from '../../services/chat/moa-command'
+import { moaState, newMoaRunId, type PendingMoa } from '../../services/chat/moa-session-state'
+import { resolveMoaSpaceDir } from '../../services/chat/moa-space'
+import { createMoaToolServer, resolveMoaCandidates, detectExplicitModels } from '../../services/chat/moa-tools'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import type { EffortLevel } from '@octopus/shared'
 import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
@@ -418,6 +423,14 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     }
     const userContent = itemDelivery?.content ?? body.message!
 
+    // ── /moa（对话 MoA）───────────────────────────────────────────────
+    // 所有会话共用这条路由（自由对话 / 作战舱 / 任务线程 / 克隆），所以命令
+    // 识别、pending 状态、octopus-moa 工具注册天然一致。真正拉起专家的是
+    // moa_run 工具（server → providers），不是 provider 的本地命令。
+    const moaCmd = !body.wake && !body.ephemeral ? parseMoaCommand(userContent) : null
+    // 命令正文不进模型：首次 /moa 只把 topic 送进 provider；续轮是用户原话。
+    const providerContent = moaCmd?.topic ? moaCmd.topic : userContent
+
     // design 38（2026-12-05 用户决策）：计划卡没有用户侧关闭钮。结束多任务 =
     // 停止钮先停本轮，再由指挥官说「取消这个多任务」—— 这里收掉账本，并在
     // 本轮落一行系统回执 + 告诉模型「确认即可，不要再续跑」。
@@ -468,7 +481,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       // 等本轮 assistant 完整跑完（长任务期间窗头只能显示占位/截断串）。唤醒 /
       // 事件卡不是人起的话题，跳过。
       if (!body.wake) {
-        autoGenerateTitle(id, org, body.message!, sessionDao)
+        autoGenerateTitle(id, org, providerContent, sessionDao)
       }
     }
 
@@ -526,6 +539,44 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // the one-chat promise survives the switch. Best-effort + idempotent.
     if (thread && session.provider_session_id && path.resolve(sessionCwd) !== path.resolve(effectiveCwd)) {
       migrateProviderTranscript(sessionCwd, effectiveCwd, session.provider_session_id)
+    }
+
+    // ── /moa pending 状态 ─────────────────────────────────────────────
+    // 首次 /moa：解析发起空间 + 判断是否已经由用户点名模型（系统级确认闸门）。
+    // 续轮（pending 存在且本轮不是命令）：记一次用户回合后的回答。
+    let moaModelConfig: ModelAliasConfig | null = null
+    let moaConfig: MoaConfig | null = null
+    let activeMoa: PendingMoa | null = null
+    let moaActive = false
+    // 续轮只认真实用户消息：服务端唤醒 / 事件卡不是人对模型选择的回答，
+    // 不能推进确认闸门，也不该在多挂一轮 MoA 工具。
+    const existingMoa = !moaCmd && !body.wake && !body.ephemeral ? moaState.get(id) : null
+    if (moaCmd?.topic || existingMoa) {
+      moaModelConfig = loadModelAliasConfig()
+      moaConfig = moaModelConfig.moa
+    }
+    if (moaCmd?.topic && moaModelConfig && moaConfig) {
+      const space = resolveMoaSpaceDir({ db: sessionDao.getDb(), session, thread })
+      const candidates = resolveMoaCandidates(moaConfig, moaModelConfig).available
+      const explicit = detectExplicitModels(moaCmd.topic, candidates)
+      // 用户显式 --models（≥2）或在需求里点名 ≥2 个候选模型 → 不需要再问。
+      const modelsConfirmed = (moaCmd.models?.length ?? 0) >= 2 || explicit.length >= 2
+      activeMoa = moaState.begin({
+        sessionId: id,
+        topic: moaCmd.topic,
+        runId: newMoaRunId(),
+        space,
+        models: moaCmd.models,
+        count: moaCmd.count,
+        modelsConfirmed,
+        userTurns: 0,
+      })
+      moaActive = true
+    } else if (existingMoa) {
+      // 用户答了模型选择（或继续说需求）：闸门放行一轮。
+      moaState.noteUserTurn(id)
+      activeMoa = moaState.get(id)
+      moaActive = !!activeMoa
     }
 
     // Assemble system prompt. The prompt is part of the provider's cached
@@ -610,7 +661,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     const planModeReminder = !thread
       ? '计划模式（仅当指令同时包含「多步骤/任务」与「每完成一步压缩一次」时）：先调用 compact_plan 举出步骤清单，再一步一步做；每完成一步汇报证据并调用 compact_checkpoint 收轮，系统会压缩上下文并自动续跑下一步。普通「compact 一下」不进计划模式。'
       : null
-    const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder, planModeReminder, planCancelReminder].filter(Boolean).join('\n\n')
+    const moaReminder = moaActive && activeMoa && moaConfig
+      ? buildMoaReminder(activeMoa, moaConfig, !!moaCmd?.topic)
+      : null
+    const turnReminder = [roleCard, mentionReminder, playbookReminder?.text, cabinReminder, itemReminder, planModeReminder, planCancelReminder, moaReminder].filter(Boolean).join('\n\n')
     // Workflow control tools (list/run/status/cancel/approve/retry) are
     // registered as an in-process MCP server bound to this chat's workspace.
     // A task thread also gets the read/action tools (spec + confirm cards).
@@ -784,9 +838,32 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             },
           })
         : null
-      const turnMcpServers = compactPlanToolServer
-        ? { ...(mcpServers ?? {}), 'octopus-compact-plan': compactPlanToolServer }
-        : mcpServers
+      // 对话 MoA：所有会话都挂（自由对话 / 作战舱 / 任务线程 / 克隆）。
+      // 工具只回摘要 + 产物绝对路径；完成时服务端再落一条确定性系统行，
+      // 保证路径一定出现在转录里（不依赖模型是否听话）。
+      const moaToolServer = moaActive && activeMoa && moaConfig && moaModelConfig
+        ? createMoaToolServer({
+            sessionId: id,
+            org,
+            state: moaState,
+            config: moaConfig,
+            configFull: moaModelConfig,
+            space: activeMoa.space,
+            tokenUsageDao,
+            onComplete: async (result) => {
+              const row = insertPlanRow('system', formatMoaRow(result), {
+                displayType: 'moa_run',
+                moa: result,
+              })
+              await emitPlanRow(row)
+            },
+          })
+        : null
+      const turnMcpServers = {
+        ...(mcpServers ?? {}),
+        ...(compactPlanToolServer ? { 'octopus-compact-plan': compactPlanToolServer } : {}),
+        ...(moaToolServer ? { 'octopus-moa': moaToolServer } : {}),
+      }
 
       // 取消回执（用户按下停止后说的那句「取消这个多任务」）：先落一行系统回执，
       // 让计划卡立刻从输入框上方消失；模型本轮只负责确认，不会再续跑。
@@ -801,6 +878,23 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       }
 
       try {
+        // /moa cancel 与 /moa 空正文都在服务端收口，不进入 provider。
+        if (moaCmd?.cancel) {
+          moaState.cancel(id)
+          try {
+            await emitPlanRow(insertPlanRow('system', '✸ 已取消 MoA。', { displayType: 'moa_cancel' }))
+          } catch { /* 展示行落库失败不挡收轮 */ }
+          await turn.terminate('done', { session_id: id })
+          return
+        }
+        if (moaCmd && !moaCmd.topic) {
+          try {
+            await emitPlanRow(insertPlanRow('system', MOA_USAGE_TEXT, { displayType: 'moa_usage' }))
+          } catch { /* 展示行落库失败不挡收轮 */ }
+          await turn.terminate('done', { session_id: id })
+          return
+        }
+
         // ── 引擎交接（2026-12-05 用户：过程要看得见）────────────────────
         // 摘要跑在旧引擎上，可能要几秒。先把「整理中」推给客户端，正文边压边流
         // （120ms 节流，不逐 token 刷 SSE）；压完落交接卡 + 分隔线，再把同一份
@@ -943,7 +1037,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
         // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
         // Pi 的 /clear、/compact 由 provider 自己执行，命令正文不能加任何包装。
-        const providerMessage = buildProviderMessage(userContent, {
+        const providerMessage = buildProviderMessage(providerContent, {
           provider: session.provider,
           handoffPreamble,
           reminder: turnReminder,
@@ -1884,12 +1978,16 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 )
               }
               break
-            case 'slash_commands':
+            case 'slash_commands': {
               // CLI-advertised command set for this session (skills/plugins
               // included). Cache it for reloads and paint the composer menu.
-              rememberSlashCommands(sessionId, chunk.commands)
-              await stream.writeSSE({ event: 'slash_commands', data: JSON.stringify({ sessionId, commands: chunk.commands }) })
+              // Server-implemented commands (/moa) are merged in so they survive
+              // the first system:init and stay in the menu.
+              const merged = mergeServerSlashCommands(chunk.commands)
+              rememberSlashCommands(sessionId, merged)
+              await stream.writeSSE({ event: 'slash_commands', data: JSON.stringify({ sessionId, commands: merged }) })
               break
+            }
             case 'local_command_output':
               // Some CLI versions surface local-command text here instead of an
               // assistant message. Either way it is the turn's reply.

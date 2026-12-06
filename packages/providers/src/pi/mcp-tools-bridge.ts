@@ -38,8 +38,11 @@ function toPiTool(serverName: string, def: { name: string; description?: string;
     description: def.description ?? def.name,
     promptSnippet: `${serverName}.${def.name}`,
     parameters: shapeToJsonSchema(def.inputSchema),
-    execute: async (_toolCallId: string, args: Record<string, unknown>) => {
-      const res: any = await def.handler(args ?? {}, {})
+    execute: async (_toolCallId: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+      // Pi custom tools receive the run's AbortSignal as the 3rd argument. Pass it
+      // through as `extra.signal` so long-running in-process tools (e.g. moa_run)
+      // can abort their child work when the user presses stop.
+      const res: any = await def.handler(args ?? {}, { signal })
       const content = Array.isArray(res?.content)
         ? res.content
         : [{ type: 'text', text: typeof res === 'string' ? res : JSON.stringify(res ?? '') }]
