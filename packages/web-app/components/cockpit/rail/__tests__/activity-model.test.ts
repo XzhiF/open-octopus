@@ -32,6 +32,7 @@ function run(over: Partial<SubagentRunSummary> = {}): SubagentRunSummary {
     tool_uses: 4,
     duration_ms: null,
     step_count: 18,
+    artifacts: [],
     cost_usd: 0.06,
     cost_complete: 1,
     ...over,
@@ -71,6 +72,21 @@ describe('activity-model · 分组 / 文案', () => {
     expect(groups.subTotal).toBe(2)
     expect(groups.bgLive).toBe(1)
     expect(groups.liveCount).toBe(2)
+  })
+
+  it('MoA 专家单列一组、不混进子代理；计数仍进 liveCount', () => {
+    const items = activityItems([
+      run({ id: 'moa:run-1:1', agent_type: 'moa', description: 'DeepSeek V4 Flash · 工程视角', model: 'miyuanai/deepseek-v4-flash' }),
+      run({ id: 'sa-2' }),
+    ], [])
+    const groups = groupActivity(items)
+    expect(groups.moaLive).toBe(1)
+    expect(groups.moaTotal).toBe(1)
+    expect(groups.subLive).toBe(1)
+    expect(groups.liveCount).toBe(2)
+    const moa = items.find((item) => item.kind === 'moa')!
+    expect(activityTitle(moa)).toBe('DeepSeek V4 Flash · 工程视角')
+    expect(activityMeta(moa)).toContain('miyuanai/deepseek-v4-flash')
   })
 
   it('标题 / 元信息 / 右列读数', () => {

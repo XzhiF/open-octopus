@@ -39,6 +39,7 @@ export { enhancePromptWithSkills } from './pi/prompt-enhancer'
 export { runMoa } from './pi/moa/runner'
 export { createMoaIsolationGuard } from './pi/moa/isolation-guard'
 export { scanArtifacts, sumUsage, slugifyModel } from './pi/moa/artifacts'
+export type { ArtifactFile, UsageSum } from './pi/moa/artifacts'
 export {
   buildExpertSystemPrompt,
   buildExpertUserPrompt,

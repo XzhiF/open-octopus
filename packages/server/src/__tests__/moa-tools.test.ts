@@ -5,6 +5,7 @@ import path from 'path'
 import { ModelAliasConfigSchema } from '@octopus/shared'
 import type { MoaRunResult } from '@octopus/providers'
 import { MoaSessionState } from '../services/chat/moa-session-state'
+import { MoaRunRegistry } from '../services/chat/moa-runs'
 import {
   buildMoaTools,
   detectExplicitModels,
@@ -94,6 +95,10 @@ function harness(overrides?: Partial<MoaToolOptions> & { pending?: Record<string
   const runMoaImpl = vi.fn(async () => FAKE_RESULT)
   const onComplete = vi.fn()
   const tokenUsageDao = { insertLlmCall: vi.fn() } as any
+  const runs = new MoaRunRegistry()
+  let resolveSettled: () => void = () => undefined
+  const settled = new Promise<void>((resolve) => { resolveSettled = resolve })
+  const onFinished = vi.fn(() => { resolveSettled() })
 
   state.begin({
     sessionId: 's1',
@@ -113,12 +118,14 @@ function harness(overrides?: Partial<MoaToolOptions> & { pending?: Record<string
     space,
     tokenUsageDao,
     onComplete,
+    runs,
     runMoaImpl: runMoaImpl as any,
+    onFinished,
     ...overrides,
   }
   const tools = buildMoaTools(opts)
   const byName = (name: string) => tools.find((t) => t.name === name)
-  return { state, space, runMoaImpl, onComplete, tokenUsageDao, tools, byName }
+  return { state, space, runMoaImpl, onComplete, onFinished, runs, settled, tokenUsageDao, tools, byName }
 }
 
 describe('resolveMoaCandidates', () => {
@@ -185,7 +192,7 @@ describe('moa tools', () => {
     expect(runMoaImpl).not.toHaveBeenCalled()
   })
 
-  it('runs after one user turn, writes topic/manifest, completes state and ledgers', async () => {
+  it('returns started immediately, then writes topic/manifest, completes state and ledgers in the background', async () => {
     const h = harness({ pending: { modelsConfirmed: false, userTurns: 1 } })
     const res: any = await h.byName('moa_run').handler({
       models: ['miyuanai/deepseek-v4-flash', 'qwen3.8-flash'],
@@ -193,16 +200,23 @@ describe('moa tools', () => {
     })
     expect(res.isError).toBeUndefined()
     const body = JSON.parse(res.content[0].text)
+    // 异步：工具立刻返回 started，主 Agent 本轮可以收尾。
+    expect(body.status).toBe('started')
     expect(body.run_id).toBe('run-1')
     expect(body.space_dir).toBe(h.space.dir)
+    expect(body.experts).toHaveLength(2)
     expect(h.runMoaImpl).toHaveBeenCalledTimes(1)
+    // 主轮工具不再挂载；专家仍在后台跑。
+    expect(h.state.get('s1')).toBeNull()
+
+    await h.settled
 
     const runRoot = path.join(h.space.dir, '.octopus', 'moa', 'runs', 'run-1')
     expect(fs.readFileSync(path.join(runRoot, 'topic.md'), 'utf-8')).toContain('笔记同步')
     expect(JSON.parse(fs.readFileSync(path.join(runRoot, 'manifest.json'), 'utf-8')).run_id).toBe('run-1')
 
-    expect(h.state.get('s1')).toBeNull()
     expect(h.onComplete).toHaveBeenCalledWith(FAKE_RESULT)
+    expect(h.onFinished).toHaveBeenCalledWith(FAKE_RESULT, undefined)
     expect(h.tokenUsageDao.insertLlmCall).toHaveBeenCalledTimes(2)
   })
 

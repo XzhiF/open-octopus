@@ -70,6 +70,16 @@ function CockpitPopWinView({
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
   const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
+  // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
+  // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const raiseWin = useCallback(() => { bumpZ(); setActiveWin(win.id) }, [bumpZ, win.id])
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    el.addEventListener('pointerdown', raiseWin, true)
+    return () => el.removeEventListener('pointerdown', raiseWin, true)
+  }, [raiseWin, thread])
   // v22（2026-11-27）：置顶窗的加粗光晕（原型 .cwin.focus）。共享焦点态只做
   // 视觉，真正的层级仍由 nextZ 决定。
   const activeWin = useActiveWin()
@@ -158,12 +168,12 @@ function CockpitPopWinView({
 
   return (
     <div
+      ref={rootRef}
       className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}`}
       data-testid={`cockpit-win-${win.id}`}
       data-thread={threadKey}
       data-focus={isFocus ? 'true' : undefined}
       data-max={maxed ? 'true' : 'false'}
-      onPointerDownCapture={() => { bumpZ(); setActiveWin(win.id) }}
       style={{
         zIndex: z,
         left: win.rect.x,
@@ -375,6 +385,9 @@ function CockpitSessionWinView({
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
   const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
+  // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
+  // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
+  const raiseWin = useCallback(() => { bumpZ(); setActiveWin(win.id) }, [bumpZ, win.id])
   const activeWin = useActiveWin()
   const isFocus = activeWin === win.id
   useEffect(() => {
@@ -390,6 +403,14 @@ function CockpitSessionWinView({
   const dragRef = useRef<WinDrag | null>(null)
   const rectRef = useRef(win.rect)
   useEffect(() => { rectRef.current = win.rect }, [win.rect])
+
+  // portal 正文（ChatPane）在 React 树外：原生捕获保证窗内点击置顶。
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    el.addEventListener('pointerdown', raiseWin, true)
+    return () => el.removeEventListener('pointerdown', raiseWin, true)
+  }, [raiseWin])
 
   // 草稿窗打开即聚焦输入框（点「新会话」就该能直接打；创建后不再抢焦点）。
   useEffect(() => {
@@ -541,7 +562,6 @@ function CockpitSessionWinView({
       data-draft={isDraft ? 'true' : undefined}
       data-focus={isFocus ? 'true' : undefined}
       data-max={maxed ? 'true' : 'false'}
-      onPointerDownCapture={() => { bumpZ(); setActiveWin(win.id) }}
       style={{
         zIndex: z,
         left: win.rect.x,

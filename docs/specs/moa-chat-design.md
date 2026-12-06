@@ -988,3 +988,102 @@ const results = await Promise.all(experts.map((e, i) => runOne(e, i)))
 7. 账本对账 + 文档收口（半天）。
 
 总计约 5–7 个工作日。
+
+---
+
+## 16. v2 · 子代理观感（2026-12-06 用户实测反馈）
+
+> 状态：**已实现并真机验收**（2026-12-06）。原型 `docs/cabin-design/cockpit-v22-moa.html`，
+> 设计与差距分析 `docs/cabin-design/design/39-moa-subagent-ux.md`。
+
+实测 cockpit 后确认四个体验问题：活动栏没有专家、chat 只有 `moa_run` 工具调用、运行中只能中断才能说话、
+token 是否入总账不确定。排查结论与方案见 `docs/cabin-design/design/39-moa-subagent-ux.md`，原型
+`docs/cabin-design/cockpit-v22-moa.html`。要点：
+
+1. **专家 = 子代理**：runner 逐专家发 `started/progress/log/completed`，服务端落 `subagent_runs`
+   （`agent_type='moa'`），右栏「活动」与详情窗直接复用子代理那套；行 id 为
+   `moa:<runId>:<index>`。
+2. **异步运行**：`moa_run` 立即返回 `started`（不再阻塞主轮）；专家在后台跑，完成后服务端发
+   `wake` 轮，只喂摘要 + 产物路径让主 Agent 汇总。运行中用户可正常说话，不需要中断。
+3. **停止下移**：运行卡 / 专家详情提供「停止本次 MoA」，只 abort 专家，保留已写产物；
+   主轮停止钮不再负责已脱离请求的 MoA run。
+4. **账本**：现状已把每位专家写入 `llm_calls`（`source_path='global_chat'` + `session_id`），
+   会话 `aggregates` 已包含；v2 补 `message_id` 以便逐轮精确归属，并在结果卡写明
+   「合计 N tok · 已计入本会话账本」。费用未配价仍显示 `—`（不伪造 0）。
+5. **验收补充**：活动栏 N 条实时进度 / 运行中发消息不中断专家 / 完成唤醒汇总含全部绝对路径 /
+   卡片停止只影响本次 run / 账本与逐轮统计核对。
+
+---
+
+## 17. v2 实施记录（2026-12-06）
+
+### 17.1 落点
+
+**providers**
+- `pi/moa/runner.ts`：`MoaExpertEvent` 扩展为 `started / progress / log / usage / completed / failed`；
+  `session.subscribe` 映射 tool / thinking / text / usage（`message_end` 起节流）；完成事件带
+  `artifacts: ArtifactFile[]` 与最终 usage；取消 / 超时也发 `completed(status=aborted|timeout)`。
+- `MoaRunnerDeps.subscribeEvents` 作为测试注入点；旧的自定义 runner deps 不受影响。
+
+**server**
+- `services/chat/moa-runs.ts`（新）：进程级运行注册表（runId → AbortController），
+  `start / get / findLive / abort / abortAllForSession / finish`。
+- `services/chat/moa-wake.ts`（新）：完成后内部 POST `{wake:true, ephemeral:true}`；
+  会话仍在流式或 409 时固定间隔退避，最多 12 次；`OCTOPUS_MOA_WAKE=0` 可关。
+- `services/chat/moa-tools.ts`：`moa_run` 立即返回 `status=started`；后台执行 `runMoa`，
+  使用注册表 controller（不再用请求 signal）；收口写 manifest / 账本 / 系统行，再回调
+  `onFinished` 唤醒；账本行带触发轮 `message_id`。
+- `services/agent/subagent-runs.ts`：新增 `applyMoaEvent`（id=`moa:<runId>:<index>`、
+  `agent_type='moa'`、artifacts JSON、usage 直接来自事件）；`refreshUsage` 跳过 MoA
+  （无 transcript）；构造时把上一进程遗留的 `status='running'` MoA 行标成 `aborted`
+  （服务重启孤儿清理，避免右栏永远「运行中」）。
+- `db/schema.sql` + `schema.ts`：`subagent_runs.artifacts TEXT`（旧库启动时 ALTER）。
+- `routes/agent/chat-routes.ts`：专家事件 → `applyMoaEvent`；系统行 + workspace SSE；
+  `POST /sessions/:id/moa/:runId/cancel`；`tryClaudeSDK` 回传 assistant 行 id 给异步账本归属。
+- `services/chat/moa-command.ts`：主 Agent 提醒改为「立即返回 → 本轮收尾 → 唤醒后汇总」；
+  新增 `buildMoaWakeMessage`。
+
+**web-app**
+- `components/agent/chat/MoaLiveStrip.tsx`（新）：输入框上方实时卡；只在会话出现过 `/moa`
+  或 `moa_run` 行时轮询 `/subagents`，3s 一次；列出模型/步数/token/计时 + 停止。
+- `components/agent/chat/TuiTranscript.tsx`：`displayType='moa_run'` 渲染 `MoaRunCard`
+  （专家行 / 摘要 / 全部产物绝对路径 / 合计 token / 已计入账本 / 中断态）。
+- `lib/agent/{types,api}.ts`：`MoaRunPayload`、`SubagentArtifact`、`artifacts` 字段、
+  `cancelMoaRun()`、metadata 解析 `moa`。
+- `components/cockpit/rail/*`：活动浮层 / 活动日志新增「MoA 专家」组与筛选；详情窗复用
+  `SubagentWindow`，新增产物块与「停止本次 MoA」。
+- `components/chat-workbench/subagent-window.tsx`：MoA 行显示产物绝对路径 + 停止按钮。
+- `components/cockpit/face/CockpitJobAgents.tsx`：MoA 专家与子代理同列。
+
+### 17.2 真机验收（dev，2026-12-06）
+
+1. `/moa --models=deepseek-v4-flash,qwen3.8-flash …`：`moa_run` 立即返回
+   `status=started`；主轮数秒内收尾，`/running` 变 `running:false`。
+2. `GET /sessions/:id/subagents` 在专家运行时返回
+   `moa:<runId>:1|2`（`status=running`，steps / tool_uses / token 持续增长）。
+3. 专家运行期间发送普通消息：立即得到主 Agent 回复（「是的，两位专家仍在后台并行运行中」），
+   专家未中断。
+4. 完成：转录落 `displayType='moa_run'` 系统行（2/2、每位专家产物绝对路径），
+   随后 wake 轮输出共识 / 分歧 / 独有洞察 / 风险 + 全部产物路径。
+5. 停止：`POST /sessions/:id/moa/:runId/cancel` → 两行 `aborted`，系统行
+   「✸ MoA 已中断 · 0/2」，已完成专家产物保留；主对话不受影响。
+6. 账本：`llm_calls` 每位专家一行，`message_id` = 触发轮 assistant 行 id；
+   `/api/sessions/:id/llm-calls` 的 aggregates 包含专家 token；自定义模型仍 `cost_usd=null`。
+7. 测试：providers runner 10/10；server moa-tools 11/11 + subagent-runs 6/6；
+   web activity-model / CockpitActivity / subagent-window / MoaRunCard 全绿。
+
+---
+
+## 18. 体验修订（2026-12-06 二轮反馈）
+
+1. **默认只写 report.md**：专家提示词、`moa_run` 工具描述、`/moa` 提醒三处统一改为
+   「默认 markdown；只有用户明确要 HTML / 页面原型时才写 report.html」。
+2. **产物路径可点开**：`MoaRunCard` 的每条产物、`SubagentWindow` 的产物块都改成整行按钮
+   （`↗` + 虚线下划线），点击发 `octopus:open-doc` → 只读文档窗。`TuiTranscript` 的裸路径
+   识别扩到常见 POSIX 根（`/Users`、`/home`…），macOS 上主 Agent 汇总里的路径也能点。
+3. **窗口层级**：`useFloatingZ` 关闭态不再取号（此前十几个常驻空窗把共享 z 抬到 200+，
+   主 chat 一开窗就压住一切）；「更多」展开时整条右栏参与共享 z 栈，先开的对话窗不再
+   盖住后来打开的活动日志 / 菜单。
+4. **活动浮层 MoA 整批保留**：同一 `runId` 只要还有一位专家在跑，已完成的同批专家也留在
+   浮层（组头显示 `在跑/总数`）；整批结束才一起离场。其他类型仍只列运行中。
+5. **活动日志产物可点开**：子代理详情（含 MoA 专家）的产物路径同样点击打开只读文档窗。

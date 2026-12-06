@@ -2,12 +2,20 @@ import fs from 'fs'
 import path from 'path'
 import { buildSessionEnv } from '../security'
 import { createOctopusHooks } from '../extensions/octopus-hooks'
-import { createSession, promptSession, disposeSession, abortSession } from '../pi-sdk-adapter'
+import {
+  createSession,
+  promptSession,
+  disposeSession,
+  abortSession,
+  subscribeEvents,
+} from '../pi-sdk-adapter'
 import type { SessionOptions } from '../pi-sdk-adapter'
+import { normalizeToolName, stringifyToolOutput } from '../event-mapper'
 import { resolveModel } from '../model-resolver'
 import { effortToThinkingLevel } from '../effort'
 import { createMoaIsolationGuard } from './isolation-guard'
-import { scanArtifacts, sumUsage, slugifyModel, type UsageSum } from './artifacts'
+import { scanArtifacts, sumUsage, slugifyModel, type ArtifactFile, type UsageSum } from './artifacts'
+import type { SubagentLogBlock } from '../../types'
 import {
   buildExpertSystemPrompt,
   buildExpertUserPrompt,
@@ -24,12 +32,63 @@ export interface MoaExpertSpec {
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
-export interface MoaExpertEvent {
-  expertIndex: number
-  model: string
-  phase: 'started' | 'completed' | 'failed'
-  status?: MoaExpertStatus
-}
+/**
+ * 专家运行时事件 —— 与原生子代理的 `subagent` chunk 同形，服务端据此把每个
+ * 专家落成一条 `subagent_runs` 行（右侧「活动」/ 详情窗直接复用子代理那套）。
+ *
+ * 旧字段（expertIndex / model / phase / status）保持不变；新增 progress / log /
+ * usage 只增不改，旧调用方忽略未知 phase 即可。
+ */
+export type MoaExpertEvent =
+  | {
+      phase: 'started'
+      expertIndex: number
+      model: string
+      label: string
+      role?: string | null
+      /** 专家隔离目录（落 subagent_runs.cwd，产物相对它的绝对路径已在 artifacts 里）。 */
+      dir?: string
+      /** 专家收到的需求正文（详情窗「主 Agent 的指令」）。 */
+      prompt?: string
+    }
+  | {
+      phase: 'progress'
+      expertIndex: number
+      model: string
+      lastToolName?: string
+      toolUses?: number
+      durationMs?: number
+    }
+  | {
+      phase: 'log'
+      expertIndex: number
+      model: string
+      blocks: SubagentLogBlock[]
+    }
+  | {
+      phase: 'usage'
+      expertIndex: number
+      model: string
+      usage: UsageSum
+    }
+  | {
+      phase: 'completed'
+      expertIndex: number
+      model: string
+      status: MoaExpertStatus
+      summary?: string
+      artifacts?: ArtifactFile[]
+      usage?: UsageSum
+      durationMs?: number
+      error?: string
+    }
+  | {
+      phase: 'failed'
+      expertIndex: number
+      model: string
+      status?: MoaExpertStatus
+      error?: string
+    }
 
 export interface MoaRunOptions {
   /** Root of this run: `<spaceDir>/.octopus/moa/runs/<runId>`. */
@@ -81,6 +140,7 @@ export interface MoaRunnerDeps {
   promptSession?: (session: any, prompt: string, options?: any) => Promise<void>
   disposeSession?: (session: any) => void
   abortSession?: (session: any) => void
+  subscribeEvents?: (session: any, callback: (event: any) => void) => () => void
   buildSessionEnv?: () => Record<string, string>
   createOctopusHooks?: () => any
 }
@@ -170,6 +230,124 @@ function writeExpertMeta(dir: string, result: MoaExpertResult): void {
   }
 }
 
+/**
+ * 把 Pi 会话的原始事件映射成 MoA 专家事件（tool / thinking / text / usage）。
+ * 这是「MoA = 子代理」观感的源头：事件在专家执行过程中就流出去，服务端不用等
+ * 整轮跑完。日志按时间/字数节流，避免每个 token 都写一次 DB。
+ */
+function attachExpertEvents(
+  session: any,
+  index: number,
+  spec: MoaExpertSpec,
+  opts: MoaRunOptions,
+  deps: MoaRunnerDeps,
+): () => void {
+  const emit = opts.onExpertEvent
+  const subscribe = deps.subscribeEvents ?? subscribeEvents
+  if (!emit || typeof session?.subscribe !== 'function') return () => {}
+
+  const expertIndex = index + 1
+  let toolUses = 0
+  let lastToolName: string | undefined
+  let thinking = ''
+  let text = ''
+  let lastFlush = 0
+  let lastUsageAt = 0
+
+  const emitLog = (blocks: SubagentLogBlock[]) => {
+    if (blocks.length === 0) return
+    try { emit({ phase: 'log', expertIndex, model: spec.model, blocks }) } catch { /* observer only */ }
+  }
+  const flushText = (force = false) => {
+    const now = Date.now()
+    if (!force && now - lastFlush < 250 && thinking.length + text.length < 160) return
+    const blocks: SubagentLogBlock[] = []
+    if (thinking.trim()) blocks.push({ kind: 'thinking', text: thinking })
+    if (text.trim()) blocks.push({ kind: 'text', text })
+    thinking = ''
+    text = ''
+    lastFlush = now
+    emitLog(blocks)
+  }
+  const emitUsage = (force = false) => {
+    const now = Date.now()
+    if (!force && now - lastUsageAt < 1_500) return
+    lastUsageAt = now
+    try {
+      emit({
+        phase: 'usage',
+        expertIndex,
+        model: spec.model,
+        usage: sumUsage(session?.agent?.state?.messages ?? []),
+      })
+    } catch { /* observer only */ }
+  }
+  const emitProgress = () => {
+    try {
+      emit({
+        phase: 'progress',
+        expertIndex,
+        model: spec.model,
+        ...(lastToolName ? { lastToolName } : {}),
+        toolUses,
+      })
+    } catch { /* observer only */ }
+  }
+
+  try {
+    const unsub = subscribe(session, (event: any) => {
+      try {
+        switch (event?.type) {
+          case 'tool_execution_start': {
+            toolUses += 1
+            lastToolName = normalizeToolName(event.toolName)
+            flushText(true)
+            emitLog([{
+              kind: 'tool_use',
+              toolName: lastToolName,
+              toolUseId: event.toolCallId ?? event.id,
+              input: event.args ?? event.input,
+            }])
+            emitProgress()
+            break
+          }
+          case 'tool_execution_end': {
+            const output = stringifyToolOutput(event.result ?? event.output)
+            emitLog([{
+              kind: 'tool_result',
+              toolUseId: event.toolCallId ?? event.id,
+              content: output.length > 4_000 ? `${output.slice(0, 4_000)}\n…（已截断）` : output,
+              isError: event.isError ?? false,
+            }])
+            emitProgress()
+            break
+          }
+          case 'message_update': {
+            const sub = event.assistantMessageEvent
+            if (sub?.type === 'thinking_delta') thinking += sub.delta ?? ''
+            else if (sub?.type === 'text_delta') text += sub.delta ?? ''
+            flushText()
+            break
+          }
+          case 'message_end':
+            flushText(true)
+            emitUsage()
+            break
+          case 'agent_end':
+            flushText(true)
+            emitUsage(true)
+            break
+        }
+      } catch {
+        // 观测面不能影响专家本身
+      }
+    })
+    return typeof unsub === 'function' ? unsub : () => {}
+  } catch {
+    return () => {}
+  }
+}
+
 async function runOne(
   spec: MoaExpertSpec,
   index: number,
@@ -224,17 +402,28 @@ async function runOne(
 
   /** Stop/timeout path: keep whatever the expert already wrote and whatever usage it burned. */
   const stoppedResult = (status: MoaExpertStatus, note: string): MoaExpertResult => {
-    const artifacts = scanArtifacts(dir).map((a) => a.path)
+    const files = scanArtifacts(dir)
     const messages = (session as any)?.agent?.state?.messages ?? []
+    const usage = sumUsage(messages)
     const result = buildResult(
       status,
       extractSummary(messages, opts.maxSummaryChars) || '(未完成)',
-      artifacts,
-      sumUsage(messages),
+      files.map((a) => a.path),
+      usage,
       note,
     )
     writeExpertMeta(dir, result)
-    opts.onExpertEvent?.({ expertIndex: index + 1, model: spec.model, phase: 'failed', status })
+    opts.onExpertEvent?.({
+      phase: 'completed',
+      expertIndex: index + 1,
+      model: spec.model,
+      status,
+      summary: result.summary,
+      artifacts: files,
+      usage,
+      durationMs: result.durationMs,
+      error: note,
+    })
     return result
   }
 
@@ -244,13 +433,39 @@ async function runOne(
     await Promise.race([p, stopPromise])
   }
 
-  opts.onExpertEvent?.({ expertIndex: index + 1, model: spec.model, phase: 'started' })
+  const expertPrompt = buildExpertUserPrompt({
+    topic: opts.topic,
+    requirements: opts.requirements,
+  })
+
+  opts.onExpertEvent?.({
+    phase: 'started',
+    expertIndex: index + 1,
+    model: spec.model,
+    label: spec.label,
+    role: spec.role ?? null,
+    dir,
+    prompt: expertPrompt,
+  })
+
+  let unsubEvents: (() => void) | undefined
 
   try {
     if (opts.signal?.aborted) {
       aborted = true
       const result = buildResult('aborted', '', [], EMPTY_USAGE(), 'aborted before start')
       writeExpertMeta(dir, result)
+      opts.onExpertEvent?.({
+        phase: 'completed',
+        expertIndex: index + 1,
+        model: spec.model,
+        status: 'aborted',
+        summary: result.summary,
+        artifacts: [],
+        usage: EMPTY_USAGE(),
+        durationMs: result.durationMs,
+        error: 'aborted before start',
+      })
       return result
     }
 
@@ -286,6 +501,7 @@ async function runOne(
       customProviders: opts.customProviders,
     })
     session = created?.session ?? created
+    unsubEvents = attachExpertEvents(session, index, spec, opts, deps)
 
     if (aborted || timedOut) {
       doAbort(session)
@@ -299,10 +515,7 @@ async function runOne(
     if (!model) throw new Error(`model_not_found: ${spec.model}`)
 
     const promptOpts = { model, thinkingLevel: effortToThinkingLevel(spec.effort) }
-    await racePrompt(buildExpertUserPrompt({
-      topic: opts.topic,
-      requirements: opts.requirements,
-    }), promptOpts)
+    await racePrompt(expertPrompt, promptOpts)
 
     if (aborted || timedOut) {
       return stoppedResult(aborted ? 'aborted' : 'timeout', aborted ? 'aborted by user' : 'timeout')
@@ -340,7 +553,17 @@ async function runOne(
       status === 'completed' ? undefined : status,
     )
     writeExpertMeta(dir, result)
-    opts.onExpertEvent?.({ expertIndex: index + 1, model: spec.model, phase: 'completed', status })
+    opts.onExpertEvent?.({
+      phase: 'completed',
+      expertIndex: index + 1,
+      model: spec.model,
+      status,
+      summary: result.summary,
+      artifacts,
+      usage,
+      durationMs: result.durationMs,
+      ...(result.error ? { error: result.error } : {}),
+    })
     return result
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -351,11 +574,18 @@ async function runOne(
     }
     const result = buildResult('failed', '', [], EMPTY_USAGE(), message)
     writeExpertMeta(dir, result)
-    opts.onExpertEvent?.({ expertIndex: index + 1, model: spec.model, phase: 'failed', status: 'failed' })
+    opts.onExpertEvent?.({
+      phase: 'failed',
+      expertIndex: index + 1,
+      model: spec.model,
+      status: 'failed',
+      error: message,
+    })
     return result
   } finally {
     if (timer) clearTimeout(timer)
     if (onAbort) opts.signal?.removeEventListener('abort', onAbort)
+    if (unsubEvents) unsubEvents()
     if (session) doDispose(session)
   }
 }

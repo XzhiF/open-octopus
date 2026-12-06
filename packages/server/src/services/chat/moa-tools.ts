@@ -12,13 +12,14 @@ import fs from 'fs'
 import path from 'path'
 import { z } from 'zod'
 import { createSdkMcpServer, tool, runMoa, DEFAULT_ARTIFACT_CONTRACT } from '@octopus/providers'
-import type { MoaRunResult } from '@octopus/providers'
+import type { MoaExpertEvent, MoaRunResult } from '@octopus/providers'
 import { resolveModelAlias } from '@octopus/shared'
 import type { ModelAliasConfig, MoaConfig } from '@octopus/shared'
 import { recordLlmCall } from '../llm-call-ledger'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import type { MoaSessionState, PendingMoa } from './moa-session-state'
 import type { MoaSpaceResolution } from './moa-space'
+import { moaRuns, type MoaRunRegistry } from './moa-runs'
 
 export interface MoaToolOptions {
   sessionId: string
@@ -29,7 +30,16 @@ export interface MoaToolOptions {
   configFull: ModelAliasConfig
   space: MoaSpaceResolution
   tokenUsageDao?: TokenUsageDAO
+  /** 确定性系统行（服务端落盘，不依赖模型是否听话）。背景 run 收口时调用。 */
   onComplete?: (result: MoaRunResult) => Promise<void> | void
+  /** run 收口后（成功 / 部分失败 / 抛错）调用 —— 唤醒主 Agent 做汇总。 */
+  onFinished?: (result: MoaRunResult | null, error?: string) => Promise<void> | void
+  /** 专家运行事件：服务端据此落 subagent_runs（右栏「活动」）。 */
+  onExpertEvent?: (event: MoaExpertEvent, runId: string) => void
+  /** 本次触发轮的 assistant 消息 id（账本精确归属；异步 run 在收口时取）。 */
+  getMessageId?: () => string | null
+  /** 测试注入点：默认进程级注册表。 */
+  runs?: MoaRunRegistry
   /** 测试注入点：默认就是 providers 的 runMoa。 */
   runMoaImpl?: typeof runMoa
 }
@@ -243,6 +253,10 @@ function listModels(opts: MoaToolOptions) {
 
 export function recordMoaLedger(result: MoaRunResult, opts: MoaToolOptions): void {
   if (!opts.tokenUsageDao) return
+  // 异步 run 收口时取触发轮 assistant 行 id：逐轮统计按消息精确归属，
+  // 不再只靠用户消息时间窗（跨用户轮的后台 run 也能算回触发轮）。
+  let messageId: string | null = null
+  try { messageId = opts.getMessageId?.() ?? null } catch { /* 归属失败不影响记账 */ }
   result.experts.forEach((e, i) => {
     const total = e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite
     if (total <= 0) return
@@ -266,6 +280,7 @@ export function recordMoaLedger(result: MoaRunResult, opts: MoaToolOptions): voi
         stopReason: e.status === 'completed' ? 'end_turn' : e.status,
         org: opts.org ?? null,
         sessionId: opts.sessionId,
+        messageId,
       }, opts.tokenUsageDao)
     } catch (err) {
       console.error('[moa] ledger write failed (non-fatal):', err instanceof Error ? err.message : String(err))
@@ -286,9 +301,11 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
       'moa_run',
       [
         'Run MoA: spawn 2–5 independent Pi expert sessions on the same topic, each in its own isolated directory.',
-        'Each expert MUST write artifacts/report.md (plus report.html when useful).',
-        'Returns each expert summary, absolute artifact paths, usage, and failures.',
-        'Call ONLY after the user confirmed the model set. Do NOT read artifact bodies yourself.',
+        'Returns IMMEDIATELY with status="started" and the expert list — the experts keep running in the background.',
+        'After this tool returns, do NOT wait or poll: reply to the user that the experts are running, and END your turn.',
+        'When the run finishes the server wakes you with a summary; then summarize consensus / disagreements / risks and list every absolute artifact path.',
+        'Each expert MUST write artifacts/report.md — markdown only by default. Only ask for report.html when the user explicitly requests HTML / a page prototype. Never read artifact bodies.',
+        'Call ONLY after the user confirmed the model set.',
       ].join(' '),
       {
         models: z.array(z.string().min(1)).min(2).max(5)
@@ -300,10 +317,20 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
         per_model_role: z.record(z.string(), z.string()).optional()
           .describe('Optional per-model perspective hint, keyed by model id/label.'),
       },
-      async (args: any, extra?: { signal?: AbortSignal }) => {
+      async (args: any) => {
+        const registry = opts.runs ?? moaRuns
         const pending = opts.state.get(opts.sessionId)
-        if (!pending) return fail('MoA 会话不存在或已过期，请让用户重新发送 /moa <需求>。')
-        if (pending.running) return fail('MoA 已在执行中，请等待本次结果。')
+        if (!pending) {
+          return fail(
+            registry.findLive(opts.sessionId)
+              ? 'MoA 已在执行中，请等待本次结果（可在运行卡 / 右侧活动里停止）。'
+              : 'MoA 会话不存在或已过期，请让用户重新发送 /moa <需求>。',
+          )
+        }
+        if (pending.running) return fail('MoA 已在执行中，请等待本次结果（可在运行卡上停止）。')
+        if (registry.findLive(opts.sessionId)) {
+          return fail('MoA 已在执行中，请等待本次结果（可在运行卡 / 右侧活动里停止）。')
+        }
 
         // 系统级确认闸门：用户显式点名 / --models，或已经过至少一轮用户回复。
         if (!pending.modelsConfirmed && pending.userTurns < 1) {
@@ -313,74 +340,112 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
         const picked = resolveRequestedModels(args.models, opts, pending)
         if (typeof picked === 'string') return fail(picked)
 
+        const experts = picked.map((r) => ({
+          model: r.id,
+          label: r.label,
+          role: args.per_model_role?.[r.id] ?? args.per_model_role?.[r.label] ?? r.role,
+          effort: r.effort as any,
+        }))
+
         const runRoot = path.join(pending.space.dir, '.octopus', 'moa', 'runs', pending.runId)
+        fs.mkdirSync(runRoot, { recursive: true })
+        fs.writeFileSync(path.join(runRoot, 'topic.md'), pending.topic, 'utf-8')
+
+        // 专家脱离请求生命周期：controller 归注册表所有，主轮收尾 / 客户端断开
+        // 都不会 abort（只有卡片 / 详情里的「停止」或进程退出才会）。
+        const handle = registry.start(opts.sessionId, pending.runId)
         pending.running = true
-        try {
-          fs.mkdirSync(runRoot, { recursive: true })
-          fs.writeFileSync(path.join(runRoot, 'topic.md'), pending.topic, 'utf-8')
+        // 本轮工具不再挂载：主 Agent 说完「已派出」就能自然结束，输入框随即解锁。
+        opts.state.complete(opts.sessionId, pending.runId)
 
-          const runMoaImpl = opts.runMoaImpl ?? runMoa
-          const result = await runMoaImpl({
-            runDir: runRoot,
-            topic: pending.topic,
-            artifactContract: args.artifact_contract ?? DEFAULT_ARTIFACT_CONTRACT,
-            requirements: args.requirements,
-            experts: picked.map((r) => ({
-              model: r.id,
-              label: r.label,
-              role: args.per_model_role?.[r.id] ?? args.per_model_role?.[r.label] ?? r.role,
-              effort: r.effort as any,
-            })),
-            timeoutMs: opts.config.timeout_seconds * 1000,
-            maxSummaryChars: opts.config.max_summary_chars,
-            artifactRequired: opts.config.artifact_required,
-            customProviders: opts.configFull.custom_providers as any,
-            signal: extra?.signal,
-          })
-
+        const runMoaImpl = opts.runMoaImpl ?? runMoa
+        void (async () => {
+          let result: MoaRunResult | null = null
+          let errorText: string | undefined
           try {
-            fs.writeFileSync(
-              path.join(runRoot, 'manifest.json'),
-              JSON.stringify({
-                schema_version: 1,
-                run_id: pending.runId,
-                space_dir: pending.space.dir,
-                space_kind: pending.space.kind,
-                space_fallback: pending.space.fallback,
-                topic: pending.topic,
-                created_at: new Date().toISOString(),
-                config: {
-                  max_models: opts.config.max_models,
-                  timeout_seconds: opts.config.timeout_seconds,
-                },
-                result,
-              }, null, 2),
-              'utf-8',
+            result = await runMoaImpl({
+              runDir: runRoot,
+              topic: pending.topic,
+              artifactContract: args.artifact_contract ?? DEFAULT_ARTIFACT_CONTRACT,
+              requirements: args.requirements,
+              experts,
+              timeoutMs: opts.config.timeout_seconds * 1000,
+              maxSummaryChars: opts.config.max_summary_chars,
+              artifactRequired: opts.config.artifact_required,
+              customProviders: opts.configFull.custom_providers as any,
+              signal: handle.controller.signal,
+              onExpertEvent: (event: MoaExpertEvent) => {
+                try { opts.onExpertEvent?.(event, pending.runId) } catch { /* observer only */ }
+              },
+            })
+
+            try {
+              fs.writeFileSync(
+                path.join(runRoot, 'manifest.json'),
+                JSON.stringify({
+                  schema_version: 1,
+                  run_id: pending.runId,
+                  space_dir: pending.space.dir,
+                  space_kind: pending.space.kind,
+                  space_fallback: pending.space.fallback,
+                  topic: pending.topic,
+                  created_at: new Date().toISOString(),
+                  config: {
+                    max_models: opts.config.max_models,
+                    timeout_seconds: opts.config.timeout_seconds,
+                  },
+                  result,
+                }, null, 2),
+                'utf-8',
+              )
+            } catch {
+              // manifest 只是人读清单，写不进去不影响工具结果
+            }
+
+            recordMoaLedger(result, opts)
+            registry.finish(
+              opts.sessionId,
+              pending.runId,
+              result.ok ? 'completed' : (result.experts.some((e) => e.status === 'aborted') ? 'aborted' : 'failed'),
             )
-          } catch {
-            // manifest 只是人读清单，写不进去不影响工具结果
-          }
 
-          recordMoaLedger(result, opts)
-          opts.state.complete(opts.sessionId, pending.runId)
-
-          try {
-            await opts.onComplete?.(result)
+            try {
+              await opts.onComplete?.(result)
+            } catch (err) {
+              // 展示行失败不挡结果
+              console.error('[moa] onComplete failed (non-fatal):', err instanceof Error ? err.message : String(err))
+            }
           } catch (err) {
-            // 展示行失败不挡工具结果
-            console.error('[moa] onComplete failed (non-fatal):', err instanceof Error ? err.message : String(err))
+            errorText = err instanceof Error ? err.message : String(err)
+            console.error('[moa] background run failed:', errorText)
+            registry.finish(opts.sessionId, pending.runId, 'failed')
+            pending.running = false
+          } finally {
+            try {
+              await opts.onFinished?.(result, errorText)
+            } catch (err) {
+              console.error('[moa] onFinished failed (non-fatal):', err instanceof Error ? err.message : String(err))
+            }
           }
+        })()
 
-          return text({
-            ...result,
-            space_dir: pending.space.dir,
-            space_kind: pending.space.kind,
-            ...(pending.space.fallback ? { space_fallback: true } : {}),
-          })
-        } catch (err) {
-          pending.running = false
-          return fail(`MoA 执行失败：${err instanceof Error ? err.message : String(err)}`)
-        }
+        return text({
+          status: 'started',
+          run_id: pending.runId,
+          run_dir: runRoot,
+          space_dir: pending.space.dir,
+          space_kind: pending.space.kind,
+          ...(pending.space.fallback ? { space_fallback: true } : {}),
+          experts: experts.map((e, i) => ({
+            index: i + 1,
+            model: e.model,
+            label: e.label,
+            role: e.role ?? null,
+          })),
+          message:
+            'MoA 已开始：专家在后台并行作答。本轮可以直接结束；运行中用户随时可以说话，' +
+            '完成后服务端会唤醒你做汇总。不要轮询、不要再次调用 moa_run、不要读取产物正文。',
+        })
       },
     ),
     tool(

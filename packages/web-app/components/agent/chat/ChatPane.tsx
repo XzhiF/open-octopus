@@ -1922,6 +1922,7 @@ export function ChatPane({
             onStop={stopGenerate}
             onConfirm={handleConfirm}
             hasSession={!!sessionId}
+            moaSessionId={sessionId}
             provider={pendingProvider ?? currentProvider}
             onProviderChange={pickProvider}
             contextUsage={contextUsage}

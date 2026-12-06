@@ -202,4 +202,60 @@ describe('runMoa', () => {
     expect(base.aborts()).toBe(1)
     expect(base.calls).toHaveLength(0)
   })
+
+  it('emits subagent-shaped events: started → log/progress/usage → completed with artifacts', async () => {
+    const runDir = makeRunDir()
+    const events: any[] = []
+    const listeners: Array<(event: any) => void> = []
+    const deps = makeDeps()
+    deps.createSession = async (o: any) => {
+      const session = {
+        __cwd: o.cwd,
+        agent: { state: { messages: [] as any[] } },
+        subscribe: (cb: (event: any) => void) => {
+          listeners.push(cb)
+          return () => { /* unsubscribe */ }
+        },
+      }
+      return {
+        session,
+        modelRegistry: {
+          find: (provider: string, id: string) => ({ provider, id }),
+          getAll: () => [],
+        },
+      }
+    }
+    deps.promptSession = async (session: any) => {
+      fs.mkdirSync(path.join(session.__cwd, 'artifacts'), { recursive: true })
+      fs.writeFileSync(path.join(session.__cwd, 'artifacts', 'report.md'), '# report')
+      session.agent.state.messages = [{
+        role: 'assistant',
+        content: [{ type: 'text', text: '核心结论摘要' }],
+        usage: { input: 10, output: 5, cacheRead: 1, cacheWrite: 0 },
+      }]
+      for (const listener of listeners) {
+        listener({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: '先想一下' } })
+        listener({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'write', args: { file_path: 'artifacts/report.md' } })
+        listener({ type: 'tool_execution_end', toolCallId: 't1', toolName: 'write', result: { content: [{ type: 'text', text: 'ok' }] } })
+        listener({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: '核心结论' } })
+        listener({ type: 'message_end' })
+      }
+    }
+
+    const result = await runMoa(
+      baseOpts(runDir, { experts: [EXPERTS[0]], onExpertEvent: (event) => events.push(event) }),
+      deps,
+    )
+
+    expect(result.experts[0].status).toBe('completed')
+    expect(events[0]).toMatchObject({ phase: 'started', expertIndex: 1, model: EXPERTS[0].model })
+    expect(events.some((e) => e.phase === 'log' && e.blocks.some((b: any) => b.kind === 'tool_use' && b.toolName === 'Write'))).toBe(true)
+    expect(events.some((e) => e.phase === 'log' && e.blocks.some((b: any) => b.kind === 'tool_result'))).toBe(true)
+    expect(events.some((e) => e.phase === 'log' && e.blocks.some((b: any) => b.kind === 'thinking'))).toBe(true)
+    expect(events.some((e) => e.phase === 'progress' && e.toolUses === 1)).toBe(true)
+    expect(events.some((e) => e.phase === 'usage' && e.usage.input === 10)).toBe(true)
+    const completed = events.find((e) => e.phase === 'completed')
+    expect(completed?.status).toBe('completed')
+    expect(completed?.artifacts?.[0]?.path.endsWith(path.join('artifacts', 'report.md'))).toBe(true)
+  })
 })

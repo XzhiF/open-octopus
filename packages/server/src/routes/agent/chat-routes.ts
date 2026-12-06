@@ -49,10 +49,12 @@ import { parseDecisionEnvelope } from '../../services/cabin/cabin-brief'
 import { CabinItemService } from '../../services/cabin/cabin-item-service'
 import { expandItemDelivery } from '../../services/cabin/cabin-item-delivery'
 import { getSlashCommands, rememberSlashCommands, mergeServerSlashCommands } from '../../services/chat/slash-commands'
-import { parseMoaCommand, buildMoaReminder, formatMoaRow, MOA_USAGE_TEXT } from '../../services/chat/moa-command'
+import { parseMoaCommand, buildMoaReminder, formatMoaRow, buildMoaWakeMessage, MOA_USAGE_TEXT } from '../../services/chat/moa-command'
 import { moaState, newMoaRunId, type PendingMoa } from '../../services/chat/moa-session-state'
 import { resolveMoaSpaceDir } from '../../services/chat/moa-space'
 import { createMoaToolServer, resolveMoaCandidates, detectExplicitModels } from '../../services/chat/moa-tools'
+import { moaRuns } from '../../services/chat/moa-runs'
+import { wakeMoaSession } from '../../services/chat/moa-wake'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import type { EffortLevel } from '@octopus/shared'
 import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
@@ -249,6 +251,20 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       return c.json(createAgentError('NOT_FOUND', `Subagent ${agentId} not found`), 404)
     }
     return c.json({ run })
+  })
+
+  // ── MoA 后台运行：只停本次 MoA ─────────────────────────────────────
+  // 2026-12-06：`moa_run` 变成异步工具后，整轮停止不再代表停专家 —— 运行卡 /
+  // 右侧活动详情里的「停止」打这里。只 abort 该 run 的专家，已写产物保留。
+  app.post('/sessions/:id/moa/:runId/cancel', (c) => {
+    const id = c.req.param('id')
+    const runId = c.req.param('runId')
+    const session = sessionDao.findById(id)
+    if (!session || session.is_deleted) {
+      return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+    const found = moaRuns.abort(id, runId)
+    return c.json({ success: found, runId, status: found ? 'aborting' : 'not_found' }, found ? 200 : 404)
   })
 
   // ── Background jobs（2026-11-24 用户 #1 · 活动日志）─────────────────
@@ -841,6 +857,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       // 对话 MoA：所有会话都挂（自由对话 / 作战舱 / 任务线程 / 克隆）。
       // 工具只回摘要 + 产物绝对路径；完成时服务端再落一条确定性系统行，
       // 保证路径一定出现在转录里（不依赖模型是否听话）。
+      // 本轮 assistant 行 id（由 tryClaudeSDK 创建/轮转时回传）：异步 MoA 的账本行
+      // 要精确归属到触发轮，而不是靠时间窗猜。工具 server 在这里创建，拿不到
+      // tryClaudeSDK 内部的局部变量，所以用这个 holder 接一下。
+      let moaTurnMessageId: string | null = null
       const moaToolServer = moaActive && activeMoa && moaConfig && moaModelConfig
         ? createMoaToolServer({
             sessionId: id,
@@ -850,12 +870,60 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             configFull: moaModelConfig,
             space: activeMoa.space,
             tokenUsageDao,
+            // 专家事件 → subagent_runs：右栏「活动」/ 详情窗直接复用子代理那套。
+            onExpertEvent: (event, runId) => {
+              try {
+                getSubagentRuns().applyMoaEvent(id, runId, event)
+              } catch (err) {
+                console.warn(
+                  '[agent-chat] moa expert record failed (non-fatal):',
+                  err instanceof Error ? err.message : String(err),
+                )
+              }
+            },
+            // 异步 run 收口时 assistant row id 仍指向触发轮：账本行精确归属。
+            getMessageId: () => moaTurnMessageId,
             onComplete: async (result) => {
               const row = insertPlanRow('system', formatMoaRow(result), {
                 displayType: 'moa_run',
                 moa: result,
               })
-              await emitPlanRow(row)
+              // 主轮可能还在流式（正常收口）也可能早结束了（后台 run）：写流失败
+              // 不影响落库；随后用 workspace SSE 让打开的对话重拉转录。
+              try { await emitPlanRow(row) } catch { /* stream closed */ }
+              if (session.workspace_id && sse) {
+                sse.emit(session.workspace_id, {
+                  event: 'session_updated',
+                  data: { sessionId: id, wake: false, phase: 'moa_done' },
+                })
+              }
+            },
+            // 用户按停止 / 本轮已收尾 → 都不代表专家要停；只有卡片上的停止才 abort。
+            onFinished: async (result, error) => {
+              if (!result) {
+                // runMoa 本身抛错（注册表 / 磁盘等）：至少留一行确定性回执。
+                if (error) {
+                  try {
+                    await emitPlanRow(insertPlanRow(
+                      'system',
+                      `✸ MoA 执行失败 · ${error}`,
+                      { displayType: 'moa_failed' },
+                    ))
+                  } catch { /* stream closed */ }
+                  if (session.workspace_id && sse) {
+                    sse.emit(session.workspace_id, {
+                      event: 'session_updated',
+                      data: { sessionId: id, wake: false, phase: 'moa_done' },
+                    })
+                  }
+                }
+                return
+              }
+              await wakeMoaSession({
+                sessionId: id,
+                org,
+                message: buildMoaWakeMessage(result, activeMoa!.topic),
+              })
             },
           })
         : null
@@ -1124,6 +1192,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           abortSignal: abortController.signal,
           env: maxContext ? contextWindowEnv(maxContext) : undefined,
           onContextInvalidated: () => { contextInvalidated = true },
+          onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
           onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
           onResult: onTurnResult,
         })
@@ -1190,6 +1259,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 abortSignal: abortController.signal,
                 env: maxContext ? contextWindowEnv(maxContext) : undefined,
                 onContextInvalidated: () => { contextInvalidated = true },
+                onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
                 onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
               })
               if (compactOutcome.aborted) { llmResult = compactOutcome; break }
@@ -1238,6 +1308,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 abortSignal: abortController.signal,
                 env: maxContext ? contextWindowEnv(maxContext) : undefined,
                 onContextInvalidated: () => { contextInvalidated = true },
+                onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
                 onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
               },
             )
@@ -1598,6 +1669,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       onTurnComplete?: () => Promise<void> | void
       /** Called once when the turn produces a result (mark role card delivered). */
       onResult?: () => void
+      /** 本轮 assistant 行 id 创建 / 轮转时回传（异步 MoA 账本精确归属）。 */
+      onAssistantMessageId?: (id: string) => void
       /** Provider transcript was rewritten (compaction) or dropped (`/clear`).
        *  The route resets one-shot delivery state when the turn settles, so the
        *  NEXT turn re-sends the role card and the full task playbook. */
@@ -1658,6 +1731,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 下一轮 message_start 时把上一行收口、换一个新 id，转录顺序才是
     // 「助手(前半) → 用户(追加) → 助手(回答)」，而不是回答并进前半行。
     let assistantMsgId = crypto.randomUUID()
+    extra?.onAssistantMessageId?.(assistantMsgId)
     let partialRowId: string | null = null
     let rotateBeforeNextMessage = false
     // Wrapper for the messages.tool_calls column. Write null when there is
@@ -1735,6 +1809,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         finalizePartial(false)
       }
       assistantMsgId = crypto.randomUUID()
+      extra?.onAssistantMessageId?.(assistantMsgId)
       partialRowId = null
       fullContent = ''
       fullThinking = ''

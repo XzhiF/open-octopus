@@ -5,7 +5,7 @@
 // `◌ 过程（时间序）· N 步` 折叠 meta（对话完成后思考、步骤收起，沿用原交互）。
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { AgentMessage, HandoffLive, HandoffMeta, MessageTimelineEntry, ToolCallRecord } from '@/lib/agent/types'
+import type { AgentMessage, HandoffLive, HandoffMeta, MessageTimelineEntry, MoaRunPayload, ToolCallRecord } from '@/lib/agent/types'
 import type { ChatMessage } from '@/lib/types'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { displayContentFor, showsAllTimelineTexts, proxyTurnOf } from '@/lib/agent/display-content'
@@ -28,15 +28,19 @@ import { openDoc } from '@/lib/open-doc'
 const DOC_EXT_PATTERN = 'md|markdown|mdx|txt|json|jsonc|ya?ml|toml|ini|conf|csv|tsv|log|xml|html?|css|scss|less|js|mjs|cjs|ts|tsx|jsx|vue|svelte|py|go|rs|java|kt|kts|sh|bash|zsh|ps1|sql|graphql|proto|diff|patch|rst|adoc|png|jpe?g|gif|webp|avif|svg|bmp|ico|mp4|m4v|webm|ogv|mov|mp3|m4a|wav|ogg'
 
 /** 绝对路径判定（行内 code 里的整段）：`C:\…\x.md` / `C:/…/x.md` / `/Users|home|tmp|…/x.md`。
- *  POSIX 只认常见家目录 / 临时根，避免把 `/api/x.md` 这类正文片段误判成产物。 */
+ *  POSIX 只认常见家目录 / 临时根，避免把 `/api/x.md` 这类正文片段误判成产物。
+ *  盘符后不允许紧跟第二个斜杠：否则 `https://x/y.html` 的 `s:/` 会被当成 S 盘。 */
 const DOC_ABS_RE = new RegExp(
-  `^(?:[A-Za-z]:[\\\\/]|\\/(?:Users|home|tmp|var|opt|mnt|media|root)\\/).+\\.(?:${DOC_EXT_PATTERN})$`,
+  `^(?:[A-Za-z]:(?:\\\\|/(?!/))|\\/(?:Users|home|tmp|var|opt|mnt|media|root)\\/).+\\.(?:${DOC_EXT_PATTERN})$`,
   'i',
 )
 
-/** 正文里的裸路径（不包 code）：只认盘符开头（`/api/x.md` 这类 URL/片段不误判）。 */
+/** 正文里的裸路径（不包 code）：盘符开头，或常见 POSIX 根（/Users、/home…）。
+ *  与 DOC_ABS_RE 同一张家目录白名单，避免把 `/api/x.md` 这类正文片段误判成产物。
+ *  2026-12-06 用户：macOS 上 MoA / 子代理产物的绝对路径是 `/Users/...`，原先只认
+ *  盘符，正文里的路径没有可点开的按钮。 */
 const DOC_PLAIN_RE = new RegExp(
-  `([A-Za-z]:[\\\\/][^\\s\`<>"']+?\\.(?:${DOC_EXT_PATTERN}))(?=$|[\\s，。；：、)\\]】"'\`])`,
+  `((?:[A-Za-z]:(?:\\\\|/(?!/))|\\/(?:Users|home|tmp|var|opt|mnt|media|root)\\/)[^\\s\`<>"']+?\\.(?:${DOC_EXT_PATTERN}))(?=$|[\\s，。；：、)\\]】"'\`])`,
   'gi',
 )
 
@@ -80,6 +84,28 @@ function withDocChips(text: string, keyBase: number): ReactNode {
   if (!parts.length) return text
   if (last < text.length) parts.push(text.slice(last))
   return <>{parts}</>
+}
+
+/** 产物路径行：整行可点开只读文档窗（2026-12-06 用户：路径旁必须有点开的按钮）。
+ *  用在本文件的结果卡与作业坞的子代理产物块 —— 不只右侧 ↗ 可点，路径本身就是按钮。 */
+function ArtifactLink({ path, testId = 'moa-artifact' }: { path: string; testId?: string }) {
+  const scope = useChatMediaScope()
+  return (
+    <button
+      type="button"
+      onClick={() => openDoc(path, scope?.sessionId ?? null)}
+      title={`打开 · ${path}`}
+      data-testid={testId}
+      data-doc-path={path}
+      className="group flex min-w-0 flex-1 items-start gap-1.5 text-left font-mono text-[9.5px] leading-[1.5] text-pop-cyan transition-colors hover:text-pop-cyan/80"
+    >
+      <span aria-hidden className="mt-[1px] shrink-0 opacity-70">▸</span>
+      <span className="min-w-0 flex-1 whitespace-normal break-all underline decoration-dotted decoration-pop-cyan/40 underline-offset-2 group-hover:decoration-pop-cyan">
+        {path}
+      </span>
+      <span aria-hidden className="shrink-0 opacity-70">↗</span>
+    </button>
+  )
 }
 
 /** mini-markdown：`**bold**` / `行内 code` / 行首 # 标题 —— 消灭字面星号。 */
@@ -921,6 +947,110 @@ function CompactPlanCard({ message }: { message: AgentMessage }) {
   )
 }
 
+/** `/moa` 结果卡的专家终态文案。 */
+function moaStatusLabel(status: string): string {
+  switch (status) {
+    case 'completed': return '✓ 完成'
+    case 'aborted': return '■ 已中断'
+    case 'timeout': return '⏱ 超时'
+    case 'artifact_missing': return '⚠ 无产物'
+    case 'failed': return '✗ 失败'
+    default: return status
+  }
+}
+
+/** `/moa` 结果卡（displayType='moa_run'）。
+ *  2026-12-06 用户实测：只看到 `mcp__octopus-moa__moa_run` 在调用、结束后也只有
+ *  一段系统文本。这里把服务端落盘的结果渲染成卡：每位专家一行 + **全部产物
+ *  完整绝对路径**（原样铺开，可复制）+ 合计 token（已计入本会话账本）。 */
+function MoaRunCard({ payload }: { payload: MoaRunPayload }) {
+  const experts = payload.experts ?? []
+  const done = experts.filter((e) => e.status === 'completed').length
+  const aborted = experts.some((e) => e.status === 'aborted')
+  const elapsedMs = experts.reduce((max, e) => Math.max(max, e.durationMs || 0), 0)
+  const tokens = experts.reduce(
+    (sum, e) => sum + e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite,
+    0,
+  )
+  const tone = aborted ? '#FF7A9C' : done === experts.length ? '#3DDC97' : '#FFB454'
+
+  return (
+    <div
+      data-tui-msg="moa-run"
+      data-moa-run-id={payload.run_id}
+      className="my-1.5 overflow-hidden rounded-[12px] border border-[rgba(123,77,255,.38)] bg-[linear-gradient(180deg,rgba(123,77,255,.13),rgba(46,230,214,.04)_58%,rgba(10,8,24,.5))] shadow-[0_4px_16px_rgba(6,4,18,.28),inset_0_1px_0_rgba(255,255,255,.04)]"
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-[rgba(53,199,240,.18)] px-2.5 py-[6px] text-[10px]">
+        <span className="font-extrabold tracking-[.04em] text-[#B79CFF]">
+          {aborted ? '✸ MoA 已中断' : '✸ MoA 完成'}
+        </span>
+        <span className="font-mono text-[9px] text-[#8D86B8]">
+          {done}/{experts.length} 位专家
+        </span>
+        {elapsedMs > 0 && (
+          <span className="font-mono text-[9px] text-[#8D86B8]">{formatDuration(elapsedMs)}</span>
+        )}
+        <span className="font-mono text-[9px] text-[#8D86B8]" title={payload.run_id}>
+          run {payload.run_id}
+        </span>
+        <span className="ml-auto rounded-[5px] bg-[rgba(185,179,217,.1)] px-[7px] text-[8.5px] font-extrabold leading-[15px] tabular-nums" style={{ color: tone }}>
+          {tokens > 0 ? `合计 ${formatTokenCount(tokens)} tok` : '无用量'}
+        </span>
+      </div>
+
+      {experts.map((expert) => {
+        const expertTokens = expert.usage.input + expert.usage.output + expert.usage.cacheRead + expert.usage.cacheWrite
+        const statusCls = expert.status === 'completed'
+          ? 'bg-[rgba(61,220,151,.16)] text-[#3DDC97]'
+          : expert.status === 'aborted' || expert.status === 'timeout'
+            ? 'bg-[rgba(255,122,156,.14)] text-[#FF7A9C]'
+            : 'bg-[rgba(255,180,84,.14)] text-[#FFB454]'
+        return (
+          <div key={`${expert.index}:${expert.model}`} className="border-t border-[rgba(185,179,217,.07)] px-2.5 py-1.5" data-moa-expert={expert.status}>
+            <div className="flex items-center gap-2 text-[10.5px]">
+              <span className="w-3 shrink-0 font-mono text-[9px] font-extrabold text-[#35C7F0]">{expert.index}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-white" title={expert.label}>
+                {expert.label}
+                {expert.role ? <span className="ml-1 font-normal text-[#A9A3C8]">· {expert.role}</span> : null}
+              </span>
+              <span className="hidden max-w-[36%] shrink-0 truncate font-mono text-[9px] text-[#8D86B8] sm:inline" title={expert.model}>
+                {expert.model}
+              </span>
+              <span className="shrink-0 font-mono text-[9px] tabular-nums text-[#8D86B8]">
+                {Math.round(expert.durationMs / 1000)}s · {expertTokens > 0 ? formatTokenCount(expertTokens) : '0'} tok
+              </span>
+              <span className={`shrink-0 rounded-[5px] px-[7px] text-[8px] font-extrabold leading-[15px] ${statusCls}`}>
+                {moaStatusLabel(expert.status)}
+              </span>
+            </div>
+            {expert.summary && (
+              <div className="mt-0.5 whitespace-pre-wrap break-words pl-5 text-[10px] leading-[1.55] text-[#A9A3C8] line-clamp-3">
+                {expert.summary}
+              </div>
+            )}
+            {expert.artifacts.length > 0 && (
+              <div className="mt-1 space-y-0.5 pl-5" data-moa-artifacts>
+                {expert.artifacts.map((artifact) => (
+                  <ArtifactLink key={artifact} path={artifact} />
+                ))}
+              </div>
+            )}
+            {expert.status !== 'completed' && expert.error && (
+              <div className="mt-0.5 pl-5 text-[9.5px] text-[#FF7A9C]/85">状态：{expert.error}</div>
+            )}
+          </div>
+        )
+      })}
+
+      <div className="flex items-center gap-2 border-t border-[rgba(53,199,240,.14)] px-2.5 py-1 text-[9px] text-[#8D86B8]">
+        <span className="text-[#3DDC97]/85">已计入本会话账本</span>
+        {aborted && <span className="text-[#FF7A9C]/85">· 已中断，已写产物保留</span>}
+        <span className="ml-auto font-mono">{payload.run_dir}</span>
+      </div>
+    </div>
+  )
+}
+
 /** design 38 · 检查点 / 停止 / 取消行。 */
 function CompactPlanMarker({ message }: { message: AgentMessage }) {
   const kind = message.displayType
@@ -980,6 +1110,10 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
     // 反而看不见（2026-12-01 用户）。按代理发言整段显示。
     if (!message.activity) return <WakeRelayLine message={message} />
     return <ActivityEventCard message={message} compactEvent={compactEvent} />
+  }
+
+  if (message.displayType === 'moa_run' && message.moa) {
+    return <MoaRunCard payload={message.moa} />
   }
 
   if (message.displayType === 'compact_plan_done') {

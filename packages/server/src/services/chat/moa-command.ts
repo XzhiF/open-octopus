@@ -91,13 +91,17 @@ export function buildMoaReminder(
     pending.count ? `- 用户指定数量：${pending.count} 个。` : '',
     '- 调用 moa_run 时：',
     '  · models 只用用户确认过的模型；',
-    '  · artifact_contract 由你根据需求写清产物结构（默认 report.md；涉及界面/原型时要求 report.html）；',
+    '  · artifact_contract 由你根据需求写清产物结构（默认只有 report.md；只有用户明确要 HTML / 页面原型时才加 report.html）；',
     '  · requirements 只写补充规格/约束，不要把别的模型结论或你自己的结论塞进去。',
+    '- 调用 moa_run 之后（2026-12-06 起是异步的）：',
+    '  · 工具立即返回 status=started 和专家列表；专家在后台并行跑，不要等待、不要轮询、不要再次调用 moa_run；',
+    '  · 本轮直接收尾：用 1–3 句告诉用户「已派出 N 位专家、运行中可以直接说话、完成后会自动汇总」；',
+    '  · 完成后服务端会唤醒你一轮（只带摘要和产物路径），那时再做汇总。',
     '- 汇总纪律：',
     '  · 不要读取任何产物全文，不要用文件工具打开 artifacts/；',
-    '  · 只依据 moa_run 返回的 summary 和 artifacts 路径；',
+    '  · 只依据完成后唤醒消息里的 summary 和 artifacts 路径；',
     '  · 对比要指出共识、分歧、独有洞察、风险，不要揉成温吞的平均答案；',
-    '  · 最终回复必须逐条列出每个模型的全部产物完整绝对路径（原样复制 path_list_markdown 或 experts[].artifacts）；',
+    '  · 最终回复必须逐条列出每个模型的全部产物完整绝对路径（原样复制路径清单）；',
     '  · 有模型失败就照实说明，不要隐藏。',
     '- 用户取消时调用 moa_cancel，并简短确认。',
     firstTurn ? '' : '- 这是用户对模型选择的回答；解析后直接 moa_run，不要重复提问。',
@@ -125,3 +129,54 @@ export function formatMoaRow(result: MoaRunResult): string {
 export const MOA_USAGE_TEXT =
   '用法：/moa <需求> [--models=a,b] [--count=N]\n' +
   '例：/moa --models=miyuanai/deepseek-v4-flash,miyuanai/qwen3.8-flash 设计离线优先的笔记同步方案'
+
+/** 百万/token 量级的人读缩写（wake 消息里用；不进 UI）。 */
+function shortTokens(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return String(Math.round(n))
+}
+
+/**
+ * MoA 完成后唤醒主 Agent 的那一轮消息（wake: true, ephemeral: true）。
+ *
+ * 只喂摘要 + 产物绝对路径：不读产物正文、不再派工。主 Agent 仍能在会话历史里
+ * 看到原始 /moa 需求。路径写全，模型不需要再猜 / 读文件。
+ */
+export function buildMoaWakeMessage(result: MoaRunResult, topic: string, elapsedMs?: number): string {
+  const ok = result.experts.filter((e) => e.status === 'completed').length
+  const totalTokens = result.experts.reduce(
+    (sum, e) => sum + e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite,
+    0,
+  )
+  const lines = [
+    `[MoA 完成 · run ${result.run_id}] ${ok}/${result.experts.length} 个模型完成` +
+      (elapsedMs && elapsedMs > 0 ? ` · 耗时 ${Math.round(elapsedMs / 1000)}s` : '') +
+      ` · 合计 ${shortTokens(totalTokens)} tok（已计入本会话账本）。`,
+    topic ? `需求：${topic.slice(0, 800)}` : '',
+    '',
+    '专家结果：',
+  ]
+  for (const e of result.experts) {
+    const tokens = e.usage.input + e.usage.output + e.usage.cacheRead + e.usage.cacheWrite
+    lines.push(
+      `- ${e.label} (${e.model}) · ${e.status} · ${Math.round(e.durationMs / 1000)}s · ${shortTokens(tokens)} tok`,
+    )
+    if (e.summary) lines.push(`  摘要：${e.summary}`)
+    if (e.artifacts.length > 0) {
+      lines.push('  产物：')
+      for (const p of e.artifacts) lines.push(`  - ${p}`)
+    } else {
+      lines.push('  产物：（无）')
+    }
+    if (e.status !== 'completed' && e.error) lines.push(`  状态说明：${e.error}`)
+  }
+  lines.push(
+    '',
+    '请基于以上摘要与路径做汇总：共识 / 分歧 / 独立洞察 / 风险；不要揉成温吞的平均答案。',
+    '不要读取任何产物正文（不要用文件工具打开 artifacts/），不要再次调用 moa_run；',
+    '最终回复必须逐条列出每个模型的全部产物完整绝对路径（原样复制上面的路径），有失败就照实说明。',
+  )
+  return lines.filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n')
+}

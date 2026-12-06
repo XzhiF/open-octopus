@@ -1400,6 +1400,8 @@ CREATE TABLE IF NOT EXISTS subagent_runs (
   duration_ms            INTEGER,
   step_count             INTEGER NOT NULL DEFAULT 0,
   steps                  TEXT,
+  -- 2026-12-06: MoA 专家产物（JSON 数组 [{path,bytes}]）。原生子代理为 NULL。
+  artifacts              TEXT,
   created_at             TEXT NOT NULL,
   updated_at             TEXT NOT NULL,
   FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE

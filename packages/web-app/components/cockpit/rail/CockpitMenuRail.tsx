@@ -41,9 +41,11 @@ const FAN_ITEMS = [
 export interface CockpitMenuRailProps {
   /** 运行中的活动数（子代理 + 后台作业）；只影响徽标，不影响按钮常驻。 */
   activityLive?: number
+  /** 更多展开 / 收起 —— 右栏据此参与共享 z 栈（展开时抬到主 chat 之上）。 */
+  onFanOpenChange?: (open: boolean) => void
 }
 
-export function CockpitMenuRail({ activityLive = 0 }: CockpitMenuRailProps) {
+export function CockpitMenuRail({ activityLive = 0, onFanOpenChange }: CockpitMenuRailProps) {
   const {
     chatWindow, openPanel,
     activityOpen, openActivity, closeActivity,
@@ -53,6 +55,12 @@ export function CockpitMenuRail({ activityLive = 0 }: CockpitMenuRailProps) {
   const showChanges = cabin?.cwd_git === true
   const [fanOpen, setFanOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement | null>(null)
+
+  // 展开 / 收起通知右栏：右栏内所有浮层都在它自己的层叠上下文里，只有把
+  // 整条右栏抬进共享 z 栈（nextZ），「更多」展开后才压得住已聚焦的主 chat。
+  useEffect(() => {
+    onFanOpenChange?.(fanOpen)
+  }, [fanOpen, onFanOpenChange])
 
   // 点击外面收起（原型 pointerdown 监听）。
   useEffect(() => {

@@ -244,6 +244,8 @@ export interface SubagentEvent {
   toolUses?: number
   durationMs?: number
   blocks?: SubagentLogBlock[]
+  /** 产物（绝对路径 + bytes）。目前只有 MoA 专家会带；原生子代理留空。 */
+  artifacts?: Array<{ path: string; bytes?: number }>
   /** SDK 会话 id —— 宿主据此读取 `subagents/agent-<id>.jsonl` 补全 token。 */
   sdkSessionId?: string
 }

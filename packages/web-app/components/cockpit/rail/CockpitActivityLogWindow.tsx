@@ -30,10 +30,10 @@ const ACTIVITY_LOG_LAYER_ID = 'cockpit-activity-log'
 /** 与目录 / 变更窗同层：互不依赖，后开的在上面由 DOM 顺序决定。 */
 const ACTIVITY_LOG_LAYER_PRIORITY = 67
 
-type LogFilter = 'all' | 'background' | 'subagent'
+type LogFilter = 'all' | 'background' | 'subagent' | 'moa'
 
 function kindLabel(item: ActivityItem): string {
-  return item.kind === 'subagent' ? '◈ 子代理' : '⌁ 后台'
+  return item.kind === 'moa' ? '◈ MoA' : item.kind === 'subagent' ? '◈ 子代理' : '⌁ 后台'
 }
 
 export function CockpitActivityLogWindow() {
@@ -74,28 +74,32 @@ export function CockpitActivityLogWindow() {
   const counts = useMemo(() => {
     let background = 0
     let subagent = 0
+    let moa = 0
     let live = 0
     for (const item of items) {
-      if (item.kind === 'subagent') subagent += 1
-      else background += 1
+      if (item.kind === 'background') background += 1
+      else if (item.kind === 'moa') moa += 1
+      else subagent += 1
       if (activityIsLive(item)) live += 1
     }
-    return { all: items.length, background, subagent, live }
+    return { all: items.length, background, subagent, moa, live }
   }, [items])
 
-  // 运行中置顶（稳定排序保留「子代理 → 后台」的原顺序）。
+  // 运行中置顶（稳定排序保留「MoA → 子代理 → 后台」的原顺序）。
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return items
       .filter((item) => {
         if (filter === 'background' && item.kind !== 'background') return false
         if (filter === 'subagent' && item.kind !== 'subagent') return false
+        if (filter === 'moa' && item.kind !== 'moa') return false
         if (!needle) return true
         const hay = [
           activityTitle(item),
           activityMeta(item),
           item.kind === 'background' ? item.task.id : item.run.id,
           item.kind === 'background' ? item.record?.summary ?? '' : item.run.summary ?? '',
+          item.kind === 'background' ? '' : (item.run.artifacts ?? []).map((a) => a.path).join(' '),
         ].join(' ').toLowerCase()
         return hay.includes(needle)
       })
@@ -136,6 +140,7 @@ export function CockpitActivityLogWindow() {
             ['all', `全部 ${counts.all}`],
             ['background', `后台作业 ${counts.background}`],
             ['subagent', `子代理 ${counts.subagent}`],
+            ['moa', `MoA 专家 ${counts.moa}`],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -180,7 +185,7 @@ export function CockpitActivityLogWindow() {
                   onClick={() => setSel(item.id)}
                 >
                   <span className="r1">
-                    <span className={`tone ${item.kind === 'background' ? 'is-bg' : 'is-sub'}`}>
+                    <span className={`tone ${item.kind === 'background' ? 'is-bg' : item.kind === 'moa' ? 'is-moa' : 'is-sub'}`}>
                       {kindLabel(item)}
                     </span>
                     <span className="name">{activityTitle(item)}</span>
@@ -202,7 +207,7 @@ export function CockpitActivityLogWindow() {
             </div>
           ) : (
             <div className="ck12-al-detail-fill">
-              {selected.kind === 'subagent' ? (
+              {selected.kind !== 'background' ? (
                 <SubagentWindow
                   key={selected.run.id}
                   sessionId={feed.sessionId}

@@ -42,6 +42,8 @@ export function applySchema(db: Database.Database): void {
     ["cabins", "deleted_at"],
     ["cabin_delegations", "archived_at"],
     ["devices", "ssh_key_slot"],
+    // 2026-12-06: MoA 专家产物清单（JSON）。旧库补列，不改已有行。
+    ["subagent_runs", "artifacts"],
   ] as const) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`) } catch { /* table absent or column exists */ }
   }

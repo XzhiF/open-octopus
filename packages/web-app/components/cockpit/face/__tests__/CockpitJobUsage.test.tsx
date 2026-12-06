@@ -91,6 +91,7 @@ function run(over: Partial<SubagentRunSummary> = {}): SubagentRunSummary {
     tool_uses: 3,
     duration_ms: 120_000,
     step_count: 4,
+    artifacts: [],
     cost_usd: 0.02,
     cost_complete: 1,
     ...over,
