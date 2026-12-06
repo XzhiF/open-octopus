@@ -162,4 +162,47 @@ describe("SubagentRunService", () => {
     expect(service.find("other-session", "agent-1")).toBeNull()
     expect(service.list("other-session")).toEqual([])
   })
+
+  it("maps MoA expert events into a moa subagent row (artifacts + tokens, no transcript read)", () => {
+    const service = new SubagentRunService(db)
+    service.applyMoaEvent(SESSION, "run-1", {
+      phase: "started", expertIndex: 1, model: "miyuanai/deepseek-v4-flash",
+      label: "DeepSeek V4 Flash", role: "工程实现视角", dir: "/run/01", prompt: "需求正文",
+    })
+    service.applyMoaEvent(SESSION, "run-1", { phase: "progress", expertIndex: 1, model: "miyuanai/deepseek-v4-flash", toolUses: 3, lastToolName: "Write" })
+    service.applyMoaEvent(SESSION, "run-1", {
+      phase: "log", expertIndex: 1, model: "miyuanai/deepseek-v4-flash",
+      blocks: [{ kind: "tool_use", toolName: "Write", toolUseId: "t1", input: { file_path: "artifacts/report.md" } }],
+    })
+    service.applyMoaEvent(SESSION, "run-1", {
+      phase: "usage", expertIndex: 1, model: "miyuanai/deepseek-v4-flash",
+      usage: { input: 100, output: 50, cacheRead: 20, cacheWrite: 0 },
+    })
+    service.applyMoaEvent(SESSION, "run-1", {
+      phase: "completed", expertIndex: 1, model: "miyuanai/deepseek-v4-flash",
+      status: "completed", summary: "专家摘要", durationMs: 1500,
+      usage: { input: 100, output: 50, cacheRead: 20, cacheWrite: 0 },
+      artifacts: [{ path: "/run/01/artifacts/report.md", bytes: 42 }],
+    })
+
+    const row = service.find(SESSION, "moa:run-1:1")!
+    expect(row).toMatchObject({
+      agent_type: "moa",
+      description: "DeepSeek V4 Flash · 工程实现视角",
+      prompt: "需求正文",
+      status: "completed",
+      model: "miyuanai/deepseek-v4-flash",
+      cwd: "/run/01",
+      tool_uses: 3,
+      input_tokens: 100,
+      output_tokens: 50,
+      cache_read_tokens: 20,
+      step_count: 1,
+      summary: "专家摘要",
+    })
+    expect(row.artifacts).toEqual([{ path: "/run/01/artifacts/report.md", bytes: 42 }])
+    expect(row.steps?.map((s) => s.kind)).toEqual(["tool_use"])
+    // MoA token 来自事件本身，不读子代理 transcript。
+    expect(mockGetSubagentMessages).not.toHaveBeenCalled()
+  })
 })

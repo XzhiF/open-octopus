@@ -99,6 +99,16 @@ export function CockpitChatWindow() {
     return () => window.removeEventListener('octopus:chat-focus', raiseConsole)
   }, [raiseConsole])
 
+  // 2026-12-06 用户：点对话窗任意位置都要置顶。React 的 onPointerDownCapture
+  // 收不到 **portal 进窗里的聊天正文**（ChatPane 是独立 React root），所以用
+  // 原生捕获监听挂在窗根上；正文 / 输入框 / 头部的 pointerdown 都能冒到这里。
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    el.addEventListener('pointerdown', raiseConsole, true)
+    return () => el.removeEventListener('pointerdown', raiseConsole, true)
+  }, [raiseConsole])
+
   // 2026-11-30 用户：最大化 = 全幅工作面 —— 右栏（inbox / 下指令）让到台下面。
   // 右栏固定 160、本台走共享 z 栈（101+），不让位就会被右栏按钮压着。
   // 收起 / 停靠时台整体隐藏，不让右栏白让位。
@@ -310,7 +320,6 @@ export function CockpitChatWindow() {
       data-mini={mini ? 'true' : 'false'}
       data-docked={docked ? 'true' : 'false'}
       data-max={maxed ? 'true' : 'false'}
-      onPointerDownCapture={raiseConsole}
       style={{
         zIndex: z ?? undefined,
         left: rect?.x ?? 0,

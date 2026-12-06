@@ -32,11 +32,12 @@ export function CockpitActivityWindow() {
   const { z, raise } = useFloatingZ(!!item)
   if (!item) return null
 
-  const isSubagent = item.kind === 'subagent'
-  const live = isSubagent ? isSubagentLive(item.run) : activityIsLive(item)
-  const title = isSubagent ? subagentTitle(item.run) : item.task.description
-  const sub = isSubagent
-    ? `子代理 · ${live ? '运行中' : '已结束'} · 只读`
+  const isAgent = item.kind !== 'background'
+  const isMoa = item.kind === 'moa'
+  const live = isAgent ? isSubagentLive(item.run) : activityIsLive(item)
+  const title = isAgent ? subagentTitle(item.run) : item.task.description
+  const sub = isAgent
+    ? `${isMoa ? 'MoA 专家' : '子代理'} · ${live ? '运行中' : '已结束'} · 只读`
     : `后台作业 · ${live ? '运行中' : '已结束'} · 只读`
 
   return (
@@ -51,14 +52,14 @@ export function CockpitActivityWindow() {
       <CockpitFaceHead
         testId="cockpit-activity-window-head"
         closeTestId="cockpit-activity-window-close"
-        glyph={isSubagent ? '◈' : '⌁'}
+        glyph={isAgent ? '◈' : '⌁'}
         title={`活动详情 · ${title}`}
         sub={sub}
         onClose={() => selectActivity(null)}
         closeLabel="关闭活动详情"
       />
 
-      {isSubagent ? (
+      {isAgent ? (
         <div className="ck12-actwin-b">
           <SubagentWindow
             key={item.run.id}

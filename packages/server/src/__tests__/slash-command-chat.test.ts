@@ -142,8 +142,9 @@ describe('斜杠命令 — 本地命令输出必须可见且收尾', () => {
     expect(rows[0].content).toBe('## Context Usage\n\n**Tokens:** 1k / 200k')
 
     // init 命令集可从接口回读（刷新后 composer 菜单仍能画出来）。
+    // 服务端实现的命令（/moa）会合并进列表，provider CLI 不认识它。
     const commandsRes = await app().request(`/api/agent/sessions/${SESSION}/slash-commands`, { headers: HEADERS })
-    expect(await commandsRes.json()).toEqual({ commands: ['compact', 'context', 'user-skill'] })
+    expect(await commandsRes.json()).toEqual({ commands: ['compact', 'context', 'user-skill', 'moa'] })
   })
 
   it('/compact：空正文仍发 done（不再让 composer 永转圈）', async () => {

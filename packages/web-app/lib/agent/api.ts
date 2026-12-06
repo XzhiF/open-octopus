@@ -47,6 +47,7 @@ export function parseMessageMetadata(msg: any): AgentMessage {
       via: meta.via ?? normalized.via,
       items: meta.items ?? normalized.items,
       plan: meta.plan ?? normalized.plan,
+      moa: meta.moa ?? normalized.moa,
       planCheckpoint: meta.checkpoint && typeof meta.checkpoint === 'object'
         ? meta.checkpoint
         : normalized.planCheckpoint,
@@ -245,6 +246,12 @@ export interface SubagentLogBlock {
   isError?: boolean
 }
 
+export interface SubagentArtifact {
+  /** 绝对路径。 */
+  path: string
+  bytes?: number
+}
+
 export interface SubagentRunSummary {
   id: string
   session_id: string
@@ -264,6 +271,8 @@ export interface SubagentRunSummary {
   tool_uses: number
   duration_ms: number | null
   step_count: number
+  /** MoA 专家产物（命令行里给的是绝对路径）；原生子代理为空数组。 */
+  artifacts: SubagentArtifact[]
   /** 读时派生（不入库）：USD 估算费用；null = 无用量 / 未配价。 */
   cost_usd: number | null
   /** 1 = 模型已配价；0 = 未定价（formatCost 渲染「—」）。 */
@@ -281,6 +290,17 @@ export function listSessionSubagents(id: string) {
 export function getSessionSubagent(id: string, agentId: string) {
   return request<{ run: SubagentRunDetail }>(
     `/sessions/${id}/subagents/${encodeURIComponent(agentId)}`,
+  )
+}
+
+/**
+ * 只停本次 MoA（2026-12-06）：异步 run 不再跟主轮停止绑定。运行卡 / 右栏
+ * 活动详情里的「停止」调用；专家走 aborted 收口，已写产物保留。
+ */
+export function cancelMoaRun(sessionId: string, runId: string) {
+  return request<{ success: boolean; runId: string; status: string }>(
+    `/sessions/${sessionId}/moa/${encodeURIComponent(runId)}/cancel`,
+    { method: 'POST' },
   )
 }
 

@@ -84,6 +84,7 @@ function run(over: Partial<SubagentRunSummary> = {}): SubagentRunSummary {
     tool_uses: 2,
     duration_ms: null,
     step_count: 4,
+    artifacts: [],
     cost_usd: 0.01,
     cost_complete: 1,
     ...over,
@@ -156,12 +157,45 @@ describe('CockpitRightRail · 活动', () => {
     expect(pop).toHaveTextContent('后台作业')
     expect(pop.querySelector('.ck12-ip-total')).toHaveTextContent('2')
     expect(pop).toHaveTextContent('子代理 1 · 后台 1')
-    expect(pop).toHaveTextContent('只显示运行中 · 历史在 活动日志')
+    expect(pop).toHaveTextContent('运行中 · MoA 整批跑完才离场 · 历史在活动日志')
 
     expect(within(pop).getByTestId('cockpit-activity-row-subagent-sa-1')).toHaveTextContent('对账差异定位')
     expect(within(pop).getByTestId('cockpit-activity-row-background-bg-1')).toHaveTextContent(BG.description)
     // 2026-11-24 用户 #2：已结束的子代理不进浮层，历史去「更多 → 活动日志」。
     expect(within(pop).queryByTestId('cockpit-activity-row-subagent-sa-done')).toBeNull()
+  })
+
+  // 2026-12-06 用户：MoA 是一个 run 多位专家，每位一行。已完成的专家不能先离场，
+  // 否则同批只剩跑得最慢的一条；整批跑完才一起从浮层消失（其他类型仍只列运行中）。
+  it('MoA 批次：同批还有专家在跑 → 已完成的同批专家也留在浮层；旧批次不留', async () => {
+    api.listSessionSubagents.mockResolvedValue({
+      runs: [
+        run({
+          id: 'moa:r-new:1', agent_type: 'moa', status: 'completed',
+          description: 'DeepSeek · 工程实现', ended_at: new Date().toISOString(),
+        }),
+        run({
+          id: 'moa:r-new:2', agent_type: 'moa', status: 'running',
+          description: 'Qwen · 产品视角',
+        }),
+        run({
+          id: 'moa:r-old:1', agent_type: 'moa', status: 'completed',
+          description: '上一批已收口', ended_at: new Date().toISOString(),
+        }),
+      ],
+    })
+    render(ui())
+
+    const button = await screen.findByTestId('cockpit-menu-activity')
+    // 徽标仍只数运行中的专家（整批里只有 1 位在跑）。
+    expect(await screen.findByTestId('cockpit-menu-activity-count')).toHaveTextContent('1')
+    fireEvent.click(button)
+
+    const pop = screen.getByTestId('cockpit-activity-popover')
+    expect(within(pop).getByText('DeepSeek · 工程实现')).toBeTruthy()
+    expect(within(pop).getByText('Qwen · 产品视角')).toBeTruthy()
+    expect(within(pop).queryByText('上一批已收口')).toBeNull()
+    expect(pop.querySelector('[data-group="moa"] b')).toHaveTextContent('1/2')
   })
 
   it('点运行中的子代理 → 左侧大窗复用作业坞 SubagentWindow；Esc 先收详情再收浮层', async () => {

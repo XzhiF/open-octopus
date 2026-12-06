@@ -34,4 +34,16 @@ describe('buildSlashCommands', () => {
     expect(rows.filter((c) => c.kind === 'builtin').map((c) => c.name)).toEqual(['compact', 'usage'])
     expect(rows.filter((c) => c.kind === 'skill').map((c) => c.name)).toEqual(['alpha-skill', 'zeta-skill'])
   })
+
+  it('moa 是服务端内置命令：有中文描述，并出现在兜底菜单', () => {
+    expect(COMMAND_DESCRIPTIONS.moa).toBe('多模型独立作答并汇总对比')
+    expect(FALLBACK_SLASH_COMMANDS.some((c) => c.name === 'moa')).toBe(true)
+
+    const rows = buildSlashCommands(['user-skill', 'moa', 'compact'])
+    expect(rows).toEqual([
+      { name: 'compact', description: COMMAND_DESCRIPTIONS.compact, kind: 'builtin' },
+      { name: 'moa', description: COMMAND_DESCRIPTIONS.moa, kind: 'builtin' },
+      { name: 'user-skill', kind: 'skill' },
+    ])
+  })
 })

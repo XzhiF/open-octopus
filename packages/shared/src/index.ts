@@ -40,8 +40,15 @@ export * from "./types/wiki"
 export * from "./types/skill-draft"
 export * from "./types/repair"
 export * from "./resource"
-export { ModelAliasConfigSchema, DEFAULT_MODEL_ALIASES, CustomProvidersMapSchema } from './config/model-alias'
-export type { ModelAliasConfig, CustomProviderDef } from './config/model-alias'
+export {
+  ModelAliasConfigSchema,
+  DEFAULT_MODEL_ALIASES,
+  CustomProvidersMapSchema,
+  MoaConfigSchema,
+  MoaModelRefSchema,
+  MoaPresetSchema,
+} from './config/model-alias'
+export type { ModelAliasConfig, CustomProviderDef, MoaConfig, MoaModelRef, MoaPreset } from './config/model-alias'
 export { resolveModelAlias, loadModelAliasConfig, collectNodeEngines } from './config/model-alias'
 export { LEDGER_SQL, costSummary, cacheHitRateOf, ledgerTotals, mergeLedgerParts, mergeLlmUsageSummaries, llmUsageAggregates } from './ledger'
 export type { LedgerCost, LedgerTotals, LedgerRow, LedgerPart, LlmUsageSummary, LlmUsageAggregates, LlmUsageRow, ModelUsageBreakdown } from './ledger'

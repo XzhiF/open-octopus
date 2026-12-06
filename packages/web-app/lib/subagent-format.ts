@@ -6,6 +6,9 @@ const SUBAGENT_STATUS_LABEL: Record<string, string> = {
   completed: '已完成',
   failed: '失败',
   killed: '已中止',
+  aborted: '已中断',
+  timeout: '超时',
+  artifact_missing: '无产物',
 }
 
 export function subagentStatusLabel(status: string): string {
@@ -13,6 +16,20 @@ export function subagentStatusLabel(status: string): string {
 }
 
 export const SUBAGENT_LIVE_STATUS = 'running'
+
+/** MoA 专家在 subagent_runs 里的 agent_type（2026-12-06）。 */
+export const MOA_AGENT_TYPE = 'moa'
+
+export function isMoaRun(run: Pick<SubagentRunSummary, 'agent_type'>): boolean {
+  return run.agent_type === MOA_AGENT_TYPE
+}
+
+/** `moa:<runId>:<index>` → runId；不是 MoA 行返回 null。 */
+export function moaRunIdOf(run: Pick<SubagentRunSummary, 'id' | 'agent_type'>): string | null {
+  if (!isMoaRun(run)) return null
+  const parts = run.id.split(':')
+  return parts.length >= 3 ? parts[1] : null
+}
 
 export function isSubagentLive(run: Pick<SubagentRunSummary, 'status'>): boolean {
   return run.status === SUBAGENT_LIVE_STATUS

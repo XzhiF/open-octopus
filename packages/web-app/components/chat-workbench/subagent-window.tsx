@@ -14,17 +14,25 @@
 // 端点恒为 0，不能直接展示。
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Coins, Loader2, Terminal, Users } from 'lucide-react'
-import { getSessionSubagent, type SubagentLogBlock, type SubagentRunDetail } from '@/lib/agent/api'
-import { formatCost, formatDuration, formatTokenCount } from '@/lib/format'
+import { AlertTriangle, CheckCircle2, Coins, FileText, Loader2, Square, Terminal, Users } from 'lucide-react'
+import {
+  cancelMoaRun,
+  getSessionSubagent,
+  type SubagentLogBlock,
+  type SubagentRunDetail,
+} from '@/lib/agent/api'
+import { formatBytes, formatCost, formatDuration, formatTokenCount } from '@/lib/format'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import {
+  isMoaRun,
   isSubagentLive,
+  moaRunIdOf,
   subagentElapsedMs,
   subagentStatusLabel,
   subagentTokenTotal,
 } from '@/lib/subagent-format'
 import { cn } from '@/lib/utils'
+import { openDoc } from '@/lib/open-doc'
 
 type RenderItem =
   | { kind: 'text'; text: string }
@@ -130,6 +138,8 @@ export function SubagentWindow({
   const streamRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
   const currency = useBillingCurrency()
+  const [stopping, setStopping] = useState(false)
+  const [stopError, setStopError] = useState<string | null>(null)
 
   useEffect(() => {
     setRun(null)
@@ -214,6 +224,22 @@ export function SubagentWindow({
   const elapsed = subagentElapsedMs(run, now)
   const priced = run.cost_usd != null
   const costLabel = formatCost(run.cost_usd, run.cost_complete === 1, currency)
+  const isMoa = isMoaRun(run)
+  const moaRunId = moaRunIdOf(run)
+  const artifacts = run.artifacts ?? []
+  const canStopMoa = isMoa && live && !!sessionId && !!moaRunId
+  const stopMoa = async () => {
+    if (!sessionId || !moaRunId || stopping) return
+    setStopping(true)
+    setStopError(null)
+    try {
+      await cancelMoaRun(sessionId, moaRunId)
+    } catch (err: unknown) {
+      setStopError(err instanceof Error ? err.message : '停止失败')
+    } finally {
+      setStopping(false)
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col font-mono text-[11px]" data-testid="subagent-window">
@@ -291,6 +317,38 @@ export function SubagentWindow({
             </pre>
           </div>
         )}
+
+        {/* 产物（MoA 专家）：完整绝对路径原样铺开，不省略 —— 用户要能直接复制。 */}
+        {artifacts.length > 0 && (
+          <div className="mb-1 mt-3.5 rounded-[8px] border border-pop-cyan/25 bg-pop-cyan-soft/15 p-2" data-testid="subagent-artifacts">
+            <div className="mb-1 flex items-center gap-1 text-[9px] font-bold text-pop-cyan">
+              <FileText className="size-3" /> 产物 · {artifacts.length}
+            </div>
+            <div className="space-y-1">
+              {artifacts.map((artifact) => (
+                <div key={artifact.path} className="flex items-start gap-2 text-[10px] leading-[1.5]">
+                  <button
+                    type="button"
+                    onClick={() => openDoc(artifact.path, sessionId)}
+                    title={`打开 · ${artifact.path}`}
+                    data-testid="subagent-artifact-open"
+                    data-doc-path={artifact.path}
+                    className="group flex min-w-0 flex-1 items-start gap-2 text-left font-mono text-pop-ink/85 transition-colors hover:text-pop-cyan"
+                  >
+                    <span aria-hidden className="mt-[1px] shrink-0 text-pop-cyan/70">▸</span>
+                    <span className="min-w-0 flex-1 whitespace-normal break-all underline decoration-dotted decoration-pop-cyan/30 underline-offset-2 group-hover:decoration-pop-cyan">
+                      {artifact.path}
+                    </span>
+                    <span aria-hidden className="shrink-0 text-pop-cyan/70">↗</span>
+                  </button>
+                  {typeof artifact.bytes === 'number' && (
+                    <span className="shrink-0 tabular-nums text-pop-dim/70">{formatBytes(artifact.bytes)}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* token 明细 + 费用（费用读时派生，不入库） */}
@@ -328,11 +386,24 @@ export function SubagentWindow({
             <span className="truncate text-pop-dim/70">{run.model}</span>
           </>
         )}
+        {canStopMoa && (
+          <button
+            type="button"
+            onClick={() => void stopMoa()}
+            disabled={stopping}
+            className="ml-auto flex items-center gap-1 rounded border border-pop-red/30 bg-pop-red-soft/40 px-1.5 py-[1px] text-[9px] font-bold text-pop-red transition-colors hover:border-pop-red/55 disabled:opacity-60"
+            title="只停本次 MoA 专家；主对话不受影响，已写产物保留"
+            data-testid="subagent-stop-moa"
+          >
+            <Square className="size-2.5" /> {stopping ? '停止中…' : '停止本次 MoA'}
+          </button>
+        )}
         {live && (
-          <span className="ml-auto flex items-center gap-1 text-[9px] text-pop-purple/80">
+          <span className={cn('flex items-center gap-1 text-[9px] text-pop-purple/80', !canStopMoa && 'ml-auto')}>
             <span className="size-1 animate-pulse rounded-full bg-pop-purple" /> 实时更新中
           </span>
         )}
+        {stopError && <span className="text-[9px] text-pop-red">{stopError}</span>}
       </div>
     </div>
   )

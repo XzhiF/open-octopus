@@ -2132,6 +2132,7 @@ button.ck12-ev:hover { background: rgba(255, 255, 255, 0.04); }
 .ck12-actpop .ck12-ip-foot button { color: #c9b6ff; }
 .ck12-actpop .ck12-ip-foot button:hover { color: #fff; }
 .ck12-ip-type.is-sub { color: #c9b6ff; }
+.ck12-ip-type.is-moa { color: #e2c6ff; }
 .ck12-ip-type.is-bg { color: var(--ck12-sky); }
 .ck12-act-err { color: var(--ck12-amber); }
 
@@ -2540,6 +2541,7 @@ button.ck12-ev:hover { background: rgba(255, 255, 255, 0.04); }
 }
 .ck12-al-row .tone.is-bg { color: #9df5ec; border-color: rgba(46, 230, 214, 0.35); }
 .ck12-al-row .tone.is-sub { color: #d3c4ff; border-color: rgba(123, 77, 255, 0.4); }
+.ck12-al-row .tone.is-moa { color: #e2c6ff; border-color: rgba(183, 156, 255, 0.5); }
 .ck12-al-row .name {
   flex: 1;
   min-width: 0;

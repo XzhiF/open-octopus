@@ -32,6 +32,12 @@ export function CockpitRightRail() {
    *  浮层开合与右栏内交互都走共享 z 栈：新点开的永远在最上层。 */
   const [z, setZ] = useState<number | null>(null)
   const bumpZ = useCallback(() => setZ(nextZ()), [])
+  /** 「更多」展开也要抬整条右栏：fan 是右栏的子节点，只有父层的 z 能压过 main chat。 */
+  const [fanOpen, setFanOpen] = useState(false)
+  const handleFanOpenChange = useCallback((open: boolean) => {
+    setFanOpen(open)
+    if (open) bumpZ()
+  }, [bumpZ])
   /** 2026-11-30 用户：有聊天窗最大化时让位 —— 右栏固定 160，聊天窗走共享 z 栈
    *  （101+），不让位的话 inbox / 下指令按钮会压在最大化的全幅聊天窗上面。 */
   const anyMaxed = useAnyWindowMaxed()
@@ -120,8 +126,8 @@ export function CockpitRightRail() {
       style={anyMaxed
         ? { zIndex: RIGHT_RAIL_BEHIND_MAX_Z }
         : z != null ? { zIndex: z } : undefined}
-      // 浮层开着时点它（选行 / 切换卡片）→ 再抬一次，别被聚焦的主 chat 反压。
-      onPointerDownCapture={() => { if (inboxOpen || activityOpen) bumpZ() }}
+      // 浮层 / 更多开着时点它（选行 / 展开菜单）→ 再抬一次，别被聚焦的主 chat 反压。
+      onPointerDownCapture={() => { if (inboxOpen || activityOpen || fanOpen) bumpZ() }}
     >
       <CockpitAttentionChip counts={counts} />
       {inboxOpen && (
@@ -138,7 +144,7 @@ export function CockpitRightRail() {
         />
       )}
       {activityOpen && <CockpitActivityPopover />}
-      <CockpitMenuRail activityLive={activity.liveCount} />
+      <CockpitMenuRail activityLive={activity.liveCount} onFanOpenChange={handleFanOpenChange} />
     </aside>
   )
 }

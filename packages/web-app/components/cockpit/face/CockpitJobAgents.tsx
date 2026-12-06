@@ -30,8 +30,9 @@ import {
   type ActivityItem,
 } from '../rail/activity-model'
 
-/** 本页签只展示子代理；activity-model 的联合类型在这里收窄。 */
-type SubagentItem = Extract<ActivityItem, { kind: 'subagent' }>
+/** 本页签只展示子代理；activity-model 的联合类型在这里收窄。
+ *  MoA 专家与子代理同表（agent_type='moa'），语义上也是子代理，一并展示。 */
+type SubagentItem = Extract<ActivityItem, { kind: 'subagent' | 'moa' }>
 
 const POLL_MS = 5_000
 
@@ -129,7 +130,7 @@ export function CockpitJobAgents({ sessionId, activity, what = '作业' }: Cockp
 
   // 只留子代理：本页签不列后台作业（2026-11-25 用户）。
   const items = useMemo(
-    () => feed.items.filter((item): item is SubagentItem => item.kind === 'subagent'),
+    () => feed.items.filter((item): item is SubagentItem => item.kind === 'subagent' || item.kind === 'moa'),
     [feed.items],
   )
 
@@ -217,7 +218,7 @@ function AgentRow({ item, on, onPick }: { item: SubagentItem; on: boolean; onPic
       title="点开看过程"
       onClick={onPick}
     >
-      <span className="agk">◈ 子代理</span>
+      <span className="agk">{item.kind === 'moa' ? '◈ MoA' : '◈ 子代理'}</span>
       <span className="agb">
         <b>{activityTitle(item)}</b>
         <span>{itemMeta(item)}</span>

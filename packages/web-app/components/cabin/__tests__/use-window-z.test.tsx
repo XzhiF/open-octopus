@@ -23,4 +23,11 @@ describe('z-order · treewin 与共享栈', () => {
     const treeZ = result.current.z
     expect(nextZ()).toBeGreaterThan(treeZ)
   })
+
+  it('常驻但关闭的窗不取号：不能把共享计数器抬高（2026-12-06 用户）', () => {
+    const closed = renderHook(() => useFloatingZ(false))
+    expect(closed.result.current.z).toBe(202)
+    // 关闭窗挂载后，主 chat 第一次取号仍是 101（右栏 160 依然压得住它）。
+    expect(nextZ()).toBe(101)
+  })
 })

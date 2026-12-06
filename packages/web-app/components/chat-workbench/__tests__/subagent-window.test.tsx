@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { SubagentRunDetail } from '@/lib/agent/api'
+import { OPEN_DOC_EVENT } from '@/lib/open-doc'
 import { SubagentWindow } from '../subagent-window'
 
 const mockGetSessionSubagent = vi.fn()
 vi.mock('@/lib/agent/api', () => ({
   getSessionSubagent: (...args: unknown[]) => mockGetSessionSubagent(...args),
+  cancelMoaRun: vi.fn(),
 }))
 // 费用展示币种默认 CNY / 7 —— 与计费设置兜底一致。
 vi.mock('@/lib/billing-currency', () => ({
@@ -31,6 +33,7 @@ const detail = (overrides: Partial<SubagentRunDetail> = {}): SubagentRunDetail =
   tool_uses: 1,
   duration_ms: 2_600,
   step_count: 4,
+  artifacts: [],
   cost_usd: 0.0111,
   cost_complete: 1,
   steps: [
@@ -82,6 +85,23 @@ describe('SubagentWindow — 子代理详情', () => {
     const cost = await screen.findByTestId('subagent-cost')
     expect(cost.textContent).toContain('费用 —')
     expect(cost.getAttribute('data-priced')).toBe('no')
+  })
+
+  it('产物路径整行可点，发 OPEN_DOC_EVENT 打开只读文档窗（2026-12-06 用户）', async () => {
+    const p = '/Users/xzf/.octopus/moa/runs/r1/01-x/artifacts/report.md'
+    mockGetSessionSubagent.mockResolvedValue({
+      run: detail({ artifacts: [{ path: p, bytes: 1024 }] }),
+    })
+    const seen: string[] = []
+    const onOpen = (event: Event) => seen.push((event as CustomEvent<{ path: string }>).detail.path)
+    window.addEventListener(OPEN_DOC_EVENT, onOpen)
+    render(<SubagentWindow sessionId="sess-1" agentId="agent-1" />)
+
+    const link = await screen.findByTestId('subagent-artifact-open')
+    expect(link.getAttribute('data-doc-path')).toBe(p)
+    fireEvent.click(link)
+    expect(seen).toEqual([p])
+    window.removeEventListener(OPEN_DOC_EVENT, onOpen)
   })
 
   it('没有选中子代理时给出引导语', () => {

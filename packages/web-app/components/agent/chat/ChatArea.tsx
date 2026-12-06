@@ -20,6 +20,7 @@ import { TaskCostChip } from './task-cost-chip'
 import type { TaskUsagePayload } from '@/lib/tasks-api'
 import { TuiLive, TuiMessage, EngineHandoffLive } from './TuiTranscript'
 import { CompactPlanStrip } from './CompactPlanStrip'
+import { MoaLiveStrip } from './MoaLiveStrip'
 import { deriveCompactPlanRun } from '@/lib/agent/compact-plan'
 import { displayContentFor } from '@/lib/agent/display-content'
 import { ToolCallCard } from './ToolCallCard'
@@ -106,6 +107,8 @@ interface ChatAreaProps {
   onStop: () => void
   onConfirm: (eventId: string, decision: 'accept' | 'reject') => void
   hasSession: boolean
+  /** 会话 id：MoA 实时运行卡（异步专家）轮询 `/subagents` 用。 */
+  moaSessionId?: string | null
   /** Current clone name for self-reference detection in @@mention */
   currentCloneName?: string | null
   /** Custom empty state title (default: "开始你的第一个对话") */
@@ -336,7 +339,7 @@ interface QueuedComposerMessage {
 export function ChatArea({
   messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, handoffLive, turnStartedAt, pendingConfirm,
   hasMoreMessages, loadingOlderMessages, onLoadOlder,
-  error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, currentCloneName,
+  error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, moaSessionId, currentCloneName,
   reviewItems, onReviewAction,
   emptyStateTitle, emptyStateDescription, hideEmptyState,
   commands, contextUsage, sessionUsage, taskUsage, currentModel, displayModel, modelTiers, modelOptions,
@@ -383,6 +386,19 @@ export function ChatArea({
   }, [messages, toolCalls])
   // design 38：计划卡的唯一真相 = 转录消息（plan / checkpoint / halt / cancel 行）。
   const compactPlan = useMemo(() => deriveCompactPlanRun(messages, streaming), [messages, streaming])
+  // MoA 实时卡只在「这条会话用过 /moa」时轮询 subagents —— 普通会话不额外打请求。
+  // 触发轮的用户消息原文是 `/moa …`；完成后系统行 displayType='moa_run'。
+  const moaWatch = useMemo(
+    () => !!moaSessionId && messages.some((m) =>
+      m.displayType === 'moa_run'
+      || (m.role === 'user' && /^\/moa(?:\s|$)/i.test(m.content.trim()))),
+    [messages, moaSessionId],
+  )
+  // 新消息落地 = 可能刚发出 /moa：让实时卡立即重拉，不等兜底轮询。
+  const moaWatchKey = useMemo(
+    () => `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`,
+    [messages],
+  )
   // ＋ 面板的开合提到 ChatArea：hero 态的身份 chip 也要能打开同一个面板。
   const [attachOpen, setAttachOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -1530,6 +1546,7 @@ export function ChatArea({
               />
             )}
             <CompactPlanStrip plan={compactPlan} />
+            <MoaLiveStrip sessionId={moaSessionId ?? null} enabled={moaWatch} watchKey={moaWatchKey} />
             {queue.length > 0 && (
               <div className="mb-1.5 space-y-0.5" data-tui-queue>                {queue.map((q, i) => (
                   <button
@@ -1881,6 +1898,7 @@ export function ChatArea({
             />
           )}
           <CompactPlanStrip plan={compactPlan} />
+          <MoaLiveStrip sessionId={moaSessionId ?? null} enabled={moaWatch} watchKey={moaWatchKey} />
           {/* 方案 2（2026-09-12 拍板）：输入 + 工具 = 一个整体贴纸块。
               上格打字；框内虚线底行左侧挂工具 chip（composerLeading 槽 = 专家
               咨询…），右侧发送/停止。模型选择与上下文计数从框外状态行搬进底行。 */}

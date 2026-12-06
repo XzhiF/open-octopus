@@ -51,6 +51,13 @@ describe('TuiMessage · 文档绝对路径 chip', () => {
     expect(ref?.getAttribute('data-doc-path')).toBe(DOC)
   })
 
+  it('macOS 裸路径（/Users/…）同样变路径 + 按钮（2026-12-06 用户）', () => {
+    const posix = '/Users/xzf/.octopus/tasks/t1/artifacts/report.md'
+    render(<TuiMessage message={assistant(`产物：${posix} 已完成。`)} docLinks />)
+    const ref = screen.getByTestId('chat-doc-chip').closest('.doc-ref')
+    expect(ref?.getAttribute('data-doc-path')).toBe(posix)
+  })
+
   it('整条加粗的产物路径也出 chip（agent 常写成 **C:\\…\\报告.md**）', () => {
     render(<TuiMessage message={assistant(`**${DOC}**`)} docLinks />)
     const ref = screen.getByTestId('chat-doc-chip').closest('.doc-ref')
@@ -80,10 +87,10 @@ describe('TuiMessage · 文档绝对路径 chip', () => {
     window.removeEventListener('octopus:open-doc', onOpen)
   })
 
-  it('非文档扩展名不误判；/api/xxx.md 这类片段不误判', () => {
+  it('非文档扩展名不误判；/api/xxx.md 这类片段不误判；https URL 不误判', () => {
     render(
       <TuiMessage
-        message={assistant('装好了 `C:\\tools\\app.exe`，接口见 `/api/schema.md`。另见 C:\\tmp\\a.log')}
+        message={assistant('装好了 `C:\\tools\\app.exe`，接口见 `/api/schema.md`。另见 C:\\tmp\\a.log 和 https://weather.example.cn/web/a.html')}
         docLinks
       />,
     )

@@ -9,13 +9,14 @@
 //   · 数据 = GET /api/cabins/:id/doc（文本）与 /doc-raw（媒体字节，支持 Range）。
 //     绝对路径即可读（跨舱产物 / 时空隧道都算），不再按舱根设限。
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { toast } from 'sonner'
 import { cabinDocRawUrl, getCabinDoc, type CabinDocResult } from '@/lib/cabin-api'
 import { OPEN_DOC_EVENT, openDoc, type OpenDocDetail } from '@/lib/open-doc'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { CockpitFaceHead } from './CockpitFaceHead'
+import { DossierWindowContext } from './dossier-window'
 import { MarkdownView } from '@/components/ui/markdown-view'
 
 const DOC_LAYER_ID = 'cockpit-doc-win'
@@ -101,6 +102,12 @@ export function CockpitDocWindow() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [geo, setGeo] = useState<DocGeo | null>(null)
+  /** 2026-12-06 用户：文档窗要能像目录窗一样全屏看长报告。 */
+  const [maxed, setMaxed] = useState(false)
+  /** 拖过 / 全屏过就不再播入场动画（还原时不会先抖 12px）。 */
+  const [moved, setMoved] = useState(false)
+  /** 全屏前的落点（null = 仍用 CSS 默认居中位置）。 */
+  const restoreGeoRef = useRef<DocGeo | null>(null)
   const winRef = useRef<HTMLDivElement | null>(null)
 
   const close = useCallback(() => {
@@ -108,7 +115,21 @@ export function CockpitDocWindow() {
     setDoc(null)
     setError(null)
     setGeo(null)
+    setMaxed(false)
+    setMoved(false)
+    restoreGeoRef.current = null
   }, [])
+
+  const toggleMax = useCallback(() => {
+    setMoved(true)
+    if (maxed) {
+      setMaxed(false)
+      setGeo(restoreGeoRef.current)
+      return
+    }
+    restoreGeoRef.current = geo
+    setMaxed(true)
+  }, [maxed, geo])
 
   // 聊天 chip（或任何宿主）发事件 → 开窗。
   useEffect(() => {
@@ -161,6 +182,8 @@ export function CockpitDocWindow() {
   }, [target])
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (maxed) return
+    setMoved(true)
     const el = winRef.current
     if (!el) return
     const target = event.target as HTMLElement
@@ -189,27 +212,48 @@ export function CockpitDocWindow() {
 
   const name = basename(target)
   const ext = doc?.ext || extOf(target)
-  const style: CSSProperties | undefined = geo
-    ? { left: geo.x, top: geo.y, transform: 'none' }
-    : undefined
+  /** 全屏：视口宽高，贴左 5 / 上 52（与目录窗同一口径）。 */
+  const style: CSSProperties | undefined = maxed
+    ? {
+      left: 5,
+      top: 52,
+      width: 'calc(100vw - 10px)',
+      height: 'calc(100vh - 58px)',
+      transform: 'none',
+    }
+    : geo
+      ? { left: geo.x, top: geo.y, transform: 'none' }
+      : undefined
+
+  const winApi = { maximized: maxed, toggleMax }
+  const onHeaderDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement
+    if (target.closest('button, a, input, textarea, select, video, audio')) return
+    if (!target.closest('.ck12-dh')) return
+    toggleMax()
+  }
 
   return (
     <div
       ref={winRef}
-      className={`ck12-treewin ck12-docwin${geo ? ' is-geo' : ''}`}
+      className={`ck12-treewin ck12-docwin${maxed || geo || moved ? ' is-geo' : ''}`}
       style={{ ...style, zIndex: z }}
       data-testid="cockpit-docwin"
+      data-maximized={maxed ? '1' : undefined}
+      onDoubleClick={onHeaderDoubleClick}
       onPointerDownCapture={(event) => { raise(); startDrag(event) }}
     >
-      <CockpitFaceHead
-        testId="cockpit-docwin-head"
-        closeTestId="cockpit-doc-close"
-        glyph="▤"
-        title={name}
-        sub={`文档 · 只读 · ${doc ? KIND_LABEL[doc.kind] : error ? '读取失败' : '读取中'}${ext ? ` · ${ext}` : ''}`}
-        onClose={close}
-        closeLabel="关闭文档"
-      />
+      <DossierWindowContext.Provider value={winApi}>
+        <CockpitFaceHead
+          testId="cockpit-docwin-head"
+          closeTestId="cockpit-doc-close"
+          glyph="▤"
+          title={name}
+          sub={`文档 · 只读 · ${doc ? KIND_LABEL[doc.kind] : error ? '读取失败' : '读取中'}${ext ? ` · ${ext}` : ''}`}
+          onClose={close}
+          closeLabel="关闭文档"
+        />
+      </DossierWindowContext.Provider>
 
       <div className="ck12-docwin-b">
         <div className="ck12-ckt-cwd" data-testid="cockpit-doc-pathbar">

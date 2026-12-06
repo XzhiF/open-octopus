@@ -36,6 +36,7 @@ export interface SlashCommand {
  *  不在表里的名字一律按「技能命令」展示。 */
 export const COMMAND_DESCRIPTIONS: Record<string, string> = {
   compact: '压缩会话上下文，保留关键事实',
+  moa: '多模型独立作答并汇总对比',
   context: '查看当前上下文窗口占用与构成',
   usage: '查看 CLI 用量统计（非应用账本）',
   cost: '查看 CLI 累计花费（非应用账本）',

@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3"
 import { getSubagentMessages } from '@octopus/providers'
-import type { SubagentEvent, SubagentLogBlock } from '@octopus/providers'
+import type { MoaExpertEvent, SubagentEvent, SubagentLogBlock } from '@octopus/providers'
 import { pricePreviewSql } from '../../db/price-sql'
 import { SubagentRunDAO, type SubagentRunRow, type SubagentRunSummaryRow } from '../../db/dao'
 
@@ -8,7 +8,14 @@ import { SubagentRunDAO, type SubagentRunRow, type SubagentRunSummaryRow } from 
 const MAX_BLOCK_CHARS = 20_000
 const MAX_STEPS = 400
 
-export type SubagentRunView = SubagentRunSummaryRow & {
+export interface SubagentArtifact {
+  path: string
+  bytes?: number
+}
+
+export type SubagentRunView = Omit<SubagentRunSummaryRow, 'artifacts'> & {
+  /** 产物清单（MoA 专家；原生子代理为空数组）。 */
+  artifacts: SubagentArtifact[]
   steps?: SubagentLogBlock[]
   /**
    * 读时派生、**不落库**（与主 chat 同构：账本存 token，费用查询时按价表算）。
@@ -36,6 +43,19 @@ function parseSteps(raw: string | null | undefined): SubagentLogBlock[] {
   try {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? (parsed as SubagentLogBlock[]) : []
+  } catch {
+    return []
+  }
+}
+
+function parseArtifacts(raw: string | null | undefined): SubagentArtifact[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((a): a is { path: string; bytes?: number } => !!a && typeof a.path === 'string')
+      .map((a) => ({ path: a.path, ...(typeof a.bytes === 'number' ? { bytes: a.bytes } : {}) }))
   } catch {
     return []
   }
@@ -101,6 +121,19 @@ export class SubagentRunService {
   constructor(db: Database.Database) {
     this.db = db
     this.dao = new SubagentRunDAO(db)
+    // 进程重启后，上一进程里在跑的 MoA 专家不可能再收口：把孤儿行标成 aborted，
+    // 否则右栏 / 运行卡会永远显示「运行中」。原生子代理同理但份额小，先不扩。
+    try {
+      db.prepare(`
+        UPDATE subagent_runs
+           SET status = 'aborted',
+               ended_at = COALESCE(ended_at, ?),
+               summary = COALESCE(summary, '（服务重启，运行已中止）')
+         WHERE agent_type = 'moa' AND status = 'running'
+      `).run(new Date().toISOString())
+    } catch {
+      // 老库 / 测试库缺表 —— 启动清理不是关键路径
+    }
   }
 
   /**
@@ -194,6 +227,7 @@ export class SubagentRunService {
           duration_ms: event.durationMs ?? null,
           cwd: ctx.cwd ?? null,
           sdk_session_id: event.sdkSessionId ?? null,
+          ...(event.artifacts ? { artifacts: JSON.stringify(event.artifacts) } : {}),
         })
         // 完成时立刻补一次 transcript token（不阻塞调用方之外的等待）。
         void this.refreshUsage(event.id, true)
@@ -204,19 +238,143 @@ export class SubagentRunService {
     }
   }
 
+  /**
+   * MoA 专家事件 → 与原生子代理同一张 `subagent_runs` 表。
+   *
+   * id 用 `moa:<runId>:<index>`（稳定、可读）；`agent_type='moa'` 让右栏分组 /
+   * 详情窗 / 活动日志直接复用子代理那套，不需要第二套观测面。
+   * token 来自专家事件本身（Pi 会话实测），不读 transcript，所以 sdk_session_id
+   * 恒为 null —— `refreshUsage` 会跳过。
+   */
+  applyMoaEvent(
+    sessionId: string,
+    runId: string,
+    event: MoaExpertEvent,
+    ctx: SubagentRunContext = {},
+  ): void {
+    const id = `moa:${runId}:${event.expertIndex}`
+    const now = new Date().toISOString()
+    const existing = this.dao.findById(id)
+    switch (event.phase) {
+      case 'started': {
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          agent_type: 'moa',
+          description: `${event.label}${event.role ? ` · ${event.role}` : ''}`,
+          prompt: event.prompt ?? null,
+          status: 'running',
+          started_at: now,
+          model: event.model,
+          cwd: event.dir ?? ctx.cwd ?? null,
+        })
+        break
+      }
+      case 'progress': {
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          started_at: existing?.started_at ?? now,
+          status: 'running',
+          tool_uses: event.toolUses,
+          duration_ms: event.durationMs ?? null,
+          model: event.model,
+          ...(existing?.cwd ? { cwd: existing.cwd } : {}),
+        })
+        break
+      }
+      case 'log': {
+        const steps = parseSteps(existing?.steps)
+        const incoming = (event.blocks ?? []).map(clampBlock)
+        if (incoming.length === 0) return
+        const merged = [...steps, ...incoming]
+        const capped = merged.length > MAX_STEPS ? merged.slice(merged.length - MAX_STEPS) : merged
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          started_at: existing?.started_at ?? now,
+          status: existing?.status === 'running' || !existing ? 'running' : existing.status,
+          steps: JSON.stringify(capped),
+          step_count: capped.length,
+          model: event.model,
+          ...(existing?.cwd ? { cwd: existing.cwd } : {}),
+        })
+        break
+      }
+      case 'usage': {
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          started_at: existing?.started_at ?? now,
+          input_tokens: event.usage.input,
+          output_tokens: event.usage.output,
+          cache_read_tokens: event.usage.cacheRead,
+          cache_creation_tokens: event.usage.cacheWrite,
+          model: event.model,
+          ...(existing?.cwd ? { cwd: existing.cwd } : {}),
+        })
+        break
+      }
+      case 'completed': {
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          started_at: existing?.started_at ?? now,
+          status: event.status ?? 'completed',
+          ended_at: now,
+          summary: event.summary ?? null,
+          model: event.model,
+          tool_uses: event.toolUses ?? existing?.tool_uses ?? 0,
+          duration_ms: event.durationMs ?? existing?.duration_ms ?? null,
+          ...(event.usage ? {
+            input_tokens: event.usage.input,
+            output_tokens: event.usage.output,
+            cache_read_tokens: event.usage.cacheRead,
+            cache_creation_tokens: event.usage.cacheWrite,
+          } : {}),
+          ...(event.artifacts ? { artifacts: JSON.stringify(event.artifacts) } : {}),
+          ...(existing?.cwd ? { cwd: existing.cwd } : {}),
+        })
+        break
+      }
+      case 'failed': {
+        this.dao.upsert({
+          id,
+          session_id: sessionId,
+          started_at: existing?.started_at ?? now,
+          status: event.status === 'aborted' || event.status === 'timeout' ? event.status : 'failed',
+          ended_at: now,
+          summary: event.error ?? null,
+          model: event.model,
+          ...(existing?.cwd ? { cwd: existing.cwd } : {}),
+        })
+        break
+      }
+    }
+  }
+
   list(sessionId: string): SubagentRunView[] {
     const rows = this.dao.listBySession(sessionId)
     for (const row of rows) {
       if (this.needsUsage(row)) void this.refreshUsage(row.id)
     }
-    return rows.map((row) => ({ ...row, ...this.deriveCost(row) }))
+    return rows.map((row) => {
+      const { artifacts, ...rest } = row
+      return { ...rest, artifacts: parseArtifacts(artifacts), ...this.deriveCost(row) }
+    })
   }
 
   find(sessionId: string, id: string): SubagentRunView | null {
     const row = this.dao.findById(id)
     if (!row || row.session_id !== sessionId) return null
     if (this.needsUsage(row)) void this.refreshUsage(id, row.status !== 'running')
-    return { ...row, steps: parseSteps(row.steps), ...this.deriveCost(row) }
+    const { artifacts, ...rest } = row
+    return {
+      ...rest,
+      artifacts: parseArtifacts(artifacts),
+      steps: parseSteps(row.steps),
+      ...this.deriveCost(row),
+    }
   }
 
   /** 完成后的延迟对账：3s / 10s 各读一次 transcript，覆盖「写入滞后」。 */
@@ -244,7 +402,8 @@ export class SubagentRunService {
 
   private async refreshUsage(id: string, force = false): Promise<void> {
     const row = this.dao.findById(id)
-    if (!row || !row.sdk_session_id || !row.cwd) return
+    // MoA 专家的 token 来自自身事件（Pi 会话实测），没有子代理 transcript 可读。
+    if (!row || row.agent_type === 'moa' || !row.sdk_session_id || !row.cwd) return
     const now = Date.now()
     const last = this.lastRefreshAt.get(id) ?? 0
     if (!force && now - last < 1_500) return

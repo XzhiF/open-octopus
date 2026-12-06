@@ -11,6 +11,7 @@
 
 import type { BackgroundRunInfo, BackgroundTaskInfo, SubagentRunSummary } from '@/lib/agent/api'
 import {
+  isMoaRun,
   isSubagentLive,
   subagentElapsedMs,
   subagentStatusLabel,
@@ -27,6 +28,7 @@ export const BACKGROUND_ENDED_LIMIT = 20
 
 export type ActivityItem =
   | { kind: 'subagent'; id: string; run: SubagentRunSummary }
+  | { kind: 'moa'; id: string; run: SubagentRunSummary }
   | {
       kind: 'background'
       id: string
@@ -38,14 +40,20 @@ export type ActivityItem =
 
 export interface ActivityGroups {
   subagents: ActivityItem[]
+  /** MoA 专家（与子代理同一张表，但观感上单列一组）。 */
+  moa: ActivityItem[]
   backgrounds: ActivityItem[]
-  /** 运行中的子代理数。 */
+  /** 运行中的子代理数（不含 MoA 专家）。 */
   subLive: number
   /** 子代理总数（运行中 + 已结束留档）。 */
   subTotal: number
+  /** 运行中的 MoA 专家数。 */
+  moaLive: number
+  /** MoA 专家总数。 */
+  moaTotal: number
   /** 运行中的后台作业数。 */
   bgLive: number
-  /** 后台作业总数（运行中 + 已结束留档）。 */
+  /** 后台作业总数（运行中 + 已结束）。 */
   bgTotal: number
   /** 按钮徽标 = 运行中总数。 */
   liveCount: number
@@ -75,7 +83,7 @@ export function trimSubagentRuns(
 }
 
 export function activityRawId(item: ActivityItem): string {
-  return item.kind === 'subagent' ? item.run.id : item.task.id
+  return item.kind === 'background' ? item.task.id : item.run.id
 }
 
 /**
@@ -126,7 +134,9 @@ export function activityItems(
       record: row,
     }))
   return [
-    ...runs.map<ActivityItem>((run) => ({ kind: 'subagent', id: `subagent:${run.id}`, run })),
+    ...runs.map<ActivityItem>((run) => isMoaRun(run)
+      ? { kind: 'moa', id: `moa:${run.id}`, run }
+      : { kind: 'subagent', id: `subagent:${run.id}`, run }),
     ...live,
     ...ended,
   ]
@@ -141,7 +151,6 @@ export function activityIsLive(item: ActivityItem): boolean {
   if (item.kind === 'background') return item.record?.status !== 'stopped' && item.record?.status !== 'completed' && item.record?.status !== 'failed'
   return isSubagentLive(item.run)
 }
-
 /** 后台作业终态（中文标签）。 */
 export function backgroundStatusLabel(status: BackgroundRunInfo['status'] | undefined): string {
   switch (status) {
@@ -153,7 +162,7 @@ export function backgroundStatusLabel(status: BackgroundRunInfo['status'] | unde
 }
 
 export function activityTitle(item: ActivityItem): string {
-  return item.kind === 'subagent' ? subagentTitle(item.run) : item.task.description
+  return item.kind === 'background' ? item.task.description : subagentTitle(item.run)
 }
 
 /** 列表第二行：类型 / 步数 / token，或后台任务类型。 */
@@ -170,6 +179,13 @@ export function activityMeta(item: ActivityItem, now?: number): string {
     return parts.join(' · ')
   }
   const tokens = subagentTokenTotal(item.run)
+  if (item.kind === 'moa') {
+    return [
+      item.run.model ?? 'moa',
+      item.run.step_count > 0 ? `${item.run.step_count} 步` : null,
+      tokens > 0 ? `${formatTokenCount(tokens)} tok` : null,
+    ].filter(Boolean).join(' · ')
+  }
   return [
     item.run.agent_type ?? 'subagent',
     item.run.step_count > 0 ? `${item.run.step_count} 步` : null,
@@ -188,29 +204,43 @@ export function activityRightLabel(item: ActivityItem, now: number): string {
   return elapsed != null ? `运行 · ${formatStopwatch(elapsed)}` : '运行中'
 }
 
-/** 分两组 + 计数：与原型 `.ip-group` 的标题读数同口径。 */
+/** 分组 + 计数：MoA 专家 / 子代理 / 后台作业，与原型 `.ip-group` 的标题读数同口径。 */
 export function groupActivity(items: readonly ActivityItem[]): ActivityGroups {
   const subagents: ActivityItem[] = []
+  const moa: ActivityItem[] = []
   const backgrounds: ActivityItem[] = []
   let subLive = 0
+  let moaLive = 0
   let bgLive = 0
   for (const item of items) {
-    if (item.kind === 'subagent') {
-      subagents.push(item)
-      if (isSubagentLive(item.run)) subLive += 1
-    } else {
+    if (item.kind === 'background') {
       backgrounds.push(item)
       if (activityIsLive(item)) bgLive += 1
+    } else if (item.kind === 'moa') {
+      moa.push(item)
+      if (isSubagentLive(item.run)) moaLive += 1
+    } else {
+      subagents.push(item)
+      if (isSubagentLive(item.run)) subLive += 1
     }
   }
   return {
     subagents,
+    // 2026-12-06 用户：MoA 同一批次可能「1 号已完成、2 号还在跑」（整批保留期间）。
+    // 按启动时间排，专家序号 1 → N 稳定；不能因为状态不同把同批拆散重排。
+    moa: moa.sort((a, b) => {
+      if (a.kind !== 'moa' || b.kind !== 'moa') return 0
+      const byStart = startedAtOf(a.run) - startedAtOf(b.run)
+      return byStart !== 0 ? byStart : a.run.id.localeCompare(b.run.id)
+    }),
     backgrounds,
     subLive,
     subTotal: subagents.length,
+    moaLive,
+    moaTotal: moa.length,
     bgLive,
     bgTotal: backgrounds.length,
-    liveCount: subLive + bgLive,
+    liveCount: subLive + moaLive + bgLive,
   }
 }
 
@@ -225,6 +255,7 @@ export function subagentRunsSignature(runs: readonly SubagentRunSummary[]): stri
     run.cache_read_tokens,
     run.cache_creation_tokens,
     run.summary?.length ?? 0,
+    run.artifacts?.length ?? 0,
     run.ended_at ?? '',
   ].join(':')).join('|')
 }

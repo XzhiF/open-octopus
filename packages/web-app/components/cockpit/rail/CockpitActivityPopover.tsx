@@ -12,6 +12,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
+import { isSubagentLive, moaRunIdOf } from '@/lib/subagent-format'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitActivityFeed } from './activity-feed'
 import {
@@ -44,7 +45,8 @@ function ActivityRow({
   onPick: () => void
 }) {
   const live = activityIsLive(item)
-  const kindLabel = item.kind === 'subagent' ? '◈ 子代理' : '⌁ 后台'
+  const kindLabel = item.kind === 'moa' ? '◈ MoA' : item.kind === 'subagent' ? '◈ 子代理' : '⌁ 后台'
+  const kindClass = item.kind === 'moa' ? ' is-moa' : item.kind === 'subagent' ? ' is-sub' : ' is-bg'
   return (
     <button
       type="button"
@@ -55,7 +57,7 @@ function ActivityRow({
       onClick={onPick}
     >
       <span className="ck12-ip-r1">
-        <span className={`ck12-ip-type${item.kind === 'subagent' ? ' is-sub' : ' is-bg'}`}>
+        <span className={`ck12-ip-type${kindClass}`}>
           {kindLabel}
         </span>
         <span className="ck12-ip-name">{activityTitle(item)}</span>
@@ -76,14 +78,32 @@ export function CockpitActivityPopover() {
   const [top, setTop] = useState<number | null>(null)
 
   // 只留运行中：已结束的子代理 / 后台作业留档归「更多 → 活动日志」。
-  const items = useMemo(
-    () => activityItems(feed.runs, feed.backgrounds, feed.backgroundRuns).filter(activityIsLive),
+  // 唯一例外是 MoA（2026-12-06 用户）：同一 run 是一位专家一行，只要这批次里
+  // 还有专家在跑，已完成的同批专家也留在浮层 —— 整批跑完才一起离场。
+  const all = useMemo(
+    () => activityItems(feed.runs, feed.backgrounds, feed.backgroundRuns),
     [feed.runs, feed.backgrounds, feed.backgroundRuns],
+  )
+  const liveMoaBatches = useMemo(() => {
+    const batches = new Set<string>()
+    for (const item of all) {
+      if (item.kind !== 'moa' || !isSubagentLive(item.run)) continue
+      const runId = moaRunIdOf(item.run)
+      if (runId) batches.add(runId)
+    }
+    return batches
+  }, [all])
+  const items = useMemo(
+    () => all.filter((item) => (
+      activityIsLive(item)
+      || (item.kind === 'moa' && liveMoaBatches.has(moaRunIdOf(item.run) ?? ''))
+    )),
+    [all, liveMoaBatches],
   )
   const groups = useMemo(() => groupActivity(items), [items])
 
-  // 计时只在有 live 子代理时每秒走。
-  const hasLiveTimer = groups.subLive > 0
+  // 计时只在有 live 子代理 / MoA 专家时每秒走。
+  const hasLiveTimer = groups.subLive > 0 || groups.moaLive > 0
   useEffect(() => {
     if (!hasLiveTimer) return
     setNow(Date.now())
@@ -150,7 +170,7 @@ export function CockpitActivityPopover() {
           <span className="ck12-ip-t">活动</span>
           <b className="ck12-ip-total">{groups.liveCount}</b>
           <span className="ck12-ip-brk">
-            子代理 {groups.subLive} · 后台 {groups.bgLive}
+            {groups.moaLive > 0 ? `MoA ${groups.moa.length}（${groups.moaLive} 在跑） · ` : ''}子代理 {groups.subLive} · 后台 {groups.bgLive}
           </span>
         </div>
 
@@ -162,6 +182,26 @@ export function CockpitActivityPopover() {
             </div>
           ) : (
             <>
+              {groups.moaLive > 0 && (
+                <>
+                  <div className="ck12-ip-group" data-group="moa">
+                    <span>MoA 专家</span>
+                    <b>{groups.moaLive < groups.moa.length
+                      ? `${groups.moaLive}/${groups.moa.length}`
+                      : groups.moa.length}</b>
+                  </div>
+                  {groups.moa.map((item) => (
+                    <ActivityRow
+                      key={item.id}
+                      item={item}
+                      active={activitySel === item.id}
+                      now={now}
+                      onPick={() => selectActivity(item.id)}
+                    />
+                  ))}
+                </>
+              )}
+
               {groups.subLive > 0 && (
                 <>
                   <div className="ck12-ip-group" data-group="sub">
@@ -202,7 +242,7 @@ export function CockpitActivityPopover() {
         </div>
 
         <div className="ck12-ip-foot">
-          <span>只显示运行中 · 历史在 活动日志</span>
+          <span>运行中 · MoA 整批跑完才离场 · 历史在活动日志</span>
           <span className="ck12-ip-sp" />
           {feed.error && (
             <span className="ck12-act-err" title={feed.error}>⚠ 活动刷新失败 · 沿上一帧</span>

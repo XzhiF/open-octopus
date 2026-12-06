@@ -34,3 +34,25 @@ export type { ConnectivityResult } from './connectivity'
 // TaskAuthorSessionAugmenter (server) to format authoring_resources[]
 // SKILL.md content into the task-author session's systemPrompt.append.
 export { enhancePromptWithSkills } from './pi/prompt-enhancer'
+
+// 对话 MoA（/moa）：并行拉起 2–5 个 Pi 专家会话，各自隔离目录写产物。
+export { runMoa } from './pi/moa/runner'
+export { createMoaIsolationGuard } from './pi/moa/isolation-guard'
+export { scanArtifacts, sumUsage, slugifyModel } from './pi/moa/artifacts'
+export type { ArtifactFile, UsageSum } from './pi/moa/artifacts'
+export {
+  buildExpertSystemPrompt,
+  buildExpertUserPrompt,
+  MISSING_ARTIFACT_RETRY_PROMPT,
+  DEFAULT_ARTIFACT_CONTRACT,
+} from './pi/moa/prompt'
+export type {
+  MoaRunOptions,
+  MoaRunResult,
+  MoaExpertSpec,
+  MoaExpertResult,
+  MoaExpertStatus,
+  MoaExpertEvent,
+  MoaRunnerDeps,
+} from './pi/moa/runner'
+export { effortToThinkingLevel } from './pi/effort'

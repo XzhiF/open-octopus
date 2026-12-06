@@ -127,6 +127,32 @@ export interface HandoffLive {
   startedAt: number
 }
 
+/** MoA 运行结果（displayType='moa_run' 的系统行 payload）。与 providers 的
+ *  MoaRunResult 同形；前端只用摘要 + 产物路径，不读产物正文。 */
+export interface MoaExpertPayload {
+  index: number
+  model: string
+  label: string
+  role: string | null
+  status: string
+  summary: string
+  artifacts: string[]
+  dir: string
+  startedAt: string
+  durationMs: number
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  error?: string
+}
+
+export interface MoaRunPayload {
+  run_id: string
+  run_dir: string
+  ok: boolean
+  experts: MoaExpertPayload[]
+  failed: Array<{ model: string; error: string }>
+  path_list_markdown?: string
+}
+
 export interface AgentMessage {
   id: string
   session_id: string
@@ -194,6 +220,8 @@ export interface AgentMessage {
     done: number
     note?: string | null
   }
+  /** /moa：完成后的结果卡（displayType='moa_run'）。 */
+  moa?: MoaRunPayload
   /** /rewind：这条用户消息在 provider transcript 里有检查点，可作回溯目标。 */
   checkpoint?: boolean
   /** /rewind 标记行的内容（displayType='rewind'）。 */
