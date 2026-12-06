@@ -1,7 +1,7 @@
 // 2026-11-19 用户 #4：座舱文档查看器 —— 聊天里的绝对路径点开 → 只读窗。
 // 格式：md 渲染 / json 美化 / 文本 mono / 图片 / 视频 / 音频预览 / 二进制提示不可查阅。
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act } from 'react'
 
@@ -83,6 +83,33 @@ describe('CockpitDocWindow — 聊天产物的只读查看器', () => {
     act(() => openCockpitDoc('C:\\x\\blob.bin'))
     const binary = await screen.findByTestId('cockpit-doc-binary')
     expect(binary.textContent).toContain('无法查阅二进制文件')
+  })
+
+  it('全屏 / 还原：头部 ⛶ 全屏，再点恢复；关闭后再打开不是全屏（2026-12-06 用户）', async () => {
+    h.doc.mockResolvedValue({
+      path: PATH, ext: '.md', size: 128, kind: 'text', content: '# 验收报告',
+    })
+    renderWindow()
+    act(() => openCockpitDoc(PATH))
+    await screen.findByTestId('cockpit-docwin')
+
+    const win = screen.getByTestId('cockpit-docwin')
+    expect(win.getAttribute('data-maximized')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('cockpit-dossier-max'))
+    expect(win.getAttribute('data-maximized')).toBe('1')
+    expect(win.style.width).toContain('100vw')
+
+    fireEvent.click(screen.getByTestId('cockpit-dossier-max'))
+    expect(win.getAttribute('data-maximized')).toBeNull()
+
+    // 双击标题栏也能全屏 / 还原。
+    const head = screen.getByTestId('cockpit-docwin-head').querySelector('.ck12-dh') as HTMLElement
+    fireEvent.doubleClick(head)
+    expect(win.getAttribute('data-maximized')).toBe('1')
+    fireEvent.click(screen.getByTestId('cockpit-doc-close'))
+    act(() => openCockpitDoc(PATH))
+    expect((await screen.findByTestId('cockpit-docwin')).getAttribute('data-maximized')).toBeNull()
   })
 
   it('读取失败 → 错误直出；关闭后窗消失', async () => {
