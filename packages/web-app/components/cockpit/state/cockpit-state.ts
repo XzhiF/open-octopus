@@ -124,6 +124,17 @@ export interface CockpitChatApi {
   submit(text: string, meta?: ChatSendMeta): void
   /** 预填输入框（事项「带到输入框」）；发出去才算交付。 */
   seed(text: string, meta?: ChatSeedMeta): void
+  /**
+   * 当前会话的主身份（2026-12-06 用户）：舰桥 `rig-who` 显示它。
+   * 以前舰桥写死「汐音舰长 · 不可切换」—— 舱内新建对话时，人被同一句谎话
+   * 卡住（其实那是普通会话，默认主 Agent、可切分身）。
+   *   · fixed=true  → 舱主对话，身份固定，不可切（title 写「不可切换」）；
+   *   · fixed=false → 普通会话 / 新建草稿：缺省或分身名，切换入口在 composer。
+   */
+  identity?: {
+    label: string
+    fixed: boolean
+  }
   /** 把焦点落到输入框（classic 舱没有浮窗可开时用；全舱走 chatWindow）。 */
   focus?(): void
   stop(): void

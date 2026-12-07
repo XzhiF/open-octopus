@@ -31,6 +31,7 @@ import { CwdPicker, type CwdChoice } from './cwd-picker'
 import { ChatArea, type ChatComposerBridge } from './ChatArea'
 import { ComposerModelPopover } from './composer-model-popover'
 import { ComposerIdentityPicker } from './composer-identity-picker'
+import { isCabinMainThread } from '@/lib/agent/cabin-thread'
 import { TaskModulesLayer } from '@/components/chat-workbench/task-modules-layer'
 import { TriggerDialog } from '@/components/tasks/trigger-dialog'
 import type { RunTarget, SubagentTarget, TaskModule, TaskWindowMap, YamlTarget } from '@/components/chat-workbench/task-window-types'
@@ -646,6 +647,20 @@ export function ChatPane({
     canSend: !!sessionId,
     contextUsage: contextUsage ?? null,
     usage: sessionUsage ?? null,
+    // 舰桥的身份读真值（2026-12-06）：舱主会话才固定汐音；舱内其它会话 / 新建
+    // 草稿是普通会话（主 Agent 或它自己的分身），不再被写死。
+    identity: (() => {
+      const fixed = isCabinMainThread({
+        cabinId, cabinMainSessionId, sessionId,
+        taskThread: !!draftScope || !!activeTask,
+      })
+      return {
+        label: fixed
+          ? CABIN_MAIN_IDENTITY
+          : identity.label ?? identity.activeName ?? '主 Agent',
+        fixed,
+      }
+    })(),
     submit: submitFromComposer,
     seed: seedFromComposer,
     focus: focusComposer,
@@ -658,6 +673,8 @@ export function ChatPane({
     model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
     effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
     streaming, queueDepth, sessionId, contextUsage, sessionUsage,
+    // 身份变化（会话自己的角色卡 / 是否舱主会话）也要上报，否则舰桥停在旧身份。
+    cabinId, cabinMainSessionId, identity.label, identity.activeName, draftScope, activeTask,
     submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
@@ -1525,6 +1542,13 @@ export function ChatPane({
   // 由服务端按状态解析，用户选不了也不用选）。
   const taskThread = draftScope || !!activeTask
 
+  // 「舱主对话」≠「在舱里」（2026-12-06 用户实机）：以前用 `cabinId` 判断，而舱壳
+  // 对**任何**会话都传 cabinId，于是舱内点「开启新对话」拿到的新会话也被当成舱主
+  // 对话 —— 身份被钉成汐音舰长只读、切换选择器整块不传、placeholder 还写「问汐音
+  // 舰长…」，用户只能看到一把锁。真正的判据只有一个：sessionId === main_session_id。
+  // 舱内其它会话（含新建草稿）都是普通会话：默认主 Agent，可切分身。
+  const cabinMainThread = isCabinMainThread({ cabinId, cabinMainSessionId, sessionId, taskThread })
+
   // 停靠态主对话：只有「自定义工作区」才留下名字；默认 main-agent 工作区
   // 不渲染任何字（需求 1）。身份由 ＋ 面板接管，不再单占一个文字 chip。
   // 作战舱（classic-v3）：舱主对话的身份固定为汐音舰长、目录归左栏舱行承载，
@@ -1562,9 +1586,10 @@ export function ChatPane({
         title: '这是该编队线程的 agent 身份，就在这里直接对话（由任务状态自动派生，不可切换）',
       }
     }
-    // 作战舱（classic-v3）：舱主对话只有一个身份 —— 汐音舰长，只读（不可切）。
-    // 舱内打开的任务线程仍走下面按任务状态派生的只读身份。
-    if (cabinId && !taskThread) {
+    // 作战舱（classic-v3）：**舱主对话**只有一个身份 —— 汐音舰长，只读（不可切）。
+    // 舱内其它会话不是舱主对话（cabinMainThread），走下面的普通会话分支：
+    // 默认主 Agent、可切分身。舱内打开的任务线程仍走按任务状态派生的只读身份。
+    if (cabinMainThread && !taskThread) {
       return {
         label: CABIN_MAIN_IDENTITY,
         active: true,
@@ -1978,8 +2003,8 @@ export function ChatPane({
                 : cloneDraft
                   ? '描述你要的分身…（做什么、什么时候用）　⏎ 发送'
                   : '描述要开发的任务…　⏎ 发送')
-              : cabinId && !taskThread
-                // classic-v3：舱主对话固定问汐音舰长（不再露出「主 Agent」）。
+              : cabinMainThread && !taskThread
+                // classic-v3：**舱主对话**固定问汐音舰长（不再露出「主 Agent」）。
                 // 全域座舱（v21 三轮）：逐字用原型 .con-in 的 placeholder。
                 ? composerVariant === 'cockpit'
                   ? '回应汐音 / 下达新指令…（⏎ 发送 · ⇧⏎ 换行）'
@@ -2002,7 +2027,7 @@ export function ChatPane({
             )}
             workspaceContext={composerWorkspaceContext}
             identityDisplay={identityDisplay}
-            identity={newSessionOptions ? undefined : !taskThread && !cabinId ? (
+            identity={newSessionOptions ? undefined : !taskThread && !cabinMainThread ? (
               sessionId
                 ? {
                     activeName: identity.activeName,

@@ -353,6 +353,9 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
           dockFilesLabel={showingCabinThread ? '目录' : undefined}
           dockElevated
           cabinId={cabinId}
+          // 「舱主对话」判据下发给 ChatPane（2026-12-06）：舱内的新建对话 / 其它
+          // 会话不是舱主对话 —— 身份默认主 Agent、可切分身，不再被钉成汐音舰长。
+          cabinMainSessionId={cabin?.main_session_id ?? null}
           cabinWorkspaceId={cabin?.workspace_id ?? null}
         />
         {showingCabinThread && <CabinInbox />}
