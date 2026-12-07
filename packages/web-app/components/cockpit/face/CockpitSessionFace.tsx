@@ -18,7 +18,7 @@ import { cabinRawUrl, getCabinFile, type CabinDelegationView } from '@/lib/cabin
 import { listSessionDebugTurns } from '@/lib/agent/debug-api'
 import type { TurnDebugSummary } from '@/lib/agent/debug-types'
 import { formatDuration, formatTokenCount } from '@/lib/format'
-import { useTreeScan } from './use-tree-scan'
+import { readTreeFileText, useYjsTree } from './use-yjs-tree'
 import { ancestorsOf, buildTree, TreeRows } from './CockpitJobFiles'
 import { CockpitJobDebug } from './CockpitJobDebug'
 import { CockpitJobUsage } from './CockpitJobUsage'
@@ -361,7 +361,7 @@ export function CockpitSessionFace({
 
 /** 会话文件：本舱 cwd 只读目录树（会话没有专属 worktree）。 */
 function CockpitSessionFiles({ cabinId }: { cabinId: string }) {
-  const scan = useTreeScan({ cabinId, repoName: null })
+  const scan = useYjsTree({ cabinId, repoName: null })
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [sel, setSel] = useState<string | null>(null)
   const [content, setContent] = useState<string | null>(null)
@@ -399,10 +399,12 @@ function CockpitSessionFiles({ cabinId }: { cabinId: string }) {
     setContent(null)
     setContentErr(null)
     if (IMAGE_EXT.has(extOf(path))) return
-    getCabinFile(cabinId, path)
-      .then((res) => setContent(res.content))
+    // 舱 cwd 是可写根：优先读 doc 里的 Y.Text（与 classic 编辑器同源，别人在
+    // 改的内容也实时），doc 里没有才回落 REST。
+    readTreeFileText({ doc: scan.doc, writable: scan.writable }, path, () => getCabinFile(cabinId, path))
+      .then((content) => setContent(content))
       .catch((err: unknown) => setContentErr(err instanceof Error ? err.message : '读取失败'))
-  }, [cabinId])
+  }, [cabinId, scan.doc, scan.writable])
 
   return (
     <div className="ck12-files" data-testid="cockpit-session-files-tree">

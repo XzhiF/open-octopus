@@ -19,6 +19,7 @@ import {
   type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useCabinOptional } from '@/components/cabin/cabin-provider'
+import { useFloatingZ } from '@/components/cabin/use-window-z'
 import { JobFace } from '@/components/cabin/job-face'
 import { cn } from '@/lib/utils'
 import { useCockpitState } from '../state/CockpitStateProvider'
@@ -283,6 +284,22 @@ export function CockpitFace({ entryCabinId }: CockpitFaceProps) {
       ? { left: geo.x, top: geo.y, width: geo.w, height: geo.h, transform: 'none' }
       : undefined
 
+  // 面的层级（2026-12-07 用户）：原先钉在 CSS 的 z-index:201，而通讯台 / 模块窗 /
+  // treewin 都走共享 z 栈（nextZ ≥ 101，点几次就过 201）—— 于是「舱籍 ▾ → 展开 →
+  // 点一个项目」打开的项目面被对话窗压在后面，破了「谁最后打开在最上层」。
+  // 面也接进同一套栈（基线 202，与 treewin 一族同级，互相按点击先后抬层）：
+  // 开面取号、换选中项重新取号、pointerdown 再抬。
+  const { z: faceZ, raise: raiseFace } = useFloatingZ(!!selection)
+  // useLayoutEffect 而非 useEffect：打开 / 换选中要在**绘制前**把层抬上去，
+  // 否则会先拿基线号（202）画一帧、再抬到栈顶，快屏下看得到闪动。
+  useLayoutEffect(() => {
+    if (selectionKey) raiseFace()
+  }, [selectionKey, raiseFace])
+  /** 面与背幕同一张号：背幕永远紧贴面的下一层（原先固定 200 / 201，随号走才对）。 */
+  const faceStyle: CSSProperties = asideInbox
+    ? { zIndex: faceZ }
+    : { ...(panelStyle ?? {}), zIndex: faceZ }
+
   // 副行的「项目」段：编队行 project_keys 派生（task 行没有锚点 → null）。
   const projectName = useMemo(
     () => (row?.kind === 'job' && (row.job.project_keys?.length ?? 0) > 0
@@ -456,6 +473,7 @@ export function CockpitFace({ entryCabinId }: CockpitFaceProps) {
       <div
         className={cn('ck12-face-scrim', asideInbox && 'is-aside-inbox')}
         data-testid="cockpit-face-scrim"
+        style={{ zIndex: faceZ - 1 }}
         onClick={close}
         aria-hidden="true"
       />
@@ -469,12 +487,12 @@ export function CockpitFace({ entryCabinId }: CockpitFaceProps) {
           asideInbox && 'is-aside-inbox',
         )}
         data-inbox-two={inboxOpen && inboxSel ? '1' : undefined}
-        style={asideInbox ? undefined : panelStyle}
+        style={faceStyle}
         data-testid="cockpit-face"
         data-entry-cabin={entryCabinId}
         data-selected-cabin={selection.cabinId}
         data-maximized={maxed ? '1' : undefined}
-        onPointerDownCapture={startDrag}
+        onPointerDownCapture={(event) => { raiseFace(); startDrag(event) }}
         onDoubleClick={onHeaderDoubleClick}
       >
         <DossierWindowContext.Provider value={winApi}>

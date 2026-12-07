@@ -379,17 +379,28 @@ export function createCabinToolServer(cabinId: string) {
       },
     ),
     tool(
-      "cabin_set_item_status",
-      "改舱内「事项」的状态：done = 完成关项、dropped = 搁置关项、todo = 重新打开。**只在用户明确要求关项 / 重开时调用**：投递给你处理、但用户还没表态时不要自行关，汇报完由人在回执卡上确认。关项只写 closed_at，记录保留，不删除。",
+      "cabin_update_item",
+      "写舱内「事项」：状态（done = 完成关项、dropped = 搁置关项、todo = 重新打开）、标题、正文三样按需传。body 默认整段替换，mode=append 时按行追加并去重（回写「待确认方案：…」「已做：…」用这个）。只写库、不唤醒任何会话。**状态只在用户明确要求关项 / 重开时改**：投递给你处理、用户还没表态时不要自行关；回写正文不受此限。",
       {
         ids: z.array(z.string().min(1)).min(1).max(50)
           .describe("事项 id 或 #IT-n 句柄，两种都收（也接受纯序号 n）"),
-        status: z.enum(["done", "dropped", "todo"])
-          .describe("目标状态：done 完成 / dropped 搁置 / todo 重新打开（仅对已关闭事项生效）"),
+        status: z.enum(["done", "dropped", "todo"]).optional()
+          .describe("目标状态：done 完成 / dropped 搁置 / todo 重新打开"),
+        title: z.string().min(1).optional().describe("新标题（整段替换）"),
+        body: z.string().min(1).optional().describe("正文；mode=append 时是要追加的片段"),
+        mode: z.enum(["replace", "append"]).optional()
+          .describe("body 写法：replace 整段替换（默认）/ append 按行追加去重"),
       },
       async (input) => {
         const { items } = must()
         if (!items) throw new Error("cabin item service not wired")
+        if (input.status === undefined && input.title === undefined && input.body === undefined) {
+          return { content: [{ type: "text" as const, text: JSON.stringify({
+            status: "rejected",
+            error: "nothing_to_update",
+            message: "status / title / body 至少传一个。",
+          }) }] }
+        }
         try {
           // 投递消息里只露 #IT-n 句柄，模型未必知道原始 id —— 两种都收。
           const all = items.list(cabinId)
@@ -412,26 +423,48 @@ export function createCabinToolServer(cabinId: string) {
               message: "这些 id / 句柄在本舱找不到：先用 cabin_list_items 查一遍再改。",
             }) }] }
           }
-          const res = items.setStatus(cabinId, resolved, input.status)
+          for (const id of resolved) {
+            const patch: { title?: string; body?: string } = {}
+            if (input.title !== undefined) patch.title = input.title
+            if (input.body !== undefined && input.mode !== "append") patch.body = input.body
+            if (patch.title !== undefined || patch.body !== undefined) {
+              items.update(cabinId, id, patch)
+            }
+            if (input.body !== undefined && input.mode === "append") {
+              items.appendBody(cabinId, id, input.body)
+            }
+          }
+          const res = input.status
+            ? items.setStatus(cabinId, resolved, input.status)
+            : { items: [], missing: [] as string[] }
+          const after = new Map(items.getMany(cabinId, resolved).map((row) => [row.id, row]))
           return { content: [{ type: "text" as const, text: JSON.stringify({
             status: "applied",
-            outcome: input.status,
-            items: res.items.map((row) => ({
-              id: row.id,
-              handle: cabinItemLabel(row),
-              title: row.title,
-              before: byId.get(row.id)?.status ?? null,
-              after: row.status,
-              changed: row.status !== byId.get(row.id)?.status,
-              closed_at: row.closed_at,
-            })),
+            outcome: input.status ?? null,
+            items: resolved.flatMap((id) => {
+              const before = byId.get(id)
+              const row = after.get(id)
+              if (!before || !row) return []
+              return [{
+                id: row.id,
+                handle: cabinItemLabel(row),
+                title: row.title,
+                status_before: before.status,
+                status_after: row.status,
+                body_chars: Array.from(row.body ?? "").length,
+                changed: row.status !== before.status
+                  || row.title !== before.title
+                  || (row.body ?? "") !== (before.body ?? ""),
+                closed_at: row.closed_at,
+              }]
+            }),
             missing: [...res.missing, ...unresolved],
           }, null, 2) }] }
         } catch (err) {
           return { content: [{ type: "text" as const, text: JSON.stringify({
             status: "rejected",
             error: err instanceof Error ? err.message : String(err),
-            message: "状态没有改成：按 error 处理，不要假定已经关项 / 重开。",
+            message: "没有写成功：按 error 处理，不要假定事项已经改了。",
           }) }] }
         }
       },
@@ -550,7 +583,7 @@ export function createCabinToolServer(cabinId: string) {
     name: "octopus-cabin",
     version: "1.1.0",
     instructions:
-      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。完成回流先审一道：需要人回复就 AskUserQuestion，不需要就一句提示 + cabin_ack_attention 收项（不回复执行者）。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_set_item_status：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改，投递后只是处理完、用户还没表态就先汇报，等人确认。",
+      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。完成回流先审一道：需要人回复就 AskUserQuestion，不需要就一句提示 + cabin_ack_attention 收项（不回复执行者）。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_update_item：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改状态，投递后只是处理完、用户还没表态就先汇报，等人确认；回写正文（贴「待确认方案：」「已做：」，mode=append）不走这个限制。",
     tools,
     alwaysLoad: true,
   })

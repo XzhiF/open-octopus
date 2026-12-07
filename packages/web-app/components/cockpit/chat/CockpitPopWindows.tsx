@@ -116,10 +116,15 @@ function CockpitPopWinView({
     if (activeWin === win.id) setActiveWin(null)
     wins.closeWindow(win.id)
   }, [wins, win.id, activeWin])
+  // Esc = 收起（进 WINDOWS 条可再展开），只有 ✕ 才关窗（2026-12-07 用户）。
+  const minimize = useCallback(() => {
+    if (activeWin === win.id) setActiveWin(null)
+    wins.setWindowMin(win.id, true)
+  }, [activeWin, win.id, wins])
   useEffect(() => {
     if (win.min) return
-    return layer.register(`cockpit-win-${win.id}`, WIN_LAYER_PRIORITY, close)
-  }, [win.min, win.id, layer, close])
+    return layer.register(`cockpit-win-${win.id}`, WIN_LAYER_PRIORITY, minimize)
+  }, [win.min, win.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
     if (maxed) return
@@ -152,10 +157,6 @@ function CockpitPopWinView({
   const renameable = thread.kind === 'delegation' && !!thread.sessionId
   const renamingThis = renameable && wins.renaming === thread.sessionId
   const openDetail = () => { if (ref) select(ref, defaultTabForRef(ref)) }
-  const minimize = () => {
-    if (activeWin === win.id) setActiveWin(null)
-    wins.setWindowMin(win.id, true)
-  }
   const detailLabel = thread.kind === 'delegation' ? '会话详情' : '作战详情'
   // 任务线程的 workspace 由任务行兜底：session_updated（尾随流 / 服务端卡片）
   // 按 workspace 分发，窗口不持 activeTask 时不能只退到舱工作区。
@@ -436,10 +437,15 @@ function CockpitSessionWinView({
     if (activeWin === win.id) setActiveWin(null)
     wins.closeWindow(win.id)
   }, [wins, win.id, activeWin])
+  // Esc = 收起（进 WINDOWS 条可再展开），只有 ✕ 才关窗（2026-12-07 用户）。
+  const minimize = useCallback(() => {
+    if (activeWin === win.id) setActiveWin(null)
+    wins.setWindowMin(win.id, true)
+  }, [activeWin, win.id, wins])
   useEffect(() => {
     if (win.min) return
-    return layer.register(`cockpit-win-${win.id}`, WIN_LAYER_PRIORITY, close)
-  }, [win.min, win.id, layer, close])
+    return layer.register(`cockpit-win-${win.id}`, WIN_LAYER_PRIORITY, minimize)
+  }, [win.min, win.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
     if (maxed) return
@@ -494,10 +500,6 @@ function CockpitSessionWinView({
     }
   }, [cabin?.workspace_id, cabin?.path, cabin?.name, shared.workspaces])
 
-  const minimize = () => {
-    if (activeWin === win.id) setActiveWin(null)
-    wins.setWindowMin(win.id, true)
-  }
   // 登记结果回来后直接用；窗口重开（同会话）时从编队行反查 —— doer_session_id 命中。
   const resolvedDelegationId = useMemo(() => {
     if (delegationId) return delegationId

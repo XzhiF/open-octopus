@@ -13,7 +13,7 @@ import { getRoundDiff } from '@/lib/tasks-api'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { ancestorsOf, buildTree, TreeRows } from '../face/CockpitJobFiles'
-import { useTreeScan } from '../face/use-tree-scan'
+import { readTreeFileText, truncNote, useYjsTree } from '../face/use-yjs-tree'
 import { CockpitPanelShell } from './CockpitPanelShell'
 
 const BADGE_TASK_CAP = 6
@@ -24,8 +24,10 @@ export function CockpitWsPanel() {
   const [proj, setProj] = useState<string | null>(panelArg)
   const active = proj ?? projects[0]?.name ?? null
 
-  // 2026-11-24 目录窗优化：与目录树 / 项目面共用 useTreeScan（异步 + 缓存 + 增量刷新）。
-  const scan = useTreeScan({ cabinId: entryCabinId, repoName: active, enabled: !!active })
+  // 2026-12-07 目录统一：数据源 = Yjs（与 classic 目录窗 / 全舱目录窗 / 项目面
+  // 共用同一份 doc）。返回值与 useTreeScan 同构，渲染逻辑未改；
+  // 换来的是 chokidar 增量直推（不再 SSE + 30s 轮询）与无截断。
+  const scan = useYjsTree({ cabinId: entryCabinId, repoName: active, enabled: !!active })
   const entries = scan.entries
   const dir = scan.dir
 
@@ -109,10 +111,14 @@ export function CockpitWsPanel() {
     setSel(path)
     setContent(null)
     setContentErr(null)
-    getRepoFile(entryCabinId, active, path)
-      .then((res) => setContent(res.content))
+    readTreeFileText(
+      { doc: scan.doc, writable: scan.writable },
+      path,
+      () => getRepoFile(entryCabinId, active, path),
+    )
+      .then((content) => setContent(content))
       .catch((err: unknown) => setContentErr(err instanceof Error ? err.message : '读取失败'))
-  }, [entryCabinId, active])
+  }, [entryCabinId, active, scan.doc, scan.writable])
 
   const selTask = sel ? badgeTask.get(sel) : null
 
@@ -160,9 +166,7 @@ export function CockpitWsPanel() {
       </div>
       {scan.truncated && (
         <div className="ck12-files-note" data-testid="cockpit-ws-trunc">
-          已截断 · {scan.truncReason === 'depth'
-            ? `只显示前 ${scan.maxDepth ?? 14} 层目录`
-            : '文件过多，只显示前 20000 个'}
+          已截断 · {truncNote(scan)}
         </div>
       )}
       <div className="ck12-files-b ck12-ws-b">

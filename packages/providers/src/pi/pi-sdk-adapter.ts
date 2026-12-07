@@ -86,6 +86,10 @@ export interface SessionOptions {
       context_window?: number
       max_tokens?: number
       reasoning?: boolean
+      /** 模型原生支持的思考档位（低→高），如 GLM 的 [low, high, max] */
+      efforts?: string[]
+      /** pi compat.thinkingFormat；缺省 = 自动探测 */
+      thinking_format?: string
       cost?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
     }>
   }>
@@ -212,6 +216,78 @@ const EXTRA_PROVIDERS: Record<string, {
   },
 }
 
+/** 只能关、不能调档时（如 qwen）用来识别「关闭」语义的别名。 */
+const THINKING_OFF_ALIASES = new Set(['off', 'none', 'false', 'disabled', 'no_think'])
+
+/** pi SDK 的 5 个「开思考」档位（低→高）。off 单独处理。 */
+const PI_THINKING_SPANS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
+
+/**
+ * models.yaml 的 efforts（模型原生档位，低→高）→ pi SDK 的 model.thinkingLevelMap。
+ *
+ * 为什么要这一步：pi 只会拿 thinkingLevel（off/minimal/low/medium/high/xhigh）去请求，
+ * 映射表决定两件事——
+ *   1. 哪些档位可选：映射为 null 的档位被视为不支持，clamp 时跳过；
+ *   2. 真正发给上游的值：map[level] ?? level。
+ * 所以 GLM（只有 low/high/max）必须配 efforts，否则 pi 会把 medium/minimal 原值直接
+ * 发过去，上游 400（GLM 报「只支持 low、high 或 max」）。
+ *
+ * 「关闭」语义：只有 efforts 显式包含 off/none/false/disabled 的模型，off 才映射成那个
+ * 字符串（可关）；否则 off = null —— 官方支持的档位里没有关闭项，表现为选 off 被 clamp
+ * 到最低档（GLM-5.3 就是「始终思考、不可关闭」）。
+ *
+ * 返回 undefined 表示「不生成映射」（未配 efforts），此时 pi 拿 level 名直传。
+ */
+export function effortsToThinkingLevelMap(
+  efforts?: string[],
+): Record<string, string | null> | undefined {
+  if (!Array.isArray(efforts) || efforts.length === 0) return undefined
+  const all = efforts.map(e => String(e).trim().toLowerCase()).filter(Boolean)
+  if (all.length === 0) return undefined
+  const offValue = all.find(v => THINKING_OFF_ALIASES.has(v))
+  const ladder = all.filter(v => v !== offValue)
+  if (ladder.length === 0) return undefined
+
+  const map: Record<string, string | null> = { off: offValue ?? null }
+  const last = ladder.length - 1
+  PI_THINKING_SPANS.forEach((level, i) => {
+    // 把 5 个 pi 档位均匀摊到模型声明的 N 个档位上（N=3 时：minimal/low→第1档，
+    // medium/high→第2档，xhigh→第3档），永不越界、永不造出新值。
+    const idx = Math.floor((i * last) / (PI_THINKING_SPANS.length - 1))
+    map[level] = ladder[idx]
+  })
+  return map
+}
+
+/** models.yaml 里单个 custom model 条目的类型（从 SessionOptions 推导，避免两处漂移）。 */
+type CustomModelEntry = NonNullable<
+  SessionOptions['customProviders']
+>[string]['models'][number]
+
+/**
+ * models.yaml 的 single-model 条目 → pi SDK registerProvider 的 model 定义。
+ * 两处注册（首次建 session / 每次 sendQuery 补注册）共用，避免字段漂移。
+ */
+function toPiModelDefinition(
+  m: CustomModelEntry,
+  api: string,
+): Record<string, unknown> {
+  const thinkingLevelMap = effortsToThinkingLevelMap(m.efforts)
+  return {
+    id: m.id,
+    name: m.name ?? m.id,
+    api,
+    reasoning: m.reasoning ?? false,
+    input: ['text'] as ('text' | 'image')[],
+    cost: resolvePiCost(m.cost),
+    contextWindow: m.context_window ?? 32768,
+    maxTokens: m.max_tokens ?? 8192,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+    // 只有显式声明 thinking_format 才写 compat；不写 = 让 pi detectCompat 自己探。
+    ...(m.thinking_format ? { compat: { thinkingFormat: m.thinking_format } } : {}),
+  }
+}
+
 /**
  * Register all available providers into the model registry.
  * Priority: customProviders (YAML) > EXTRA_PROVIDERS (hardcoded) > built-in (API key only)
@@ -259,16 +335,7 @@ function registerProvidersFromEnv(
           baseUrl: config.base_url,
           api,
           apiKey,
-          models: config.models.map(m => ({
-            id: m.id,
-            name: m.name ?? m.id,
-            api,
-            reasoning: m.reasoning ?? false,
-            input: ['text'] as ('text' | 'image')[],
-            cost: resolvePiCost(m.cost),
-            contextWindow: m.context_window ?? 32768,
-            maxTokens: m.max_tokens ?? 8192,
-          })),
+          models: config.models.map(m => toPiModelDefinition(m, api)),
         })
       } catch {
         // Registration may fail — skip silently
@@ -308,16 +375,7 @@ export function ensureCustomProvidersRegistered(
         baseUrl: config.base_url,
         api,
         apiKey,
-        models: config.models.map(m => ({
-          id: m.id,
-          name: m.name ?? m.id,
-          api,
-          reasoning: m.reasoning ?? false,
-          input: ['text'] as ('text' | 'image')[],
-          cost: resolvePiCost(m.cost),
-          contextWindow: m.context_window ?? 32768,
-          maxTokens: m.max_tokens ?? 8192,
-        })),
+        models: config.models.map(m => toPiModelDefinition(m, api)),
       })
     } catch {
       // Registration may fail — skip silently

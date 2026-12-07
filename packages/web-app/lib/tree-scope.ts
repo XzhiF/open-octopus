@@ -11,7 +11,7 @@ import { getServerUrl } from "@/lib/server-config"
 
 export interface TreeScopeInfo {
   room: string
-  kind: "workspace" | "cabin" | "cabin-repo"
+  kind: "workspace" | "cabin" | "cabin-repo" | "task"
   root: string
   rootKey: string
   writable: boolean
@@ -108,9 +108,14 @@ export function useTreeScope(scope: string | null): UseTreeScopeState {
   return state
 }
 
-/** 目录 scope 的唯一拼法（workspace:<id> / cabin:<id> / cabin:<id>:repo:<name>）。 */
+/** 目录 scope 的唯一拼法（workspace:<id> / cabin:<id> / cabin:<id>:repo:<name> / task:<id>）。 */
 export function cabinTreeScope(cabinId: string, repoName?: string | null): string {
   return repoName ? `cabin:${cabinId}:repo:${encodeURIComponent(repoName)}` : `cabin:${cabinId}`
+}
+
+/** 作业详情「文件」页签：task home 作为根（2026-12-07 目录统一收口）。 */
+export function taskTreeScope(taskId: string): string {
+  return `task:${taskId}`
 }
 
 export function workspaceTreeScope(workspaceId: string): string {

@@ -132,6 +132,25 @@ export class CabinItemService {
     return this.assertItem(cabinId, itemId)
   }
 
+  /** 正文按行追加：已有的非空行不重复写，空行不入库 —— 重复贴同一段是幂等的。 */
+  appendBody(cabinId: string, itemId: string, text: string): CabinItemRow {
+    const row = this.assertItem(cabinId, itemId)
+    const existing = row.body ?? ""
+    const seen = new Set(existing.split("\n").map((line) => line.trimEnd()))
+    const fresh: string[] = []
+    for (const line of text.split("\n")) {
+      const norm = line.trimEnd()
+      if (norm.trim() === "" || seen.has(norm)) continue
+      seen.add(norm)
+      fresh.push(norm)
+    }
+    if (fresh.length === 0) return row
+    const base = existing.replace(/\s+$/, "")
+    return this.update(cabinId, itemId, {
+      body: base.length > 0 ? `${base}\n${fresh.join("\n")}` : fresh.join("\n"),
+    })
+  }
+
   remove(cabinId: string, itemId: string): void {
     this.assertCabin(cabinId)
     this.assertItem(cabinId, itemId)

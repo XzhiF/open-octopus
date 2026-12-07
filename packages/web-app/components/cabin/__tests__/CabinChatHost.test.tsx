@@ -115,6 +115,10 @@ describe('CabinChatHost — 舱主会话的会话边界', () => {
     })
 
     expect(h.paneProps?.sessionId).toBe('sess-cabin')
+    // 2026-12-06 用户实机：「舱主对话」判据必须下发，否则 ChatPane 只能用
+    // cabinId（在舱里）当判据 —— 舱内新建对话会被误当成舱主对话、身份钉死
+    // 汐音舰长且不可切。
+    expect(h.paneProps?.cabinMainSessionId).toBe('sess-cabin')
     expect(h.sidebarProps?.sessions.map((s: { id: string }) => s.id)).toEqual(['sess-free'])
   })
 

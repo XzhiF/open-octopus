@@ -17,7 +17,6 @@ import { useEffect, useRef } from 'react'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { formatCost } from '@/lib/format'
 import { SessionCostChip } from '@/components/agent/chat/session-cost-chip'
-import { CABIN_MAIN_IDENTITY } from '@/components/cabin/cabin-meta'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { CockpitContextPopover } from './CockpitContextPopover'
 import { CockpitModelPopover } from './CockpitModelPopover'
@@ -51,6 +50,9 @@ export function CockpitBridge() {
   }, [])
 
   const tokenUsage = chat?.usage ?? null
+  // 舰桥身份：chat.identity 上报真值；无主会话（chat=null）时退回主 Agent。
+  const whoLabel = chat?.identity?.label ?? '主 Agent'
+  const whoFixed = chat?.identity?.fixed ?? false
   const costUsd = usage?.grand.totals.cost.usd ?? null
   const costComplete = usage?.grand.totals.cost.complete ?? true
   const costLabel = costUsd == null ? '—' : formatCost(costUsd, costComplete, currency)
@@ -107,14 +109,19 @@ export function CockpitBridge() {
       <span className="ck12-rig-sep ck12-rig-sep-hide" />
 
       {/* 舱主对话身份（2026-11-14 用户）：从 composer 下方搬到舰桥，跟在模型 /
-          token 后面 —— 底栏不再为它单独开一行。身份固定只读，取同一词表。 */}
+          token 后面 —— 底栏不再为它单独开一行。
+          2026-12-06 修正：不再无条件写「汐音舰长 · 不可切换」—— 舱内新建对话 /
+          普通会话是主 Agent 或它自己的分身（可切），只有舱主会话才固定。 */}
       <span
         className="ck12-rig-who"
         data-testid="ck12-rig-identity"
-        title={`舱主对话身份固定为${CABIN_MAIN_IDENTITY}，不可切换`}
+        data-fixed={whoFixed ? 'true' : 'false'}
+        title={whoFixed
+          ? `舱主对话身份固定为${whoLabel}，不可切换`
+          : `当前身份：${whoLabel}（切换入口在输入框 ＋ 面板 / 身份贴纸）`}
       >
         <span className="ck12-rig-glyph" aria-hidden="true">✦</span>
-        {CABIN_MAIN_IDENTITY}
+        {whoLabel}
       </span>
 
       <span className="ck12-rig-sep ck12-rig-sep-hide" />

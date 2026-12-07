@@ -58,9 +58,11 @@ export function maybeResyncRoom(room: Room, now = Date.now()): boolean {
     const diskNodes = countDiskNodes(root)
     room.lastPopulate = now
     if (docNodes === diskNodes) return false
+    let stats: import("../services/yjs").PopulateStats | null = null
     room.doc.transact(() => {
-      populateFromDisk(root, tree, { includeContent: room.target.mode === "full" })
+      stats = populateFromDisk(root, tree, { includeContent: room.target.mode === "full" })
     })
+    if (stats) writeTreeMeta(room.doc, stats)
     console.warn(
       `[yjs] tree drift repaired (${room.scope}): doc=${docNodes} disk=${diskNodes}`,
     )
@@ -143,19 +145,39 @@ function resolveScope(scope: string): TreeScopeTarget | null {
   }
 }
 
-/** 首连时把磁盘灌进 doc（structure 模式只搬结构）。 */
+/** 首连时把磁盘灌进 doc（structure 模式只搬结构）。
+ *  灌完把「装了多少 / 是否截断」写进 doc 的 treeMeta —— 前端随 doc 同步自带，
+ *  不用另开诊断接口（2026-12-07 内存护栏）。 */
 function initTreeRoom(target: TreeScopeTarget, doc: Y.Doc): void {
   try {
     const includeContent = target.mode === "full"
     const tree = doc.getMap("fileTree")
     if (tree.size === 0) {
-      populateFromDisk(target.root, tree, { includeContent })
+      const stats = populateFromDisk(target.root, tree, { includeContent })
+      writeTreeMeta(doc, stats)
+      startWatch(target.rootKey, target.root, doc, {
+        includeContent,
+        initialContentBytes: stats.contentBytes,
+      })
+    } else {
+      startWatch(target.rootKey, target.root, doc, { includeContent })
     }
-    startWatch(target.rootKey, target.root, doc, { includeContent })
   } catch (err) {
     // 根不存在 / 无权限：留一个空 doc，别把服务打挂（首连会看到空树 + connected）。
     console.warn(`[yjs] init room failed for ${target.scope}:`, (err as Error)?.message ?? err)
   }
+}
+
+/** 截断状态写进 doc：treeMeta 是标量 map，不进 fileTree，不影响树渲染。 */
+function writeTreeMeta(doc: Y.Doc, stats: import("../services/yjs").PopulateStats): void {
+  doc.transact(() => {
+    const meta = doc.getMap("treeMeta")
+    meta.set("nodes", stats.nodes)
+    meta.set("contentBytes", stats.contentBytes)
+    meta.set("nodesTruncated", stats.nodesTruncated)
+    meta.set("contentTruncated", stats.contentTruncated)
+    meta.set("at", Date.now())
+  })
 }
 
 function getRoom(scope: string, pre?: TreeScopeTarget | null): Room {

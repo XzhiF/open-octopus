@@ -92,8 +92,10 @@ describe('effort → thinkingLevel mapping (Pi SDK)', () => {
     expect(effortToThinkingLevel('xhigh')).toBe('high')
   })
 
-  it('maps max effort to maximum thinkingLevel', () => {
-    expect(effortToThinkingLevel('max')).toBe('maximum')
+  it('maps max effort to the highest legal pi level (xhigh, NOT "maximum")', () => {
+    // 回归锁：'maximum' 不是 pi 的合法档位，clampThinkingLevel 会把它当成未知值
+    // fall back 到 off —— 选「最大」反而关掉思考。
+    expect(effortToThinkingLevel('max')).toBe('xhigh')
   })
 
   it('returns undefined for undefined effort', () => {

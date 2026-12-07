@@ -663,11 +663,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       : null
     // 事项投递（2026-11-24 用户）：告诉模型这是舱内小待办，按条目汇报；
     // 关项默认由人在回执卡确认；用户在本轮明确说「关掉 / 完成」时，模型可用
-    // cabin_set_item_status 直接关（2026-11-26 用户：不能再让模型去猜 HTTP 接口）。
+    // cabin_update_item 直接改（2026-11-26 用户：不能再让模型去猜 HTTP 接口）。
     const itemReminder = viaItems
       ? `本轮消息是从舱内「事项」窗投递的 ${itemIds.length} 条小待办（原文逐条附在本轮消息里）。`
         + `请逐条处理，并在最后按条目汇报（做了什么 / 证据）；正文若被截断，可用 cabin_list_items / cabin_get_item 读取完整原文。`
-        + `关项 / 重开用 cabin_set_item_status：用户本轮明确说「关掉 / 完成 / 搁置」就按原话执行；只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认。`
+        + `回写事项用 cabin_update_item：用户本轮明确说「关掉 / 完成 / 搁置」才改状态，只是投递给你处理、用户还没表态时不要自行关项，汇报完由人在回执卡上确认；`
+        + `正文回写（贴「待确认方案：」「已做：」）也用它，mode=append 按行去重，只写库、不唤醒会话。`
       : null
     const planCancelReminder = planCancelRun
       ? `用户这条消息在取消之前的多任务计划（已停在 ${doneSteps(planCancelRun)}/${planCancelRun.steps.length} 步）。计划卡已移除，未完成步骤不要再续跑；请回话确认停在哪一步、已经落地的证据保留。`

@@ -21,11 +21,14 @@ import {
 const CABIN_PATH = process.platform === 'win32' ? 'C:/ws/cabin' : '/ws/cabin'
 const WORKTREE = path.join(CABIN_PATH, 'projects', 'ledger')
 const MAIN_PATH = process.platform === 'win32' ? 'C:/src/octopus' : '/src/octopus'
+/** 作业详情「文件」页签的根（task home）：独立于舱与项目。 */
+const TASK_HOME = process.platform === 'win32' ? 'C:/ws/tasks/t1' : '/ws/tasks/t1'
 
 const fakeResolver: TreeScopeResolver = {
   findWorkspacePath: (id) => (id === 'ws-cabin' ? CABIN_PATH : id === 'ws-task' ? WORKTREE : null),
   findCabinPath: (id) => (id === 'c1' ? CABIN_PATH : null),
   findRepoRoot: (cabinId, repo) => (cabinId === 'c1' && repo === 'ledger' ? WORKTREE : null),
+  findTaskHome: (id) => (id === 't1' ? TASK_HOME : null),
   isWritableRoot: (root) => normalizeRoot(root) !== normalizeRoot(MAIN_PATH),
 }
 
@@ -34,7 +37,7 @@ beforeEach(() => {
 })
 
 describe('parseScope · scope 语法', () => {
-  it('三种入口都能解析', () => {
+  it('四种入口都能解析（含 2026-12-07 新加的 task home）', () => {
     expect(parseScope('workspace:ws-1')).toEqual({ kind: 'workspace', workspaceId: 'ws-1' })
     expect(parseScope('cabin:c1')).toEqual({ kind: 'cabin', cabinId: 'c1' })
     expect(parseScope('cabin:c1:repo:ledger')).toEqual({
@@ -42,6 +45,7 @@ describe('parseScope · scope 语法', () => {
       cabinId: 'c1',
       repoName: 'ledger',
     })
+    expect(parseScope('task:t-9')).toEqual({ kind: 'task', taskId: 't-9' })
   })
 
   it('repo 名带 URL 编码 / 冒号也能取回来', () => {
@@ -51,6 +55,7 @@ describe('parseScope · scope 语法', () => {
   it('语法不对一律 null（不碰磁盘）', () => {
     expect(parseScope('')).toBeNull()
     expect(parseScope('workspace:')).toBeNull()
+    expect(parseScope('task:')).toBeNull()
     expect(parseScope('cabin')).toBeNull()
     expect(parseScope('cabin:c1:repo')).toBeNull()
     expect(parseScope('cabin:c1:bogus:ledger')).toBeNull()
@@ -100,11 +105,20 @@ describe('resolveTreeScope · 入口合流', () => {
     expect(target?.mode).toBe('structure')
   })
 
-  it('查不到的 id / 项目 → null', () => {
+  it('查不到的 id / 项目 / 任务 → null', () => {
     setTreeScopeResolver(fakeResolver)
     expect(resolveTreeScope('cabin:nope')).toBeNull()
     expect(resolveTreeScope('cabin:c1:repo:nope')).toBeNull()
     expect(resolveTreeScope('workspace:nope')).toBeNull()
+    expect(resolveTreeScope('task:nope')).toBeNull()
+  })
+
+  it('task home 也能解析（作业详情文件页签）', () => {
+    setTreeScopeResolver(fakeResolver)
+    const target = resolveTreeScope('task:t1')
+    expect(target?.kind).toBe('task')
+    expect(target?.root).toBe(path.resolve(TASK_HOME))
+    expect(target?.rootKey).toBe(rootKeyFor(TASK_HOME))
   })
 })
 
@@ -127,6 +141,7 @@ describe('createTreeScopeResolver · 可写判定（D1=A）', () => {
       ],
     },
     resolveRepoMainPath: (_cabinPath, entry) => entry.main_path ?? null,
+    resolveTaskHome: (taskId) => (taskId === 't1' ? TASK_HOME : null),
   })
 
   it('舱 cwd 可写', () => {

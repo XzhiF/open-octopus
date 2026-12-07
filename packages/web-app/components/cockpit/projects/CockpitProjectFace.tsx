@@ -24,7 +24,7 @@ import { useCabinProjects } from './use-cabin-projects'
 import { rosterRef } from './project-model'
 import { buildTree, TreeRows } from '../face/CockpitJobFiles'
 import { CockpitFaceHead } from '../face/CockpitFaceHead'
-import { useTreeScan } from '../face/use-tree-scan'
+import { readTreeFileText, useYjsTree } from '../face/use-yjs-tree'
 import {
   buildChangeTree, collectChangeFiles, compactChangeDir,
   type ChangeEntry, type ChangeTreeNode,
@@ -115,9 +115,11 @@ function ProjectFaceBody({
   const [tab, setTab] = useState<ProjectTab>('files')
 
   // ── 文件浏览器 ──
-  // 2026-11-24 目录窗优化：与目录树窗口共用 useTreeScan（异步扫描 + 缓存 +
-  // chokidar 增量刷新）；静默刷新不动展开 / 选中。
-  const scan = useTreeScan({ cabinId, repoName: project.name })
+  // 2026-12-07 目录统一：数据源 = Yjs（与 classic 目录窗 / 全舱目录窗共用同一份
+  // doc）。返回值与 useTreeScan 同构，下面渲染逻辑未改；差异：chokidar 增量直推
+  // （不再 SSE + 30s 轮询）、无深度 / 条数截断。写权限仍不在此面（项目 main_path
+  // 只读 → structure 模式），所以它是“同一个数据源 + 只读预览”。
+  const scan = useYjsTree({ cabinId, repoName: project.name })
   const entries = scan.entries
   const treeDir = scan.dir
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
@@ -162,13 +164,15 @@ function ProjectFaceBody({
     }
     let alive = true
     setFile({ path: sel, content: null, err: null })
-    getRepoFile(cabinId, repoName, sel)
-      .then((res) => { if (alive) setFile({ path: sel, content: res.content, err: null }) })
+    // 只依赖 doc / writable（扫对象每帧新建，整包进 deps 会每渲染重读一次）。
+    const tree = { doc: scan.doc, writable: scan.writable }
+    readTreeFileText(tree, sel, () => getRepoFile(cabinId, repoName, sel))
+      .then((content) => { if (alive) setFile({ path: sel, content, err: null }) })
       .catch((err: unknown) => {
         if (alive) setFile({ path: sel, content: null, err: err instanceof Error ? err.message : '读取失败' })
       })
     return () => { alive = false }
-  }, [cabinId, repoName, sel])
+  }, [cabinId, repoName, sel, scan.doc, scan.writable])
 
   // 工作区改动：与页签无关，先拉（两个页签的数字都要用）。
   useEffect(() => {

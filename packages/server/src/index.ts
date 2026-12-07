@@ -1554,6 +1554,8 @@ if (shouldServe) {
           listRepos: (id) => cabinService.listRepos(id),
         },
         resolveRepoMainPath: (cabinPath, entry) => resolveCabinRepo(cabinPath, entry).mainPath,
+        // 作业详情「文件」页签也走同一套 Yjs 目录（scope `task:<id>`）。
+        resolveTaskHome: (taskId) => tasksService.homeDir(taskId),
       }))
       app.route('/api/yjs', createYjsRoomRoutes())
       app.route('/api/tree', createTreeRoutes())

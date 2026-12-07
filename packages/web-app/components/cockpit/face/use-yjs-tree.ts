@@ -13,15 +13,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
-import { cabinTreeScope, peekTreeScope } from '@/lib/tree-scope'
+import { cabinTreeScope, peekTreeScope, taskTreeScope } from '@/lib/tree-scope'
 import { refreshTree } from '@/lib/tree-api'
+import { getYText } from '@/lib/yjs-tree-content'
 import type { RepoTreeEntry } from '@/lib/cabin-api'
 
 export interface UseYjsTreeParams {
-  cabinId: string
+  /** 舱 id（cabin / cabin-repo scope）。给了 taskId 时可省。 */
+  cabinId?: string
   /** null = 本舱 cwd；否则看该项目的 worktree。 */
-  repoName: string | null
-  /** false = 不请求（项目还没对上舱籍条目）。 */
+  repoName?: string | null
+  /** 作业详情「文件」页签：task home 目录（scope `task:<id>`），优先于 cabin/repo。 */
+  taskId?: string | null
+  /** false = 不请求（项目还没对上舱籍条目 / 还没选中任务）。 */
   enabled?: boolean
 }
 
@@ -30,7 +34,7 @@ export interface UseYjsTreeState {
   dir: string
   /** Yjs 不截断（服务端剪枝 + 无深度上限），保留字段是为了不动界面。 */
   truncated: boolean
-  truncReason: 'depth' | 'count' | null
+  truncReason: 'depth' | 'count' | 'content' | null
   maxDepth: number | null
   loading: boolean
   error: string | null
@@ -40,6 +44,13 @@ export interface UseYjsTreeState {
   /** 服务端解析出来的可写性（D1=A：舱 cwd / 工作树可写，main_path 只读）。 */
   writable: boolean
   mode: 'full' | 'structure'
+  /** 结构被节点上限截断（服务端 YJS_MAX_NODES）。 */
+  nodesTruncated: boolean
+  /** 内容超预算（服务端 YJS_CONTENT_BUDGET）：结构全，部分文件无 content。 */
+  contentTruncated: boolean
+  /** 已装的节点数 / 内容字节（treeMeta 上报，诊断与提示用）。 */
+  nodeCount: number
+  contentBytes: number
   /** 写 / 建 / 删 / 改名时带上它。 */
   scope: string
   roomKey: string | null
@@ -66,16 +77,70 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
     }
   }
   walk(map, '')
-  // 排序：与旧的磁盘扫描口径一致（路径字典序），默认打开的标签 / 「全展」
-  // 顺序才不会变成 Y.Map 的插入顺序。
-  out.sort((a, b) => a.path.localeCompare(b.path))
+  // 排序只为了「确定性」（默认选中哪个文件 / 全展顺序），**不影响界面上的显示
+  // 顺序** —— 树是 buildTree 重建的，那里自己按「目录优先 + localeCompare」排。
+  // 所以这里用便宜的字典序：45k 节点下 localeCompare 要 ~20ms，字典序只要 ~10ms
+  // （实测），而且不用 locale 排序语义。
+  out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   return out
 }
 
-export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreeParams): UseYjsTreeState {
-  const scope = enabled ? cabinTreeScope(cabinId, repoName) : ''
+/** treeMeta 的原始形状（服务端写，随 doc 同步）。 */
+export interface TreeMeta {
+  nodesTruncated: boolean
+  contentTruncated: boolean
+  nodes: number
+  contentBytes: number
+}
+
+/** treeMeta → 面板用的截断态（纯函数，好测）。 */
+export function treeMetaFlags(meta: TreeMeta | null): {
+  truncated: boolean
+  truncReason: 'count' | 'content' | null
+  nodesTruncated: boolean
+  contentTruncated: boolean
+  nodeCount: number
+  contentBytes: number
+} {
+  const nodesTruncated = !!meta?.nodesTruncated
+  const contentTruncated = !!meta?.contentTruncated
+  return {
+    truncated: nodesTruncated || contentTruncated,
+    // 节点触顶优先报（结构不全比「内容没装全」严重）。
+    truncReason: nodesTruncated ? 'count' : contentTruncated ? 'content' : null,
+    nodesTruncated,
+    contentTruncated,
+    nodeCount: meta?.nodes ?? 0,
+    contentBytes: meta?.contentBytes ?? 0,
+  }
+}
+
+export function useYjsTree({
+  cabinId, repoName = null, taskId = null, enabled = true,
+}: UseYjsTreeParams): UseYjsTreeState {
+  const scope = !enabled
+    ? ''
+    : taskId
+      ? taskTreeScope(taskId)
+      : cabinId
+        ? cabinTreeScope(cabinId, repoName)
+        : ''
   const { doc, connected, synced, info, error: scopeError, loading: scopeLoading } = useYDoc(scope)
   const { map, version } = useYMap(doc, 'fileTree')
+  // 服务端把「装了多少 / 是否截断」写进 treeMeta（2026-12-07 内存护栏），
+  // 随 doc 一起同步 —— 不需要另开诊断接口。
+  const { map: metaMap, version: metaVersion } = useYMap(doc, 'treeMeta')
+  const meta = useMemo<TreeMeta | null>(() => {
+    if (!metaMap) return null
+    return {
+      nodesTruncated: metaMap.get('nodesTruncated') === true,
+      contentTruncated: metaMap.get('contentTruncated') === true,
+      nodes: Number(metaMap.get('nodes') ?? 0),
+      contentBytes: Number(metaMap.get('contentBytes') ?? 0),
+    }
+    // metaVersion 强迫标量变更（nodes / contentBytes）也重算。
+  }, [metaMap, metaVersion])
+  const flags = useMemo(() => treeMetaFlags(meta), [meta])
 
   const flat = useMemo<RepoTreeEntry[] | null>(() => {
     if (!map) return null
@@ -113,9 +178,13 @@ export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreePara
   return {
     entries: flat,
     dir: resolved?.root ?? '',
-    truncated: false,
-    truncReason: null,
+    truncated: flags.truncated,
+    truncReason: flags.truncReason,
     maxDepth: null,
+    nodesTruncated: flags.nodesTruncated,
+    contentTruncated: flags.contentTruncated,
+    nodeCount: flags.nodeCount,
+    contentBytes: flags.contentBytes,
     loading: !!scope && (scopeLoading || (!flat && !scopeError)),
     error: scopeError,
     generation,
@@ -128,4 +197,41 @@ export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreePara
     synced,
     doc,
   }
+}
+
+/**
+ * 截断提示文案（三处目录面板共用）：
+ *   · count   —— 节点达上限，结构不全；
+ *   · content —— 结构全，但内容超预算，部分文件得点开现读；
+ *   · depth   —— 旧 REST 扫描遗留（Yjs 不再产），保留兼容。
+ */
+export function truncNote(tree: Pick<UseYjsTreeState, 'truncReason' | 'maxDepth' | 'nodeCount' | 'contentBytes'>): string {
+  if (tree.truncReason === 'content') {
+    const bytes = tree.contentBytes
+    // 小预算场景（测试/调优）下 MB 会显示成 0.0 —— 小于 1MB 用 KB。
+    const used = bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.round(bytes / 1024)}KB`
+    return `内容超出同步预算${bytes > 0 ? `（已同步 ${used}）` : ''} · 部分文件未预载内容，点开时按需读取`
+  }
+  if (tree.truncReason === 'count') {
+    return `节点数超出上限${tree.nodeCount > 0 ? `（已同步 ${tree.nodeCount} 个）` : ''} · 大仓建议在项目里按目录查看`
+  }
+  return `只显示前 ${tree.maxDepth ?? 14} 层目录`
+}
+
+/**
+ * 文件内容：与目录窗同一策略（2026-12-07）——
+ *   可写根（舱 cwd / 工作树）优先读 doc 里的 Y.Text：与 classic 编辑器同源，
+ *   别人正在改的内容也能实时看到；
+ *   只读根（项目 main_path，structure 模式）或 doc 里没这个文件 → 回落 REST。
+ * 返回值与 getRepoFile / getCabinFile 的 `.content` 同口径（纯文本）。
+ */
+export async function readTreeFileText(
+  tree: Pick<UseYjsTreeState, 'doc' | 'writable'>,
+  path: string,
+  fallback: () => Promise<{ content: string }>,
+): Promise<string> {
+  const ytext = tree.doc && tree.writable ? getYText(tree.doc, `/${path}`) : null
+  if (ytext) return ytext.toString()
+  const res = await fallback()
+  return res.content
 }
