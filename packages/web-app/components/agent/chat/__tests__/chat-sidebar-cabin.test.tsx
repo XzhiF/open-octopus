@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import type { CabinDetail } from '@/lib/cabin-api'
 import { ChatSidebar } from '../chat-sidebar'
 
-function cabin(id: string, name: string, status: CabinDetail['status']): CabinDetail {
+function cabin(id: string, name: string, status: CabinDetail['status'], mainSessionId = 'sess'): CabinDetail {
   return {
-    id, name, path: `/tmp/${id}`, workspace_id: 'ws', main_session_id: 'sess',
+    id, name, path: `/tmp/${id}`, workspace_id: 'ws', main_session_id: mainSessionId,
     requirements: '', status, mainline_strategy: 'clean-main', org: null,
     version: 1, created_at: '', updated_at: '',
     last_active_at: null, archived_at: null,
@@ -123,6 +123,30 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
     expect(screen.getByTestId('cabin-section')).toHaveTextContent('2')
     fireEvent.click(row)
     expect(onOpenDraft).toHaveBeenCalled()
+  })
+
+  it('舱主对话运行中：舱行右侧换成「运行中」药丸（像会话行）', () => {
+    render(
+      <ChatSidebar
+        {...baseProps}
+        cabins={[
+          cabin('c1', 'Aurora', 'active', 'sess-a'),
+          cabin('c2', 'Hermes', 'dormant', 'sess-b'),
+        ]}
+        activeCabinId="c1"
+        onSelectCabin={vi.fn()}
+        runningSessionIds={new Set(['sess-a'])}
+      />,
+    )
+    const running = screen.getByTestId('cabin-section').querySelector('[data-cabin-row="c1"]') as HTMLElement
+    const idle = screen.getByTestId('cabin-section').querySelector('[data-cabin-row="c2"]') as HTMLElement
+    expect(running).toHaveAttribute('data-running-cabin', 'true')
+    expect(running).toHaveTextContent('运行中')
+    expect(running).toHaveAttribute('title', 'Aurora · 主对话运行中')
+    // 没在跑的那一行保持状态字（打盹），不出现药丸
+    expect(idle).not.toHaveAttribute('data-running-cabin')
+    expect(idle).toHaveTextContent('打盹')
+    expect(idle).not.toHaveTextContent('运行中')
   })
 
   it('悬停 × 丢弃草稿（零请求、无确认）', () => {
