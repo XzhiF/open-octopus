@@ -4,6 +4,7 @@
 //   workspace:<workspaceId>        classic 目录窗（workspace.path）
 //   cabin:<cabinId>                全域目录窗 · 本舱 cwd（cabin.path）
 //   cabin:<cabinId>:repo:<name>    全域目录窗 · 项目（worktree_path ?? main_path）
+//   task:<taskId>                  作业详情「文件」页签（task home）
 //
 // 因为「建舱时 cabin.path 本身就登记为一条 workspace」，第一种与第二种会解析到
 // 同一个 root，于是 rootKey 相同 → 服务端同一个 Y.Doc、同一个 chokidar watcher。
@@ -16,7 +17,7 @@ import crypto from "crypto"
 import path from "path"
 import type { CabinRepoEntry } from "./cabin/cabin-repos"
 
-export type TreeScopeKind = "workspace" | "cabin" | "cabin-repo"
+export type TreeScopeKind = "workspace" | "cabin" | "cabin-repo" | "task"
 
 /** full = 结构 + 文件内容（可写根）；structure = 只有结构（只读根）。 */
 export type TreeMode = "full" | "structure"
@@ -37,6 +38,8 @@ export interface TreeScopeResolver {
   findWorkspacePath(id: string): string | null
   findCabinPath(id: string): string | null
   findRepoRoot(cabinId: string, repoName: string): string | null
+  /** task home 目录（作业详情「文件」页签）；未知任务 → null。 */
+  findTaskHome(taskId: string): string | null
   /** D1=A：舱 cwd / 舱内 projects 工作树 / 带 task 的 workspace 才可写。 */
   isWritableRoot(root: string): boolean
 }
@@ -67,6 +70,7 @@ export interface ParsedScope {
   workspaceId?: string
   cabinId?: string
   repoName?: string
+  taskId?: string
 }
 
 /** 解析 scope 语法；语法不对返回 null（不碰磁盘）。 */
@@ -95,6 +99,11 @@ export function parseScope(scope: string): ParsedScope | null {
     }
     return null
   }
+  if (head === "task") {
+    // taskId 本身是 uuid，带 : 也不会出现；仍用 join 保证与 workspace 同口径。
+    const id = parts.slice(1).join(":")
+    return id ? { kind: "task", taskId: id } : null
+  }
   return null
 }
 
@@ -111,6 +120,8 @@ export function resolveTreeScope(scope: string): TreeScopeTarget | null {
     root = resolver.findWorkspacePath(parsed.workspaceId!)
   } else if (parsed.kind === "cabin") {
     root = resolver.findCabinPath(parsed.cabinId!)
+  } else if (parsed.kind === "task") {
+    root = resolver.findTaskHome(parsed.taskId!)
   } else {
     root = resolver.findRepoRoot(parsed.cabinId!, parsed.repoName!)
   }
@@ -143,6 +154,8 @@ export interface TreeScopeDeps {
   }
   /** 项目的绝对主仓路径（舱外/local 条目都走这个）。 */
   resolveRepoMainPath(cabinPath: string, entry: CabinRepoEntry): string | null
+  /** task home 的绝对路径（作业详情「文件」页签）；未知任务返回 null。 */
+  resolveTaskHome(taskId: string): string | null
 }
 
 /**
@@ -174,6 +187,13 @@ export function createTreeScopeResolver(deps: TreeScopeDeps): TreeScopeResolver 
         const entry = deps.cabin.listRepos(cabinId).find((r) => r.name === repoName)
         if (!entry) return null
         return entry.worktree_path ?? deps.resolveRepoMainPath(cabin.path, entry)
+      } catch {
+        return null
+      }
+    },
+    findTaskHome: (taskId) => {
+      try {
+        return deps.resolveTaskHome(taskId)
       } catch {
         return null
       }

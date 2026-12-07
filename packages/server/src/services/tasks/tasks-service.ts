@@ -2137,6 +2137,15 @@ export class TasksService {
     }
   }
 
+  /** task home 的绝对路径（2026-12-07 目录统一）：给 Yjs scope `task:<id>` 当根。
+   *  与 homeTree 不同，这里**不扫盘** —— 只查任务是否存在再拼路径。
+   *  未知任务 → null（调用方拒连，不降级成空 doc）。 */
+  homeDir(taskId: string): string | null {
+    const row = this.taskDAO.getById(taskId)
+    if (!row) return null
+    return this.taskHomeService.homePath(taskId)
+  }
+
   /** GET /api/tasks/:id/home-content?path= — 读 home 下任意常规文件
    *  （目录树查看器）。守卫在 home service（相对路径不出 home + 512KB 上限）。 */
   readHomeAnyFile(taskId: string, requestedPath: string): { path: string; content: string } {

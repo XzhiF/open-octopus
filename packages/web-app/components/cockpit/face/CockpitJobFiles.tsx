@@ -1,12 +1,15 @@
 'use client'
 
 // v20（design 29 §6 detail 文件页签）：task home 目录树查阅（只读）。
-// 真数据 = GET /api/tasks/:id/home-tree（磁盘直扫）+ home-content（任意常规
-// 文件，服务端守卫不出 home / 512KB 上限）。默认展开 .scratch 链 + issues；
-// 筛选自动展开匹配链；选中 mono 预览。不写任何文件。
+//
+// 2026-12-07 目录统一·收口：数据源也从 REST（GET /:id/home-tree 磁盘直扫）换成
+// Yjs（scope `task:<id>`）—— 与 classic 目录窗 / 全舱目录窗 / 项目面共用同一套
+// 取数链路：chokidar 增量直推、不再每次进页签就全扫一次。渲染（buildTree /
+// TreeRows）与只读口径不变；内容仍只读（task home 不在可写根列表里）。
 
-import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { getHomeContent, getHomeTree, type HomeTreeEntry } from '@/lib/tasks-api'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { getHomeContent } from '@/lib/tasks-api'
+import { readTreeFileText, useYjsTree } from './use-yjs-tree'
 
 interface TreeNode {
   name: string
@@ -61,7 +64,11 @@ export function buildTree(entries: readonly { path: string; type: 'dir' | 'file'
 }
 
 /** 默认展开：.scratch 链 + issues 链的祖先目录（design 29 §6）。 */
-function defaultOpen(entries: readonly HomeTreeEntry[]): Set<string> {
+/** task home 树节点：与 RepoTreeEntry 同口径（path / type / bytes），
+ *  mtime 只有旧 REST 路径会给 —— Yjs 侧不带，组件也不用它。 */
+type HomeEntry = { path: string; type: 'dir' | 'file'; bytes: number }
+
+function defaultOpen(entries: readonly HomeEntry[]): Set<string> {
   const open = new Set<string>()
   for (const entry of entries) {
     if (!/(^|\/)(\.scratch|issues)(\/|$)/.test(entry.path)) continue
@@ -162,38 +169,45 @@ export function TreeRows({
 }
 
 export function CockpitJobFiles({ taskId }: { taskId: string | null }) {
-  const [entries, setEntries] = useState<HomeTreeEntry[] | null>(null)
-  const [dir, setDir] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const scan = useYjsTree({ taskId, enabled: !!taskId })
+  const entries: readonly HomeEntry[] | null = scan.entries
+  const dir = scan.dir
+  const error = scan.error
+  const loading = scan.loading
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [sel, setSel] = useState<string | null>(null)
   const [content, setContent] = useState<string | null>(null)
   const [contentErr, setContentErr] = useState<string | null>(null)
   const [q, setQ] = useState('')
 
-  const load = useCallback(() => {
-    if (!taskId) return
-    setLoading(true)
-    getHomeTree(taskId)
-      .then((res) => {
-        setEntries(res.entries)
-        setDir(res.dir)
-        setOpen(defaultOpen(res.entries))
-        setError(null)
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : '读取 task home 失败'))
-      .finally(() => setLoading(false))
-  }, [taskId])
-
+  // 首次载入 / 换任务（generation+1）才重置展开与选中；增量推送不动。
+  const initGenRef = useRef(0)
   useEffect(() => {
-    setEntries(null)
+    if (scan.generation === 0 || !scan.entries) return
+    if (initGenRef.current === scan.generation) return
+    initGenRef.current = scan.generation
+    setOpen(defaultOpen(scan.entries))
     setSel(null)
     setContent(null)
     setContentErr(null)
     setQ('')
-    load()
-  }, [load])
+  }, [scan.generation, scan.entries])
+
+  // 换任务时先清空（不能拿上一个 task 的树当新任务的）。
+  useEffect(() => {
+    initGenRef.current = 0
+    setOpen(new Set())
+    setSel(null)
+    setContent(null)
+    setContentErr(null)
+    setQ('')
+  }, [taskId])
+
+  const { reload } = scan
+  const load = useCallback(() => {
+    // 兜底重拉（↻）：常态靠 chokidar 增量，这里只处理「漏事件」。
+    reload({ fresh: true })
+  }, [reload])
 
   const tree = useMemo(() => buildTree(entries ?? []), [entries])
 
@@ -214,10 +228,15 @@ export function CockpitJobFiles({ taskId }: { taskId: string | null }) {
     setSel(path)
     setContent(null)
     setContentErr(null)
-    getHomeContent(taskId, path)
-      .then((res) => setContent(res.content))
+    // 与其它三处同一策略：可写根读 doc，只读根（task home 就是）回落 REST。
+    readTreeFileText(
+      { doc: scan.doc, writable: scan.writable },
+      path,
+      () => getHomeContent(taskId, path),
+    )
+      .then((text) => setContent(text))
       .catch((err: unknown) => setContentErr(err instanceof Error ? err.message : '读取失败'))
-  }, [taskId])
+  }, [taskId, scan.doc, scan.writable])
 
   if (!taskId) {
     return <div className="ck12-files-empty">只有任务类作业有 task home 目录树</div>

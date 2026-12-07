@@ -13,16 +13,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
-import { cabinTreeScope, peekTreeScope } from '@/lib/tree-scope'
+import { cabinTreeScope, peekTreeScope, taskTreeScope } from '@/lib/tree-scope'
 import { refreshTree } from '@/lib/tree-api'
 import { getYText } from '@/lib/yjs-tree-content'
 import type { RepoTreeEntry } from '@/lib/cabin-api'
 
 export interface UseYjsTreeParams {
-  cabinId: string
+  /** 舱 id（cabin / cabin-repo scope）。给了 taskId 时可省。 */
+  cabinId?: string
   /** null = 本舱 cwd；否则看该项目的 worktree。 */
-  repoName: string | null
-  /** false = 不请求（项目还没对上舱籍条目）。 */
+  repoName?: string | null
+  /** 作业详情「文件」页签：task home 目录（scope `task:<id>`），优先于 cabin/repo。 */
+  taskId?: string | null
+  /** false = 不请求（项目还没对上舱籍条目 / 还没选中任务）。 */
   enabled?: boolean
 }
 
@@ -73,7 +76,16 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
   return out
 }
 
-export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreeParams): UseYjsTreeState {  const scope = enabled ? cabinTreeScope(cabinId, repoName) : ''
+export function useYjsTree({
+  cabinId, repoName = null, taskId = null, enabled = true,
+}: UseYjsTreeParams): UseYjsTreeState {
+  const scope = !enabled
+    ? ''
+    : taskId
+      ? taskTreeScope(taskId)
+      : cabinId
+        ? cabinTreeScope(cabinId, repoName)
+        : ''
   const { doc, connected, synced, info, error: scopeError, loading: scopeLoading } = useYDoc(scope)
   const { map, version } = useYMap(doc, 'fileTree')
 
