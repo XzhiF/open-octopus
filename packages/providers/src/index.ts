@@ -56,3 +56,5 @@ export type {
   MoaRunnerDeps,
 } from './pi/moa/runner'
 export { effortToThinkingLevel } from './pi/effort'
+// efforts → pi thinkingLevelMap 的收敛规则：给测试 / 诊断脚本 / 未来的模型自检用。
+export { effortsToThinkingLevelMap } from './pi/pi-sdk-adapter'

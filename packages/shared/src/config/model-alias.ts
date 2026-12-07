@@ -6,14 +6,38 @@ import * as yaml from 'js-yaml'
 
 export const ModelTierMapSchema = z.record(z.string(), z.string())
 
+/**
+ * 思考参数形态（对应 pi SDK 的 compat.thinkingFormat）。
+ * 缺省不写 → pi 按 provider/baseUrl 自动探测（自建网关通常落到 openai 风格 reasoning_effort）。
+ * - openai：reasoning_effort（GLM/DeepSeek 经网关走这个）
+ * - deepseek：thinking.enabled/disabled + reasoning_effort
+ * - qwen / qwen-chat-template：enable_thinking（开关，**不是档位**）
+ * - zai：enable_thinking（GLM 官方 z.ai 格式；GLM-5.3 这类「始终思考」模型禁用它，
+ *   传 false 会被上游 400 拒，这类模型应保持缺省并配 efforts）
+ * - openrouter：reasoning.effort 嵌套对象
+ */
+export const ThinkingFormatSchema = z.enum([
+  'openai', 'deepseek', 'qwen', 'qwen-chat-template', 'zai', 'openrouter',
+])
+
 const CustomModelSchema = z.object({
   id: z.string(),
   name: z.string().optional(),
   context_window: z.number().default(32768),
   max_tokens: z.number().default(8192),
   reasoning: z.boolean().default(false),
-  /** 模型支持的思考强度档位（缺省 = 四档全给）；DeepSeek = low/high/max。 */
+  /**
+   * 模型真实支持的思考强度档位（provider 原生取值，低→高）。
+   * 例：GLM-5.3-Flash = [low, high, max]；DeepSeek = [low, high, max]。
+   * providers 包会把它折叠成 pi 的 thinkingLevelMap：pi 的 5 档
+   * （minimal/low/medium/high/xhigh）均匀落到这里声明的档位上，**永不向上游
+   * 发送它没声明过的值**（否则 GLM 会 400）。
+   * 只有显式包含 off/none/false/disabled 才算「可关闭思考」，否则 off 映射为
+   * null —— 表现为「关不掉，选 off 自动 clamp 到最低档」（GLM 的真实行为）。
+   */
   efforts: z.array(z.string()).optional(),
+  /** 思考参数形态；缺省交给 pi 自动探测。 */
+  thinking_format: ThinkingFormatSchema.optional(),
   cost: z.object({
     input: z.number().default(0),
     output: z.number().default(0),
@@ -31,6 +55,7 @@ export const ModelPresetSchema = z.object({
   max_tokens: z.number().optional(),
   reasoning: z.boolean().optional(),
   efforts: z.array(z.string()).optional(),
+  thinking_format: ThinkingFormatSchema.optional(),
   cost: z.object({
     input: z.number().optional(),
     output: z.number().optional(),
