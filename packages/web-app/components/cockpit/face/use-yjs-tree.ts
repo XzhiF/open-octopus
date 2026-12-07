@@ -15,6 +15,7 @@ import * as Y from 'yjs'
 import { useYDoc, useYMap } from '@/lib/yjs-provider'
 import { cabinTreeScope, peekTreeScope } from '@/lib/tree-scope'
 import { refreshTree } from '@/lib/tree-api'
+import { getYText } from '@/lib/yjs-tree-content'
 import type { RepoTreeEntry } from '@/lib/cabin-api'
 
 export interface UseYjsTreeParams {
@@ -72,8 +73,7 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
   return out
 }
 
-export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreeParams): UseYjsTreeState {
-  const scope = enabled ? cabinTreeScope(cabinId, repoName) : ''
+export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreeParams): UseYjsTreeState {  const scope = enabled ? cabinTreeScope(cabinId, repoName) : ''
   const { doc, connected, synced, info, error: scopeError, loading: scopeLoading } = useYDoc(scope)
   const { map, version } = useYMap(doc, 'fileTree')
 
@@ -128,4 +128,22 @@ export function useYjsTree({ cabinId, repoName, enabled = true }: UseYjsTreePara
     synced,
     doc,
   }
+}
+
+/**
+ * 文件内容：与目录窗同一策略（2026-12-07）——
+ *   可写根（舱 cwd / 工作树）优先读 doc 里的 Y.Text：与 classic 编辑器同源，
+ *   别人正在改的内容也能实时看到；
+ *   只读根（项目 main_path，structure 模式）或 doc 里没这个文件 → 回落 REST。
+ * 返回值与 getRepoFile / getCabinFile 的 `.content` 同口径（纯文本）。
+ */
+export async function readTreeFileText(
+  tree: Pick<UseYjsTreeState, 'doc' | 'writable'>,
+  path: string,
+  fallback: () => Promise<{ content: string }>,
+): Promise<string> {
+  const ytext = tree.doc && tree.writable ? getYText(tree.doc, `/${path}`) : null
+  if (ytext) return ytext.toString()
+  const res = await fallback()
+  return res.content
 }

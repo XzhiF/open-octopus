@@ -6,6 +6,38 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
 
+// 2026-12-07 目录统一：项目面文件浏览器数据源换成 Yjs（use-yjs-tree），
+// 这里 mock 掉数据层（与 CockpitTreeWindow.test 同一套）；readTreeFileText 走
+// actual 实现（只读根 → 回落 getRepoFile，所以内容仍由下面的 getRepoFile mock 供）。
+vi.mock('../../face/use-yjs-tree', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../face/use-yjs-tree')>()
+  return {
+    ...actual,
+    useYjsTree: ({ repoName }: { repoName: string | null }) => ({
+      entries: [
+        { path: 'src/', type: 'dir' as const, bytes: 0 },
+        { path: 'src/reconcile.ts', type: 'file' as const, bytes: 120 },
+        { path: 'README.md', type: 'file' as const, bytes: 40 },
+      ],
+      dir: `/repos/${repoName ?? 'cabin'}`,
+      truncated: false,
+      truncReason: null,
+      maxDepth: null,
+      loading: false,
+      error: null,
+      generation: 1,
+      reload: () => {},
+      writable: false,
+      mode: 'structure' as const,
+      scope: '',
+      roomKey: null,
+      connected: true,
+      synced: true,
+      doc: null,
+    }),
+  }
+})
+
 vi.mock('@/lib/server-config', () => ({ getServerUrl: () => 'http://localhost:3001' }))
 vi.mock('@/lib/billing-currency', () => ({
   useBillingCurrency: () => ({ currency: 'CNY', rate: 7 }),

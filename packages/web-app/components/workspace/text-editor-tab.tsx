@@ -7,6 +7,7 @@ import Editor, { type OnMount } from "@monaco-editor/react"
 import type { editor } from "monaco-editor"
 import { getLanguageFromExtension } from "@/lib/yaml-utils"
 import { useIsActiveRoute } from "@/lib/app-navigation"
+import { getYText } from "@/lib/yjs-tree-content"
 
 interface TextEditorTabProps {
   filePath: string
@@ -26,22 +27,7 @@ interface TextEditorTabProps {
 
 export const INTERNAL_ORIGIN = "__internal__"
 
-function getYText(doc: Y.Doc, filePath: string): Y.Text | null {
-  const tree = doc.getMap("fileTree")
-  const segs = filePath.replace(/^\//, "").split("/")
-  let current: Y.Map<unknown> = tree
-  for (let i = 0; i < segs.length - 1; i++) {
-    const next = current.get(segs[i])
-    if (!next || !(next instanceof Y.Map)) return null
-    current = next as Y.Map<unknown>
-  }
-  const fileNode = current.get(segs[segs.length - 1])
-  if (!fileNode || !(fileNode instanceof Y.Map)) return null
-  const ytext = fileNode.get("content")
-  if (ytext instanceof Y.Text) return ytext
-  return null
-}
-
+// getYText 已抽到 lib/yjs-tree-content（2026-12-07）：只读面板也要用同一份解析。
 export { getYText }
 
 export function TextEditorTab({
