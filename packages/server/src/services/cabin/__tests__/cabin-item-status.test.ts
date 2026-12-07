@@ -1,5 +1,5 @@
-// 事项状态批量改（2026-11-26 用户）：舱主工具 cabin_set_item_status 的服务端实现。
-//   覆盖：done / dropped 关项、todo 重开、缺 id 不拖垮整批、舱隔离。
+// 事项写入（2026-11-26 用户 / 2026-12-07 合并为 cabin_update_item）：
+//   覆盖 done / dropped 关项、todo 重开、正文 append 去重、缺 id 不拖垮整批、舱隔离。
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import Database from "better-sqlite3"
@@ -63,5 +63,44 @@ describe("CabinItemService.setStatus", () => {
     const again = svc.setStatus("c1", [a.id], "done")
     expect(again.items[0].status).toBe("done")
     expect(again.items[0].closed_at).toBe(first.closed_at)
+  })
+})
+
+describe("CabinItemService.appendBody", () => {
+  let db: Database.Database
+  let svc: CabinItemService
+
+  beforeEach(() => {
+    db = new Database(":memory:")
+    applySchema(db)
+    svc = new CabinItemService(db)
+    db.prepare(
+      "INSERT INTO cabins (id, name, path, created_at, updated_at) VALUES (?,?,?,?,?)",
+    ).run("c1", "c1", "C:\\tmp\\c1", "2026-12-07T00:00:00.000Z", "2026-12-07T00:00:00.000Z")
+  })
+
+  afterEach(() => {
+    db.close()
+  })
+
+  it("追加到已有正文末尾，原来的行保留", () => {
+    const a = svc.create("c1", { title: "A", body: "需求原文" })
+    const row = svc.appendBody("c1", a.id, "已做：改了列宽 | commit abc123")
+    expect(row.body).toBe("需求原文\n已做：改了列宽 | commit abc123")
+  })
+
+  it("同一段重复贴是幂等的；已存在的行不重复写", () => {
+    const a = svc.create("c1", { title: "A", body: "需求原文" })
+    const block = "待确认方案：把列宽调成 120 然后重新构建前端"
+    svc.appendBody("c1", a.id, block)
+    svc.appendBody("c1", a.id, block)
+    expect(svc.get("c1", a.id).body).toBe(`需求原文\n${block}`)
+  })
+
+  it("空正文时追加就是整段；追加空文本不改动", () => {
+    const a = svc.create("c1", { title: "A" })
+    const row = svc.appendBody("c1", a.id, "已做：一件事")
+    expect(row.body).toBe("已做：一件事")
+    expect(svc.appendBody("c1", a.id, "  \n ").body).toBe("已做：一件事")
   })
 })
