@@ -116,11 +116,17 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
     closeGate(gate.id)
   }, [gate.id, winKey])
 
+  // Esc = 收起（WINDOWS 条可再展开），只有 ✕ 才关窗（2026-12-07 用户）。
+  const minimize = useCallback(() => {
+    if (activeRef.current === winKey) setActiveWin(null)
+    setGateMin(gate.id, true)
+  }, [gate.id, winKey])
+
   // Esc：只收聚焦 / 最上层的那扇（与本地编队窗同一优先级）。
   useEffect(() => {
     if (gate.min) return
-    return layer.register(`cockpit-gate-${gate.id}`, GATE_LAYER_PRIORITY, close)
-  }, [gate.min, gate.id, layer, close])
+    return layer.register(`cockpit-gate-${gate.id}`, GATE_LAYER_PRIORITY, minimize)
+  }, [gate.min, gate.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: GateDrag['mode']) => {
     if (maxed) return
@@ -185,11 +191,6 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
     if (activeRef.current === winKey) return
     bumpGateUnread(gate.id)
   }, [gate.id, winKey])
-
-  const minimize = () => {
-    if (activeRef.current === winKey) setActiveWin(null)
-    setGateMin(gate.id, true)
-  }
 
   const land = useCallback(() => {
     if (!info || !nav) return
