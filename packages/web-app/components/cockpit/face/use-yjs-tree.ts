@@ -77,9 +77,11 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
     }
   }
   walk(map, '')
-  // 排序：与旧的磁盘扫描口径一致（路径字典序），默认打开的标签 / 「全展」
-  // 顺序才不会变成 Y.Map 的插入顺序。
-  out.sort((a, b) => a.path.localeCompare(b.path))
+  // 排序只为了「确定性」（默认选中哪个文件 / 全展顺序），**不影响界面上的显示
+  // 顺序** —— 树是 buildTree 重建的，那里自己按「目录优先 + localeCompare」排。
+  // 所以这里用便宜的字典序：45k 节点下 localeCompare 要 ~20ms，字典序只要 ~10ms
+  // （实测），而且不用 locale 排序语义。
+  out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   return out
 }
 
