@@ -372,7 +372,22 @@ export function ChatPane({
    * or renders a second workbench. Identity is server-derived from the task
    * state (role card + per-turn profile).
    */
-  const activeSession = sessions.find((session) => session.id === sessionId)
+  // 服务端 listSessions 不返回舱主会话 / 任务线程会话，时空隧道窗与任务线程直接按
+  // sessionId 打开时列表里找不到 —— provider 会静默回落 claude，发送即触发引擎交接
+  // （2026-12-07 用户实测：隧道里打开的 pi 会话被切成 claude）。按 id 补一次元数据。
+  const listedSession = sessions.find((session) => session.id === sessionId)
+  const [fetchedSession, setFetchedSession] = useState<AgentSession | null>(null)
+  useEffect(() => {
+    setFetchedSession(null)
+    if (!sessionId || listedSession) return
+    let cancelled = false
+    agentApi.getSession(sessionId)
+      .then((detail) => { if (!cancelled) setFetchedSession(detail) })
+      .catch(() => { if (!cancelled) setFetchedSession(null) })
+    return () => { cancelled = true }
+  }, [sessionId, listedSession])
+  const activeSession = listedSession
+    ?? (fetchedSession?.id === sessionId ? fetchedSession : undefined)
   const draftScope = pendingTaskSession !== null || activeTask?.status === 'draft'
   const workflowDraft =
     pendingTaskSession?.kind === 'workflow-dev' || activeTask?.task_spec?.kind === 'workflow-dev'
