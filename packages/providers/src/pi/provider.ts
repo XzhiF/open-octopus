@@ -320,6 +320,8 @@ export class PiAgentProvider implements IAgentProvider {
     mapperState.model = resolvedModelName
     const tokenAgg = new TokenAggregator()
     let sessionResult: PiSdk.SessionResult | null = null
+    // result 是否已经发过（中断/异常收轮时靠它决定要不要补一笔只带账的 result）
+    let resultEmitted = false
 
     const bridge = new AsyncEventBridge<any, MessageChunk>((event) => {
       // Track message lifecycle for LLMCallTracker (S19)
@@ -372,6 +374,7 @@ export class PiAgentProvider implements IAgentProvider {
       const arr = Array.isArray(chunks) ? chunks : [chunks]
       const enriched = arr.map(chunk => {
         if (chunk.type === 'result') {
+          resultEmitted = true
           const tokenUsage = tokenAgg.toTokenUsage()
           const modelUsages = tokenAgg.toModelUsages()
           return {
@@ -404,11 +407,28 @@ export class PiAgentProvider implements IAgentProvider {
       )
     }
 
-    // Abort handling — bridge.end() stops yielding; session.abort() actually
-    // cancels the in-flight model call / tool so Pi stops burning tokens.
+    // Abort handling
+    //
+    // 2026-12-07（用户报的「pi 中断后拿不到 token / 没有计费」）：
+    // 原实现 abort 时直接 `bridge.end()`，把事件流当场截断。但 pi 的账走的是
+    //   message_end（usage 入 tokenAgg）→ turn_end → agent_end（mapper 在这里产
+    //   result chunk，再被富化成 usage/costUsd）
+    // 而 pi-agent-core 的 agent-loop 在检测到 abort 时**仍会走完**这条链
+    // （agent-loop.js: 流结束必 emit message_end，stopReason==='aborted' 时 emit
+    //   turn_end + agent_end 后 return）。抢在 agent_end 之前 end，等于把这一轮
+    // 已完成模型调用的 usage 全丢掉 —— 这正是 pi 有、claude 没有的差别：
+    // claude 侧走 q.interrupt() + INTERRUPT_DRAIN_MS=2000 的「排水」窗口等 SDK 把
+    // 带 usage 的 result 吐出来，pi 侧从来没做这一步。
+    //
+    // 现在：只发 abort 信号，让事件流自然收尾（settle() 会在 prompt 结算时关流）；
+    // 另加一个与 claude 对齐的兜底窗口，防 SDK 不收敛时流永远不关。
+    const PI_INTERRUPT_DRAIN_MS = 2_000
+    let drainTimer: ReturnType<typeof setTimeout> | undefined
     const abortHandler = () => {
       if (sessionResult) PiSdk.abortSession(sessionResult.session)
-      bridge.end()
+      if (drainTimer) return
+      drainTimer = setTimeout(() => { bridge.end() }, PI_INTERRUPT_DRAIN_MS)
+      ;(drainTimer as unknown as { unref?: () => void }).unref?.()
     }
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
 
@@ -775,8 +795,30 @@ export class PiAgentProvider implements IAgentProvider {
         }
         dropBackgroundListeners()
         unsub()
-        if (failure === undefined) bridge.end()
-        else bridge.fail(failure instanceof Error ? failure : new Error(String(failure)))
+        if (failure === undefined) {
+          bridge.end()
+        } else {
+          // 异常/中断收轮：agent_end 可能根本没走到（prompt reject、SDK 报错），
+          // 这一轮**已完成**的模型调用 usage 只停在 tokenAgg 里。不补这一笔，
+          // 用户看到的账就是零 —— 中断丢 token 就是从这里漏的。
+          // 只在还没发过 result 时补，避免与正常 agent_end 双计。
+          if (!resultEmitted) {
+            const billing = tokenAgg.toTokenUsage()
+            const billed = billing.inputTokens + billing.outputTokens + billing.cacheReadTokens + billing.cacheCreationTokens
+            if (billed > 0) {
+              const modelUsages = tokenAgg.toModelUsages()
+              bridge.pushChunk({
+                type: 'result',
+                content: mapperState.getTextBuffer(),
+                sessionId: sessionResult?.sessionId,
+                usage: billing,
+                costUsd: tokenAgg.totalCost() || undefined,
+                modelUsages: modelUsages.length > 0 ? modelUsages : undefined,
+              })
+            }
+          }
+          bridge.fail(failure instanceof Error ? failure : new Error(String(failure)))
+        }
         // /clear 的缓存清理放在关流之后：dispose 会打断仍被消费的会话句柄。
         if (pendingClear) {
           this.sessionCache.evict(cwd, resumeSessionId)
@@ -830,6 +872,10 @@ export class PiAgentProvider implements IAgentProvider {
       yield { type: 'error', code: classified.code, message: classified.message }
     } finally {
       options?.abortSignal?.removeEventListener('abort', abortHandler)
+      if (drainTimer) {
+        clearTimeout(drainTimer)
+        drainTimer = undefined
+      }
     }
   }
 
