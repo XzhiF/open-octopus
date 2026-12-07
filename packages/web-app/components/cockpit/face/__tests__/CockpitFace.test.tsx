@@ -54,6 +54,7 @@ import { CockpitLayerStack } from '../../state/CockpitLayerStack'
 import { CockpitFleetProvider } from '../../fleet/CockpitFleetProvider'
 import type { CockpitRef, CockpitSelectSource } from '../../state/cockpit-state'
 import { CockpitFace } from '../CockpitFace'
+import { nextZ } from '@/components/cabin/z-order'
 
 function cabin(id: string, name = `舱${id}`): CabinDetail {
   return {
@@ -217,13 +218,35 @@ describe('CockpitFace — job 选中', () => {
     expect(face.className).toContain('is-aside-inbox')
     // 不套会话内保存的拖拽几何（否则拖过一次就回中间）。
     expect(face.className).not.toContain('is-geo')
-    expect(face.getAttribute('style')).toBeNull()
+    const asideStyle = face.getAttribute('style') ?? ''
+    expect(asideStyle).not.toMatch(/left:/)
+    expect(asideStyle).not.toMatch(/width:/)
+    // 只带共享 z 栈的层级（2026-12-07：面接进 nextZAbove(202)）。
+    expect(asideStyle).toMatch(/z-index:/)
     aside.unmount()
 
     render(<Harness target={{ kind: 'job', cabinId: 'cabin-1', id: 'j1' }} />)
     await pick()
     const centered = await screen.findByTestId('cockpit-face')
     expect(centered.className).not.toContain('is-aside-inbox')
+  })
+
+  // 2026-12-07 用户：「舱籍 ▾ → 展开 → 点一个项目」打开的面被对话窗压在后面。
+  // 根因：面的层级钉在 CSS 的 z-index:201，而通讯台 / 模块窗 / treewin 走共享
+  // z 栈（nextZ ≥ 101，点几次就过 201）。面必须也取号，才算「谁最后开在上层」。
+  it('层级：面接进共享 z 栈 —— 取号 ≥ 203（压过固定 201 / 模块窗 40 / 右栏 160）', async () => {
+    mockJob()
+    render(<Harness target={{ kind: 'job', cabinId: 'cabin-1', id: 'j1' }} />)
+    await pick()
+    const face = await screen.findByTestId('cockpit-face')
+    const z = Number(/z-index:\s*(\d+)/.exec(face.getAttribute('style') ?? '')?.[1])
+    expect(z).toBeGreaterThanOrEqual(203)
+    // 背幕紧贴面的下一层（原先固定 200，面抬起后会落在面之上挡点击）。
+    const scrim = screen.getByTestId('cockpit-face-scrim')
+    const scrimZ = Number(/z-index:\s*(\d+)/.exec(scrim.getAttribute('style') ?? '')?.[1])
+    expect(scrimZ).toBe(z - 1)
+    // 之后人再看通讯台（nextZ 再取号）仍能把它压回去 —— 双向都成立。
+    expect(nextZ()).toBeGreaterThan(z)
   })
 
   it('Esc 只收面（走 CockpitLayerStack）', async () => {
