@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest'
 import * as Y from 'yjs'
-import { flattenTreeMap, readTreeFileText } from '../use-yjs-tree'
+import { flattenTreeMap, readTreeFileText, treeMetaFlags, truncNote } from '../use-yjs-tree'
 
 function fileMap(size: number, content?: string): Y.Map<unknown> {
   const node = new Y.Map()
@@ -121,5 +121,55 @@ describe('readTreeFileText', () => {
         throw new Error('读取失败')
       }),
     ).rejects.toThrow('读取失败')
+  })
+})
+
+// 2026-12-07 内存护栏：服务端把「装了多少 / 是否截断」写进 treeMeta，这里钉住
+// 前端怎么读它（节点触顶比内容超预算严重，优先报 count）。
+describe('treeMetaFlags', () => {
+  it('没有 meta（老 doc / 未同步）→ 不报截断', () => {
+    expect(treeMetaFlags(null)).toEqual({
+      truncated: false, truncReason: null,
+      nodesTruncated: false, contentTruncated: false,
+      nodeCount: 0, contentBytes: 0,
+    })
+  })
+
+  it('节点触顶 → count', () => {
+    const flags = treeMetaFlags({ nodesTruncated: true, contentTruncated: false, nodes: 50_000, contentBytes: 0 })
+    expect(flags.truncated).toBe(true)
+    expect(flags.truncReason).toBe('count')
+    expect(flags.nodeCount).toBe(50_000)
+  })
+
+  it('内容超预算 → content（结构是全的）', () => {
+    const flags = treeMetaFlags({ nodesTruncated: false, contentTruncated: true, nodes: 800, contentBytes: 33_554_432 })
+    expect(flags.truncated).toBe(true)
+    expect(flags.truncReason).toBe('content')
+    expect(flags.nodesTruncated).toBe(false)
+  })
+
+  it('两个都触顶 → 报更严重的 count', () => {
+    const flags = treeMetaFlags({ nodesTruncated: true, contentTruncated: true, nodes: 50_000, contentBytes: 1 })
+    expect(flags.truncReason).toBe('count')
+  })
+})
+
+describe('truncNote · 面板文案', () => {
+  it('count：说清节点数并给出路', () => {
+    const note = truncNote({ truncReason: 'count', maxDepth: null, nodeCount: 50_000, contentBytes: 0 })
+    expect(note).toContain('节点数超出上限')
+    expect(note).toContain('50000')
+  })
+
+  it('content：说明按需读取，不把结构说成残缺', () => {
+    const note = truncNote({ truncReason: 'content', maxDepth: null, nodeCount: 800, contentBytes: 12 * 1024 * 1024 })
+    expect(note).toContain('内容超出同步预算')
+    expect(note).toContain('按需读取')
+    expect(note).not.toContain('节点')
+  })
+
+  it('旧 depth 口径仍能出文案（兼容遗留调用）', () => {
+    expect(truncNote({ truncReason: 'depth', maxDepth: 14, nodeCount: 0, contentBytes: 0 })).toContain('14 层')
   })
 })

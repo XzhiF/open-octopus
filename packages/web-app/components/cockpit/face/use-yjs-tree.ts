@@ -34,7 +34,7 @@ export interface UseYjsTreeState {
   dir: string
   /** Yjs 不截断（服务端剪枝 + 无深度上限），保留字段是为了不动界面。 */
   truncated: boolean
-  truncReason: 'depth' | 'count' | null
+  truncReason: 'depth' | 'count' | 'content' | null
   maxDepth: number | null
   loading: boolean
   error: string | null
@@ -44,6 +44,13 @@ export interface UseYjsTreeState {
   /** 服务端解析出来的可写性（D1=A：舱 cwd / 工作树可写，main_path 只读）。 */
   writable: boolean
   mode: 'full' | 'structure'
+  /** 结构被节点上限截断（服务端 YJS_MAX_NODES）。 */
+  nodesTruncated: boolean
+  /** 内容超预算（服务端 YJS_CONTENT_BUDGET）：结构全，部分文件无 content。 */
+  contentTruncated: boolean
+  /** 已装的节点数 / 内容字节（treeMeta 上报，诊断与提示用）。 */
+  nodeCount: number
+  contentBytes: number
   /** 写 / 建 / 删 / 改名时带上它。 */
   scope: string
   roomKey: string | null
@@ -76,6 +83,36 @@ export function flattenTreeMap(map: Y.Map<unknown>): RepoTreeEntry[] {
   return out
 }
 
+/** treeMeta 的原始形状（服务端写，随 doc 同步）。 */
+export interface TreeMeta {
+  nodesTruncated: boolean
+  contentTruncated: boolean
+  nodes: number
+  contentBytes: number
+}
+
+/** treeMeta → 面板用的截断态（纯函数，好测）。 */
+export function treeMetaFlags(meta: TreeMeta | null): {
+  truncated: boolean
+  truncReason: 'count' | 'content' | null
+  nodesTruncated: boolean
+  contentTruncated: boolean
+  nodeCount: number
+  contentBytes: number
+} {
+  const nodesTruncated = !!meta?.nodesTruncated
+  const contentTruncated = !!meta?.contentTruncated
+  return {
+    truncated: nodesTruncated || contentTruncated,
+    // 节点触顶优先报（结构不全比「内容没装全」严重）。
+    truncReason: nodesTruncated ? 'count' : contentTruncated ? 'content' : null,
+    nodesTruncated,
+    contentTruncated,
+    nodeCount: meta?.nodes ?? 0,
+    contentBytes: meta?.contentBytes ?? 0,
+  }
+}
+
 export function useYjsTree({
   cabinId, repoName = null, taskId = null, enabled = true,
 }: UseYjsTreeParams): UseYjsTreeState {
@@ -88,6 +125,20 @@ export function useYjsTree({
         : ''
   const { doc, connected, synced, info, error: scopeError, loading: scopeLoading } = useYDoc(scope)
   const { map, version } = useYMap(doc, 'fileTree')
+  // 服务端把「装了多少 / 是否截断」写进 treeMeta（2026-12-07 内存护栏），
+  // 随 doc 一起同步 —— 不需要另开诊断接口。
+  const { map: metaMap, version: metaVersion } = useYMap(doc, 'treeMeta')
+  const meta = useMemo<TreeMeta | null>(() => {
+    if (!metaMap) return null
+    return {
+      nodesTruncated: metaMap.get('nodesTruncated') === true,
+      contentTruncated: metaMap.get('contentTruncated') === true,
+      nodes: Number(metaMap.get('nodes') ?? 0),
+      contentBytes: Number(metaMap.get('contentBytes') ?? 0),
+    }
+    // metaVersion 强迫标量变更（nodes / contentBytes）也重算。
+  }, [metaMap, metaVersion])
+  const flags = useMemo(() => treeMetaFlags(meta), [meta])
 
   const flat = useMemo<RepoTreeEntry[] | null>(() => {
     if (!map) return null
@@ -125,9 +176,13 @@ export function useYjsTree({
   return {
     entries: flat,
     dir: resolved?.root ?? '',
-    truncated: false,
-    truncReason: null,
+    truncated: flags.truncated,
+    truncReason: flags.truncReason,
     maxDepth: null,
+    nodesTruncated: flags.nodesTruncated,
+    contentTruncated: flags.contentTruncated,
+    nodeCount: flags.nodeCount,
+    contentBytes: flags.contentBytes,
     loading: !!scope && (scopeLoading || (!flat && !scopeError)),
     error: scopeError,
     generation,
@@ -140,6 +195,25 @@ export function useYjsTree({
     synced,
     doc,
   }
+}
+
+/**
+ * 截断提示文案（三处目录面板共用）：
+ *   · count   —— 节点达上限，结构不全；
+ *   · content —— 结构全，但内容超预算，部分文件得点开现读；
+ *   · depth   —— 旧 REST 扫描遗留（Yjs 不再产），保留兼容。
+ */
+export function truncNote(tree: Pick<UseYjsTreeState, 'truncReason' | 'maxDepth' | 'nodeCount' | 'contentBytes'>): string {
+  if (tree.truncReason === 'content') {
+    const bytes = tree.contentBytes
+    // 小预算场景（测试/调优）下 MB 会显示成 0.0 —— 小于 1MB 用 KB。
+    const used = bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.round(bytes / 1024)}KB`
+    return `内容超出同步预算${bytes > 0 ? `（已同步 ${used}）` : ''} · 部分文件未预载内容，点开时按需读取`
+  }
+  if (tree.truncReason === 'count') {
+    return `节点数超出上限${tree.nodeCount > 0 ? `（已同步 ${tree.nodeCount} 个）` : ''} · 大仓建议在项目里按目录查看`
+  }
+  return `只显示前 ${tree.maxDepth ?? 14} 层目录`
 }
 
 /**

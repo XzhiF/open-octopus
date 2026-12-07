@@ -41,7 +41,7 @@ import { CockpitFaceHead } from './CockpitFaceHead'
 import { DossierWindowContext } from './dossier-window'
 import type { CockpitTreeScope } from './tree-window'
 import { MarkdownView } from '@/components/ui/markdown-view'
-import { useYjsTree } from './use-yjs-tree'
+import { truncNote, useYjsTree } from './use-yjs-tree'
 import { TextEditorTab, getYText } from '@/components/workspace/text-editor-tab'
 import { createTreeEntry, deleteTreeEntry, renameTreeEntry, saveTreeFile } from '@/lib/tree-api'
 
@@ -753,7 +753,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
                 {scan.truncated && (
                   <span className="ck12-files-trunc">
                     {' · 已截断'}
-                    {scan.truncReason === 'depth' ? `（只到 ${scan.maxDepth ?? 14} 层）` : '（文件过多）'}
+                    {`（${truncNote(scan)}）`}
                   </span>
                 )}
               </div>
@@ -1039,9 +1039,7 @@ export function CockpitTreeWindow({ scope, onClose }: CockpitTreeWindowProps) {
           </div>
           {scan.truncated && (
             <div className="ck12-files-note" data-testid="cockpit-treewin-trunc">
-              已截断 · {scan.truncReason === 'depth'
-                ? `只显示前 ${scan.maxDepth ?? 14} 层目录`
-                : '文件过多，只显示前 20000 个'}
+              已截断 · {truncNote(scan)}
             </div>
           )}
 

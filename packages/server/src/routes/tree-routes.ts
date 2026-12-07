@@ -13,7 +13,7 @@ import os from "os"
 import { Hono } from "hono"
 import { resolveTreeScope, type TreeScopeTarget } from "../services/tree-scope"
 import { FileService } from "../services/file-service"
-import { markSelfWrite, populateFromDisk } from "../services/yjs"
+import { markSelfWrite, populateFromDisk, type PopulateStats } from "../services/yjs"
 import { peekYDoc } from "./yjs-ws"
 
 /** 写请求的统一守卫：根可解析 + 可写 + 目标不越界。 */
@@ -195,12 +195,24 @@ export function createTreeRoutes(): Hono {
     const doc = peekYDoc(scope)
     if (!doc) return c.json({ ok: true, rebuilt: false })
     try {
+      let stats: PopulateStats | null = null
       doc.transact(() => {
-        populateFromDisk(target.root, doc.getMap("fileTree"), {
+        stats = populateFromDisk(target.root, doc.getMap("fileTree"), {
           includeContent: target.mode === "full",
         })
       })
-      return c.json({ ok: true, rebuilt: true })
+      // 重建后刷新截断状态（大仓↻ 后才能看到「已截断」提示）。
+      if (stats) {
+        doc.transact(() => {
+          const meta = doc.getMap("treeMeta")
+          meta.set("nodes", stats!.nodes)
+          meta.set("contentBytes", stats!.contentBytes)
+          meta.set("nodesTruncated", stats!.nodesTruncated)
+          meta.set("contentTruncated", stats!.contentTruncated)
+          meta.set("at", Date.now())
+        })
+      }
+      return c.json({ ok: true, rebuilt: true, ...(stats ?? {}) })
     } catch (err) {
       const message = err instanceof Error ? err.message : "refresh failed"
       return c.json({ error: message }, 400)

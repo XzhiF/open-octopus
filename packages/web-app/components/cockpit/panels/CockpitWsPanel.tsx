@@ -13,7 +13,7 @@ import { getRoundDiff } from '@/lib/tasks-api'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { ancestorsOf, buildTree, TreeRows } from '../face/CockpitJobFiles'
-import { readTreeFileText, useYjsTree } from '../face/use-yjs-tree'
+import { readTreeFileText, truncNote, useYjsTree } from '../face/use-yjs-tree'
 import { CockpitPanelShell } from './CockpitPanelShell'
 
 const BADGE_TASK_CAP = 6
@@ -166,9 +166,7 @@ export function CockpitWsPanel() {
       </div>
       {scan.truncated && (
         <div className="ck12-files-note" data-testid="cockpit-ws-trunc">
-          已截断 · {scan.truncReason === 'depth'
-            ? `只显示前 ${scan.maxDepth ?? 14} 层目录`
-            : '文件过多，只显示前 20000 个'}
+          已截断 · {truncNote(scan)}
         </div>
       )}
       <div className="ck12-files-b ck12-ws-b">
