@@ -121,7 +121,7 @@ export function createSemaphore(limit: number) {
 }
 
 /**
- * 跑一个子会话。`Task` 工具与旧 `delegate_to_*` 工具共用这一份实现。
+ * 跑一个子会话。`Task` 工具的执行内核（2026-12-08 起不再有 delegate_to_* 外壳）。
  */
 export async function runSubAgent(
   toolCallId: string,
@@ -448,35 +448,6 @@ export function toTaskTool(
       } finally {
         release()
       }
-    },
-  }
-}
-
-/**
- * @deprecated 2026-12-08 P0：一个分身一个工具的旧形态，已被 `toTaskTool` 取代。
- * 保留仅为向后兼容与单 agent 场景的直接构造；生产路径必须走 `Task`。
- */
-export function toSubAgentTool(
-  name: string,
-  def: OctopusAgentDef,
-  cwd: string,
-  opts: SubAgentRunOptions = {},
-): SubAgentTool {
-  const toolName = `delegate_to_${name}`
-  return {
-    name: toolName,
-    description: `Delegate a task to the ${name} sub-agent. ${def.description}`,
-    promptSnippet: `Delegate tasks to ${name} sub-agent`,
-    parameters: {
-      type: 'object',
-      properties: {
-        task: { type: 'string', description: 'The task description to delegate to the sub-agent' },
-      },
-      required: ['task'],
-    },
-    execute: async (toolCallId: string, args: { task: string }, signal?: any, _onUpdate?: any, ctx?: any) => {
-      const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : cwd
-      return runSubAgent(toolCallId, name, def, args?.task ?? '', parentCwd, opts, signal)
     },
   }
 }

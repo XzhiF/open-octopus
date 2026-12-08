@@ -45,11 +45,28 @@ vi.mock('../../pi/security', () => ({ buildSessionEnv: () => ({}) }))
 vi.mock('../../pi/extensions/octopus-hooks', () => ({ createOctopusHooks: () => () => {} }))
 vi.mock('../../pi/model-resolver', () => ({ resolveModel: () => undefined }))
 
-const { toSubAgentTool } = await import('../../pi/extensions/sub-agent-tool')
+const { runSubAgent } = await import('../../pi/extensions/sub-agent-tool')
 import type { OctopusAgentDef } from '../../types'
 import type { SubagentEvent } from '../../types'
 
 const DEF: OctopusAgentDef = { description: '研究助手', prompt: 'You are a researcher.' }
+
+/**
+ * 旧 `toSubAgentTool` 已删除（2026-12-08：生产路径是单个 `Task`）。
+ * 这些回归测的是 **运行内核**（观测 / 超时 / 中断 / depth），与外壳无关，
+ * 所以直接打 `runSubAgent` —— 比当时经旧工具绕一圈更贴近生产。
+ */
+function toSubAgentTool(
+  name: string,
+  def: OctopusAgentDef,
+  cwd: string,
+  opts: Record<string, any> = {},
+) {
+  return {
+    execute: (id: string, args: { task: string }, signal?: any) =>
+      runSubAgent(id, name, def, args?.task ?? '', cwd, opts, signal),
+  }
+}
 
 beforeEach(() => {
   h.prompt = null

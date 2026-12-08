@@ -10,13 +10,11 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import type { SSEStreamingApi } from 'hono/streaming'
 import crypto from 'crypto'
-import type { MessageChunk } from '@octopus/providers'
 import { getProvider } from '@octopus/providers'
 import type { EffortLevel } from '@octopus/shared'
 import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
 import type { AgentSessionDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
-import { CloneRuntime } from '../../services/agent/clone-runtime'
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { isResumeFailureMessage, usableResumeId } from '../../services/agent/resume'
 import { registerActiveStream, unregisterActiveStream } from '../../services/agent/agent-service'
@@ -180,32 +178,6 @@ export function shouldForwardEvent(type: string): boolean {
   ].includes(type)
 }
 
-/**
- * Build an SSE event payload for a forwardable delegation chunk.
- * Returns null if the chunk type should not be forwarded.
- * Uses shouldForwardEvent() as the single source of truth for filtering.
- */
-function forwardableSSEEvent(chunk: MessageChunk, accumulatedContent: string, source: string): { event: string; data: string } | null {
-  if (!shouldForwardEvent(chunk.type)) return null
-
-  switch (chunk.type) {
-    case 'text_delta':
-      return { event: 'text_delta', data: JSON.stringify({ delta: chunk.content, content: accumulatedContent, source }) }
-    case 'tool_call_start':
-      return { event: 'tool_call', data: JSON.stringify({ type: 'start', tool_call_id: chunk.toolCallId, tool_name: chunk.toolName }) }
-    case 'tool_call':
-      return { event: 'tool_call', data: JSON.stringify({ type: 'input', tool_call_id: chunk.toolCallId, tool_name: chunk.toolName, input: chunk.toolInput }) }
-    case 'tool_result':
-      return { event: 'tool_result', data: JSON.stringify({ tool_call_id: chunk.toolCallId, tool_name: chunk.toolName, content: chunk.content, is_error: chunk.isError }) }
-    case 'context_usage':
-      return { event: 'context_usage', data: JSON.stringify(chunk.data) }
-    case 'error':
-      return { event: 'error', data: JSON.stringify({ code: chunk.code, message: chunk.message }) }
-    default:
-      return null
-  }
-}
-
 // ── Route factory ──────────────────────────────────────────────────
 
 export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
@@ -315,7 +287,6 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
         let fullContent = ''
         let fullThinking = ''
         let generated = false
-        let delegationDetected: { cloneName: string; task: string } | null = null
         const evolutionToolCalls: Array<{ id: string; name: string; input?: Record<string, unknown> }> = []
         const memoryToolCalls: Array<{ id: string; name: string; input?: Record<string, unknown> }> = []
         // 票10：策展工具调用（与 evolution 同拦截先例——虚拟工具，路由层执行）
@@ -355,22 +326,11 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
             case 'tool_call_start':
               toolCalls.push({ id: chunk.toolCallId, name: chunk.toolName, status: 'start' })
               await stream.writeSSE({ event: 'tool_call', data: JSON.stringify({ type: 'start', tool_call_id: chunk.toolCallId, tool_name: chunk.toolName }) })
-
-              // Check for delegation tool calls
-              if (chunk.toolName.startsWith('delegate_to_')) {
-                const cloneName = chunk.toolName.replace('delegate_to_', '')
-                delegationDetected = { cloneName, task: '' }
-              }
               break
             case 'tool_call': {
               const tc = toolCalls.find(t => t.id === chunk.toolCallId)
               if (tc) {
                 tc.input = chunk.toolInput
-                // Extract task from delegation tool input
-                if (tc.name.startsWith('delegate_to_') && delegationDetected) {
-                  const input = chunk.toolInput as Record<string, unknown>
-                  delegationDetected.task = String(input.task || input.prompt || body.message!)
-                }
                 // Track evolution tool calls
                 if (EVOLUTION_TOOL_NAMES.includes(tc.name)) {
                   evolutionToolCalls.push({ id: tc.id, name: tc.name, input: chunk.toolInput as Record<string, unknown> })
@@ -474,13 +434,6 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
           }
         }
 
-        // If delegation was detected, execute via CloneRuntime
-        if (delegationDetected && !aborted) {
-          await executeDelegation(
-            delegationDetected, sessionId!, org, stream, tokenUsageDao, turnStartMs, model, effort,
-          )
-        }
-
         // Execute evolution tool calls
         if (evolutionToolCalls.length > 0 && !aborted) {
           await executeEvolutionTools(evolutionToolCalls, org, sessionId!, stream)
@@ -504,7 +457,6 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
           const metadata = JSON.stringify({
             thinking: fullThinking || undefined,
             tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
-            delegation: delegationDetected,
           })
 
           sessionDAO.insertMessage({
@@ -930,78 +882,5 @@ async function executeMemoryTools(
         }),
       })
     }
-  }
-}
-
-// ── Delegation execution ───────────────────────────────────────────
-
-async function executeDelegation(
-  delegation: { cloneName: string; task: string },
-  sessionId: string,
-  org: string,
-  stream: SSEStreamingApi,
-  tokenUsageDao?: TokenUsageDAO,
-  startedAtMs = Date.now(),
-  model?: string,
-  effort?: EffortLevel,
-): Promise<void> {
-  const cloneName = delegation.cloneName
-
-  const cloneDef = resolveCloneDefFromFs(cloneName)
-
-  if (!cloneDef) {
-    await stream.writeSSE({
-      event: 'tool_call',
-      data: JSON.stringify({
-        type: 'result', tool_name: `delegate_to_${cloneName}`,
-        content: `Clone "${cloneName}" not found`,
-        is_error: true,
-      }),
-    })
-    return
-  }
-
-  // Execute via CloneRuntime
-  const runtime = new CloneRuntime(cloneDef, org)
-  const cwd = runtime.getDefaultCwd()
-
-  await stream.writeSSE({
-    event: 'status',
-    data: JSON.stringify({ status: `Delegating to ${cloneName} clone...` }),
-  })
-
-  try {
-    let delegateContent = ''
-    for await (const chunk of runtime.chat(
-      delegation.task, sessionId, null, cwd,
-      undefined, undefined, undefined, undefined, model, undefined, effort,
-    )) {
-      if (chunk.type === 'text_delta') delegateContent += chunk.content
-      // billing-coverage-2 票03 (KD23)：工具化委托 —— 分身应答轮是另一次真实 provider
-      // 调用 → 一行 clone_chat（node_id=分身名）；与路由轮的 global_chat 行各归各的调用。
-      if (tokenUsageDao && chunk.type === 'result') {
-        recordProviderResultUsage({
-          sourcePath: 'clone_chat',
-          nodeExecutionId: null,
-          executionId: null,
-          sessionId,
-          org,
-          nodeId: cloneName,
-          startedAtMs,
-          modelUsages: chunk.modelUsages,
-          usage: chunk.usage,
-          cumulative: chunk.modelUsagesCumulative,
-          providerSessionId: chunk.sessionId ?? null,
-        }, tokenUsageDao)
-      }
-      const sseEvent = forwardableSSEEvent(chunk, delegateContent, cloneName)
-      if (sseEvent) await stream.writeSSE(sseEvent)
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    await stream.writeSSE({
-      event: 'error',
-      data: JSON.stringify({ code: 'DELEGATION_ERROR', message: `Delegation to ${cloneName} failed: ${msg}` }),
-    })
   }
 }
