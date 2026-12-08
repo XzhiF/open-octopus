@@ -13,6 +13,32 @@ type SessionFactory = (cwd: string, resumeSessionId?: string, options?: SessionF
 interface CacheEntry {
   result: SessionResult
   lastAccessed: number
+  /**
+   * 当前这个 session **实际注册过**的 customTool 名字集合。
+   *
+   * 为什么需要它：pi 的 customTools 只能在 `createSession` 时注册
+   * （SDK 1.x 没有运行期新增工具定义的公开 API，`setActiveToolsByName` 只能启停
+   * 已注册的名字）。而 MoA（`/moa` 那一轮）与 octopus-compact-plan 是**按轮挂载**
+   * 的 —— 一旦该会话先跑过任意一轮，缓存命中就会把本轮的 `subAgentTools` 直接丢掉，
+   * 模型从此永远看不到 `moa_*` / `compact_plan`。
+   *
+   * 语义：等于「建 session 时传进去的那份工具集」，**不累积**。
+   * 命中且不重建时保持不变；重建时重置为本轮实际传入的集合 —— 必须如此，
+   * 否则重建后 session 里没有历史工具而签名却更大，下一轮会误判「已有」而不重建。
+   * 「只增不减」的安全性由比较方式保证：只要本轮集合 ⊄ 签名才重建，
+   * wake / ephemeral 轮少挂 compact-plan 时集合变小 → 不重建 → 不会来回抖。
+   */
+  toolsSig: Set<string>
+}
+
+/** 从 Pi customTools 数组取名字集合（无 name 的条目忽略）。 */
+function toolNameSet(tools?: any[]): Set<string> {
+  const out = new Set<string>()
+  for (const t of tools ?? []) {
+    const n = (t as any)?.name
+    if (typeof n === 'string' && n.length > 0) out.add(n)
+  }
+  return out
 }
 
 interface SessionCacheOptions {
@@ -65,10 +91,29 @@ export class SessionCache {
     }
 
     const key = `${cwd}:${resumeSessionId}`
+    // 本轮要求注册的工具集。缺一个就和缓存的 session 不兼容 —— pi 没有运行期
+    // 新增工具的 API，只能逐出重建（重建走 findSession/resume，上下文不丢）。
+    const incoming = toolNameSet(options?.subAgentTools)
     const entry = this.cache.get(key)
     if (entry) {
-      entry.lastAccessed = Date.now()
-      return entry.result
+      const missing = [...incoming].filter((n) => !entry.toolsSig.has(n))
+      if (missing.length === 0) {
+        entry.lastAccessed = Date.now()
+        return entry.result
+      }
+      // 有后台任务依赖这个 session 的唤醒通道，重建会把它掐掉。
+      // 本轮先降级（模型仍看不到新工具），等 isBusy 转 false 的下一轮再重建。
+      //
+      // ⚠️ onEvict 必须与 isBusy 用同一判据（provider 里两者都是 bgTasks），
+      // 否则重建会误杀用户的后台任务（bg_run）。改其中一处必须同步改另一处。
+      if (this.isBusy(entry.result)) {
+        console.warn(
+          `[SessionCache] tool set grew (${missing.join(',')}) but session is busy; deferring rebuild for ${key}`,
+        )
+        entry.lastAccessed = Date.now()
+        return entry.result
+      }
+      this.disposeEntry(key)
     }
     // BL-2: Deduplicate concurrent session creation for the same key
     const existingInflight = this.inflight.get(key)
@@ -91,7 +136,12 @@ export class SessionCache {
   ): Promise<SessionResult> {
     this.evictIfNeeded()
     const result = await this.factory(cwd, resumeSessionId, options)
-    this.cache.set(key, { result, lastAccessed: Date.now() })
+    this.cache.set(key, {
+      result,
+      lastAccessed: Date.now(),
+      // 记录的是**本轮实际传进 session 的那份工具集**，不是历史并集。
+      toolsSig: toolNameSet(options?.subAgentTools),
+    })
     return result
   }
 
