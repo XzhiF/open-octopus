@@ -267,6 +267,33 @@ describe("SubagentRunService", () => {
     expect(mockGetSubagentMessages).not.toHaveBeenCalled()
   })
 
+  it("pi 侧 completed 自带 usage 时直接落 token 列，不再去读 transcript", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_usage_1"
+
+    service.applyEvent(SESSION, {
+      id, parentToolUseId: id, agentType: "archive",
+      phase: "started", status: "running", prompt: "调研",
+      model: "gzmiyuan/deepseek-v4-flash",
+    }, { cwd: "/tmp/ws" })
+    service.applyEvent(SESSION, {
+      id, phase: "completed", status: "completed", summary: "完成",
+      model: "gzmiyuan/deepseek-v4-flash",
+      toolUses: 3, durationMs: 5_000,
+      usage: { input: 1200, output: 300, cacheRead: 8000, cacheWrite: 0 },
+    })
+
+    expect(service.find(SESSION, id)).toMatchObject({
+      status: "completed",
+      input_tokens: 1200,
+      output_tokens: 300,
+      cache_read_tokens: 8000,
+      cache_creation_tokens: 0,
+    })
+    // 带了真值就不能再读 claude 的 subagents/*.jsonl（读也是空，反会用 0 盖掉）
+    expect(mockGetSubagentMessages).not.toHaveBeenCalled()
+  })
+
   it("pi 侧失败（超时/中断）也落成 failed/killed 并带 summary", () => {
     const service = new SubagentRunService(db)
     const id = "call_timeout_1"

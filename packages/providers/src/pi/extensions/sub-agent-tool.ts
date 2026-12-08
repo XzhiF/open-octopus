@@ -33,7 +33,7 @@
  * 同会话同时跑的子代理不超过 `maxConcurrency`（默认 3），多出来的排队。
  */
 
-import type { OctopusAgentDef, SubagentEvent } from '../../types'
+import type { OctopusAgentDef, SubagentEvent, SubagentUsage } from '../../types'
 import type { SubagentEmit } from '../subagent-events'
 
 export interface SubAgentRunOptions {
@@ -51,6 +51,16 @@ export interface SubAgentRunOptions {
   isolation?: 'auto' | 'off'
   /** 隔离失败时的处理。`fail`（默认）宁可报错也不静默降级；`shared` 退回父 cwd。 */
   onIsolationError?: 'fail' | 'shared'
+  /**
+   * 单次覆盖模型 —— 与 Claude `AgentInput.model` 同义。
+   * 不传就用 agent def 的（再往下看 provider 默认）。典型用法：用便宜模型跑简单调研。
+   */
+  modelOverride?: string
+  /**
+   * 单次思考档位覆盖 —— 与 Claude `AgentInput.effort` 同义。
+   * 经 `effortToThinkingLevel()`（单一映射源）折成 pi 的 thinkingLevel。
+   */
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
 export interface SubAgentToolOptions extends SubAgentRunOptions {
@@ -223,8 +233,10 @@ export async function runSubAgent(
   }
 
   // promptSession 需要 resolved Model 对象（内部调 setModel）。
-  const resolvedModel = def.model ? resolveModel(def.model as any, result.modelRegistry as any) : undefined
-  const displayModel = (resolvedModel as any)?.id ?? def.model
+  // 单次 override 优先于 agent def（与 Claude AgentInput.model 同义）。
+  const modelName = opts.modelOverride ?? def.model
+  const resolvedModel = modelName ? resolveModel(modelName as any, result.modelRegistry as any) : undefined
+  const displayModel = (resolvedModel as any)?.id ?? modelName
 
   let observer: ReturnType<typeof import('../subagent-events').createSubagentObserver> | undefined
   let stopReason: 'timeout' | 'aborted' | null = null
@@ -262,6 +274,7 @@ export async function runSubAgent(
   const emitCompleted = (status: 'completed' | 'failed' | 'killed', summary: string, extra?: {
     diffStat?: string
     patchPath?: string
+    usage?: SubagentUsage
   }) => {
     if (!opts.emit) return
     const stats = observer?.stats()
@@ -275,6 +288,7 @@ export async function runSubAgent(
       ...(worktree ? { cwd: workdir } : {}),
       ...(extra?.diffStat ? { diffStat: extra.diffStat } : {}),
       ...(extra?.patchPath ? { patchPath: extra.patchPath } : {}),
+      ...(extra?.usage ? { usage: extra.usage } : {}),
       phase: 'completed',
       status,
       summary,
@@ -283,8 +297,13 @@ export async function runSubAgent(
   }
 
   try {
+    const { effortToThinkingLevel } = await import('../effort')
+    const thinkingLevel = effortToThinkingLevel(opts.effort)
     await Promise.race([
-      promptSession(result.session, task, resolvedModel ? { model: resolvedModel } : {}),
+      promptSession(result.session, task, {
+        ...(resolvedModel ? { model: resolvedModel } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
+      }),
       stopPromise,
     ])
     observer?.flush()
@@ -295,6 +314,11 @@ export async function runSubAgent(
       .map((c: any) => c.text)
       .join('') ?? ''
     const output = textContent || '(sub-agent produced no text output)'
+
+    // 子代理自己的 token —— 与 MoA 专家同一个汇总函数（单源）。
+    // 以前这里不算账，作业坞那行永远 0。
+    const { sumUsage } = await import('../moa/artifacts')
+    const usage = sumUsage(messages)
 
     // 捕获隔离 worktree 里的改动：产物是 patch，合不合由人决定。
     let diff: Awaited<ReturnType<NonNullable<typeof worktree>['dispose']>> = null
@@ -310,6 +334,7 @@ export async function runSubAgent(
       : ''
 
     emitCompleted('completed', output + suffix, {
+      usage,
       ...(diff?.stat ? { diffStat: diff.stat } : {}),
       ...(diff?.patchPath ? { patchPath: diff.patchPath } : {}),
     })
@@ -402,6 +427,20 @@ export function toTaskTool(
             'Which sub-agent role to run. Omit or pass "general-purpose" for a general-purpose ' +
             'sub-agent. Any installed clone name is accepted.',
         },
+        model: {
+          type: 'string',
+          description:
+            'Optional model override for this run (Claude AgentInput.model shape). ' +
+            'Omit to use the role default. Set it only when the user asked for a ' +
+            'specific model, e.g. a cheap one for a simple lookup.',
+        },
+        effort: {
+          type: 'string',
+          enum: ['low', 'medium', 'high', 'xhigh', 'max'],
+          description:
+            'Optional reasoning effort override for this run. Set it only when the user ' +
+            'explicitly asked for a specific effort; otherwise omit.',
+        },
       },
       required: ['description', 'prompt'],
     },
@@ -436,13 +475,17 @@ export function toTaskTool(
       const release = await semaphore.acquire()
       try {
         const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : opts.cwd
+        // model / effort：单次覆盖（与 Claude AgentInput 同义）；非法 effort 忽略而不是报错
+        const modelOverride = typeof args?.model === 'string' && args.model.trim() ? args.model.trim() : undefined
+        const effortRaw = typeof args?.effort === 'string' ? args.effort.trim() : ''
+        const effort = (['low', 'medium', 'high', 'xhigh', 'max'] as const).find((e) => e === effortRaw)
         return await runSubAgent(
           toolCallId,
           agentName,
           def,
           prompt,
           parentCwd,
-          { ...runOpts, emit: opts.emit },
+          { ...runOpts, ...(modelOverride ? { modelOverride } : {}), ...(effort ? { effort } : {}), emit: opts.emit },
           signal,
         )
       } finally {

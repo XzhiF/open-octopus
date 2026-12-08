@@ -250,6 +250,17 @@ export interface SubagentLogBlock {
  *
  * 注意：子代理消息没有 `stream_event` 增量流（真机验证），是整条消息到达。
  */
+/**
+ * 子代理 token 用量。—— 与 MoA 专家（`pi/moa/artifacts.ts` 的 `UsageSum`，
+ * 现已 alias 到这里）同一个形状，因为两边写的是同一批 `subagent_runs` token 列。
+ */
+export interface SubagentUsage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
 export interface SubagentEvent {
   /** SDK task_id，同时也是 `agent-<agentId>.jsonl` 的 agentId。 */
   id: string
@@ -279,6 +290,12 @@ export interface SubagentEvent {
   diffStat?: string
   /** 隔离模式下完整 patch 的绝对路径（不自动合入，供人审查）。 */
   patchPath?: string
+  /**
+   * 子代理自身的 token 用量。2026-12-08 P2：以前这个字段不存在，pi 侧子代理
+   * 的 token 完全不进账（`sdk_session_id` 为 null → `refreshUsage` 直接 return，
+   * 作业坞那行永远 0）。现在在 `completed` 上直接带真实值。
+   */
+  usage?: SubagentUsage
 }
 
 // message_delta 的 per-turn 实测用量与 SSE delta 均使用 shared 的 TokenUsageDelta，

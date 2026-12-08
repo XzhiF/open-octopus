@@ -227,12 +227,22 @@ export class SubagentRunService {
           duration_ms: event.durationMs ?? null,
           cwd: ctx.cwd ?? null,
           sdk_session_id: event.sdkSessionId ?? null,
+          // 2026-12-08 P2：pi 侧子代理的 token 现在由 `completed` 事件自带
+          // （provider 用 `sumUsage()` 汇总子会话 messages，与 MoA 同一函数）。
+          ...(event.usage ? {
+            input_tokens: event.usage.input,
+            output_tokens: event.usage.output,
+            cache_read_tokens: event.usage.cacheRead,
+            cache_creation_tokens: event.usage.cacheWrite,
+          } : {}),
           ...(event.artifacts ? { artifacts: JSON.stringify(event.artifacts) } : {}),
         })
-        // 完成时立刻补一次 transcript token（不阻塞调用方之外的等待）。
-        void this.refreshUsage(event.id, true)
-        // 完成瞬间 transcript 往往还没写完 —— 再延迟对账两次，保证数字最终值。
-        this.scheduleReconcile(event.id)
+        // 事件带了真实用量就不必再读 transcript（pi 侧没有 `subagents/*.jsonl`，
+        // 读也是空；反过来会用 0 覆盖掉刚写进去的真值）。
+        if (!event.usage) {
+          void this.refreshUsage(event.id, true)
+          this.scheduleReconcile(event.id)
+        }
         break
       }
     }

@@ -77,7 +77,30 @@ beforeEach(() => {
   h.messages = [{ role: 'assistant', content: [{ type: 'text', text: '子代理最终汇报' }] }]
 })
 
-describe('delegate_to_* 可观测性', () => {
+describe('子代理可观测性（原 delegate_to_*，现 Task）', () => {
+  it('completed 事件带真实 token 用量（2026-12-08 P2 归集）', async () => {
+    // pi 子会话的 usage 在每条 message 上（provider 用同一个 sumUsage 汇总）。
+    h.messages = [
+      { role: 'user', content: [{ type: 'text', text: '查' }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: '子代理最终汇报' }],
+        usage: { input: 100, output: 50, cacheRead: 20, cacheWrite: 10 },
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: '补充' }],
+        usage: { input: 30, output: 5, cacheRead: 200, cacheWrite: 0 },
+      },
+    ]
+    const events: SubagentEvent[] = []
+    const tool = toSubAgentTool('researcher', DEF, '/tmp/ws', { emit: (e: SubagentEvent) => events.push(e) })
+    await tool.execute('call-usage', { task: '查' })
+
+    const done = events.find((e) => e.phase === 'completed')
+    expect(done?.usage).toEqual({ input: 130, output: 55, cacheRead: 220, cacheWrite: 10 })
+  })
+
   it('正常一轮：started → 过程日志 → completed(completed)，最终文本作为 tool result 返回', async () => {
     const events: SubagentEvent[] = []
     h.prompt = async () => {

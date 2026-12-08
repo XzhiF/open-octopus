@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import type { SubagentUsage } from '../../types'
 
 export interface ArtifactFile {
   /** Absolute path. */
@@ -41,12 +42,11 @@ export function scanArtifacts(dir: string): ArtifactFile[] {
   return out.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-export interface UsageSum {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-}
+/**
+ * token 汇总形状 —— 单源在 `types.ts`（`SubagentUsage`）。
+ * MoA 专家与普通子代理写的是同一批 `subagent_runs` token 列，形状必须一致。
+ */
+export type UsageSum = SubagentUsage
 
 /** 汇总 Pi 会话里所有消息的 usage（兼容 message.usage 与顶层 usage 两种形状）。 */
 export function sumUsage(messages: any[]): UsageSum {

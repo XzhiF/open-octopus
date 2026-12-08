@@ -13,6 +13,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({
   created: [] as any[],
   promptCalls: 0,
+  /** 最近一次 promptSession 的 options（验 model / thinkingLevel 透传）。 */
+  lastPromptOpts: null as any,
   /** 每个子会话 prompt 的释放钩子，用来控制并发。 */
   release: [] as Array<() => void>,
   maxActive: 0,
@@ -42,8 +44,9 @@ vi.mock('../../pi/pi-sdk-adapter', () => ({
   },
   ensureCustomProvidersRegistered: () => {},
   subscribeEvents: () => () => {},
-  promptSession: () => {
+  promptSession: (_s: any, _p: string, opts?: any) => {
     h.promptCalls += 1
+    h.lastPromptOpts = opts ?? null
     h.active += 1
     h.maxActive = Math.max(h.maxActive, h.active)
     return new Promise<void>((resolve) => {
@@ -77,6 +80,7 @@ beforeEach(() => {
   h.promptCalls = 0
   h.release = []
   h.maxActive = 0
+  h.lastPromptOpts = null
   h.active = 0
 })
 
@@ -192,6 +196,37 @@ describe('Task 工具形态', () => {
     await vi.waitFor(() => expect(h.promptCalls).toBe(1))
     h.release[0]()
     await p
+  })
+
+  it('model / effort 单次覆盖透传给子会话（Claude AgentInput 同义）', async () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const p = tool.execute('call-mo', {
+      description: '便宜模型跑',
+      prompt: 'go',
+      subagent_type: 'scout',
+      model: 'cheap/small-model',
+      effort: 'max',
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    await p
+    // effort: 'max' → pi 的 'xhigh'（单一映射源 effortToThinkingLevel）
+    expect(h.lastPromptOpts?.thinkingLevel).toBe('xhigh')
+  })
+
+  it('非法 effort 值被忽略，不报错', async () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const p = tool.execute('call-bad-effort', {
+      description: 'x',
+      prompt: 'go',
+      subagent_type: 'scout',
+      effort: 'turbo',
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    const result = await p
+    expect(result.content[0].text).toContain('report-')
+    expect(h.lastPromptOpts?.thinkingLevel).toBeUndefined()
   })
 
   it('execute 不设置 executionMode="sequential"，否则 pi 会把整批 tool call 串行化', () => {
