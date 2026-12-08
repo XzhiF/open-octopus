@@ -280,32 +280,33 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 | `model` 单次覆盖 | ✅ | Task 参数；对齐 `AgentInput.model` |
 | `effort` 单次覆盖 | ✅ | Task 参数；经 `effortToThinkingLevel()` 单一映射源（`max → xhigh`，避免之前 `'maximum'` 不在 pi 枚举导致思考被关的坑）；非法值静默忽略 |
 | `name` | ❌ 不做 | Claude 的 `name` 是给 `SendMessage({to:name})` 追加指令用的。我们没有 SendMessage 通道，只做个展示字段是半残功能 |
-| `run_in_background` | ⬜ 单独立项 | 见下 |
+| `run_in_background` | ✅ | 见下（默认仍为 false，待实测再调默认值） |
 
-#### 为什么 `run_in_background` 不跟着做
+#### `run_in_background` 实施记录（2026-12-08 晚 · 第三轮）
 
-Claude 的语义是「子代理默认后台跑，主 agent 继续做别的事，完成时通知」。
-我们的 `runSubAgent` 是 `await` 阻塞的 —— 主轮（pi agent-loop）在 `Promise.race` 上等它。
+Claude 的语义（`AgentInput` 注释）：子代理默认后台跑，主 agent 继续做别的事，完成时通知；
+只有「你的下一步就必须靠它」时才传 false。
 
-技术上路径是清楚的：pi provider 已经有完整的 `BackgroundTaskManager`（`bg_run` 用的那套）——
-有 `changed` 事件、有 stream 保持（`scheduleQuiesce` 只在无后台任务时关流）、有
-`stopTask` / `getTaskOutput` 控制面。把子代理 Promise 注册进去就能复用。
+in-process 模型下的等价实现：
 
-但它要解决的并不是一个 bug，而是一个**交互设计**：
+1. `Task` 参数新增 `run_in_background`。后台模式下 `execute` **立即返回**
+   「已派发到后台，别等它」；
+2. 任务登记进 provider 的 `bgSubagents`（按 cwd），句柄带 `done` / `abort`。
+   后台任务**完成时才释放并发槽**（否则闸门对后台形同虚设）；
+3. 主轮 prompt 结算后，`joinBackgroundSubagents()` 等它们（10min 总超时；
+   单个子代理自己的 `timeoutMs` 独立生效），把报告拼成一条
+   `[后台子代理完成报告]` 提醒喂回同一个 session → 模型接着开口汇报；
+4. 防失控两道闸：`BG_MAX_ROUNDS = 2`；超时的子代理丢弃不注入；
+5. 主轮 abort / 异常收尾 → `abortBackgroundSubagents()` 跟死，
+   不让事件打到已关的桥上。
 
-1. Task 的 `execute` 要立刻返回「已派发」，主 agent 接着干活；
-2. 子代理跑完要能**唤醒主 agent 再来一轮**（不然完成通知没人收）；
-3. 超时 / 中断 / 并发闸门语义要重定义 —— 后台任务佔着并发槽不放，会堵住后续 Task；
-4. 主轮已 `end()` 而子代理还在跑时的事件归属（作业坞那条行靠什么活下来）。
+**默认值刻意保持 false**（`backgroundByDefault`）：Claude 侧默认 true，
+但默认开启意味着**每个**子代理都会多跑一轮注入，token 与延迟都增加 ——
+等实机验一轮再调。要改成默认后台，只改一个参数。
 
-当前子代理是**只读调研**，跨度 10s~2min，同步阻塞的痛感有限；而真正需要长跑的活
-本来就该走 `cabin_delegate_task`（真会话，天然异步）。所以这一项建议单独立项，
-带真实模型实测（「主轮继续 + 完成后唤醒」至少两轮）再动。
+#### 代价与风险（保留作参考）
 
-改动文件：
-- `packages/providers/src/pi/extensions/sub-agent-tool.ts`（重构）
-- `packages/providers/src/pi/subagent-worktree.ts`（新增）
-- `packages/providers/src/pi/provider.ts`（工具组装）
-- `packages/providers/src/types.ts`（`subagentConcurrency` / `writable` / `SubagentEvent.cwd|diffStat|patchPath`）
-- `packages/server/src/routes/agent/main-agent-route.ts`（删死提示词）
-- `packages/server/src/services/agent/builtin-clones.ts`、`chat/cabin-tools.ts`（口径）
+真正要解决的从来不是一个 bug，而是交互设计：① execute 要立刻返回；② 跑完得能唤醒主 agent
+（不然完成通知没人收）；③ 超时 / 中断 / 并发闸门语义要重定义（后台任务占着并发槽不放，
+会堵住后续 Task）；④ 主轮已 end 而子代理还在跑时的事件归属。
+以上四条上面都已经给出解法，但都靠单测锁行为 —— **仍需实机跑一次「主轮继续 + 完成后唤醒」**。
