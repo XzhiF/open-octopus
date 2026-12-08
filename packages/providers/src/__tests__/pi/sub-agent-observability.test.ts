@@ -60,7 +60,7 @@ function toSubAgentTool(
   name: string,
   def: OctopusAgentDef,
   cwd: string,
-  opts: Record<string, any> = {},
+  opts: { emit?: (e: SubagentEvent) => void } & Record<string, any> = {},
 ) {
   return {
     execute: (id: string, args: { task: string }, signal?: any) =>

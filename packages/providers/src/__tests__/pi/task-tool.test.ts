@@ -229,6 +229,64 @@ describe('Task 工具形态', () => {
     expect(h.lastPromptOpts?.thinkingLevel).toBeUndefined()
   })
 
+  it('run_in_background: true 立刻返回，并把句柄交给 provider（不阻塞主轮）', async () => {
+    const handles: any[] = []
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (h) => handles.push(h) })
+
+    // 注意：这个 execute 必须**不等**子会话完成就返回。
+    const result = await tool.execute('call-bg', {
+      description: '后台调研',
+      prompt: 'go',
+      subagent_type: 'scout',
+      run_in_background: true,
+    })
+
+    expect(result.content[0].text).toContain('running in the background')
+    expect(result.content[0].text).toContain('Do NOT wait')
+    expect(handles).toHaveLength(1)
+    expect(handles[0].agentName).toBe('scout')
+    expect(handles[0].description).toBe('后台调研')
+
+    // 子会话最终要真的跑起来，并且句柄的 done 能吃到最后报告
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    const done = await handles[0].done
+    expect(done.status).toBe('completed')
+    expect(done.output).toContain('report-')
+  })
+
+  it('后台句柄的 abort 会让子代理尽早结束后台任务', async () => {
+    const handles: any[] = []
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (h) => handles.push(h) })
+    await tool.execute('call-bg-abort', {
+      description: '会被中断',
+      prompt: 'go',
+      subagent_type: 'scout',
+      run_in_background: true,
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    // 子代理还在跑 → abort 应该把它的 signal 打上，并让它能退出
+    handles[0].abort()
+    h.release[0]()
+    const done = await handles[0].done
+    expect(['completed', 'failed', 'killed']).toContain(done.status)
+  })
+
+  it('不传 registerBackground 时 run_in_background 退化为同步阻塞', async () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const p = tool.execute('call-bg-nofallback', {
+      description: 'x',
+      prompt: 'go',
+      subagent_type: 'scout',
+      run_in_background: true,
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    const result = await p
+    // 没有注册处就老老实实同步 —— 不能让任务静默消失
+    expect(result.content[0].text).toContain('report-')
+  })
+
   it('execute 不设置 executionMode="sequential"，否则 pi 会把整批 tool call 串行化', () => {
     const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
     // pi-agent-core 的 agent-loop 只在显式声明时走串行分支；并行是本工具的前提。

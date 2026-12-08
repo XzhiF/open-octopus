@@ -63,6 +63,24 @@ export interface SubAgentRunOptions {
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
+/**
+ * 后台子代理句柄 —— provider 收下来后做「轮末 join + 结果注入」。
+ *
+ * 为什么不是让 execute 直接 await：Claude 的 `run_in_background` 语义是
+ * 「子代理默认后台跑，主 agent 继续做别的事，完成时通知」（AgentInput 的注释
+ * 写得很直：只有「你的下一步就必须靠它」时才传 false）。
+ * 所以 execute 必须立即返回，还要有一个地方能等到它。
+ */
+export interface BackgroundSubagentHandle {
+  id: string
+  agentName: string
+  description: string
+  startedAt: number
+  /** 完成时 resolve；永不 reject（失败也转成 status 返回，免得 join 一侧要 try）。 */
+  done: Promise<{ status: 'completed' | 'failed' | 'killed'; output: string; usage?: SubagentUsage }>
+  abort: () => void
+}
+
 export interface SubAgentToolOptions extends SubAgentRunOptions {
   /** 同会话并发上限，默认 3。 */
   maxConcurrency?: number
@@ -73,6 +91,16 @@ export interface SubAgentToolOptions extends SubAgentRunOptions {
    * `@新分身` 点名的、以及任何未进 roster 的）由它现场去文件系统解析。
    */
   resolveAgent?: (name: string) => OctopusAgentDef | null | Promise<OctopusAgentDef | null>
+  /**
+   * 登记后台子代理。不传 = 全部同步阻塞（退化行为，与旧版一致）。
+   */
+  registerBackground?: (handle: BackgroundSubagentHandle) => void
+  /**
+   * 未显式传 `run_in_background` 时是否默认后台跑。
+   * Claude 侧默认 true（AgentInput 注释：只有下一步依赖它时才 false）；
+   * 我们默认 **false** —— 未实测前不改变现有交互（同步阻塞是当前已验证行为）。
+   */
+  backgroundByDefault?: boolean
 }
 
 export interface SubAgentTool {
@@ -441,6 +469,14 @@ export function toTaskTool(
             'Optional reasoning effort override for this run. Set it only when the user ' +
             'explicitly asked for a specific effort; otherwise omit.',
         },
+        run_in_background: {
+          type: 'boolean',
+          description:
+            'Run the sub-agent in the background (Claude AgentInput.run_in_background). ' +
+            'Set true when you can usefully keep working while it runs; its report is ' +
+            'delivered to you automatically at the end of this turn. Omit/false when your ' +
+            'very next step depends on this result and nothing else could happen meanwhile.',
+        },
       },
       required: ['description', 'prompt'],
     },
@@ -472,13 +508,73 @@ export function toTaskTool(
         )
       }
 
+      // ── 后台模式 ────────────────────────────────────────────────
+      // 立即返回，由 provider 在轮末 join 并把结果注入下一轮（Claude 同义）。
+      const wantsBackground =
+        args?.run_in_background === true ||
+        (args?.run_in_background === undefined && opts.backgroundByDefault === true)
+
+      const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : opts.cwd
+      const modelOverride = typeof args?.model === 'string' && args.model.trim() ? args.model.trim() : undefined
+      const effortRaw = typeof args?.effort === 'string' ? args.effort.trim() : ''
+      const effort = (['low', 'medium', 'high', 'xhigh', 'max'] as const).find((e) => e === effortRaw)
+      const description = String(args?.description ?? '').trim() || agentName
+
+      if (wantsBackground && opts.registerBackground) {
+        const ac = new AbortController()
+        const linkParentAbort = () => ac.abort()
+        signal?.addEventListener?.('abort', linkParentAbort)
+
+        const done = (async () => {
+          // 后台任务同样占并发槽，**完成时**才释放 —— 否则闸门对后台等于形同虚设。
+          const release = await semaphore.acquire()
+          try {
+            const res = await runSubAgent(
+              toolCallId,
+              agentName,
+              def,
+              prompt,
+              parentCwd,
+              {
+                ...runOpts,
+                ...(modelOverride ? { modelOverride } : {}),
+                ...(effort ? { effort } : {}),
+                emit: opts.emit,
+              },
+              ac.signal,
+            )
+            const text = (res?.content ?? [])
+              .filter((c: any) => c?.type === 'text')
+              .map((c: any) => c.text)
+              .join('')
+            const killed = text.includes('aborted') && ac.signal.aborted
+            return { status: (killed ? 'killed' : 'completed') as 'completed' | 'killed', output: text }
+          } catch (err) {
+            return { status: 'failed' as const, output: err instanceof Error ? err.message : String(err) }
+          } finally {
+            release()
+            signal?.removeEventListener?.('abort', linkParentAbort)
+          }
+        })()
+
+        opts.registerBackground({
+          id: toolCallId,
+          agentName,
+          description,
+          startedAt: Date.now(),
+          done,
+          abort: () => ac.abort(),
+        })
+
+        return textResult(
+          `Task "${agentName}" is now running in the background (id: ${toolCallId}).\n` +
+          `Do NOT wait for it — keep working on your own steps. Its report is delivered ` +
+          `to you automatically when it finishes, at which point you can summarise it for the user.`,
+        )
+      }
+
       const release = await semaphore.acquire()
       try {
-        const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : opts.cwd
-        // model / effort：单次覆盖（与 Claude AgentInput 同义）；非法 effort 忽略而不是报错
-        const modelOverride = typeof args?.model === 'string' && args.model.trim() ? args.model.trim() : undefined
-        const effortRaw = typeof args?.effort === 'string' ? args.effort.trim() : ''
-        const effort = (['low', 'medium', 'high', 'xhigh', 'max'] as const).find((e) => e === effortRaw)
         return await runSubAgent(
           toolCallId,
           agentName,
