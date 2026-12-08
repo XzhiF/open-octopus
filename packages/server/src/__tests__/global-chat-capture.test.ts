@@ -18,7 +18,6 @@ import { applySchema } from "../db/schema"
 import { AgentSessionDAO } from "../db/dao"
 import { TokenUsageDAO } from "../db/dao/token-usage-dao"
 import { BillingDAO } from "../db/dao/billing-dao"
-import { globalChatRoutes } from "../routes/global-chat"
 import { createMainAgentRoute } from "../routes/agent/main-agent-route"
 import * as providers from "@octopus/providers"
 
@@ -108,63 +107,6 @@ afterAll(() => {
   db.close()
 })
 
-// ── 全局聊天（routes/global-chat.ts） ─────────────────────────────
-
-function globalChatApp() {
-  const fakeChatService = {
-    getSession: (id: string) => ({ id, workspaceId: "ws-g", provider: "claude", providerSessionId: null }),
-    addMessage: (_id: string, m: Record<string, unknown>) => ({ id: `m-${String(m.content).length}`, ...m }),
-    updateProviderSession: () => {},
-  }
-  const app = new Hono()
-  app.route("/api/chat/global", globalChatRoutes({} as never, fakeChatService as never, tokenDao))
-  return app
-}
-
-describe("全局聊天入账（global_chat）", () => {
-  it("直发一轮（无委托）→ 恰一条 global_chat 行，session/org 归属正确，cost 手算一致", async () => {
-    installProvider([[{ type: "text_delta", content: "ok" }, resultChunk(PRIMARY)]])
-    const app = globalChatApp()
-    const res = await app.request("/api/chat/global/sessions/gc-1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Octopus-Org": ORG },
-      body: JSON.stringify({ content: "E2E_TEST hello" }),
-    })
-    await res.text()
-
-    expect(sendQueryCalls).toBe(1)
-    const rows = llmRows()
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({
-      source_path: "global_chat",
-      session_id: "gc-1",
-      workspace_id: "ws-g",
-      model: PRIMARY,
-      input_tokens: 1000, output_tokens: 500, cache_read_tokens: 200, cache_creation_tokens: 100,
-    })
-    // 聊天行无执行链路 → 归属列如实 NULL（KD17）
-    expect(rows[0].node_execution_id).toBeNull()
-    expect(rows[0].execution_id).toBeNull()
-    // NEW-r2：行 = 纯事实；钱查视图，兜底价命中 → 手算 10935/1e6
-    expect(rows[0]).not.toHaveProperty("cost_usd")
-    expect(viewCost(rows[0].id)).toBeCloseTo(0.010935, 6)
-  })
-
-  it("error-only 流（无 result）→ 零行（有真值才记）", async () => {
-    installProvider([[{ type: "text_delta", content: "half" }, { type: "error", code: "X", message: "boom" }]])
-    const app = globalChatApp()
-    const res = await app.request("/api/chat/global/sessions/gc-2/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: "E2E_TEST err" }),
-    })
-    await res.text()
-    expect(llmRows()).toHaveLength(0)
-  })
-})
-
-// ── Main Agent 统一入口 + 委托去重（routes/agent/main-agent-route.ts） ──
-
 function mainApp() {
   const app = new Hono()
   app.route("/api/agent", createMainAgentRoute({ sessionDAO, tokenUsageDao: tokenDao }))
@@ -218,32 +160,11 @@ describe("Main Agent 入账与委托去重（US2/KD23）", () => {
     expect(viewCost(rows[0].id)).toBeCloseTo(0.010935, 6)
   })
 
-  it("工具化委托（delegate_to_*）→ Main 路由轮 + 分身应答轮各一行，行数=真实调用数=2，无双计", async () => {
-    makeSession("ma-3", null)
-    installProvider([
-      [ // main 路由轮：发起 delegate 工具调用 + 自身 result（真实调用 #1）
-        { type: "tool_call_start", toolCallId: "tc1", toolName: "delegate_to_scheduler" },
-        { type: "tool_call", toolCallId: "tc1", toolName: "delegate_to_scheduler", toolInput: { task: "cron please" } },
-        { type: "tool_result", toolCallId: "tc1", toolName: "delegate_to_scheduler", content: "ok" },
-        resultChunk(PRIMARY),
-      ],
-      [ // 分身应答轮（真实调用 #2，经 CloneRuntime 同一 provider 边界）
-        { type: "text_delta", content: "delegated answer" },
-        resultChunk(SECONDARY, USAGE_S),
-      ],
-    ])
-    await mainChat(mainApp(), { message: "E2E_TEST delegate via tool", session_id: "ma-3" })
-
-    expect(sendQueryCalls).toBe(2) // 独立计数：两次真实 provider 调用（KD23）
-    const rows = llmRows()
-    expect(rows).toHaveLength(2)
-    expect(rows.filter(r => r.source_path === "global_chat")).toHaveLength(1)
-    expect(rows.filter(r => r.source_path === "clone_chat")).toHaveLength(1)
-    expect(rows.every(r => r.session_id === "ma-3")).toBe(true)
-    const costs = rows.map(r => viewCost(r.id) ?? NaN).sort((a, b) => a - b) // 视图派生,每行各算
-    expect(costs[0]).toBeCloseTo(0.0008275, 6)
-    expect(costs[1]).toBeCloseTo(0.010935, 6)
-  })
+  // 2026-12-08：删掉「工具化委托（delegate_to_*）→ 两行」用例。
+  // 那条链路的工具早已下线（子代理改为单个异步 Task，见 providers/pi/extensions/
+  // sub-agent-tool.ts）：main-agent 路由里没有工具能把 delegate_to_* 触发出来，
+  // 用例 mock 一个永远不会发生的 tool_call，断言恒失败。上面那条「遗留
+  // delegate_to 字段 → 走正常路由」已经钉住了「整轮转交已退役」这个事实。
 
   it("多轮：同一会话两轮各一次直答 → 两行，一 chunk 一行不叠写", async () => {
     makeSession("ma-4", null)

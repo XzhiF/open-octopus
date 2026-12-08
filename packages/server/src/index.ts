@@ -95,7 +95,6 @@ import { createDashboardRoutes } from "./routes/dashboard"
 import { createTodayRoutes } from "./routes/today"
 import { createActivityRoutes } from "./routes/activity"
 import { chatRoutes } from "./routes/chat"
-import { globalChatRoutes } from "./routes/global-chat"
 import { createFileRoutes } from "./routes/file-routes"
 import { createOrgRoutes } from "./routes/org"
 import { createBuiltInWorkflowRoutes } from "./routes/builtin-workflow"
@@ -596,8 +595,8 @@ app.route("/api/dashboard", createTodayRoutes({
   runningSessionCount: () => listActiveStreams().length,
 }))
 app.route("/api/activity", createActivityRoutes())
-app.route("/api/workspaces/:id/chat", chatRoutes(sse, chatSvc, wsSvc))
-app.route("/api/chat/global", globalChatRoutes(sse, chatSvc, d.tokenUsage))
+// 2026-12-08：工作空间聊天只剩读面（doer 会话历史），见 routes/chat.ts 头注。
+app.route("/api/workspaces/:id/chat", chatRoutes(chatSvc))
 app.route("/api/workspaces/:id/interactions", createInteractionRoutes(interactionSvc, d.workspace, d.execution))
 app.route("/api/workspaces/:id/files", createFileRoutes(d.workspace))
 app.route("/api/workspaces/:id/events", eventRoutes(sse))
