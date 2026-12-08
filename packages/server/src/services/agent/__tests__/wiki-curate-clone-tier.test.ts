@@ -1,17 +1,19 @@
 // packages/server/src/services/agent/__tests__/wiki-curate-clone-tier.test.ts
 //
-// llm-wiki-loop 票06 — octo-wiki-curate 分身层装机（写侧技能隔离）。
+// octo-wiki-curate 的层位断言 —— 2026-12-08 用户拍板删除 archive 分身
+// （「我想了一下，还是删除，只留 skill」），写侧技能从分身层迁到共享层。
 //
-// Seam: findArchiveSeedDir / CloneInitService.initBuiltInClones / getBuiltinCloneDef
+// 为什么这个测试仍然存在（只是结论反转）：
+//   旧结论 = curate 必须在 archive 分身层（ADR-0005/0006：共享层被全分身继承
+//            ⇒ 写权泄漏）。
+//   新结论 = curate 在共享层，且不再有任何分身层副本。
+// 反转的理由不是「泄漏无所谓了」，而是：写权的真正闸门是服务端编译队列
+// （CompileQueue 全局串行 + wiki 根锁）和 SCHEMA.md 人工确认制，**不在「谁看得见
+// 这份技能手册」**。把手册锁在分身层只换来一件事：想记一条 wiki 必须多派一个
+// 子代理，代价远大于收益。目录漂移仍须是自觉行为 —— 所以这条断言留着。
+//
+// Seam: BUILTIN_CLONES / getBuiltinCloneDef / CloneInitService.initBuiltInClones
 // （全公共），落盘用 temp home 观察 —— octo-wiki-skill-binding.test.ts 同款 harness。
-//
-// 钉三条事实（期望值来自 spec D4 + ADR-0005/0006 + sources.md 项3，不反向抄实现）：
-//   1. 写侧技能只在 archive 分身层（core-pack/clones/archive/skills/），
-//      共享层与任何其他分身层出现 = 写权泄漏（ADR-0006 getPlugins 忽略 skills
-//      白名单，共享层被全分身继承 ⇒ curate 进共享层 = 全员可写 wiki）。
-//   2. CloneInitService 把 fork（persona.md + skills 树）seed 进
-//      built-in/archive/，且 archive 的 CloneDef/config.json 声明含 octo-wiki-curate。
-//   3. 消费侧分身（task-author/task-doer 等）装机后看不到写侧技能。
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest"
 import fs from "fs"
@@ -37,15 +39,11 @@ vi.mock("../paths", async () => {
   }
 })
 
-import {
-  ARCHIVE_CURATE_SKILL_FAMILY,
-  CloneInitService,
-  findArchiveSeedDir,
-} from "../clone-init-service"
+import { CloneInitService, WIKI_CURATE_SKILL_NAME } from "../clone-init-service"
 import { BUILTIN_CLONES, getBuiltinCloneDef } from "../builtin-clones"
 
 const corePackBase = path.resolve(__dirname, "../../../../../core-pack")
-const realFork = path.join(corePackBase, "clones", "archive")
+const sharedSkill = path.join(corePackBase, "skills", WIKI_CURATE_SKILL_NAME)
 
 function fakeDAO() {
   const names = new Set<string>()
@@ -58,10 +56,9 @@ function fakeDAO() {
   } as never
 }
 
-describe("octo-wiki-curate clone-tier（票06 写侧隔离）", () => {
+describe("octo-wiki-curate 共享层（2026-12-08 archive 分身删除后）", () => {
   beforeAll(() => {
     fs.rmSync(MOCK_HOME, { recursive: true, force: true })
-    delete process.env.OCTOPUS_ARCHIVE_SEED_DIR
     new CloneInitService().initBuiltInClones("curate-tier-org", fakeDAO())
   })
 
@@ -69,20 +66,27 @@ describe("octo-wiki-curate clone-tier（票06 写侧隔离）", () => {
     fs.rmSync(MOCK_HOME, { recursive: true, force: true })
   })
 
-  it("repo fork 可解析且只含声明的写侧技能族", () => {
-    expect(findArchiveSeedDir()).toBe(realFork)
-    const dirs = fs
-      .readdirSync(path.join(realFork, "skills"), { withFileTypes: true })
-      .filter(e => e.isDirectory())
-      .map(e => e.name)
-      .sort()
-    expect(dirs).toEqual([...ARCHIVE_CURATE_SKILL_FAMILY].sort())
+  it("写侧技能住在共享层，且只有这一份", () => {
+    expect(fs.existsSync(path.join(sharedSkill, "SKILL.md"))).toBe(true)
+
+    // 分身层不得再有副本：curate 既不该留在某个 fork 里，也不该被 seed 进任何分身
+    const clonesDir = path.join(corePackBase, "clones")
+    const offenders: string[] = []
+    if (fs.existsSync(clonesDir)) {
+      for (const clone of fs.readdirSync(clonesDir)) {
+        if (fs.existsSync(path.join(clonesDir, clone, "skills", WIKI_CURATE_SKILL_NAME))) {
+          offenders.push(clone)
+        }
+      }
+    }
+    expect(offenders, "分身 fork 里不该再有写侧技能副本").toEqual([])
   })
 
-  // 知识中心票05 AC4：curate skill 瘦身重定向——纪律正文入册 SCHEMA.md，
+  // 知识中心票05 AC4：curate skill 瘦身形态——纪律正文在 SCHEMA.md，
   // 技能本体只承载「指向 SCHEMA + 编译 API 用法」+ 不变的 git/写权红线。
-  it("SKILL.md 瘦身形态：指向 SCHEMA + 编译 API 用法 + git/写权红线", () => {
-    const text = fs.readFileSync(path.join(realFork, "skills/octo-wiki-curate/SKILL.md"), "utf-8")
+  // 搬到共享层不改变这条形态约束。
+  it("SKILL.md 仍是瘦身形态：指向 SCHEMA + 编译 API 用法 + git/写权红线", () => {
+    const text = fs.readFileSync(path.join(sharedSkill, "SKILL.md"), "utf-8")
     for (const anchor of [
       "name: octo-wiki-curate",
       "SCHEMA.md",
@@ -95,43 +99,26 @@ describe("octo-wiki-curate clone-tier（票06 写侧隔离）", () => {
     ]) {
       expect(text, `SKILL.md 缺「${anchor}」`).toContain(anchor)
     }
-    // 反锚点：审批队列时代的编译流水线五步图已随纪律搬家删除（技能不再复述纪律正文）
+    // 反锚点：审批队列时代的编译流水线五步图已随纪律搬家删除
     expect(text).not.toContain("② 候选入队 PendingItem")
   })
 
-  it("ADR-0006 红线：octo-wiki-curate 绝不进共享层，也不进其他分身 fork", () => {
-    expect(fs.existsSync(path.join(corePackBase, "skills", "octo-wiki-curate"))).toBe(false)
-    const clonesDir = path.join(corePackBase, "clones")
-    const offenders: string[] = []
-    for (const clone of fs.readdirSync(clonesDir)) {
-      if (clone === "archive") continue
-      if (fs.existsSync(path.join(clonesDir, clone, "skills", "octo-wiki-curate"))) offenders.push(clone)
-    }
-    expect(offenders).toEqual([])
+  it("archive 分身已删除：CloneDef 与装机目录都不存在", () => {
+    expect(getBuiltinCloneDef("archive")).toBeNull()
+    expect(BUILTIN_CLONES.some(d => d.name === "archive")).toBe(false)
+    expect(fs.existsSync(path.join(MOCK_HOME, "agent", "built-in", "archive"))).toBe(false)
   })
 
-  it("CloneInitService 把写侧技能 seed 进 built-in/archive/，消费侧分身看不到", () => {
-    expect(
-      fs.existsSync(path.join(MOCK_HOME, "agent", "built-in", "archive", "skills", "octo-wiki-curate", "SKILL.md")),
-    ).toBe(true)
-
-    for (const def of BUILTIN_CLONES) {
-      if (def.name === "archive") continue
-      expect(
-        fs.existsSync(path.join(MOCK_HOME, "agent", "built-in", def.name, "skills", "octo-wiki-curate")),
-        `${def.name} 不应拿到写侧技能`,
-      ).toBe(false)
-    }
+  it("没有任何内置分身把 curate 声明进自己的 skills（共享层无需声明）", () => {
+    const offenders = BUILTIN_CLONES.filter(d => (d.skills ?? []).includes(WIKI_CURATE_SKILL_NAME))
+    expect(offenders.map(d => d.name)).toEqual([])
   })
 
-  it("archive CloneDef 与落盘 config.json 都声明 octo-wiki-curate（治理底账，票10/12 读取）", () => {
-    expect(getBuiltinCloneDef("archive")!.skills).toContain("octo-wiki-curate")
-    const config = JSON.parse(
-      fs.readFileSync(path.join(MOCK_HOME, "agent", "built-in", "archive", "config.json"), "utf-8"),
-    ) as { skills: string[] }
-    expect(config.skills).toContain("octo-wiki-curate")
-    // persona 由 fork 接管（策展纪律入身份），不再是内联 fallback 的旧四段
-    const persona = fs.readFileSync(path.join(MOCK_HOME, "agent", "built-in", "archive", "persona.md"), "utf-8")
-    expect(persona).toContain("写侧唯一闸门")
+  it("现存分身定义里没有指向不存在技能的僵尸引用", () => {
+    // octo-archive-analyst 随 archive 分身一起下线；它从来没在磁盘上存在过。
+    const zombies = BUILTIN_CLONES.flatMap(d =>
+      (d.skills ?? []).filter(s => s === "octo-archive-analyst").map(s => `${d.name}:${s}`),
+    )
+    expect(zombies).toEqual([])
   })
 })

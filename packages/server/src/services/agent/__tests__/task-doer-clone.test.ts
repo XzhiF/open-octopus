@@ -89,11 +89,11 @@ describe('task-doer built-in clone (ADR-0025)', () => {
   })
 
   it('AC1d: the built-in roster is the pre-existing clones + workflow-author + workflow-operator + cabin-orchestrator + clone-author', () => {
+    // 2026-12-08：archive / resource 已退役（RETIRED_BUILTIN_CLONES）——
+    // archive 只做 wiki 写侧（已迁共享层），resource 零硬绑定零会话。
     expect(BUILTIN_CLONES.map((c) => c.name)).toEqual([
       'workspace',
       'scheduler',
-      'archive',
-      'resource',
       'task-author',
       'task-doer',
       'workflow-author',

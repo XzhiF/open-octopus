@@ -1,32 +1,26 @@
-import { Hono } from "hono"
-import { streamSSE } from "hono/streaming"
-import { ChatService } from "../services/chat"
-import { WorkspaceService } from "../services/workspace"
-import { SSEService } from "../services/sse"
-import { runChatTurn } from "../services/chat-turn"
-import { getProvider } from "@octopus/providers"
-import { CloneRuntime } from "../services/agent/clone-runtime"
-import { getBuiltinCloneDef } from "../services/agent/builtin-clones"
-import { taskPoolSystemPrompt } from "../services/scheduler/task-pool-system-prompt"
-import os from "os"
+// packages/server/src/routes/chat.ts
+//
+// 工作空间会话历史（**只读**）。
+//
+// 2026-12-08 用户：本路由的「发消息 / 建会话 / 删会话 / 改名」全部删掉 —— 它们服务的是
+// 旧的工作空间聊天面板（`/api/workspaces/:id/chat`），前端入口早已不存在
+// （唯一的调用方 `useChatStream` 只被调度页用来打 `/api/chat/global`，且调度页
+// 的聊天在本次一并下线）。
+//
+// 只有读面留下：`GET /sessions/:sessionId` 仍被任务端消费 ——
+// `tasks-api.ts#getDoerChatHistory` 读 doer 会话的 raw 行（票01 契约末句），
+// 这是「任务详情里看执行者聊了什么」的唯一数据源。
+//
+// 新增会话请走 `/api/clones/:cloneName/sessions`（分身会话）或
+// `/api/agent/*`（主 Agent）；本文件不再提供写入口。
 
-export function chatRoutes(sseService: SSEService, chatService: ChatService, workspaceService: WorkspaceService): Hono {
+import { Hono } from "hono"
+import { ChatService } from "../services/chat"
+
+export function chatRoutes(chatService: ChatService): Hono {
   const chatRoutes = new Hono()
 
-  chatRoutes.post("/sessions", async (c) => {
-    const workspaceId = c.req.param("id")!
-    let title: string | undefined
-    try { title = (await c.req.json<{ title?: string }>()).title } catch { /* no body */ }
-    const session = chatService.createSession(workspaceId, title)
-    return c.json(session, 201)
-  })
-
-  chatRoutes.get("/sessions", (c) => {
-    const workspaceId = c.req.param("id")!
-    const sessions = chatService.listSessions(workspaceId)
-    return c.json(sessions)
-  })
-
+  /** 会话历史（含消息）。`limit` = 最近 N 条；`before` = 往前翻页的游标时间戳。 */
   chatRoutes.get("/sessions/:sessionId", (c) => {
     const sessionId = c.req.param("sessionId")
     const limit = Number(c.req.query("limit") ?? "0") || undefined
@@ -34,110 +28,6 @@ export function chatRoutes(sseService: SSEService, chatService: ChatService, wor
     const session = chatService.getSession(sessionId, limit, before)
     if (!session) return c.json({ error: "not found" }, 404)
     return c.json(session)
-  })
-
-  chatRoutes.delete("/sessions/:sessionId", (c) => {
-    const sessionId = c.req.param("sessionId")
-
-    const session = chatService.getSession(sessionId)
-    if (!session) return c.json({ error: "not found" }, 404)
-    chatService.deleteSession(sessionId)
-    return c.json({ ok: true })
-  })
-
-  chatRoutes.patch("/sessions/:sessionId", async (c) => {
-    const sessionId = c.req.param("sessionId")
-    const body = await c.req.json<{ title?: string }>()
-    if (!body.title) return c.json({ error: "title required" }, 400)
-
-    const session = chatService.getSession(sessionId)
-    if (!session) return c.json({ error: "not found" }, 404)
-    chatService.updateSessionTitle(sessionId, body.title)
-    return c.json({ ok: true })
-  })
-
-  chatRoutes.post("/sessions/:sessionId/messages", async (c) => {
-    const sessionId = c.req.param("sessionId")
-    const body = await c.req.json<{ content: string; purpose?: 'requirement' }>()
-
-
-
-
-    const session = chatService.getSession(sessionId)
-    if (!session) return c.json({ error: "session not found" }, 404)
-
-    const workspace = workspaceService.getById(session.workspaceId)
-    if (!workspace) return c.json({ error: "workspace not found" }, 404)
-    const cwd = workspace.path.replace(/^~/, os.homedir())
-
-    const provider = session.provider ?? "claude"
-
-    // Assemble workspace clone system prompt (persona + memory + skills)
-    let workspaceClonePrompt = ''
-    try {
-      const cloneDef = getBuiltinCloneDef('workspace')
-      if (cloneDef) {
-        workspaceClonePrompt = new CloneRuntime(cloneDef, 'default').assembleContext()
-      }
-    } catch {
-      // Non-fatal — proceed with empty clone prompt (pure claude_code preset)
-    }
-
-    // T-2: task-pool hatch mode — replace clone prompt with task-pool system prompt
-    // ponytail: replace (not append) because task-pool chat doesn't need workspace persona
-    const systemPromptAppend = body.purpose === 'requirement'
-      ? taskPoolSystemPrompt
-      : (workspaceClonePrompt || undefined)
-
-    // The turn engine lives in services/chat-turn.ts (extracted verbatim for the
-    // task-level doer chat, 票01 — one protocol, two entry points).
-    return streamSSE(c, async (stream) => {
-      await runChatTurn({
-        stream,
-        chatService,
-        sseService,
-        sessionId,
-        notifyChannel: workspace.id,
-        content: body.content,
-        cwd,
-        provider,
-        providerSessionId: session.providerSessionId,
-        systemPromptAppend,
-      })
-    })
-  })
-
-  chatRoutes.post("/sessions/:sessionId/generate-title", async (c) => {
-    const sessionId = c.req.param("sessionId")
-
-    const session = chatService.getSession(sessionId)
-    if (!session) return c.json({ error: "session not found" }, 404)
-
-    if (session.title) return c.json({ title: session.title })
-
-    const userMsg = session.messages.find(m => m.role === "user")
-    const assistantMsg = session.messages.find(m => m.role === "assistant")
-    if (!userMsg || !assistantMsg) return c.json({ title: null })
-
-    try {
-      const provider = session.provider ?? "claude"
-      const agent = getProvider(provider)
-      const prompt = `Generate a short Chinese title (≤20 characters) for this conversation. Only output the title, no extra text.\n\nUser: ${userMsg.content.slice(0, 200)}\nAssistant: ${assistantMsg.content.slice(0, 200)}`
-      const stream = agent.sendQuery(prompt, process.cwd())
-      let title = ""
-      for await (const chunk of stream) {
-        if (chunk.type === 'text_delta') {
-          title += chunk.content
-        }
-      }
-      title = title.trim().slice(0, 20)
-      if (title) {
-        chatService.updateSessionTitle(sessionId, title)
-      }
-      return c.json({ title: title || null })
-    } catch {
-      return c.json({ title: null })
-    }
   })
 
   return chatRoutes

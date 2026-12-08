@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Plus, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSchedulerJobs } from "@/hooks/use-scheduler-jobs"
@@ -21,9 +21,6 @@ import { ErrorState } from "@/components/scheduler/error-state"
 import { DeleteConfirmDialog } from "@/components/scheduler/delete-confirm-dialog"
 import { SchedulerForm } from "@/components/scheduler/scheduler-form"
 import { ExportDialog } from "@/components/scheduler/export-dialog"
-import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels"
-import { ChatPanel } from "@/components/workspace/chat/chat-panel"
-import { useChatStream } from "@/components/workspace/chat/use-chat-stream"
 
 const PAGE_SIZE = 20
 
@@ -56,47 +53,9 @@ export default function SchedulerPage() {
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [dashboardRange, setDashboardRange] = useState<"all" | "24h" | "7d" | "30d">("all")
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null
-    return localStorage.getItem("octopus:scheduler:activeSession")
-  })
 
-  // Global chat: workspaceId = null, apiBase = '/api/chat/global'
-  const chat = useChatStream(null, activeSessionId, {
-    apiBase: '/api/chat/global',
-    onSessionCreated: (id) => setActiveSessionId(id),
-  })
-
-  // Auto-select first session when sessions load and none is active.
-  // Also clears stale activeSessionId if the session no longer exists.
-  const initialSelectDone = useRef(false)
-  useEffect(() => {
-    if (chat.sessions.length === 0) return
-
-    // Validate activeSessionId against loaded sessions
-    if (activeSessionId && !chat.sessions.some((s) => s.id === activeSessionId)) {
-      localStorage.removeItem("octopus:scheduler:activeSession")
-      setActiveSessionId(null)
-      initialSelectDone.current = false
-      return
-    }
-
-    if (!activeSessionId && !initialSelectDone.current) {
-      initialSelectDone.current = true
-      const first = chat.sessions[0]
-      setActiveSessionId(first.id)
-      chat.switchSession(first.id)
-    }
-  }, [activeSessionId, chat.sessions, chat.switchSession])
-
-  // Persist active session to localStorage
-  useEffect(() => {
-    if (activeSessionId) {
-      localStorage.setItem("octopus:scheduler:activeSession", activeSessionId)
-    } else {
-      localStorage.removeItem("octopus:scheduler:activeSession")
-    }
-  }, [activeSessionId])
+  // 2026-12-08 用户：本页不再带聊天（调度任务的对话不走这条旧 global-chat 通道，
+  // 它是 scheduler 分身的老入口，已无其它调用方）。
 
   useEffect(() => {
     fetchDashboard({ range: dashboardRange })
@@ -169,9 +128,7 @@ export default function SchedulerPage() {
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">
-    <PanelGroup direction="horizontal" className="flex-1">
-      {/* 主内容区 75% */}
-      <Panel defaultSize={75} minSize={50}>
+      <div className="flex-1 min-h-0">
         <div className="min-w-0 space-y-6 p-6 overflow-auto h-full">
           <header className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-black tracking-tight text-pop-ink">调度管理</h1>
@@ -262,50 +219,8 @@ export default function SchedulerPage() {
 
           <ExportDialog open={exportOpen} onOpenChange={setExportOpen} />
         </div>
-      </Panel>
+      </div>
 
-      <PanelResizeHandle className="w-1 bg-border hover:bg-primary/30 transition-colors" />
-
-      {/* Chat 面板 25% */}
-      <Panel defaultSize={25} minSize={15} maxSize={40} className="min-w-0">
-        <div className="h-full">
-          <ChatPanel
-          messages={chat.messages}
-          sessions={chat.sessions}
-          activeSessionId={activeSessionId}
-          isStreaming={chat.isCurrentSessionStreaming}
-          status={chat.status}
-          streamStartMs={chat.streamStartMs}
-          streamEndState={chat.streamEndState}
-          hasMoreMessages={chat.hasMoreMessages}
-          onLoadMoreMessages={chat.loadMoreMessages}
-          onSendMessage={async (content) => {
-            const newSessionId = await chat.sendMessage(content)
-            if (!activeSessionId && newSessionId) {
-              setActiveSessionId(newSessionId)
-            }
-          }}
-          onAbort={chat.abort}
-          onCreateSession={async () => {
-            const sid = await chat.createSession()
-            setActiveSessionId(sid)
-            return sid
-          }}
-          onSelectSession={(sid) => {
-            setActiveSessionId(sid)
-            chat.switchSession(sid)
-          }}
-          onDeleteSession={(sid) => {
-            chat.deleteSession(sid)
-            if (activeSessionId === sid) {
-              setActiveSessionId(null)
-            }
-          }}
-          onRenameSession={chat.renameSession}
-        />
-        </div>
-      </Panel>
-    </PanelGroup>
     </div>
   )
 }

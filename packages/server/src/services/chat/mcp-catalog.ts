@@ -140,7 +140,22 @@ export function buildMcpCatalog(): McpServerMeta[] {
       when: "会话是某条独立委派（cabin_delegations）的 doer 时挂载",
       tools: CABIN_DOER_TOOL_NAMES.map((name) => ({ name, description: CABIN_DOER_TOOL_DESC[name] })),
     },
+    {
+      server: "octopus-wiki",
+      label: "知识库",
+      description: "wiki 写侧：把 URL / 长文本 / 本地文件投喂进知识库（落 raw 同步 + 编译后台队列）、列待裁决冲突、裁一条冲突。写权仍只走编译队列（唯一写闸），模型拿到的是投喂入口不是文件写权。",
+      when: "普通对话（自由主对话 / 分身对话 / 舱主会话），任务线程不挂载",
+      tools: WIKI_TOOL_NAMES.map((name) => ({ name, description: WIKI_TOOL_DESC[name] })),
+    },
   ]
+}
+
+const WIKI_TOOL_NAMES = ["ingest_to_wiki", "list_wiki_findings", "resolve_wiki_finding"] as const
+
+const WIKI_TOOL_DESC: Record<string, string> = {
+  ingest_to_wiki: "把一段内容冻结成 wiki 的 raw 源并投递编译（异步）。mode=url 抓网页 / text 粘长文 / file 给本地路径；落 raw 立即完成，编译在全局串行队列里跑，回执卡与 diff 卡自动进本会话。",
+  list_wiki_findings: "列出待裁决的 wiki 冲突（新旧说法矛盾），含两造说法与受影响页。",
+  resolve_wiki_finding: "裁决一条 wiki 冲突：adopt 按新说法重写受影响页 / ignore 只记决定不改页。只在用户明确表态后调，一次一条。",
 }
 
 const CABIN_TOOL_DESC: Record<string, string> = {

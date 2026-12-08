@@ -33,6 +33,7 @@ import {
 } from '@/lib/subagent-format'
 import { cn } from '@/lib/utils'
 import { openDoc } from '@/lib/open-doc'
+import { toolBrief } from '@/components/agent/chat/TuiTranscript'
 
 type RenderItem =
   | { kind: 'text'; text: string }
@@ -40,32 +41,11 @@ type RenderItem =
   | { kind: 'tool'; toolUseId?: string; name: string; input: unknown; result?: string; isError?: boolean }
 
 function toolInputPreview(name: string, input: unknown): string {
-  if (typeof input === 'string') return input
-  if (!input || typeof input !== 'object') return ''
-  const rec = input as Record<string, unknown>
-  const pick = (key: string) => (typeof rec[key] === 'string' ? (rec[key] as string) : undefined)
-  switch (name) {
-    case 'Bash':
-      return pick('command') ?? pick('description') ?? ''
-    case 'Read':
-    case 'Write':
-    case 'Edit':
-    case 'NotebookEdit':
-      return pick('file_path') ?? ''
-    case 'Glob':
-    case 'Grep':
-      return pick('pattern') ?? ''
-    case 'WebFetch':
-      return pick('url') ?? ''
-    case 'WebSearch':
-      return pick('query') ?? ''
-    case 'Agent':
-      return pick('description') ?? ''
-    default: {
-      const json = JSON.stringify(input)
-      return json.length > 160 ? `${json.slice(0, 160)}…` : json
-    }
-  }
+  // 单源：直接复用 chat TUI 的 toolBrief（2026-12-08 用户：子代理工具行要跟 chat 一样，
+  // 展示前面跟最后名称）。旧实现只认 Claude 的工具名（file_path），pi 侧的小写
+  // read/grep 和 path 参数全部 fallback 到 JSON，于是只能看到「Grep *[]」。
+  const brief = toolBrief({ name, input })
+  return brief.startsWith(name) ? brief.slice(name.length).trim() : brief
 }
 
 /** 工具载荷 → 可读文本：字符串原样，对象美化 JSON，异常兜底 String。 */
@@ -353,6 +333,8 @@ export function SubagentWindow({
 
       {/* token 明细 + 费用（费用读时派生，不入库） */}
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/[0.06] px-3 py-1.5 text-[9px] text-pop-dim">
+        {/* token 明细：运行中也有值 —— observer 每轮 message_end 把累计用量随
+            progress 推上来，服务端直接写 token 列，不用等 completed。 */}
         <Chip label="输入" value={formatTokenCount(run.input_tokens)} />
         <Chip label="输出" value={formatTokenCount(run.output_tokens)} />
         <Chip label="缓存读" value={formatTokenCount(run.cache_read_tokens)} />
@@ -379,7 +361,10 @@ export function SubagentWindow({
           <Coins className="size-2.5" /> 费用 {costLabel}
         </span>
         <span className="text-pop-dim/40">·</span>
-        <span>{run.step_count} 步</span>
+        {/* 这里原来显示 step_count「N 步」—— 但它其实是日志块数（流式文本分块也算），
+            还会被 MAX_STEPS=400 截断，看着像「跑了 400 步」其实可能只有 20 次工具调用。
+            工具调用次数才是能看懂的工作量。 */}
+        <span>{run.tool_uses ? `${run.tool_uses} 次工具` : `${run.step_count} 条记录`}</span>
         {run.model && (
           <>
             <span className="text-pop-dim/40">·</span>

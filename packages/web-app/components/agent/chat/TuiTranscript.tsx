@@ -211,18 +211,22 @@ export function briefValue(value: string, max = 72): string {
 
 /** 工具行一句话简报：工具名 + 主参数 —— 所有工具共用同一套压缩规则（不只 Read）。
  *  首参不是路径、但工具另带路径时，尾部再附一段目录（预算内才加）。 */
-export function toolBrief(tc: ToolCallRecord): string {
+export function toolBrief(tc: { name: string; input?: unknown }): string {
   const inp = tc.input
   if (!inp || typeof inp !== 'object') return tc.name
   const entries = Object.entries(inp as Record<string, unknown>)
     .filter(([, v]) => typeof v === 'string' && (v as string).trim()) as [string, string][]
   if (entries.length === 0) return tc.name
+  // 参数名大小写不敏感：claude 侧是 Read(`, `file_path`)，pi 侧是 `read` / `path`。
+  // 归一化后两边共享同一套压缩规则（2026-12-08 用户：子代理工具行要跟 chat 一样）。
+  const norm = (k: string) => k.toLowerCase()
+  const pathKeys = PATH_KEYS.map(norm)
   const [firstKey, firstValue] = entries[0]
   const out = `${tc.name} ${briefValue(firstValue, Math.max(28, TOOL_BRIEF_MAX - tc.name.length - 1))}`
   // 首参本身就是路径参数（Read/Edit/Write 的 file_path）→ 不再附加。
   // 注意不能用「值像路径」判断：`**/*.tsx` 这类 glob 也带斜杠但没有空格。
-  if (PATH_KEYS.includes(firstKey)) return out
-  const pathEntry = entries.find(([k, v]) => k !== firstKey && PATH_KEYS.includes(k) && isPathLike(v))
+  if (pathKeys.includes(norm(firstKey))) return out
+  const pathEntry = entries.find(([k, v]) => k !== firstKey && pathKeys.includes(norm(k)) && isPathLike(v))
   if (!pathEntry) return out
   const dirBudget = TOOL_BRIEF_MAX - out.length - 3 // 「 · 」占 3
   if (dirBudget < 8) return out

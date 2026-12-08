@@ -188,6 +188,16 @@ export class SubagentRunService {
           status: 'running',
           tool_uses: event.toolUses,
           duration_ms: event.durationMs ?? null,
+          // 运行中的实时 token（2026-12-08 用户要）：子代理每轮 message_end 都
+          // 把累计用量随 progress 推上来，卡片就能边跑边看，不用等结束。
+          ...(event.usage
+            ? {
+                input_tokens: event.usage.input ?? 0,
+                output_tokens: event.usage.output ?? 0,
+                cache_read_tokens: event.usage.cacheRead ?? 0,
+                cache_creation_tokens: event.usage.cacheWrite ?? 0,
+              }
+            : {}),
           model: event.model ?? null,
           cwd: ctx.cwd ?? null,
           sdk_session_id: event.sdkSessionId ?? null,
@@ -227,12 +237,22 @@ export class SubagentRunService {
           duration_ms: event.durationMs ?? null,
           cwd: ctx.cwd ?? null,
           sdk_session_id: event.sdkSessionId ?? null,
+          // 2026-12-08 P2：pi 侧子代理的 token 现在由 `completed` 事件自带
+          // （provider 用 `sumUsage()` 汇总子会话 messages，与 MoA 同一函数）。
+          ...(event.usage ? {
+            input_tokens: event.usage.input,
+            output_tokens: event.usage.output,
+            cache_read_tokens: event.usage.cacheRead,
+            cache_creation_tokens: event.usage.cacheWrite,
+          } : {}),
           ...(event.artifacts ? { artifacts: JSON.stringify(event.artifacts) } : {}),
         })
-        // 完成时立刻补一次 transcript token（不阻塞调用方之外的等待）。
-        void this.refreshUsage(event.id, true)
-        // 完成瞬间 transcript 往往还没写完 —— 再延迟对账两次，保证数字最终值。
-        this.scheduleReconcile(event.id)
+        // 事件带了真实用量就不必再读 transcript（pi 侧没有 `subagents/*.jsonl`，
+        // 读也是空；反过来会用 0 覆盖掉刚写进去的真值）。
+        if (!event.usage) {
+          void this.refreshUsage(event.id, true)
+          this.scheduleReconcile(event.id)
+        }
         break
       }
     }
@@ -356,7 +376,7 @@ export class SubagentRunService {
   list(sessionId: string): SubagentRunView[] {
     const rows = this.dao.listBySession(sessionId)
     for (const row of rows) {
-      if (this.needsUsage(row)) void this.refreshUsage(row.id)
+      if (this.needsUsage(row)) void this.refreshUsage(row.id).catch(() => { /* 读侧对账失败不能影响列表 */ })
     }
     return rows.map((row) => {
       const { artifacts, ...rest } = row
@@ -367,7 +387,7 @@ export class SubagentRunService {
   find(sessionId: string, id: string): SubagentRunView | null {
     const row = this.dao.findById(id)
     if (!row || row.session_id !== sessionId) return null
-    if (this.needsUsage(row)) void this.refreshUsage(id, row.status !== 'running')
+    if (this.needsUsage(row)) void this.refreshUsage(id, row.status !== "running").catch(() => { /* 同上 */ })
     const { artifacts, ...rest } = row
     return {
       ...rest,
@@ -382,7 +402,7 @@ export class SubagentRunService {
     const prev = this.reconcileTimers.get(id)
     if (prev) for (const timer of prev) clearTimeout(timer)
     const timers = [3_000, 10_000].map((delay) => setTimeout(() => {
-      void this.refreshUsage(id, true)
+      void this.refreshUsage(id, true).catch(() => { /* 延迟对账：库可能已关闭（重启/测试收尾），不能抛未捕获 rejection */ })
     }, delay))
     for (const timer of timers) (timer as unknown as { unref?: () => void }).unref?.()
     this.reconcileTimers.set(id, timers)

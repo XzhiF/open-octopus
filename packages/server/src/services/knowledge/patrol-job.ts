@@ -29,7 +29,9 @@ import type { PatrolReport, WikiPatrolService } from "./patrol"
  * （幂等夜巡不刷对话流）。
  */
 
-export const KNOWLEDGE_CLONE_NAME = "archive"
+// 知识中心主通道会话的定位：**只按 title**（ADR-0033 已把判据从「title ∨ scope_id」
+// 收紧为仅 title）。2026-12-08 删 archive 分身时一并去掉 clone_name 预过滤——
+// 那只是 EOF 前的 prefetch 优化，却把播报落点钉死在某个已下线的分身上。
 export const KNOWLEDGE_SESSION_TITLE = "知识中心"
 export const KNOWLEDGE_SESSION_SCOPE_ID = "knowledge"
 
@@ -100,14 +102,13 @@ export function appendCardsToSession(
 }
 
 /**
- * 向知识中心**主通道**会话（archive 分身、title=知识中心）追加一条
- * assistant 消息：header 文本 + Lane A fenced 卡块（协议单源 @octopus/shared）。
+ * 向知识中心**主通道**会话（title=知识中心）追加一条 assistant 消息：header 文本 +
+ * Lane A fenced 卡块（协议单源 @octopus/shared）。
  * ADR-0033：判据由「title ∨ scope_id」收紧为**仅 title**——知识中心抽屉多会话化后，
  * scope 命中面随用户新建会话漂移，机器播报必须永远落唯一主通道（scope_id 仍标会话
  * 语义供 web 历史列表筛选，只是不再作播报落点判据）。
+ * 2026-12-08：不再按 clone_name 预过滤（原 archive 分身已删）——按 title 直查。
  * 无会话 ⇒ 诚实降级 {posted:false, reason}（不擅自建会话）。
- * 票10 起为 `appendCardsToSession` 的判据包装——夜巡/裁决回执/素材包等既有生产者
- * 零改动，知识中心落点行为逐字保持。
  */
 export function appendKnowledgeSessionCards(
   db: Database.Database,
@@ -115,13 +116,14 @@ export function appendKnowledgeSessionCards(
   events: KcCardEvent[],
   now: () => Date = () => new Date(),
 ): ReportOutcome {
-  const session = new AgentSessionDAO(db)
-    .findByClone(KNOWLEDGE_CLONE_NAME, { limit: 50 })
-    .items.find(s => s.title === KNOWLEDGE_SESSION_TITLE)
-  if (!session) {
+  const row = db.prepare(
+    "SELECT id FROM sessions WHERE title = ? AND is_deleted = 0 ORDER BY created_at ASC LIMIT 1",
+  ).get(KNOWLEDGE_SESSION_TITLE) as { id?: string } | undefined
+  const sessionId = row?.id
+  if (!sessionId) {
     return { posted: false, reason: "无知识中心会话（findings 已入库可查，未报对话）" }
   }
-  return appendCardsToSession(db, session.id, header, events, now)
+  return appendCardsToSession(db, sessionId, header, events, now)
 }
 
 export type PatrolReporter = (newFindings: FindingUpsert[], report: PatrolReport) => ReportOutcome

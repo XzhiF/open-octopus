@@ -84,7 +84,9 @@ export function useActivitySnapshot(
     [allRunningTasks, workspaceId],
   )
   const subagents = useMemo(
-    () => toolCalls.filter((tc) => tc.name === 'Agent' && (tc.status === 'start' || tc.status === 'running')),
+    // 工具名是 `Task`（2026-12-08 对齐 Claude Agent SDK），不是 `Agent`——
+    // 旧值把子代理整个漏算，徽标就会少报。
+    () => toolCalls.filter((tc) => (tc.name === 'Task' || tc.name === 'Agent') && (tc.status === 'start' || tc.status === 'running')),
     [toolCalls],
   )
 
@@ -152,7 +154,7 @@ export function InspectorActivityPanel({
     <div className="flex min-h-0 flex-1 flex-col font-mono text-[11px]">
       <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.05] px-2.5 py-2">
         <span className="text-[10px] text-pop-dim">
-          {snapshot.globalCount > 0 ? `${snapshot.globalCount} 项运行中` : '暂无运行中活动'}
+          {snapshot.count > 0 ? `${snapshot.count} 项运行中` : '暂无运行中活动'}
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">

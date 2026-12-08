@@ -95,7 +95,6 @@ import { createDashboardRoutes } from "./routes/dashboard"
 import { createTodayRoutes } from "./routes/today"
 import { createActivityRoutes } from "./routes/activity"
 import { chatRoutes } from "./routes/chat"
-import { globalChatRoutes } from "./routes/global-chat"
 import { createFileRoutes } from "./routes/file-routes"
 import { createOrgRoutes } from "./routes/org"
 import { createBuiltInWorkflowRoutes } from "./routes/builtin-workflow"
@@ -167,6 +166,7 @@ import { CabinDelegationService } from "./services/cabin/cabin-delegation-servic
 import { CabinItemService } from "./services/cabin/cabin-item-service"
 import { CabinDelegationDAO } from "./db/dao/cabin-delegation-dao"
 import { setCabinToolsProvider } from "./services/chat/cabin-tools"
+import { setWikiToolsProvider } from "./services/chat/wiki-tools"
 import { TaskHomeService, setTaskHomeResolver } from "./services/tasks/task-home-service"
 import { PluginMaterializer } from "./services/tasks/plugin-materializer"
 import { WorkflowPresetsService } from "./services/workflow-presets-service"
@@ -595,14 +595,48 @@ app.route("/api/dashboard", createTodayRoutes({
   runningSessionCount: () => listActiveStreams().length,
 }))
 app.route("/api/activity", createActivityRoutes())
-app.route("/api/workspaces/:id/chat", chatRoutes(sse, chatSvc, wsSvc))
-app.route("/api/chat/global", globalChatRoutes(sse, chatSvc, d.tokenUsage))
+// 2026-12-08：工作空间聊天只剩读面（doer 会话历史），见 routes/chat.ts 头注。
+app.route("/api/workspaces/:id/chat", chatRoutes(chatSvc))
 app.route("/api/workspaces/:id/interactions", createInteractionRoutes(interactionSvc, d.workspace, d.execution))
 app.route("/api/workspaces/:id/files", createFileRoutes(d.workspace))
 app.route("/api/workspaces/:id/events", eventRoutes(sse))
 app.route("/api/workspaces/:id/schedules", scheduleRoutes)
 app.route("/api/schedules/cron", cronRoutes)
 app.route("/api", createAnalyticsRoutes(d.execution, d.tokenUsage, d.workspace, globalErrorTracker))
+
+// 票10 投喂泛化: 知识策展执行面（ingest_to_wiki 工具）。闭包惰性解析
+// sessionCurationService（声明在下方 wiki 装配段——票14 惰性纪律同轨：
+// 请求时才求值，不受挂载先于构造的 TDZ 影响）。
+//
+// 2026-12-08（IT4）：提成变量，让 main-agent 路由与**普通对话**（wiki-tools.ts）
+// 共用同一个实现——两份必然漂移。
+const wikiToolsSurface = {
+  curate: (input: Parameters<typeof sessionCurationService.curate>[0]) =>
+    sessionCurationService.curate(input),
+  // 2026-11-03 只读知识库：冲突裁决回主对话 —— 与 finding 卡三钮同一 FindingOpsService。
+  listFindings: () => getFindingOps().list("open").map((row) => {
+    const view = findingView(row) as Record<string, unknown>
+    const detail = (view.detail ?? {}) as Record<string, unknown>
+    return {
+      id: String(view.id),
+      kind: String(view.kind),
+      title: String(view.title),
+      status: String(view.status),
+      pages: Array.isArray(view.pages) ? view.pages.map(String) : [],
+      ...(typeof detail.old_claim === "string" ? { oldClaim: detail.old_claim } : {}),
+      ...(typeof detail.new_claim === "string" ? { newClaim: detail.new_claim } : {}),
+    }
+  }),
+  resolveFinding: (findingId: string, action: "adopt" | "ignore") => {
+    const ops = getFindingOps()
+    if (action === "adopt") {
+      const rec = ops.adopt(findingId)
+      return { findingId, status: rec.status, taskId: rec.id }
+    }
+    return { findingId, status: ops.ignore(findingId).status }
+  },
+}
+
 app.route("/api/agent", createAgentRoutes({
   workspaceDAO: d.workspace,
   sessionDAO: d.agentSession,
@@ -618,32 +652,13 @@ app.route("/api/agent", createAgentRoutes({
   // 票10 投喂泛化: 知识策展执行面（ingest_to_wiki 工具）。闭包惰性解析
   // sessionCurationService（声明在下方 wiki 装配段——票14 惰性纪律同轨：
   // 请求时才求值，不受挂载先于构造的 TDZ 影响）。
-  curation: {
-    curate: (input) => sessionCurationService.curate(input),
-    // 2026-11-03 只读知识库：冲突裁决回主对话 —— 与 finding 卡三钮同一 FindingOpsService。
-    listFindings: () => getFindingOps().list("open").map((row) => {
-      const view = findingView(row) as Record<string, unknown>
-      const detail = (view.detail ?? {}) as Record<string, unknown>
-      return {
-        id: String(view.id),
-        kind: String(view.kind),
-        title: String(view.title),
-        status: String(view.status),
-        ...(typeof detail.old_claim === "string" ? { oldClaim: detail.old_claim } : {}),
-        ...(typeof detail.new_claim === "string" ? { newClaim: detail.new_claim } : {}),
-        pages: Array.isArray(view.pages) ? view.pages.map(String) : [],
-      }
-    }),
-    resolveFinding: (findingId, action) => {
-      const ops = getFindingOps()
-      if (action === "adopt") {
-        const rec = ops.adopt(findingId)
-        return { findingId, status: rec.status, taskId: rec.id }
-      }
-      return { findingId, status: ops.ignore(findingId).status }
-    },
-  },
+  curation: wikiToolsSurface,
 }))
+
+// 2026-12-08（IT4）：同一套策展执行面也挂到**普通对话**（clone chat / 舱主会话 / 分身会话）。
+// 之前它只接在 /api/agent/*，于是 clone chat 里想记一条 wiki 只能派子代理去读手册、
+// curl API——两次 HTTP 调用的事变成起一个新 session。工具侧见 services/chat/wiki-tools.ts。
+setWikiToolsProvider(() => wikiToolsSurface)
 
 // Clone session routes — direct entry for Web UI pages
 app.route("/api/clones", createCloneSessionRoutes({

@@ -21,6 +21,16 @@ export interface OctopusAgentDef {
   maxTurns?: number
   background?: boolean
   effort?: EffortLevel
+  /**
+   * 子代理是否有写权（write / edit / bash）。
+   *
+   * 2026-12-08 P1：分身的 consult 工具集一直是只读的（Read/Grep/Glob），
+   * 所以「共享主 cwd」今天是安全的；但 workspace / task-doer 这类岗位
+   * 一旦被授予写工具，共享 cwd 就会污染主仓、并行时互相踩文件。
+   * 显式声明 writable 的分身会被强制隔离到独立 git worktree 里跑，
+   * 产出以 patch 形式回传，不自动合入。
+   */
+  writable?: boolean
 }
 
 export interface ProviderPolicy {
@@ -100,6 +110,21 @@ export interface SendQueryOptions {
   skills?: string[]
   tools?: string[]
   agents?: Record<string, OctopusAgentDef>
+  /**
+   * 同会话同时跑的子代理上限（pi 侧 `Task` 工具的并发闸门）。默认 3。
+   * 只读子代理很便宜，但每个都是一次真实 LLM 调用 —— 无限并发会打爆网关限流。
+   */
+  subagentConcurrency?: number
+  /**
+   * 任意子代理名的**运行时解析器**。
+   *
+   * 为什么需要它：`agents` map 只含「本会话 roster」（为了 KV cache 不被打碎，
+   * roster 在第 0 轮就固定了）。但分身是**动态的** —— 用户随时可以新建一个，
+   * 或者 `@新分身` 点名一个还没进 roster 的。如果把可用名单写死进工具的 enum，
+   * 新建的分身就永远叫不动。所以 `Task` 接受任意名字，命中不在 map 里时
+   * 由这个回调去文件系统现场解析。返回 null = 确实不存在。
+   */
+  resolveAgent?: (name: string) => OctopusAgentDef | null | Promise<OctopusAgentDef | null>
   /** In-process MCP servers (e.g. octopus workflow control tools). */
   mcpServers?: Record<string, unknown>
   plugins?: Array<{ type: 'local'; path: string }>
@@ -225,6 +250,17 @@ export interface SubagentLogBlock {
  *
  * 注意：子代理消息没有 `stream_event` 增量流（真机验证），是整条消息到达。
  */
+/**
+ * 子代理 token 用量。—— 与 MoA 专家（`pi/moa/artifacts.ts` 的 `UsageSum`，
+ * 现已 alias 到这里）同一个形状，因为两边写的是同一批 `subagent_runs` token 列。
+ */
+export interface SubagentUsage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
 export interface SubagentEvent {
   /** SDK task_id，同时也是 `agent-<agentId>.jsonl` 的 agentId。 */
   id: string
@@ -248,6 +284,18 @@ export interface SubagentEvent {
   artifacts?: Array<{ path: string; bytes?: number }>
   /** SDK 会话 id —— 宿主据此读取 `subagents/agent-<id>.jsonl` 补全 token。 */
   sdkSessionId?: string
+  /** 子代理实际工作目录。写了 worktree 隔离时是隔离目录，否则等于父 cwd。 */
+  cwd?: string
+  /** 隔离模式下捕获到的改动摘要（`git diff --stat` 一行式）。 */
+  diffStat?: string
+  /** 隔离模式下完整 patch 的绝对路径（不自动合入，供人审查）。 */
+  patchPath?: string
+  /**
+   * 子代理自身的 token 用量。2026-12-08 P2：以前这个字段不存在，pi 侧子代理
+   * 的 token 完全不进账（`sdk_session_id` 为 null → `refreshUsage` 直接 return，
+   * 作业坞那行永远 0）。现在在 `completed` 上直接带真实值。
+   */
+  usage?: SubagentUsage
 }
 
 // message_delta 的 per-turn 实测用量与 SSE delta 均使用 shared 的 TokenUsageDelta，

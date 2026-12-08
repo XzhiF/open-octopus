@@ -27,7 +27,7 @@ import { RewindError, RewindService } from '../../services/agent/rewind-service'
 import type { AgentSessionDAO, SafetyDAO, ScheduleConfigDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { resolveSessionExpertRoster } from '../../services/agent/session-expert-roster'
-import { parseCloneMentions, resolveCloneInfo, resolveCloneSubagents } from '../../services/agent/clone-resolver'
+import { parseCloneMentions, resolveCloneInfo, resolveCloneSubagents, resolveAnySubagent } from '../../services/agent/clone-resolver'
 import { pendingRoleCard } from '../../services/agent/role-card'
 import { appendRoleSwitchEvent, roleSwitchEventPayload } from '../../services/agent/role-switch-event'
 import { buildProviderMessage } from '../../services/agent/prompt-reminder'
@@ -43,6 +43,7 @@ import { createWorkflowToolServer } from '../../services/chat/workflow-tools'
 import { createTaskToolServer } from '../../services/chat/task-tools'
 import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
 import { createMemoryToolServer, resolveLongTermConsent } from '../../services/chat/memory-tools'
+import { createWikiCurationToolServer } from '../../services/chat/wiki-tools'
 import { createCabinToolServer, createCabinDelegationToolServer, getCabinToolsProvider, buildCabinSummaryReminder } from '../../services/chat/cabin-tools'
 import { compactPlanRegistry, createCompactPlanToolServer, doneSteps, compactContinuePrompt, compactPlanCancelText, compactPlanHaltText, isCompactPlanCancelPrompt, DEFAULT_COMPACT_MAX_TURNS } from '../../services/chat/compact-plan'
 import { parseDecisionEnvelope } from '../../services/cabin/cabin-brief'
@@ -712,6 +713,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         { sessionId: id, org },
         { longTermConsent: resolveLongTermConsent(userContent) },
       )
+      // 知识库写侧（2026-12-08 · IT4）：记一条 wiki 不该需要第二个身份。
+      // 之前 clone chat 没有写工具（curation 只接在 /api/agent/*），"记进 wiki"
+      // 只能派 archive 子代理去读手册 + curl API —— 两次 HTTP 调用的事变得又慢又贵。
+      // 挂上后：落 raw（同步）+ 编译入队（异步）+ 回执卡，全程在本会话完成。
+      // 任务线程不挂：task thread 的写面归 path guard，不往知识库伸手。
+      toolServers['octopus-wiki'] = createWikiCurationToolServer(id)
     }
     // Cabin P3（C3）：舱主会话挂调度工具集（只调度不执行）。
     // design 25 §4.2：委派 doer 只挂「交结论」这一个工具，不能派任务 / 建任务。
@@ -1875,6 +1882,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           ...(extra?.messageUuid ? { messageUuid: extra.messageUuid } : {}),
           ...(extra?.env ? { env: extra.env } : {}),
           ...(extra?.agents ? { agents: extra.agents } : {}),
+          // 分身是动态的（用户可随时新建），所以 Task 工具不写死名单：
+          // 不在本轮 roster 里的名字由 server 现场去文件系统解析。
+          resolveAgent: resolveAnySubagent,
           ...(extra?.mcpServers ? { mcpServers: extra.mcpServers } : {}),
           ...(extra?.plugins ? { plugins: extra.plugins } : {}),
           ...(extra?.onBeforeToolCall ? { onBeforeToolCall: extra.onBeforeToolCall } : {}),

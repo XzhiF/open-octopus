@@ -10,6 +10,7 @@ import type { OctopusAgentDef } from '@octopus/providers'
 import { getBuiltInClonesDir, getClonesDir, getBuiltInCloneDir, getCloneDir } from './paths'
 import { BUILTIN_CLONES, getBuiltinCloneDef, isBuiltinClone } from './builtin-clones'
 import { appendCloneChange } from './clone-changes'
+import { resolveExpertDefinition } from './expert-registry'
 
 /** Read-only tools every consulting clone gets — it advises, it does not mutate. */
 const CONSULT_TOOLS = ['Read', 'Grep', 'Glob']
@@ -180,6 +181,34 @@ export function resolveCloneSubagents(names: readonly string[]): Record<string, 
     }
   }
   return Object.keys(out).length > 0 ? out : undefined
+}
+
+/**
+ * 运行时解析**任意**子代理名 —— 给 pi provider 的 `Task` 工具兜底用。
+ *
+ * 为什么不在工具里写死名单：分身是从文件系统动态发现的，用户随时可以新建一个，
+ * 也可能 @ 一个还没进本会话 roster 的。把名单写进工具的 enum 等于把「以后才
+ * 存在的分身」永久挡在门外（Claude Agent SDK 的 `subagent_type` 也是自由 string）。
+ *
+ * 解析顺序：
+ *   1. 分身（built-in + 用户 clones/）—— 走 `resolveCloneSubagents`，工具集只读；
+ *   2. 专家 .md（agency-agents-zh / core-pack）—— 与挂载面板里的「专家」一致；
+ *   3. null（调用方据此报「未知 subagent_type」并列出可用项）。
+ *
+ * 每次调用现读文件系统 —— 新建的分身不需要重建会话、不需要等 roster 更新就能被
+ * Task 叫到。代价是一次同步读盘（几毫秒），相比一次子代理 LLM 调用可忽略。
+ */
+export function resolveAnySubagent(name: string): OctopusAgentDef | null {
+  const id = name.trim()
+  if (!id) return null
+  const fromClone = resolveCloneSubagents([id])?.[id]
+  if (fromClone) return fromClone
+  // 专家 .md 兜底（expert-registry 只依赖 node 内置模块，不会与这里成环）
+  try {
+    return resolveExpertDefinition(id) ?? null
+  } catch {
+    return null
+  }
 }
 
 /**
