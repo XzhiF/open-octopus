@@ -270,7 +270,37 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 | P1-a | `subagent-worktree.ts`：worktree 建/捕/清；`writable` 才启用；脏树拒绝；patch 不自动合入 | ✅ |
 | P1-b | pi-agent-core 原生并行（读源确认）+ `createSemaphore` 并发闸门（默认 3） | ✅ |
 | 测试 | `task-tool.test.ts`(5)、`semaphore.test.ts`(5)、`subagent-worktree.test.ts`(8)；providers 全量 **340 passed** | ✅ |
-| P2 | usage 归集、后台任务（stopTask/getTaskOutput） | ⬜ 未做 |
+| P2 | usage 归集、后台任务（stopTask/getTaskOutput） | ⚠️ 部分完成（见下） |
+
+### P2 实施记录（2026-12-08 晚 · 第二轮）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 子代理 token 归集 | ✅ | `SubagentEvent.usage`（`SubagentUsage`，`UsageSum` 改为它的 alias —— 与 MoA 单源）；`runSubAgent` 用 `sumUsage(messages)` 汇总；server `completed` 分支直接写 token 列，带了 usage 就**跳过** `refreshUsage`（否则读空的 jsonl 会盖掉真值） |
+| `model` 单次覆盖 | ✅ | Task 参数；对齐 `AgentInput.model` |
+| `effort` 单次覆盖 | ✅ | Task 参数；经 `effortToThinkingLevel()` 单一映射源（`max → xhigh`，避免之前 `'maximum'` 不在 pi 枚举导致思考被关的坑）；非法值静默忽略 |
+| `name` | ❌ 不做 | Claude 的 `name` 是给 `SendMessage({to:name})` 追加指令用的。我们没有 SendMessage 通道，只做个展示字段是半残功能 |
+| `run_in_background` | ⬜ 单独立项 | 见下 |
+
+#### 为什么 `run_in_background` 不跟着做
+
+Claude 的语义是「子代理默认后台跑，主 agent 继续做别的事，完成时通知」。
+我们的 `runSubAgent` 是 `await` 阻塞的 —— 主轮（pi agent-loop）在 `Promise.race` 上等它。
+
+技术上路径是清楚的：pi provider 已经有完整的 `BackgroundTaskManager`（`bg_run` 用的那套）——
+有 `changed` 事件、有 stream 保持（`scheduleQuiesce` 只在无后台任务时关流）、有
+`stopTask` / `getTaskOutput` 控制面。把子代理 Promise 注册进去就能复用。
+
+但它要解决的并不是一个 bug，而是一个**交互设计**：
+
+1. Task 的 `execute` 要立刻返回「已派发」，主 agent 接着干活；
+2. 子代理跑完要能**唤醒主 agent 再来一轮**（不然完成通知没人收）；
+3. 超时 / 中断 / 并发闸门语义要重定义 —— 后台任务佔着并发槽不放，会堵住后续 Task；
+4. 主轮已 `end()` 而子代理还在跑时的事件归属（作业坞那条行靠什么活下来）。
+
+当前子代理是**只读调研**，跨度 10s~2min，同步阻塞的痛感有限；而真正需要长跑的活
+本来就该走 `cabin_delegate_task`（真会话，天然异步）。所以这一项建议单独立项，
+带真实模型实测（「主轮继续 + 完成后唤醒」至少两轮）再动。
 
 改动文件：
 - `packages/providers/src/pi/extensions/sub-agent-tool.ts`（重构）
