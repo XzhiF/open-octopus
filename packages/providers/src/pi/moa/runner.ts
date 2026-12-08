@@ -10,9 +10,10 @@ import {
   subscribeEvents,
 } from '../pi-sdk-adapter'
 import type { SessionOptions } from '../pi-sdk-adapter'
-import { normalizeToolName, stringifyToolOutput } from '../event-mapper'
+import { normalizeToolName } from '../event-mapper'
 import { resolveModel } from '../model-resolver'
 import { effortToThinkingLevel } from '../effort'
+import { createBlockBatcher } from '../subagent-events'
 import { createMoaIsolationGuard } from './isolation-guard'
 import { scanArtifacts, sumUsage, slugifyModel, type ArtifactFile, type UsageSum } from './artifacts'
 import type { SubagentLogBlock } from '../../types'
@@ -249,25 +250,17 @@ function attachExpertEvents(
   const expertIndex = index + 1
   let toolUses = 0
   let lastToolName: string | undefined
-  let thinking = ''
-  let text = ''
-  let lastFlush = 0
   let lastUsageAt = 0
+  // 日志攒批/截断口径从 subagent-events 取（唯一源）——
+  // 子代理与 MoA 专家写进同一张 subagent_runs 表，口径不能分叉。
+  const batcher = createBlockBatcher()
 
   const emitLog = (blocks: SubagentLogBlock[]) => {
     if (blocks.length === 0) return
     try { emit({ phase: 'log', expertIndex, model: spec.model, blocks }) } catch { /* observer only */ }
   }
   const flushText = (force = false) => {
-    const now = Date.now()
-    if (!force && now - lastFlush < 250 && thinking.length + text.length < 160) return
-    const blocks: SubagentLogBlock[] = []
-    if (thinking.trim()) blocks.push({ kind: 'thinking', text: thinking })
-    if (text.trim()) blocks.push({ kind: 'text', text })
-    thinking = ''
-    text = ''
-    lastFlush = now
-    emitLog(blocks)
+    emitLog(batcher.takeBlocks(force))
   }
   const emitUsage = (force = false) => {
     const now = Date.now()
@@ -312,20 +305,14 @@ function attachExpertEvents(
             break
           }
           case 'tool_execution_end': {
-            const output = stringifyToolOutput(event.result ?? event.output)
-            emitLog([{
-              kind: 'tool_result',
-              toolUseId: event.toolCallId ?? event.id,
-              content: output.length > 4_000 ? `${output.slice(0, 4_000)}\n…（已截断）` : output,
-              isError: event.isError ?? false,
-            }])
+            emitLog([batcher.toolResult(event.toolCallId ?? event.id, event.result ?? event.output, event.isError ?? false)])
             emitProgress()
             break
           }
           case 'message_update': {
             const sub = event.assistantMessageEvent
-            if (sub?.type === 'thinking_delta') thinking += sub.delta ?? ''
-            else if (sub?.type === 'text_delta') text += sub.delta ?? ''
+            if (sub?.type === 'thinking_delta') batcher.addDelta('thinking', sub.delta ?? '')
+            else if (sub?.type === 'text_delta') batcher.addDelta('text', sub.delta ?? '')
             flushText()
             break
           }

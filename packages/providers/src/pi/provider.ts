@@ -1,4 +1,4 @@
-import type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput } from '../types'
+import type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput, SubagentEvent } from '../types'
 import type { LLMCallRecord } from '../llm-call-tracker'
 import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
@@ -156,6 +156,24 @@ export class PiAgentProvider implements IAgentProvider {
   private configLoaded = false
   /** Background shell tasks started by this provider's sessions (bg_run). */
   private bgTasks = new BackgroundTaskManager()
+  /**
+   * 子代理事件出口，按 cwd 分（一个 provider 实例可并发服务多个工作区）。
+   *
+   * 为什么用 map 而不是把 `bridge.pushChunk` 闭包直接传进 tool：
+   * 恢复会话时 `SessionCache` 会复用同一个 pi session，tool 是**建 session 时**
+   * 注册的 —— 闭包会一直指向第一轮的 bridge（早已 `end()`，事件静默丢弃）。
+   * 这里让 tool 每次 emit 都按 cwd 查最新 sink，缓存命中也能接到当轮的桥。
+   */
+  private subagentSinks = new Map<string, (event: SubagentEvent) => void>()
+
+  /** 子代理事件 → 当轮 bridge。桥已结束时 pushChunk 自身会丢弃，不额外判空。 */
+  private emitSubagentEvent(cwd: string, event: SubagentEvent): void {
+    try {
+      this.subagentSinks.get(cwd)?.(event)
+    } catch {
+      // 观测面失败不能影响子代理执行
+    }
+  }
 
   /** Lazy-load models config from models.yaml on first use */
   private loadConfig(): any {
@@ -299,10 +317,18 @@ export class PiAgentProvider implements IAgentProvider {
     }
 
     // S15: Build sub-agent tools if agents are provided
+    //
+    // 2026-12-08（P0 可观测）：emit 走 provider 的 cwd→sink 表，而不是直接闭包
+    // 捕获下面的 bridge —— 恢复会话时 session（连同自定义 tool）是复用的，
+    // 闭包会绑死在第一轮的桥上。
     const subAgentTools: any[] = []
     if (options?.agents) {
       for (const [name, def] of Object.entries(options.agents)) {
-        subAgentTools.push(toSubAgentTool(name, def, cwd))
+        subAgentTools.push(
+          toSubAgentTool(name, def, cwd, {
+            emit: (event) => this.emitSubagentEvent(cwd, event),
+          }),
+        )
       }
     }
     // Bridge in-process MCP control tools (workflow / task / memory / cabin) to
@@ -390,6 +416,17 @@ export class PiAgentProvider implements IAgentProvider {
       })
       return Array.isArray(chunks) ? enriched : enriched[0]
     })
+
+    // 子代理事件出口：注册到 cwd → sink 表（见 subagentSinks 注释）。
+    // 必须在 session 创建（tool 注册）之前就位，否则首个 delegate 调用会丢事件。
+    const subagentSink = (event: SubagentEvent) => {
+      try {
+        bridge.pushChunk({ type: 'subagent', event })
+      } catch {
+        // 桥已结束（轮已收口）—— 子代理事件静默丢弃，不影响主轮
+      }
+    }
+    this.subagentSinks.set(cwd, subagentSink)
 
     // Interaction tools (parity with Claude's built-in AskUserQuestion /
     // complete_interaction). Pi has neither, so register equivalents when the
@@ -876,6 +913,9 @@ export class PiAgentProvider implements IAgentProvider {
         clearTimeout(drainTimer)
         drainTimer = undefined
       }
+      // 收轮：撤掉子代理事件出口（缓存 session 的 tool 仍会按 cwd 查，查不到就丢）。
+      // 比值再删 —— 同一 cwd 被后一轮覆盖时，旧轮不能把新轮的 sink 拆掉。
+      if (this.subagentSinks.get(cwd) === subagentSink) this.subagentSinks.delete(cwd)
     }
   }
 
