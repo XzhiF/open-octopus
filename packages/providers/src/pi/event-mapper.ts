@@ -7,7 +7,7 @@ type MC = MessageChunk
  * Pi built-in tool names are lowercase (bash/read/edit/…); the Octopus web UI's
  * tool cards switch on Claude's capitalized names (Bash/Read/Edit/Write/Glob/
  * Grep). Normalize at the provider seam so `provider=pi` renders the same cards.
- * Custom tools (e.g. `delegate_to_*`) pass through unchanged.
+ * Custom tools (e.g. the `Task` sub-agent tool) pass through unchanged.
  */
 const TOOL_NAME_MAP: Record<string, string> = {
   bash: 'Bash',

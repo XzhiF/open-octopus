@@ -1,10 +1,13 @@
 // packages/server/src/routes/agent/main-agent-route.ts
 //
 // Main Agent unified entry route — POST /api/agent/chat
-// LLM routing with tool-based delegation (delegate_to_* tools). The old
-// deterministic user-side delegation (body.delegate_to, @@mention handoff)
-// was retired in v59 — 分身 now switches identity (chip) or is consulted as a
-// one-turn subagent; this endpoint ignores a stray delegate_to field.
+// LLM routing. Delegation is **not** done here: there are no deterministic
+// delegation tools in this route (2026-12-08: the v59 residue that pretended
+// otherwise was deleted — `executeDelegation` / `forwardableSSEEvent` are gone).
+// 分身 now switches identity (chip) or is consulted as a one-turn sub-agent via
+// the provider's single `Task` tool (`routes/clone/index.ts` wires the roster).
+// A stray body.delegate_to field is ignored (v59 retirement regression test:
+// src/__tests__/delegate-mention.test.ts).
 //
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'

@@ -1,7 +1,8 @@
 /**
  * pi 侧子代理事件观察者（S15 观测面补齐，2026-12-08）。
  *
- * 背景：`delegate_to_*` 自定义 tool 是「同步阻塞 + 只返回最终文本」的黑盒 ——
+ * 背景：子代理工具（今为 `Task`，2026-12-08 前是 N 个 `delegate_to_*`）是「同步阻塞 +
+ * 只返回最终文本」的黑盒 ——
  * 子会话跑多久、调了哪些工具、卡在哪一步，宿主一概看不到。claude provider 走
  * SDK 原生 Task，天然有 `parent_tool_use_id` 的 `subagent` chunk；pi 没有。
  *
