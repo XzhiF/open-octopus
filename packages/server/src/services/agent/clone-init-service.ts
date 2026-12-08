@@ -210,8 +210,12 @@ export interface CloneInitResult {
  *   `octo-archive-analyst` 技能从来没在磁盘上存在过）。写侧手册迁到共享层
  *   `skills/octo-wiki-curate/`，日常记 wiki 改由当前 chat 直接调 `ingest_to_wiki`。
  * - `harness-agent`：更早版本 seed 的目录，代码里没有任何定义（僵尸）。
+ * - `resource`（资源操作专家）：2026-12-08 同批删除。零硬绑定 —— 没有一处代码创建
+ *   它的会话，也没有 UI 入口（`/resources/:type/:name` 那个前端 `id:'resource'` 是
+ *   资源详情页路由，与分身无关），生产库 0 条会话。它包装的能力（`octo-resource-manager`）
+ *   是自包含的共享技能，主对话直接用就行，不需要一个空壳身份。
  */
-export const RETIRED_BUILTIN_CLONES: readonly string[] = ['archive', 'harness-agent']
+export const RETIRED_BUILTIN_CLONES: readonly string[] = ['archive', 'harness-agent', 'resource']
 
 /** 退役分身的历史会话改挂到这个身份 —— 它永远存在且能解析（通用开发）。 */
 const RETIRE_FALLBACK_CLONE = 'workspace'

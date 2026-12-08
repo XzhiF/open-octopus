@@ -12,12 +12,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { createWikiCurationToolServer, setWikiToolsProvider } from "../wiki-tools"
-
-type CurateArgs = Parameters<NonNullable<ReturnType<typeof makeService>["curate"]>>[0]
+import type { CurationInput } from "../../knowledge/session-curation"
 
 function makeService() {
   return {
-    curate: vi.fn(async (input: CurateArgs) => ({
+    curate: vi.fn(async (input: CurationInput) => ({
       mode: input.mode,
       deduped: false,
       raw: { path: "raw/inbox/x.md", bytes: 42, hash: "abc123", origin: `chat:${input.sessionId}` },
@@ -53,9 +52,12 @@ describe("wiki 写侧工具（octopus-wiki）", () => {
     expect(names).toEqual(expect.arrayContaining(["ingest_to_wiki", "list_wiki_findings", "resolve_wiki_finding"]))
   })
 
-  it("ingest_to_wiki 的描述里写明「不要派子代理」（旧行为的矫正器）", () => {
+  it("ingest_to_wiki 的描述把「批量才派分身」说清楚（不是一刀切禁止）", () => {
     const ingest = toolsOf(createWikiCurationToolServer("s-1")).find(t => t.name === "ingest_to_wiki")!
-    expect(ingest.description).toContain("不要派子代理")
+    // 单条直调
+    expect(ingest.description).toContain("直接调本工具")
+    // 批量 / 用户要求 → 可以派子代理（子代理本就是异步的）
+    expect(ingest.description).toContain("派子代理")
   })
 
   it("投喂带上 sessionId（raw 的 origin 要能溯源回这轮对话）", async () => {

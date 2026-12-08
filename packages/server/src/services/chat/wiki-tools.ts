@@ -58,16 +58,18 @@ export function createWikiCurationToolServer(sessionId: string) {
     name: "octopus-wiki",
     version: "1.0.0",
     instructions:
-      "知识库写侧工具。用户说「记进 wiki / 存到知识库 / 记一下这个链接」时**直接调用** ingest_to_wiki，" +
-      "不要派子代理去做（那是两次 HTTP 调用的事）。落 raw 是同步的（毫秒级），编译在后台队列跑；" +
-      "回执卡和编译 diff 卡会自动出现在本会话。不要粘贴原始 JSON，也不要自己重实现编译流程。" +
+      "知识库写侧工具。用户说「记进 wiki / 存到知识库 / 记一下这个链接」时优先**直接调用** ingest_to_wiki——" +
+      "单条投喂是毫秒级的，走工具比走子代理快。要一次投喂多条（十几个链接 / 一整个目录的文档）" +
+      "或用户明确说「派个分身去整理」，就派子代理批量做：子代理是异步的，派完你继续做自己的事，" +
+      "轮末会把它交的报告送到你面前。落 raw 是同步的，编译在后台队列跑；回执卡和 diff 卡会自动进本会话。" +
+      "不要粘贴原始 JSON，也不要自己重实现编译流程。" +
       "冲突（finding）只有用户明确说「采纳 / 修订 / 采纳修订 / 忽略」时才调 resolve_wiki_finding，一次一个，绝不批量。",
     tools: [
       tool(
         "ingest_to_wiki",
         "把一段内容冻结成 wiki 的 raw 源并投递编译（异步）。mode=url 抓网页 / text 粘长文 / file 给本地路径。" +
           "落 raw 立即可见，编译在全局串行队列里跑，结果为回执卡 + 编译 diff 卡。" +
-          "用户说「记进 wiki」时直接调本工具——不要派子代理去做（那是两次 HTTP 调用的事）。",
+          "单条或几条投喂直接调本工具最快；一次要投多条、或用户要求派分身整理时，可以派子代理批量处理。",
         {
           mode: z.enum(["url", "text", "file"]).describe("投喂形态"),
           url: z.string().optional().describe("mode=url 时的网页地址"),

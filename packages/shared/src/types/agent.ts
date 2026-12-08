@@ -193,7 +193,7 @@ export const WORKFLOW_OPERATOR_CLONE_NAME = 'workflow-operator'
  * Defines a clone's persona, skills, memory scope, and configuration.
  */
 export interface CloneDef {
-  name: string                    // 'workspace' | 'scheduler' | 'archive' | 'resource' | user-defined
+  name: string                    // 'workspace' | 'scheduler' | 'task-author' | … | user-defined
   displayName: string             // Human-readable display name (supports CJK)
   type: 'built-in' | 'user'
   persona: string                 // persona.md content

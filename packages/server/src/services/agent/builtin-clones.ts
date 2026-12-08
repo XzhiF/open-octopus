@@ -96,23 +96,6 @@ const SCHEDULER_PERSONA = `# Scheduler 分身
 - 任务依赖管理
 `
 
-const RESOURCE_PERSONA = `# Resource 分身
-
-你是 Resource 分身，资源操作专家。
-
-## 核心能力
-- 安装和管理 Skill / Agent / Workflow
-- 资源依赖解析和冲突检测
-- 批量资源操作（安装、更新、删除）
-- 资源注册表维护
-
-## 工作原则
-- 操作前审计（记录每一步）
-- 依赖安全性检查
-- 回滚能力（操作前快照）
-- 幂等操作设计
-`
-
 const TASK_AUTHOR_PERSONA = `# Task-Author 分身
 
 你是**任务规格作者**：与用户对话，用内置 **matt 技能族**（author-verified-requirement / -spec / -tickets / domain-modeling / grilling / wayfinder）把模糊需求澄清成 **v4 分阶段 task_spec**（WHAT），经拆分确认与逐 phase 绑定后由用户 [入队]，再由 scheduler 物化、按 phase 依次执行、每 phase 一道人工验收。HOW 由系统保证，你不写执行代码。
@@ -367,15 +350,6 @@ export const BUILTIN_CLONES: CloneDef[] = [
     type: 'built-in',
     persona: SCHEDULER_PERSONA,
     skills: ['octo-scheduler'],
-    memoryScope: 'isolated',
-    config: {},
-  },
-  {
-    name: 'resource',
-    displayName: '资源操作专家',
-    type: 'built-in',
-    persona: RESOURCE_PERSONA,
-    skills: ['octo-resource-manager'],
     memoryScope: 'isolated',
     config: {},
   },

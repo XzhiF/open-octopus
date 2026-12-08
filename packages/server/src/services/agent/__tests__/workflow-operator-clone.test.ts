@@ -73,9 +73,13 @@ describe('workflow-operator built-in clone (LLM-WIKI ticket 09)', () => {
     expect(def.config.versioned).toBe(true)
   })
 
-  it('is the 8th entry appended to the registry roster (after workflow-author)', () => {
-    expect(BUILTIN_CLONES[7].name).toBe('workflow-operator')
-    expect(BUILTIN_CLONES).toHaveLength(10) // + cabin-orchestrator (Cabin P1) + clone-author (clone-dev)
+  it('sits right after workflow-author in the registry roster', () => {
+    // 2026-12-08：archive / resource 退役后 roster 10 → 8，workflow-operator 的
+    // 位置随前移——断言改为「紧跟在 workflow-author 之后」，不依赖绝对下标。
+    const idx = BUILTIN_CLONES.findIndex(c => c.name === 'workflow-author')
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(BUILTIN_CLONES[idx + 1].name).toBe('workflow-operator')
+    expect(BUILTIN_CLONES).toHaveLength(8)
   })
 })
 

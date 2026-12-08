@@ -72,8 +72,10 @@ describe("内置分身退役（retireBuiltins）", () => {
     fs.rmSync(MOCK_HOME, { recursive: true, force: true })
   })
 
-  it("白名单里有 archive（2026-12-08 用户拍板删除）", () => {
+  it("白名单：archive 与 resource 都在（2026-12-08 用户拍板删除）", () => {
     expect([...RETIRED_BUILTIN_CLONES]).toContain("archive")
+    // resource（资源操作专家）：零硬绑定、零会话，包装的能力是自包含的共享技能
+    expect([...RETIRED_BUILTIN_CLONES]).toContain("resource")
   })
 
   it("目录搬进 .retired/ 且 memory 原样保留；DB 行删除；会话改挂 workspace", () => {
