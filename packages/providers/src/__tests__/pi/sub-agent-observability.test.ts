@@ -37,6 +37,9 @@ vi.mock('../../pi/pi-sdk-adapter', () => ({
     modelRegistry: { find: () => undefined, getAll: () => [] },
   }),
   promptSession: () => (h.prompt ? h.prompt() : Promise.resolve()),
+  // 步数闸（maxSteps）在 runSubAgent 内部订阅事件；这个 mock 里不发事件，
+  // 所以只需返回一个 unsub。
+  subscribeEvents: () => () => {},
   abortSession: () => { h.abortCalls += 1 },
   disposeSession: () => { h.disposeCalls += 1 },
 }))

@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   lastPromptOpts: null as any,
   /** 每个子会话 prompt 的释放钩子，用来控制并发。 */
   release: [] as Array<() => void>,
+  /** subscribeEvents 收到的回调（步数闸靠它数 turn_end）。 */
+  stepCbs: [] as Array<(e: any) => void>,
   maxActive: 0,
   active: 0,
 }))
@@ -51,7 +53,10 @@ vi.mock('../../pi/pi-sdk-adapter', () => ({
     }
   },
   ensureCustomProvidersRegistered: () => {},
-  subscribeEvents: () => () => {},
+  subscribeEvents: (_s: any, cb: (e: any) => void) => {
+    h.stepCbs.push(cb)
+    return () => { h.stepCbs = h.stepCbs.filter((c) => c !== cb) }
+  },
   promptSession: (_s: any, _p: string, opts?: any) => {
     h.promptCalls += 1
     h.lastPromptOpts = opts ?? null
@@ -91,6 +96,7 @@ beforeEach(() => {
   h.maxActive = 0
   h.lastPromptOpts = null
   h.active = 0
+  h.stepCbs = []
 })
 
 /**
@@ -280,6 +286,27 @@ describe('Task 工具形态', () => {
     h.release[0]()
     const done = await handles[0].done
     expect(['completed', 'failed', 'killed']).toContain(done.status)
+  })
+
+  it('步数超上限硬停 —— 子代理循环重试时不能一直烧钱', async () => {
+    const handles: any[] = []
+    const tool = toTaskTool(AGENTS, {
+      cwd: '/tmp/ws',
+      registerBackground: (x) => handles.push(x),
+      maxSteps: 3,
+    })
+    await tool.execute('call-loop', { description: '会打转', prompt: 'go', subagent_type: 'scout' })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+
+    // pi-agent-core 的 agent-loop 是 while(true)，不会自己停；这里模拟它一直转。
+    for (let i = 0; i < 6; i++) h.stepCbs.forEach((cb) => cb({ type: 'turn_end' }))
+    h.release[0]()
+
+    const done = await handles[0].done
+    expect(done.status).toBe('failed')
+    expect(done.output).toContain('stopped after 3 steps')
+    // 不能把子会话留着 —— 否则它在后台继续调用模型
+    expect(h.created.length).toBe(1)
   })
 
   it('execute 不设置 executionMode="sequential"，否则 pi 会把整批 tool call 串行化', () => {

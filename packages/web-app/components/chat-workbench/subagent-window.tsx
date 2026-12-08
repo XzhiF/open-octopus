@@ -353,12 +353,14 @@ export function SubagentWindow({
 
       {/* token 明细 + 费用（费用读时派生，不入库） */}
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/[0.06] px-3 py-1.5 text-[9px] text-pop-dim">
-        <Chip label="输入" value={formatTokenCount(run.input_tokens)} />
-        <Chip label="输出" value={formatTokenCount(run.output_tokens)} />
-        <Chip label="缓存读" value={formatTokenCount(run.cache_read_tokens)} />
-        <Chip label="缓存写" value={formatTokenCount(run.cache_creation_tokens)} />
+        {/* 运行中不显示 0：token 只在子代理结束时结算（completed 事件带 usage），
+            中途全是 0 会让用户以为「花了 0 元 / 没记账」。用「—」+ 一句说明代替。 */}
+        <Chip label="输入" value={live ? '—' : formatTokenCount(run.input_tokens)} />
+        <Chip label="输出" value={live ? '—' : formatTokenCount(run.output_tokens)} />
+        <Chip label="缓存读" value={live ? '—' : formatTokenCount(run.cache_read_tokens)} />
+        <Chip label="缓存写" value={live ? '—' : formatTokenCount(run.cache_creation_tokens)} />
         <span className="text-pop-dim/40">·</span>
-        <span>合计 {formatTokenCount(tokens)} tok</span>
+        <span>{live ? '结束后结算' : `合计 ${formatTokenCount(tokens)} tok`}</span>
         <span className="text-pop-dim/40">·</span>
         {/* 费用紧跟 token（2026-11-04 用户：不要推到最右） */}
         <span

@@ -45,6 +45,14 @@ export interface SubAgentRunOptions {
   maxDepth?: number
   /** 单次委派的最长墙钟时间，默认 10 分钟。 */
   timeoutMs?: number
+  /**
+   * 单次委派的步数上限（每轮模型调用算一步），默认 60。
+   *
+   * pi-agent-core 的 agent-loop 是 `while (true)`，SDK 侧没有上限。子代理
+   * 「找不到文件→换路径重试」时能跑几百步不停（实测 400 步 / 4 分钟），
+   * 所以这个闸必须在工具层加。
+   */
+  maxSteps?: number
   /** 子代理过程事件出口。不传 = 黑盒行为（只返回最终文本）。 */
   emit?: SubagentEmit
   /** 写型子代理的隔离策略。`auto`（默认）= writable 就隔离；`off` = 一律共享父 cwd。 */
@@ -61,6 +69,11 @@ export interface SubAgentRunOptions {
    * 经 `effortToThinkingLevel()`（单一映射源）折成 pi 的 thinkingLevel。
    */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /**
+   * 终局回调 —— 给调用方（`Task.execute` 的 `done`）拿真实状态用。
+   * 不从返回文本猜：失败文本长得和正常输出一样像样，猜不准。
+   */
+  onSettled?: (outcome: { status: 'completed' | 'failed' | 'killed'; text: string }) => void
 }
 
 /**
@@ -83,6 +96,13 @@ export interface BackgroundSubagentHandle {
   /** 完成时 resolve；永不 reject（失败也转成 status 返回，免得 join 一侧要 try）。 */
   done: Promise<{ status: 'completed' | 'failed' | 'killed'; output: string; usage?: SubagentUsage }>
   abort: () => void
+  /**
+   * 已结束标记（由 provider 在 done 落地时置上）。
+   *
+   * 为什么不直接删表项：join 需要把它取走来注入结果；删了就只能拿到
+   * 「还在跑」的那几个，已完成的结果会丢。所以用标记而不是删除。
+   */
+  settled?: boolean
 }
 
 export interface SubAgentToolOptions extends SubAgentRunOptions {
@@ -112,6 +132,14 @@ export interface SubAgentTool {
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_MAX_CONCURRENCY = 3
+/**
+ * 子代理步数上限（每轮模型调用算一步）。
+ *
+ * pi-agent-core 的 agent-loop 是 `while (true)`，本身没有上限；正常调研任务
+ * 10~30 步，跑满 60 步基本可以断定在循环重试。写型子代理改代码可能更长，
+ * 需要时用 `opts.maxSteps` 单独放宽。
+ */
+const DEFAULT_MAX_STEPS = 60
 
 /**
  * 内置通用子代理 —— 对应 Claude Agent SDK 里 `subagent_type` 留空时的
@@ -186,7 +214,7 @@ export async function runSubAgent(
 
   const { createOctopusHooks } = await import('./octopus-hooks')
   const { buildSessionEnv } = await import('../security')
-  const { createSession, promptSession, disposeSession, abortSession } = await import('../pi-sdk-adapter')
+  const { createSession, promptSession, disposeSession, abortSession, subscribeEvents } = await import('../pi-sdk-adapter')
   const { resolveModel } = await import('../model-resolver')
   const filteredEnv = buildSessionEnv()
 
@@ -266,17 +294,23 @@ export async function runSubAgent(
   const displayModel = (resolvedModel as any)?.id ?? modelName
 
   let observer: ReturnType<typeof import('../subagent-events').createSubagentObserver> | undefined
-  let stopReason: 'timeout' | 'aborted' | null = null
+  let stopReason: 'timeout' | 'aborted' | 'max-steps' | null = null
   let rejectStop: ((err: Error) => void) | undefined
   const stopPromise = new Promise<never>((_, reject) => { rejectStop = reject })
   stopPromise.catch(() => { /* raced out normally */ })
 
-  const stop = (reason: 'timeout' | 'aborted') => {
+  const stop = (reason: 'timeout' | 'aborted' | 'max-steps') => {
     if (stopReason) return
     stopReason = reason
     abortSession(result.session)
     rejectStop?.(new Error(`sub-agent ${reason}`))
   }
+
+  // 步数闸：pi-agent-core 的 agent-loop 是 `while (true)`，**没有步数上限**
+  // （agent-loop.js:92）。子代理一旦陷入「读不到文件→换路径重试」的循环，
+  // 就会一直跑下去 —— 实测跑过 400 步 / 4 分钟仍未停，token 只在 completed 时
+  // 落库，于是作业坞那行永远是 0。超时（10min）能盖住，但 10 分钟内已经烧了很多钱。
+  // 这里按 turn 计数（每轮模型调用 = 一步）硬停。
 
   if (opts.emit) {
     const { createSubagentObserver } = await import('../subagent-events')
@@ -297,6 +331,15 @@ export async function runSubAgent(
   const timer = setTimeout(() => stop('timeout'), timeoutMs)
   const onAbort = () => stop('aborted')
   signal?.addEventListener?.('abort', onAbort)
+
+  // 步数计数与 observer 解耦：没传 emit（无观测面）时也必须能止损。
+  const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
+  let stepCount = 0
+  const unsubSteps = subscribeEvents(result.session, (event: any) => {
+    if (event?.type !== 'turn_end') return
+    stepCount += 1
+    if (stepCount >= maxSteps) stop('max-steps')
+  })
 
   const emitCompleted = (status: 'completed' | 'failed' | 'killed', summary: string, extra?: {
     diffStat?: string
@@ -322,6 +365,10 @@ export async function runSubAgent(
       ...(stats ? { toolUses: stats.toolUses, durationMs: stats.durationMs } : {}),
     })
   }
+
+  // 终局状态要能让调用方（execute 的 done）拿到。之前靠解析返回文本猜，
+  // 但失败文本长得像正常输出，猜不准 —— 显式回传。
+  let outcome: { status: 'completed' | 'failed' | 'killed'; text: string } | null = null
 
   try {
     const { effortToThinkingLevel } = await import('../effort')
@@ -365,6 +412,7 @@ export async function runSubAgent(
       ...(diff?.stat ? { diffStat: diff.stat } : {}),
       ...(diff?.patchPath ? { patchPath: diff.patchPath } : {}),
     })
+    outcome = { status: 'completed', text: output + suffix }
     return textResult(output + suffix)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -373,19 +421,39 @@ export async function runSubAgent(
 
     if (stopReason === 'timeout') {
       emitCompleted('failed', `子代理超时（${Math.round(timeoutMs / 1000)}s）已中止。`)
-      return textResult(
-        `Sub-agent "${agentName}" timed out after ${Math.round(timeoutMs / 1000)}s and was aborted.`,
-      )
+      const text = `Sub-agent "${agentName}" timed out after ${Math.round(timeoutMs / 1000)}s and was aborted.`
+      outcome = { status: 'failed', text }
+      return textResult(text)
     }
     if (stopReason === 'aborted') {
       emitCompleted('killed', '主轮中断，子代理已中止。')
-      return textResult(`Sub-agent "${agentName}" was aborted because the turn was stopped.`)
+      const text = `Sub-agent "${agentName}" was aborted because the turn was stopped.`
+      outcome = { status: 'killed', text }
+      return textResult(text)
+    }
+    if (stopReason === 'max-steps') {
+      emitCompleted(
+        'failed',
+        `子代理跑满 ${maxSteps} 步仍未得出结果，已强制中止（多半是找不到目标文件后在循环重试）。` +
+          `请把任务范围说得更具体（具体文件、具体目录名），或换一个有相应工具的分身。`,
+      )
+      const text =
+        `Sub-agent "${agentName}" was stopped after ${maxSteps} steps without finishing. ` +
+        `It was most likely looping (re-searching after failing to find what it needed). ` +
+        `Retry with a narrower prompt (name the exact file/directory), or use a role whose ` +
+        `tools fit the job.`
+      outcome = { status: 'failed', text }
+      return textResult(text)
     }
     emitCompleted('failed', `子代理执行失败：${message}`)
-    return textResult(`Sub-agent "${agentName}" failed: ${message}`)
+    const text = `Sub-agent "${agentName}" failed: ${message}`
+    outcome = { status: 'failed', text }
+    return textResult(text)
   } finally {
+    if (outcome) opts.onSettled?.(outcome)
     clearTimeout(timer)
     signal?.removeEventListener?.('abort', onAbort)
+    unsubSteps()
     // 先断事件，再销毁会话 —— 否则 dispose 触发的事件打到已释放的 session。
     observer?.unsubscribe()
     disposeSession(result.session)
@@ -411,6 +479,7 @@ export function toTaskTool(
   const runOpts: SubAgentRunOptions = {
     maxDepth: opts.maxDepth,
     timeoutMs: opts.timeoutMs,
+    maxSteps: opts.maxSteps,
     isolation: opts.isolation,
     onIsolationError: opts.onIsolationError,
   }
@@ -515,6 +584,7 @@ export function toTaskTool(
       const done = (async () => {
         // 后台任务同样占并发槽，**完成时**才释放 —— 否则闸门对后台等于形同虚设。
         const release = await semaphore.acquire()
+        let settled: { status: 'completed' | 'failed' | 'killed'; text: string } | null = null
         try {
           const res = await runSubAgent(
             toolCallId,
@@ -526,6 +596,7 @@ export function toTaskTool(
               ...runOpts,
               ...(modelOverride ? { modelOverride } : {}),
               ...(effort ? { effort } : {}),
+              onSettled: (o) => { settled = o },
               emit: opts.emit,
             },
             ac.signal,
@@ -534,8 +605,11 @@ export function toTaskTool(
             .filter((c: any) => c?.type === 'text')
             .map((c: any) => c.text)
             .join('')
-          const killed = text.includes('aborted') && ac.signal.aborted
-          return { status: (killed ? 'killed' : 'completed') as 'completed' | 'killed', output: text }
+          // 状态以 onSettled 为准（超时 / max-steps / 主轮中断都在那里定），
+          // 拿不到才退化为「有输出就算完成」。
+          const settledStatus = (settled as { status: 'completed' | 'failed' | 'killed' } | null)?.status
+          const status = settledStatus ?? ((text.includes('aborted') && ac.signal.aborted) ? 'killed' : 'completed')
+          return { status, output: text }
         } catch (err) {
           return { status: 'failed' as const, output: err instanceof Error ? err.message : String(err) }
         } finally {

@@ -209,6 +209,9 @@ export class PiAgentProvider implements IAgentProvider {
    */
   private bgSubagents = new Map<string, Map<string, BackgroundSubagentHandle>>()
 
+  /** cwd → 「重发 background_tasks 电平」回调（当轮 sendQuery 注册，finally 撤销）。 */
+  private subagentLevelCbs = new Map<string, () => void>()
+
   /** 轮末 join 的总超时（单个子代理自己的 timeoutMs 仍然独立生效）。 */
   private static readonly BG_JOIN_TIMEOUT_MS = 10 * 60_000
   /**
@@ -247,6 +250,45 @@ export class PiAgentProvider implements IAgentProvider {
       this.bgSubagents.set(cwd, bucket)
     }
     bucket.set(handle.id, handle)
+    // 完成时就地打标，但**不删表项** —— join 还要靠它取结果。
+    void handle.done.finally(() => {
+      handle.settled = true
+      this.notifySubagentLevel(cwd)
+    })
+    this.notifySubagentLevel(cwd)
+  }
+
+  /** 本 cwd 下是否还有未结束的子代理（quiesce 靠它别提前关流）。 */
+  private hasRunningSubagents(cwd: string): boolean {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return false
+    for (const h of bucket.values()) if (!h.settled) return true
+    return false
+  }
+
+  /** 未结束子代理的任务描述（并入 `background_tasks` 电平，chat 才能显示「后台运行中」）。 */
+  private runningSubagentInfos(cwd: string): Array<{ id: string; description: string; taskType?: string }> {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return []
+    const out: Array<{ id: string; description: string; taskType?: string }> = []
+    for (const h of bucket.values()) {
+      if (h.settled) continue
+      out.push({
+        id: h.id,
+        description: `${h.agentName} 子代理：${h.description}`,
+        taskType: 'subagent',
+      })
+    }
+    return out
+  }
+
+  /** 子代理生命周期变化 → 让当轮 sendQuery 重发 `background_tasks` 电平。 */
+  private notifySubagentLevel(cwd: string): void {
+    try {
+      this.subagentLevelCbs.get(cwd)?.()
+    } catch {
+      // 电平推送失败不影响执行
+    }
   }
 
   /** 取走当前 cwd 下所有登记的后台子代理（取走即清，避免残留被下一轮重复 join）。 */
@@ -564,6 +606,8 @@ export class PiAgentProvider implements IAgentProvider {
       }
     }
     this.subagentSinks.set(cwd, subagentSink)
+    /** 本轮的重发电平回调；在 try 外声明，finally 才能比值撤销。 */
+    let subagentLevelCb: (() => void) | undefined
     // Interaction tools (parity with Claude's built-in AskUserQuestion /
     // complete_interaction). Pi has neither, so register equivalents when the
     // caller asked for an interaction session. Each tool pushes its chunk and
@@ -785,10 +829,21 @@ export class PiAgentProvider implements IAgentProvider {
       let injectionsPending = 0
 
       const emitBackgroundLevel = () => {
-        const tasks = this.bgTasks.running(piSessionId).map(toTaskInfo)
+        // 子代理也算「后台在干活」：chat 的「后台运行中：xxx」靠这条电平，
+        // 只算 bg_run 的话用户派了子代理却看不到任何提示（2026-12-08 用户报）。
+        const tasks = [
+          ...this.bgTasks.running(piSessionId).map(toTaskInfo),
+          ...this.runningSubagentInfos(cwd),
+        ]
         levelDirty = tasks.length > 0
         bridge.pushChunk({ type: 'background_tasks', tasks })
       }
+      subagentLevelCb = () => {
+        emitBackgroundLevel()
+        // 子代理全跑完时再排一次收尾（quiesce 的 tryFinish 会重查）
+        if (!this.hasRunningSubagents(cwd) && !this.bgTasks.hasRunning(piSessionId)) scheduleQuiesce?.()
+      }
+      this.subagentLevelCbs.set(cwd, subagentLevelCb)
       const onBackgroundChanged = (event: { sessionId?: string }) => {
         if (event?.sessionId !== piSessionId) return
         emitBackgroundLevel()
@@ -920,7 +975,7 @@ export class PiAgentProvider implements IAgentProvider {
         const tryFinish = () => {
           timer = null
           if (done) return
-          if (this.bgTasks.hasRunning(piSessionId) || turnActive || localCommandRunning || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
+          if (this.bgTasks.hasRunning(piSessionId) || this.hasRunningSubagents(cwd) || turnActive || localCommandRunning || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
             return // still busy — a later change or agent_end re-checks
           }
           cleanup()
@@ -1088,6 +1143,7 @@ export class PiAgentProvider implements IAgentProvider {
       }
       // 收轮：撤掉子代理事件出口（缓存 session 的 tool 仍会按 cwd 查，查不到就丢）。
       // 比值再删 —— 同一 cwd 被后一轮覆盖时，旧轮不能把新轮的 sink 拆掉。
+      if (this.subagentLevelCbs.get(cwd) === subagentLevelCb) this.subagentLevelCbs.delete(cwd)
       if (this.subagentSinks.get(cwd) === subagentSink) this.subagentSinks.delete(cwd)
       // 同理撤掉本轮工具集会：下一轮的 guard 读新集合；残留工具将被拦。
       if (this.activeTurnTools.get(cwd) === activeToolNames) this.activeTurnTools.delete(cwd)
