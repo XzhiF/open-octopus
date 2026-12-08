@@ -149,6 +149,38 @@ async function compactSession(
   return { output, tokensAfter, usage }
 }
 
+/**
+ * 给按轮工具加「本轮是否激活」守卫。
+ *
+ * 包在 execute 外层而不是改各工具实现：sub-agent、MCP 桥、interaction 三类工具
+ * 共用一套语义，单点维护不漂移。`getActive` 是**惰性求值**的 —— session 复用时
+ * 工具定义是旧的，必须在每次调用时去查当前轮的工具集，不能在建 tool 时捕获。
+ */
+function withTurnGuard(tool: any, getActive: () => Set<string> | undefined): any {
+  const exec = tool?.execute
+  const name = tool?.name
+  if (typeof exec !== 'function' || typeof name !== 'string') return tool
+  return {
+    ...tool,
+    execute: async (...args: any[]) => {
+      const active = (() => {
+        try { return getActive() } catch { return undefined }
+      })()
+      if (active && !active.has(name)) {
+        return {
+          content: [{
+            type: 'text',
+            text: `Tool "${name}" is not available in this turn — it was mounted for an earlier turn only ` +
+              `(e.g. a previous /moa turn) and is no longer active. Do not retry it; continue without it.`,
+          }],
+          isError: true,
+        }
+      }
+      return exec(...args)
+    },
+  }
+}
+
 export class PiAgentProvider implements IAgentProvider {
   private sessionCache: SessionCache
   private llmTracker = new LLMCallTracker()
@@ -165,6 +197,18 @@ export class PiAgentProvider implements IAgentProvider {
    * 这里让 tool 每次 emit 都按 cwd 查最新 sink，缓存命中也能接到当轮的桥。
    */
   private subagentSinks = new Map<string, (event: SubagentEvent) => void>()
+
+  /**
+   * 本轮「应当可用」的工具名，按 cwd 分（按轮工具的护栏）。
+   *
+   * 为什么需要：pi 的 customTools 只能在 createSession 时固化，而 MoA /
+   * octopus-compact-plan 是**按轮挂载**的。SessionCache 只在「本轮要求新增」时
+   * 重建，所以 `/moa` 那一轮之后，`moa_*` 会留在 session 里被后续普通轮看到。
+   * 那些工具的 handler 闭包绑的是**已收口的那一轮**（SSE 流已关），误调会往死流写。
+   *
+   * 因此：每个按轮工具执行前先查本轮集合，不在集合里就返回错误而不是真的执行。
+   */
+  private activeTurnTools = new Map<string, Set<string>>()
 
   /** 子代理事件 → 当轮 bridge。桥已结束时 pushChunk 自身会丢弃，不额外判空。 */
   private emitSubagentEvent(cwd: string, event: SubagentEvent): void {
@@ -427,7 +471,6 @@ export class PiAgentProvider implements IAgentProvider {
       }
     }
     this.subagentSinks.set(cwd, subagentSink)
-
     // Interaction tools (parity with Claude's built-in AskUserQuestion /
     // complete_interaction). Pi has neither, so register equivalents when the
     // caller asked for an interaction session. Each tool pushes its chunk and
@@ -467,6 +510,17 @@ export class PiAgentProvider implements IAgentProvider {
       drainTimer = setTimeout(() => { bridge.end() }, PI_INTERRUPT_DRAIN_MS)
       ;(drainTimer as unknown as { unref?: () => void }).unref?.()
     }
+    // 按轮工具护栏：本轮该有哪些工具名（见 activeTurnTools 注释）。
+    // 所有类别（delegate / MCP 桥 / interaction）已 push 完，此处一次收集。
+    // 必须在 try 之前定义 —— finally 里要比对同一个引用再清理。
+    const activeToolNames = new Set(
+      subAgentTools.map((t) => t?.name).filter((n): n is string => typeof n === 'string'),
+    )
+    this.activeTurnTools.set(cwd, activeToolNames)
+    const guardedTools = subAgentTools.map((t) =>
+      withTurnGuard(t, () => this.activeTurnTools.get(cwd)),
+    )
+
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
 
     try {
@@ -481,7 +535,7 @@ export class PiAgentProvider implements IAgentProvider {
       // Step 1: Get or create session (with extensions S14/S15 and filteredEnv)
       const sr = await this.sessionCache.getOrCreate(cwd, resumeSessionId, {
         filteredEnv,
-        subAgentTools,
+        subAgentTools: guardedTools,
         systemPrompt: resolvedSystemPrompt,
         skills: options?.skills,
         customProviders: options?.customProviders,
@@ -916,6 +970,8 @@ export class PiAgentProvider implements IAgentProvider {
       // 收轮：撤掉子代理事件出口（缓存 session 的 tool 仍会按 cwd 查，查不到就丢）。
       // 比值再删 —— 同一 cwd 被后一轮覆盖时，旧轮不能把新轮的 sink 拆掉。
       if (this.subagentSinks.get(cwd) === subagentSink) this.subagentSinks.delete(cwd)
+      // 同理撤掉本轮工具集会：下一轮的 guard 读新集合；残留工具将被拦。
+      if (this.activeTurnTools.get(cwd) === activeToolNames) this.activeTurnTools.delete(cwd)
     }
   }
 

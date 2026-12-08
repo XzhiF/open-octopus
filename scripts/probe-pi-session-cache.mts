@@ -139,6 +139,15 @@ async function main() {
   const r4 = await runTurn(provider, 'R4 普通轮（resume，工具集回落）', '最后回答一句：3+3 等于几？', r3.sessionId)
   reports.push(r4)
 
+  // R5：普通轮里让模型去调「上一轮残留的 moa 工具」—— 验证护栏
+  const r5 = await runTurn(
+    provider,
+    'R5 普通轮调用残留 moa（护栏）',
+    '调用 moa_list_models 工具，把它返回的内容原样告诉我。如果这个工具不可用，就照实说不可用，不要猜内容。',
+    r4.sessionId,
+  )
+  reports.push(r5)
+
   print(reports)
 
   // 判据
@@ -148,6 +157,9 @@ async function main() {
   console.log(`② R2 与 R1 同 sessionId: ${r1.sessionId === r2.sessionId ? 'PASS' : 'FAIL'}`)
   console.log(`③ 普通轮 prompt cache 命中 (R2 cacheRead>0): ${r2.cacheReadTokens > 0 ? 'PASS' : 'FAIL'}`)
   console.log(`④ 新增工具轮后 cache 恢复 (R4 cacheRead>0): ${r4.cacheReadTokens > 0 ? 'PASS' : 'FAIL'}`)
+  // 护栏：残留工具要么模型根本看不见（更好），要么调了也被拦（不能返回 MOA-PROBE-OK）
+  const staleBlocked = !r5.text.includes('MOA-PROBE-OK')
+  console.log(`⑤ 残留 moa 工具在普通轮不可用（护栏生效）: ${staleBlocked ? 'PASS' : 'FAIL'}`)
   console.log(
     `   参考值：R2 命中 ${r2.cacheHitRatio} / R3(重建轮) 命中 ${r3.cacheHitRatio} / R4 命中 ${r4.cacheHitRatio}`,
   )
