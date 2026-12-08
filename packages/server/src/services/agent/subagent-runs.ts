@@ -356,7 +356,7 @@ export class SubagentRunService {
   list(sessionId: string): SubagentRunView[] {
     const rows = this.dao.listBySession(sessionId)
     for (const row of rows) {
-      if (this.needsUsage(row)) void this.refreshUsage(row.id)
+      if (this.needsUsage(row)) void this.refreshUsage(row.id).catch(() => { /* 读侧对账失败不能影响列表 */ })
     }
     return rows.map((row) => {
       const { artifacts, ...rest } = row
@@ -367,7 +367,7 @@ export class SubagentRunService {
   find(sessionId: string, id: string): SubagentRunView | null {
     const row = this.dao.findById(id)
     if (!row || row.session_id !== sessionId) return null
-    if (this.needsUsage(row)) void this.refreshUsage(id, row.status !== 'running')
+    if (this.needsUsage(row)) void this.refreshUsage(id, row.status !== "running").catch(() => { /* 同上 */ })
     const { artifacts, ...rest } = row
     return {
       ...rest,
@@ -382,7 +382,7 @@ export class SubagentRunService {
     const prev = this.reconcileTimers.get(id)
     if (prev) for (const timer of prev) clearTimeout(timer)
     const timers = [3_000, 10_000].map((delay) => setTimeout(() => {
-      void this.refreshUsage(id, true)
+      void this.refreshUsage(id, true).catch(() => { /* 延迟对账：库可能已关闭（重启/测试收尾），不能抛未捕获 rejection */ })
     }, delay))
     for (const timer of timers) (timer as unknown as { unref?: () => void }).unref?.()
     this.reconcileTimers.set(id, timers)
