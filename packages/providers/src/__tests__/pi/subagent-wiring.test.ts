@@ -99,15 +99,17 @@ describe('pi provider — 子代理事件接线', () => {
     expect(taskTools).toHaveLength(1)
     const tool = taskTools[0]
 
-    // 模型调用子代理（Claude 同形参数）
-    // 显式同步：本用例要钉的是「一次调用期间 started→completed 全流到宿主」，
-    // 后台路径（立刻返回 + 轮末 join）由 subagent-background.test.ts 负责。
+    // 模型调用子代理（Claude 同形参数）。派出去就是异步的：execute 立刻返回，
+    // 本用例要钉的是「started→completed 全流到宿主」，所以等到事件出来再收轮。
     await tool.execute('call-sub-1', {
       description: '找鉴权代码',
       prompt: '找鉴权代码',
       subagent_type: 'scout',
-      run_in_background: false,
     })
+    await vi.waitFor(() => {
+      const evs = collected.filter((c) => c.type === 'subagent').map((c) => c.event)
+      expect(evs.some((e: any) => e.phase === 'completed')).toBe(true)
+    }, { timeout: 3000 })
 
     // 主轮收尾
     h.eventCbs[0](AGENT_END)

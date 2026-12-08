@@ -280,37 +280,30 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 | `model` 单次覆盖 | ✅ | Task 参数；对齐 `AgentInput.model` |
 | `effort` 单次覆盖 | ✅ | Task 参数；经 `effortToThinkingLevel()` 单一映射源（`max → xhigh`，避免之前 `'maximum'` 不在 pi 枚举导致思考被关的坑）；非法值静默忽略 |
 | `name` | ❌ 不做 | Claude 的 `name` 是给 `SendMessage({to:name})` 追加指令用的。我们没有 SendMessage 通道，只做个展示字段是半残功能 |
-| `run_in_background` | ✅ | 见下（**默认 true**，对齐 Claude） |
+| `run_in_background` | ✅ 不需要（已删） | 派子代理**只有异步**形态，不暴露开关，见下 |
 
-#### `run_in_background` 实施记录（2026-12-08 晚 · 第三轮）
+#### 子代理只有异步一种形态（2026-12-08 定调）
 
-Claude 的语义（`AgentInput` 注释）：子代理默认后台跑，主 agent 继续做别的事，完成时通知；
-只有「你的下一步就必须靠它」时才传 false。
+用户最终定调：**没有「同步」一说，派出去就是异步，主代理看情况继续做还是等。**
 
-in-process 模型下的等价实现：
+所以 `run_in_background` 这个参数**被删掉了**（不是默认 true，是根本不存在）。
+理由：开关存在就等于给了模型一个可错的选择，而这个选择永远只有一个正确答案 ——
+不给选比给个默认值更好。Claude 保留这个参数是因为它的 SDK 需要区分；我们不必要。
 
-1. `Task` 参数新增 `run_in_background`。后台模式下 `execute` **立即返回**
-   「已派发到后台，别等它」；
-2. 任务登记进 provider 的 `bgSubagents`（按 cwd），句柄带 `done` / `abort`。
-   后台任务**完成时才释放并发槽**（否则闸门对后台形同虚设）；
+实现：
+
+1. `Task.execute` **恒立即返回**「已派发，别等 / 不要重复派 / 不要编造结果」，
+   子代理实际跑在登记进 provider 的句柄上；
+2. 句柄占着并发槽，**完成时才释放**（否则闸门对后台形同虚设）；
 3. 主轮 prompt 结算后，`joinBackgroundSubagents()` 等它们（10min 总超时；
    单个子代理自己的 `timeoutMs` 独立生效），把报告拼成一条
    `[后台子代理完成报告]` 提醒喂回同一个 session → 模型接着开口汇报；
 4. 防失控两道闸：`BG_MAX_ROUNDS = 2`；超时的子代理丢弃不注入；
-5. 主轮 abort / 异常收尾 → `abortBackgroundSubagents()` 跟死，
-   不让事件打到已关的桥上。
+5. 主轮 abort / 异常收尾 → `abortBackgroundSubagents()` 跟死。
 
-**默认值：true**（`backgroundByDefault` 缺省即后台，2026-12-08 晚修正）。
-
-第一版我保守地设成 false，理由是「未实测不改交互」。用户当场指出这不合理：
-模型派完子代理手就是空的，让它干等是纯浪费。这个判断是对的 ——
-
-- 同轮多个 Task 本来就是 `Promise.all` 并行（`agent-loop.js:372`），所以「同步」
-  并不会把 3 个子代理变成串行，只是把**主线程**也一起拖住；
-- 异步唯一的代价是可能多一次注入轮，且有 `BG_MAX_ROUNDS=2` 兜着；
-- 对齐 Claude 的缺省语义（`AgentInput` 注释：只有「你的下一步就必须靠它」才 false）。
-
-要退回全同步，传 `backgroundByDefault: false`（或模型显式传 `run_in_background: false`）。
+**「看情况」怎么兑的**：不需要给主代理一个「等」工具 ——
+它在轮内有事就继续做（去读文件、跑命令），没事时轮末 join 自然会把结果送到面前。
+两种选择都是自然发生的，不靠参数。
 
 #### 代价与风险（保留作参考）
 

@@ -200,12 +200,12 @@ export class PiAgentProvider implements IAgentProvider {
   private subagentSinks = new Map<string, (event: SubagentEvent) => void>()
 
   /**
-   * 后台子代理（`run_in_background: true`），按 cwd 分组。
+   * 派出去的子代理（异步，唯一形态），按 cwd 分组。
    *
    * 用途：`Task.execute` 立即返回让模型继续干活，轮末（prompt 结算后）由
    * `joinBackgroundSubagents()` 等它们完成并把报告作为一条提醒注入、再跑一轮 ——
-   * 这就是 Claude 的「后台跑 + 完成通知」在 in-process 模型下的等价实现。
-   * node 进程级 Map，不落库：进程挂了后台子代理也该没。
+   * 这就是「主代理看情况继续做还是等」的兼现：有事就去做，没事时轮末自然等到。
+   * node 进程级 Map，不落库：进程挂了子代理也该没。
    */
   private bgSubagents = new Map<string, Map<string, BackgroundSubagentHandle>>()
 
@@ -238,7 +238,7 @@ export class PiAgentProvider implements IAgentProvider {
     }
   }
 
-  // ── 后台子代理（run_in_background）──────────────────────────────
+  // ── 派出去的子代理（异步，唯一形态）────────────────────────────
 
   private registerBackgroundSubagent(cwd: string, handle: BackgroundSubagentHandle): void {
     let bucket = this.bgSubagents.get(cwd)
@@ -1017,7 +1017,7 @@ export class PiAgentProvider implements IAgentProvider {
       // Pi entry id for /rewind (see recordUserMessageCheckpoint).
       const entryCountBeforePrompt = PiSdk.getEntryCount(sr.session)
 
-      // 后台子代理（`run_in_background: true`）的「完成通知」就在这里接上：
+      // 派出去的子代理的「完成通知」就在这里接上：
       //
       // 第一轮 prompt 结算后，如果本轮有子代理还在后台跑，等它们（带超时），
       // 把报告作为一条提醒再喂给同一个 session —— 于是模型会接着开口汇报，

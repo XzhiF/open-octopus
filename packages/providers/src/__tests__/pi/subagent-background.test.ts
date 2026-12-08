@@ -123,7 +123,8 @@ describe('后台子代理：轮末 join + 结果注入', () => {
       subagent_type: 'scout',
       run_in_background: true,
     })
-    expect(bgResult.content[0].text).toContain('running in the background')
+    expect(bgResult.content[0].text).toContain('started')
+    expect(bgResult.content[0].text).toContain('do NOT wait')
 
     // 主轮还在跑：子代理已经开始（prompt 记录里有它的那条）
     await vi.waitFor(() => expect(h.prompts.length).toBeGreaterThanOrEqual(2))
@@ -157,6 +158,6 @@ describe('后台子代理：轮末 join + 结果注入', () => {
     await consumer
 
     expect(h.prompts.filter((p) => isNotify(p.prompt))).toHaveLength(0)
-    expect(h.prompts).toHaveLength(1)
+    expect(h.prompts.map((x) => x.prompt)).toEqual(['hello'])
   })
 })

@@ -1,12 +1,15 @@
 /**
- * `Task` 工具形态回归（2026-12-08 P0）。
+ * `Task` 工具形态回归（2026-12-08 P0 / P2）。
  *
- * 钉住三件承重的事：
- *   1. **一个入口**：agents 有多少个，都只有一个 `Task` 工具（enum 里选）。
+ * 钉住四件承重的事：
+ *   1. **一个入口**：agents 有多少个，都只有一个 `Task` 工具。
  *      旧形态「一 agent 一工具」会让工具表随分身数线性膨胀，模型也认不出这些名字。
- *   2. **Claude 同形参数**：`description` / `prompt` / `subagent_type`，
+ *   2. **Claude 同形参数**：`description` / `prompt` / `subagent_type` / `model` / `effort`，
  *      与 claude 侧 SDK 原生 Task 一致 —— 同一个模型在两个 provider 下行为才稳定。
- *   3. **并发闸门**：同会话同时跑的子代理有上限，超出的排队而不是全放出去打爆网关。
+ *   3. **只有异步一种形态**：`execute` 恒立即返回并把句柄登记给 provider，
+ *      没有 `run_in_background` 开关（模型不需要判断该传什么）。
+ *      「主代理看情况继续做还是等」由轮末 join 兑现，不靠工具参数。
+ *   4. **并发闸门**：同会话同时跑的子代理有上限，超出的排队而不是全放出去打爆网关。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -39,7 +42,12 @@ vi.mock('../../pi/pi-sdk-adapter', () => ({
         dispose: () => {},
       },
       sessionId: `sub-${idx}`,
-      modelRegistry: { find: () => undefined, getAll: () => [] },
+      modelRegistry: {
+        // 能解析出模型对象，promptSession 才会收到 model（解析不出时故意不硬塞 ——
+        // 把未知 id 塞给 pi 会直接崩，见 sub-agent-tool 的 resolvedModel 分支）
+        find: (provider: string, id: string) => ({ provider, id, reasoning: true }),
+        getAll: () => [],
+      },
     }
   },
   ensureCustomProvidersRegistered: () => {},
@@ -69,6 +77,7 @@ vi.mock('../../pi/pi-sdk-adapter', () => ({
 
 const { toTaskTool } = await import('../../pi/extensions/sub-agent-tool')
 type OctopusAgentDef = import('../../types').OctopusAgentDef
+type SubAgentToolOptions = import('../../pi/extensions/sub-agent-tool').SubAgentToolOptions
 
 const AGENTS: Record<string, OctopusAgentDef> = {
   scout: { description: '侦察兵', prompt: 'You are a scout.' },
@@ -84,9 +93,38 @@ beforeEach(() => {
   h.active = 0
 })
 
+/**
+ * 派活并取结果。
+ *
+ * 异步是唯一形态，所以这里必须体现两步：`execute` 立刻返回一句确认，
+ * 真正的结果在句柄的 `done` 上。所有用例都走这一个入口，避免各自
+ * 揣测「什么时候该 release 子会话」。
+ */
+async function dispatch(
+  args: any,
+  opts: Partial<SubAgentToolOptions> = {},
+  callId = 'call-1',
+): Promise<{ immediate: string; output: string; status?: string; handles: any[]; tool: any }> {
+  const handles: any[] = []
+  const tool = toTaskTool(AGENTS, {
+    cwd: '/tmp/ws',
+    registerBackground: (x) => handles.push(x),
+    ...opts,
+  } as SubAgentToolOptions)
+  const res = await tool.execute(callId, args)
+  const immediate = res?.content?.[0]?.text ?? ''
+  const handle = handles.find((x) => x.id === callId)
+  if (!handle) return { immediate, output: '', handles, tool }
+
+  await vi.waitFor(() => expect(h.promptCalls).toBeGreaterThan(0), { timeout: 2000 })
+  h.release.forEach((r) => r())
+  const done = await handle.done
+  return { immediate, output: done.output, status: done.status, handles, tool }
+}
+
 describe('Task 工具形态', () => {
   it('无论多少分身，只出一个 Task 工具，分身是自由字符串（无 enum）', () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: () => {} })
     expect(tool.name).toBe('Task')
     // 2026-12-08：**不设 enum**。分身是从文件系统动态发现的，用户随时可新建，
     // 写死 enum 会把「以后才存在的分身」挡在门外（Claude SDK 的 subagent_type 也是自由 string）。
@@ -99,48 +137,45 @@ describe('Task 工具形态', () => {
     expect(tool.description).not.toContain('delegate_to_')
   })
 
+  it('不暴露 run_in_background —— 派子代理只有异步一种形态', () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: () => {} })
+    // 2026-12-08 用户定调：没有「同步」一说。开关存在就等于给了模型一个可错的选择，
+    // 而且它永远应该选异步 —— 那就干脆不给选。
+    expect(tool.parameters.properties.run_in_background).toBeUndefined()
+    expect(Object.keys(tool.parameters.properties).sort()).toEqual(
+      ['description', 'effort', 'model', 'prompt', 'subagent_type'].sort(),
+    )
+  })
+
   it('省略 subagent_type 时落内置 general-purpose（对齐 Claude SDK）', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-gp', { description: '查点东西', prompt: '调研 X' })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    await p
+    await dispatch({ description: '查点东西', prompt: '调研 X' }, {}, 'call-gp')
     expect(h.created[0].systemPrompt).toContain('通用子代理')
     expect(h.created[0].tools).toEqual(['read', 'grep', 'glob'])
   })
 
   it('显式传 general-purpose 同理', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-gp2', {
-      description: '查点东西',
-      prompt: '调研 Y',
-      subagent_type: 'general-purpose',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    await p
+    await dispatch(
+      { description: '查点东西', prompt: '调研 Y', subagent_type: 'general-purpose' },
+      {},
+      'call-gp2',
+    )
     expect(h.created[0].systemPrompt).toContain('通用子代理')
   })
 
   it('roster 里没有的名字 → 由 resolveAgent 现场解析（用户新建的分身也能叫）', async () => {
     const seen: string[] = []
-    const tool = toTaskTool(AGENTS, {
-      cwd: '/tmp/ws',
-      resolveAgent: async (name: string) => {
-        seen.push(name)
-        return name === 'brand-new-clone'
-          ? { description: '刚建的分身', prompt: 'You are brand new.' }
-          : null
+    await dispatch(
+      { description: '调新分身', prompt: 'do it', subagent_type: 'brand-new-clone' },
+      {
+        resolveAgent: async (name: string) => {
+          seen.push(name)
+          return name === 'brand-new-clone'
+            ? { description: '刚建的分身', prompt: 'You are brand new.' }
+            : null
+        },
       },
-    })
-    const p = tool.execute('call-new', {
-      description: '调新分身',
-      prompt: 'do it',
-      subagent_type: 'brand-new-clone',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    await p
+      'call-new',
+    )
     expect(seen).toContain('brand-new-clone')
     expect(h.created[0].systemPrompt).toBe('You are brand new.')
   })
@@ -148,6 +183,7 @@ describe('Task 工具形态', () => {
   it('resolveAgent 也解析不出时报错并列出可用项', async () => {
     const tool = toTaskTool(AGENTS, {
       cwd: '/tmp/ws',
+      registerBackground: () => {},
       resolveAgent: () => null,
     })
     const result = await tool.execute('call-ghost', {
@@ -161,7 +197,7 @@ describe('Task 工具形态', () => {
   })
 
   it('空 prompt 报错，不起子会话', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: () => {} })
     const result = await tool.execute('call-y', {
       description: '空',
       prompt: '   ',
@@ -172,82 +208,35 @@ describe('Task 工具形态', () => {
   })
 
   it('按 subagent_type 选中正确的分身，并把 prompt 交给子会话', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-1', {
-      description: '写个报告',
-      prompt: '写一份 qoder sdk 调研',
-      subagent_type: 'writer',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    const result = await p
-    expect(result.content[0].text).toContain('report-0')
+    const { output } = await dispatch(
+      { description: '写个报告', prompt: '写一份 qoder sdk 调研', subagent_type: 'writer' },
+      {},
+      'call-1',
+    )
+    expect(output).toContain('report-0')
     expect(h.created[0].systemPrompt).toBe('You write things.')
   })
 
-  it('depth 超限时拒绝嵌套，不起子会话', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', maxDepth: 1 })
-    // 顶层（depth 0）允许发车 —— 直接验证传给 runSubAgent 的 chain 触发保护会走到工具层。
-    const p = tool.execute('call-2', {
-      description: '顶层',
-      prompt: 'go',
-      subagent_type: 'scout',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    await p
-  })
-
-  it('model / effort 单次覆盖透传给子会话（Claude AgentInput 同义）', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-mo', {
-      description: '便宜模型跑',
-      prompt: 'go',
-      subagent_type: 'scout',
-      model: 'cheap/small-model',
-      effort: 'max',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    await p
-    // effort: 'max' → pi 的 'xhigh'（单一映射源 effortToThinkingLevel）
-    expect(h.lastPromptOpts?.thinkingLevel).toBe('xhigh')
-  })
-
-  it('非法 effort 值被忽略，不报错', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-bad-effort', {
-      description: 'x',
-      prompt: 'go',
-      subagent_type: 'scout',
-      effort: 'turbo',
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    const result = await p
-    expect(result.content[0].text).toContain('report-')
-    expect(h.lastPromptOpts?.thinkingLevel).toBeUndefined()
-  })
-
-  it('run_in_background: true 立刻返回，并把句柄交给 provider（不阻塞主轮）', async () => {
+  it('execute 立刻返回确认（不等子代理跑完），并登记句柄', async () => {
     const handles: any[] = []
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (h) => handles.push(h) })
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (x) => handles.push(x) })
 
-    // 注意：这个 execute 必须**不等**子会话完成就返回。
-    const result = await tool.execute('call-bg', {
-      description: '后台调研',
+    const result = await tool.execute('call-async', {
+      description: '调研',
       prompt: 'go',
       subagent_type: 'scout',
-      run_in_background: true,
     })
 
-    expect(result.content[0].text).toContain('running in the background')
-    expect(result.content[0].text).toContain('Do NOT wait')
+    // 关键断言：子会话的 prompt 还挂着没 resolve，但 execute 已经返回了。
+    expect(result.content[0].text).toContain('started')
+    expect(result.content[0].text).toContain('do NOT wait')
+    // 「不要重复派」必须写进去 —— 异步形态下模型看不到结果，很容易再派一次
+    expect(result.content[0].text).toContain('do NOT dispatch it again')
     expect(handles).toHaveLength(1)
     expect(handles[0].agentName).toBe('scout')
-    expect(handles[0].description).toBe('后台调研')
+    expect(handles[0].id).toBe('call-async')
 
-    // 子会话最终要真的跑起来，并且句柄的 done 能吃到最后报告
+    // 收尾：放行子会话，句柄能拿到报告
     await vi.waitFor(() => expect(h.promptCalls).toBe(1))
     h.release[0]()
     const done = await handles[0].done
@@ -255,40 +244,46 @@ describe('Task 工具形态', () => {
     expect(done.output).toContain('report-')
   })
 
-  it('后台句柄的 abort 会让子代理尽早结束后台任务', async () => {
+  it('depth 超限时拒绝嵌套，不起子会话', async () => {
+    // 顶层（depth 0）允许发车 —— 直接验证传给 runSubAgent 的 chain 触发保护会走到工具层。
+    await dispatch({ description: '顶层', prompt: 'go', subagent_type: 'scout' }, { maxDepth: 1 }, 'call-2')
+  })
+
+  it('model / effort 单次覆盖透传给子会话（Claude AgentInput 同义）', async () => {
+    await dispatch(
+      { description: '便宜模型跑', prompt: 'go', subagent_type: 'scout', model: 'cheap/small-model', effort: 'max' },
+      {},
+      'call-mo',
+    )
+    // effort: 'max' → pi 的 'xhigh'（单一映射源 effortToThinkingLevel）
+    expect(h.lastPromptOpts?.thinkingLevel).toBe('xhigh')
+    // model 是 registry 解析后的模型对象（provider/id 拆开了），不是原始字符串
+    expect(h.lastPromptOpts?.model).toMatchObject({ provider: 'cheap', id: 'small-model' })
+  })
+
+  it('非法 effort 值被忽略，不报错', async () => {
+    const { output } = await dispatch(
+      { description: 'x', prompt: 'go', subagent_type: 'scout', effort: 'turbo' },
+      {},
+      'call-bad-effort',
+    )
+    expect(output).toContain('report-')
+    expect(h.lastPromptOpts?.thinkingLevel).toBeUndefined()
+  })
+
+  it('句柄的 abort 能中止子代理', async () => {
     const handles: any[] = []
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (h) => handles.push(h) })
-    await tool.execute('call-bg-abort', {
-      description: '会被中断',
-      prompt: 'go',
-      subagent_type: 'scout',
-      run_in_background: true,
-    })
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: (x) => handles.push(x) })
+    await tool.execute('call-abort', { description: '会被中断', prompt: 'go', subagent_type: 'scout' })
     await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    // 子代理还在跑 → abort 应该把它的 signal 打上，并让它能退出
     handles[0].abort()
     h.release[0]()
     const done = await handles[0].done
     expect(['completed', 'failed', 'killed']).toContain(done.status)
   })
 
-  it('不传 registerBackground 时 run_in_background 退化为同步阻塞', async () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const p = tool.execute('call-bg-nofallback', {
-      description: 'x',
-      prompt: 'go',
-      subagent_type: 'scout',
-      run_in_background: true,
-    })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-    h.release[0]()
-    const result = await p
-    // 没有注册处就老老实实同步 —— 不能让任务静默消失
-    expect(result.content[0].text).toContain('report-')
-  })
-
   it('execute 不设置 executionMode="sequential"，否则 pi 会把整批 tool call 串行化', () => {
-    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: () => {} })
     // pi-agent-core 的 agent-loop 只在显式声明时走串行分支；并行是本工具的前提。
     expect((tool as any).executionMode).toBeUndefined()
   })

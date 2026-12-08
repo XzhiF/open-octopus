@@ -64,12 +64,16 @@ export interface SubAgentRunOptions {
 }
 
 /**
- * 后台子代理句柄 —— provider 收下来后做「轮末 join + 结果注入」。
+ * 子代理句柄 —— provider 收下来后做「轮末 join + 结果注入」。
  *
- * 为什么不是让 execute 直接 await：Claude 的 `run_in_background` 语义是
- * 「子代理默认后台跑，主 agent 继续做别的事，完成时通知」（AgentInput 的注释
- * 写得很直：只有「你的下一步就必须靠它」时才传 false）。
- * 所以 execute 必须立即返回，还要有一个地方能等到它。
+ * **派子代理只有异步一种形态，没有「同步」开关。**
+ *
+ * 理由（2026-12-08 用户定调）：主代理派完子代理后手是空的，让它干等是纯浪费——
+ * 它此时唯二有意义的事是「继续干别的」或「就此收尾」，两者都应该由它自己看情况决定，
+ * 而不是被一个工具调用挡住。所以 `execute` 恒立即返回，一个 `run_in_background`
+ * 开关也不暴露（模型不需要判断该传什么，少一个可错的地方）。
+ *
+ * 「看情况等」由轮末 join 天然兑现：主代理有事就去做，没事时轮末自然等到结果。
  */
 export interface BackgroundSubagentHandle {
   id: string
@@ -92,22 +96,10 @@ export interface SubAgentToolOptions extends SubAgentRunOptions {
    */
   resolveAgent?: (name: string) => OctopusAgentDef | null | Promise<OctopusAgentDef | null>
   /**
-   * 登记后台子代理。不传 = 全部同步阻塞（退化行为，与旧版一致）。
+   * 登记派出去的子代理。**必需** —— 子代理只有异步一种形态，没有被登记的
+   * 任务就等于跑丢了（没人 join、没人注入结果），所以不提供「不传就退化为同步」的后路。
    */
-  registerBackground?: (handle: BackgroundSubagentHandle) => void
-  /**
-   * 未显式传 `run_in_background` 时是否默认后台跑。
-   *
-   * **默认 true**（与本参数缺省一致）—— 对齐 Claude AgentInput：子代理默认后台跑，
-   * 主 agent 继续做别的事，完成时通知；只有「你的下一步就必须靠它」时才传 false。
-   *
-   * 同步阻塞在这里是纯浪费：模型派完子代理手就是空的，尤其它一轮派 3 个时，
-   * 让它干等几十秒没有任何收益（同轮多 tool call 本来就是 Promise.all 并发，
-   * 所以「同步」并不会把 3 个变成串行，只是把主线程也拖住）。
-   *
-   * 要退回全同步，传 `backgroundByDefault: false`。
-   */
-  backgroundByDefault?: boolean
+  registerBackground: (handle: BackgroundSubagentHandle) => void
 }
 
 export interface SubAgentTool {
@@ -476,13 +468,6 @@ export function toTaskTool(
             'Optional reasoning effort override for this run. Set it only when the user ' +
             'explicitly asked for a specific effort; otherwise omit.',
         },
-        run_in_background: {
-          type: 'boolean',
-          description:
-            'Defaults to true (background). Leave it alone unless your very next step ' +
-            'depends on this result and nothing else could usefully happen meanwhile — ' +
-            'pass false only in that case, to get the answer back inside this turn.',
-        },
       },
       required: ['description', 'prompt'],
     },
@@ -514,85 +499,66 @@ export function toTaskTool(
         )
       }
 
-      // ── 后台模式 ────────────────────────────────────────────────
-      // 立即返回，由 provider 在轮末 join 并把结果注入下一轮（Claude 同义）。
-      const wantsBackground =
-        args?.run_in_background === true ||
-        (args?.run_in_background === undefined && opts.backgroundByDefault !== false)
-
+      // ── 派出去就是异步，没有第二个形态 ──────────────────────────────
+      // 立即返回，由 provider 在轮末 join 并把结果注入下一轮。
+      // 「主代理看情况继续做还是等」不需要开关：有事做就去做，没事时轮末自然等到。
       const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : opts.cwd
       const modelOverride = typeof args?.model === 'string' && args.model.trim() ? args.model.trim() : undefined
       const effortRaw = typeof args?.effort === 'string' ? args.effort.trim() : ''
       const effort = (['low', 'medium', 'high', 'xhigh', 'max'] as const).find((e) => e === effortRaw)
       const description = String(args?.description ?? '').trim() || agentName
 
-      if (wantsBackground && opts.registerBackground) {
-        const ac = new AbortController()
-        const linkParentAbort = () => ac.abort()
-        signal?.addEventListener?.('abort', linkParentAbort)
+      const ac = new AbortController()
+      const linkParentAbort = () => ac.abort()
+      signal?.addEventListener?.('abort', linkParentAbort)
 
-        const done = (async () => {
-          // 后台任务同样占并发槽，**完成时**才释放 —— 否则闸门对后台等于形同虚设。
-          const release = await semaphore.acquire()
-          try {
-            const res = await runSubAgent(
-              toolCallId,
-              agentName,
-              def,
-              prompt,
-              parentCwd,
-              {
-                ...runOpts,
-                ...(modelOverride ? { modelOverride } : {}),
-                ...(effort ? { effort } : {}),
-                emit: opts.emit,
-              },
-              ac.signal,
-            )
-            const text = (res?.content ?? [])
-              .filter((c: any) => c?.type === 'text')
-              .map((c: any) => c.text)
-              .join('')
-            const killed = text.includes('aborted') && ac.signal.aborted
-            return { status: (killed ? 'killed' : 'completed') as 'completed' | 'killed', output: text }
-          } catch (err) {
-            return { status: 'failed' as const, output: err instanceof Error ? err.message : String(err) }
-          } finally {
-            release()
-            signal?.removeEventListener?.('abort', linkParentAbort)
-          }
-        })()
+      const done = (async () => {
+        // 后台任务同样占并发槽，**完成时**才释放 —— 否则闸门对后台等于形同虚设。
+        const release = await semaphore.acquire()
+        try {
+          const res = await runSubAgent(
+            toolCallId,
+            agentName,
+            def,
+            prompt,
+            parentCwd,
+            {
+              ...runOpts,
+              ...(modelOverride ? { modelOverride } : {}),
+              ...(effort ? { effort } : {}),
+              emit: opts.emit,
+            },
+            ac.signal,
+          )
+          const text = (res?.content ?? [])
+            .filter((c: any) => c?.type === 'text')
+            .map((c: any) => c.text)
+            .join('')
+          const killed = text.includes('aborted') && ac.signal.aborted
+          return { status: (killed ? 'killed' : 'completed') as 'completed' | 'killed', output: text }
+        } catch (err) {
+          return { status: 'failed' as const, output: err instanceof Error ? err.message : String(err) }
+        } finally {
+          release()
+          signal?.removeEventListener?.('abort', linkParentAbort)
+        }
+      })()
 
-        opts.registerBackground({
-          id: toolCallId,
-          agentName,
-          description,
-          startedAt: Date.now(),
-          done,
-          abort: () => ac.abort(),
-        })
+      opts.registerBackground({
+        id: toolCallId,
+        agentName,
+        description,
+        startedAt: Date.now(),
+        done,
+        abort: () => ac.abort(),
+      })
 
-        return textResult(
-          `Task "${agentName}" is now running in the background (id: ${toolCallId}).\n` +
-          `Do NOT wait for it — keep working on your own steps. Its report is delivered ` +
-          `to you automatically when it finishes, at which point you can summarise it for the user.`,
-        )
-      }
-
-      const release = await semaphore.acquire()
-      try {
-        return await runSubAgent(
-          toolCallId,
-          agentName,
-          def,
-          prompt,
-          parentCwd,
-          { ...runOpts, ...(modelOverride ? { modelOverride } : {}), ...(effort ? { effort } : {}), emit: opts.emit },
-          signal,
-        )
-      } finally {
-        release()
-      }
+      return textResult(
+        `Task "${agentName}" started (id: ${toolCallId}).\n` +
+        `It runs in the background — do NOT wait for it, do NOT dispatch it again, and do NOT ` +
+        `invent its result. Keep working on your own steps; its report is handed to you ` +
+        `automatically before this turn ends, and then you can summarise it for the user.`,
+      )
     },
   }
 }
