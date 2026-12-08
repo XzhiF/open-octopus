@@ -156,10 +156,57 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 
 **验收**：同一句「调用子代理去查 X」，模型产出 `Task(subagent_type='archive')`；工具表只有 1 项；`subagent_runs` 落 `agent_type=archive`。
 
-### P1 —— 隔离与并行
+### P0 —— 换形态（已完成，commit 见文末）
 
-- `cwd` 隔离：写型子代理（workspace / task-doer）给独立工作目录，只读型（archive / resource / scheduler）共享主 cwd
-- 并行：同一条 assistant 消息里多个 `Task` tool_use 并发跑，各自独立事件流
+已落地：
+
+1. `packages/providers/src/pi/extensions/sub-agent-tool.ts`：新增 `toTaskTool(agents, opts)`，
+   内核抽成 `runSubAgent(...)`；旧 `toSubAgentTool` 降级为 `@deprecated` 薄 wrapper。
+2. `packages/providers/src/pi/provider.ts`：`for (agents) push(toSubAgentTool)` → `push(toTaskTool(agents))`。
+3. `packages/providers/src/types.ts`：`SendQueryOptions.subagentConcurrency`、`OctopusAgentDef.writable`、
+   `SubagentEvent.cwd/diffStat/patchPath`。
+4. 角色卡与 `cabin_delegate_task` 描述同步改口径（`Task` + `subagent_type`）。
+5. `routes/agent/main-agent-route.ts`：删掉教模型调 `delegate_to_*` 的死提示词（那条路由从来没注册过这些工具）。
+
+**验收**：`Task` 工具唯一；参数 `description/prompt/subagent_type`；enum = 全部可咨询分身。
+
+### P1 —— 隔离与并行（已完成）
+
+#### P1-a 写隔离：git worktree
+
+新文件 `packages/providers/src/pi/subagent-worktree.ts`。只在 `def.writable === true` 时启用
+（当前所有分身的 consult 工具集是 `Read/Grep/Glob`，所以**默认行为不变**；这是为将来自如授权写工具准备的地基）。
+
+流程（对齐 `pi-superagents` 的 worktrees internals）：
+
+1. 校验父目录是 git 工作树 + **工作树干净**（脏 → 抛 `WorktreeError('dirty-working-tree')`，不静默降级）
+2. 自动把 `.octopus/` 写进 `.gitignore`
+3. `git worktree add .octopus/worktrees/<agent>-<runid> -b octo-sub/<agent>-<runid> HEAD`
+4. `node_modules` 软链接进去（跑 tsc/vitest 用，捕获 diff 前移除）
+5. 跑完：`git rm --cached node_modules` → `git add -A` → `git diff --cached --stat` → 全 patch 写 `.octopus/subagent-runs/<runid>/changes.patch`
+6. `git worktree remove --force` + `git branch -D` 自动清理
+
+**不自动合入** —— patch 只是产物，回传给主会话，合不合由人或主 agent 决定。
+失败策略 `onIsolationError: 'fail' | 'shared'`，默认 `fail`（宁可报错也不静默把写型子代理放到主仓跑）。
+
+#### P1-b 并行：pi-agent-core 原生 + 并发闸门
+
+读源 `@earendil-works/pi-agent-core@1.7.0` 确认：`agent-loop.js` 里
+`executeToolCalls()` 默认走 `executeToolCallsParallel()` → 对每个 tool call 收集闭包后
+`Promise.all`，结果按原顺序落 message。只有当 `config.toolExecution === 'sequential'`
+或某个 tool 声明 `executionMode: 'sequential'` 时才串行。
+
+所以我们**不需要**在工具层再搞 `tasks[]` 数组（`pi-superagents` 那套是为了跨进程 spawn）：
+模型在同一轮发多个 `Task` 调用，引擎自然并发。我们只加一道有界闸门：
+
+- `createSemaphore(maxConcurrency)`，默认 **3**（可经 `SendQueryOptions.subagentConcurrency` 覆盖）
+- 超出的排队等待，不丢弃、不报错
+- 事件 id = `toolCallId`，并行时天然唯一，UI 不会串台
+
+有意**没有**采用 `pi-superagents` 的 `tasks: TaskItem[]` 单调用多任务形态：模型对
+「一条消息里发多个 Task」已有先验（Claude 就是这么用的），多一套参数只是多一个选错的入口。
+
+### P2 —— 归集与后台（未做）
 
 ### P2 —— 归集与后台
 
@@ -194,3 +241,41 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 | 分身 → subagent def | `packages/server/src/services/agent/clone-resolver.ts:170` |
 | UI 委派/切换入口 | `packages/web-app/components/agent/chat/composer-attach-popover.tsx:10` |
 | cabin 委派（真开会话） | `packages/server/src/services/chat/cabin-tools.ts:218` |
+
+---
+
+## 8. 开源参考（Pi 生态的 subagent 实现）
+
+写 P1 前先摸了 Pi 社区已有的实现，采用的 / 有意不采用的都记在这里：
+
+| 项目 | 与我们相关的点 | 采用？ |
+|---|---|---|
+| **`teelicht/pi-superagents`**（Pi 生态扩展，从 `pi-subagents` fork） | 单个 `subagent` 工具 + `tasks[]` 并行；git worktree 隔离（`.worktrees/` + node_modules 软链 + `git add -A && git diff --cached` + 自动清理）；`sessionMode: standalone/lineage-only/fork`；严格同步阻塞、无 async/cancel；子代理输出 inline 不写仓根 report；bounded 角色**不能**获得 subagent 工具（防递归）；project trust 镜像（`--approve` / `--no-approve`） | ✅ worktree 流程与清理顺序；✅「隔离失败不静默」；✅ 防递归；❌ `tasks[]` 参数（我们用引擎原生并发，见 P1-b）；❌ 子进程模型（我们是 in-process） |
+| **`nicobailon/pi-subagents`** | superagents 的原始 ground-work | 间接（经 superagents） |
+| **`hazat/pi-interactive-subagents`** | session-mode 实现（父会话可见性） | ❌ 现在不需要：我们的子会话不进 `/tree`，事件走 `SubagentEvent` 到作业坞 |
+| **`tintinweb/pi-subagents`** | UI / 状态行呈现 | ❌ 已有作业坞卡片，不重复做 |
+| **`@earendil-works/pi-agent-core@1.7.0`**（我们自己的引擎） | `executeToolCallsParallel` 是默认路径；`executionMode: 'sequential'` 只影响单个 tool；`agent_end` 不携带 usage | ✅ 并行不加新机制，只加闸门 |
+
+关键差别：**superagents 是「spawn 子进程」模型，我们是「in-process session」模型**。
+它的 `tasks[]`（一次调用唤醒 N 个子进程再 join）对我们没有必要 —— 引擎本来就并发执行同一轮的
+多个 tool call；我们要补的只是**隔离**与**闸门**。
+
+---
+
+## 9. 实施记录（2026-12-08 晚）
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| P0 | `Task` 单入口（`toTaskTool` + `runSubAgent` 内核）；角色卡与 `cabin_delegate_task` 描述改口径；删 main-agent 死提示词 | ✅ |
+| P1-a | `subagent-worktree.ts`：worktree 建/捕/清；`writable` 才启用；脏树拒绝；patch 不自动合入 | ✅ |
+| P1-b | pi-agent-core 原生并行（读源确认）+ `createSemaphore` 并发闸门（默认 3） | ✅ |
+| 测试 | `task-tool.test.ts`(5)、`semaphore.test.ts`(5)、`subagent-worktree.test.ts`(8)；providers 全量 **340 passed** | ✅ |
+| P2 | usage 归集、后台任务（stopTask/getTaskOutput） | ⬜ 未做 |
+
+改动文件：
+- `packages/providers/src/pi/extensions/sub-agent-tool.ts`（重构）
+- `packages/providers/src/pi/subagent-worktree.ts`（新增）
+- `packages/providers/src/pi/provider.ts`（工具组装）
+- `packages/providers/src/types.ts`（`subagentConcurrency` / `writable` / `SubagentEvent.cwd|diffStat|patchPath`）
+- `packages/server/src/routes/agent/main-agent-route.ts`（删死提示词）
+- `packages/server/src/services/agent/builtin-clones.ts`、`chat/cabin-tools.ts`（口径）

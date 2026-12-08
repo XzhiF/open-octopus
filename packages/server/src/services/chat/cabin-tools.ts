@@ -218,7 +218,7 @@ export function createCabinToolServer(cabinId: string) {
       "cabin_delegate_task",
       "派发一次**轻量委派**（不是任务）：没有 phase / worktree / 验收 / 归档，一份 brief + 一个 doer 会话。适合「帮我把这三个方案对比一下」「跑个调研写结论」。用户原话逐字保存，brief 只负责把它说清楚。编队里显示为 D1/D2。\n\n" +
       "⚠️ 只在用户要「委派 / 派活 / 进编队 / 要人跟进 / 要留痕」时用。" +
-      "**用户说「子代理 / subagent / 派个分身看看 / 并行调研几条线」时，用 delegate_to_<分身名>** —— " +
+      "**用户说「子代理 / subagent / 派个分身看看 / 并行调研几条线」时，用 `Task` 工具**（参数 subagent_type 选分身）—— " +
       "那是进程内子会话：秒级返回、不进编队、不占会话名额。用本工具把它做成 D 号委派会多开一个会话，慢一个量级。",
       {
         title: z.string().min(1).describe("短标题"),

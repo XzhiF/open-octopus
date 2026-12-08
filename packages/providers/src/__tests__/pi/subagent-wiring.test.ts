@@ -1,5 +1,5 @@
 /**
- * provider 接线回归（2026-12-08，P0）：`delegate_to_*` 的事件真的能到宿主流吗？
+ * provider 接线回归（2026-12-08，P0 → P1 形态改造）：`Task` 的事件真的能到宿主流吗？
  *
  * 单测覆盖了 tool 与 observer，但「接线」这一步只有在 provider 里才看得见：
  *   · subAgentTools 在 sendQuery 内构建，emit 走 provider 的 cwd→sink 表；
@@ -82,7 +82,7 @@ beforeEach(() => {
 })
 
 describe('pi provider — 子代理事件接线', () => {
-  it('delegate_to_* 的 started/log/completed 作为 subagent chunk 流到宿主', async () => {
+  it('Task 的 started/log/completed 作为 subagent chunk 流到宿主', async () => {
     const provider = new PiAgentProvider()
     const collected: any[] = []
     const consumer = (async () => {
@@ -95,11 +95,16 @@ describe('pi provider — 子代理事件接线', () => {
 
     await vi.waitFor(() => { expect(h.eventCbs.length).toBeGreaterThan(0) })
 
-    const tool = (h.customTools ?? []).find((t: any) => t.name === 'delegate_to_scout')
-    expect(tool).toBeTruthy()
+    const taskTools = (h.customTools ?? []).filter((t: any) => t.name === 'Task')
+    expect(taskTools).toHaveLength(1)
+    const tool = taskTools[0]
 
-    // 模型调用子代理
-    await tool.execute('call-sub-1', { task: '找鉴权代码' })
+    // 模型调用子代理（Claude 同形参数）
+    await tool.execute('call-sub-1', {
+      description: '找鉴权代码',
+      prompt: '找鉴权代码',
+      subagent_type: 'scout',
+    })
 
     // 主轮收尾
     h.eventCbs[0](AGENT_END)
@@ -121,7 +126,7 @@ describe('pi provider — 子代理事件接线', () => {
     })
   })
 
-  it('没有 agents 时不注册 delegate 工具（不额外暴露入口）', async () => {
+  it('没有 agents 时不注册 Task 工具（不额外暴露入口）', async () => {
     const provider = new PiAgentProvider()
     const collected: any[] = []
     const consumer = (async () => {
@@ -132,7 +137,7 @@ describe('pi provider — 子代理事件接线', () => {
     })()
 
     await vi.waitFor(() => { expect(h.eventCbs.length).toBeGreaterThan(0) })
-    expect((h.customTools ?? []).some((t: any) => String(t?.name).startsWith('delegate_to_'))).toBe(false)
+    expect((h.customTools ?? []).some((t: any) => String(t?.name) === 'Task')).toBe(false)
 
     h.eventCbs[0](AGENT_END)
     h.releasePrompt?.()

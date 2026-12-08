@@ -11,7 +11,7 @@ import { buildSessionEnv } from './security'
 import { resolveModel } from './model-resolver'
 import { parseVarsUpdate } from './prompt-enhancer'
 import { createOctopusHooks } from './extensions/octopus-hooks'
-import { toSubAgentTool } from './extensions/sub-agent-tool'
+import { toTaskTool } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { createInteractionTools } from './interaction-tools'
 import { parseLocalCommand, type PiLocalCommand } from './local-commands'
@@ -365,15 +365,18 @@ export class PiAgentProvider implements IAgentProvider {
     // 2026-12-08（P0 可观测）：emit 走 provider 的 cwd→sink 表，而不是直接闭包
     // 捕获下面的 bridge —— 恢复会话时 session（连同自定义 tool）是复用的，
     // 闭包会绑死在第一轮的桥上。
+    //
+    // 2026-12-08（P0 形态）：从「一 agent 一工具」换成单个 `Task` —— 与 Claude
+    // Agent SDK 同形同参，工具表不再随分身数量膨胀，模型也认得这个工具名。
     const subAgentTools: any[] = []
-    if (options?.agents) {
-      for (const [name, def] of Object.entries(options.agents)) {
-        subAgentTools.push(
-          toSubAgentTool(name, def, cwd, {
-            emit: (event) => this.emitSubagentEvent(cwd, event),
-          }),
-        )
-      }
+    if (options?.agents && Object.keys(options.agents).length > 0) {
+      subAgentTools.push(
+        toTaskTool(options.agents, {
+          cwd,
+          maxConcurrency: options.subagentConcurrency,
+          emit: (event) => this.emitSubagentEvent(cwd, event),
+        }),
+      )
     }
     // Bridge in-process MCP control tools (workflow / task / memory / cabin) to
     // Pi custom tools, so a pi session can drive the same workspace controls.

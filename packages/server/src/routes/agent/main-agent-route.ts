@@ -66,19 +66,16 @@ export interface MainAgentRouteDeps {
 }
 
 // ── Delegation tool definitions ────────────────────────────────────
-
-const DELEGATION_TOOLS_PROMPT = `
-## Available Delegation Targets
-
-You can delegate tasks to specialized clones using the following tools:
-
-- **delegate_to_workspace**: Delegate a development task to the workspace clone (full-stack dev assistant)
-- **delegate_to_scheduler**: Create or manage a scheduled task (cron jobs, periodic tasks)
-- **delegate_to_archive**: Analyze a workspace for archival (execution history, knowledge extraction)
-- **delegate_to_resource**: Execute a resource operation (install/update skills, agents, workflows)
-
-When a task clearly falls into one of these domains, delegate it. Otherwise, respond directly.
-`
+//
+// 2026-12-08：原来这里有一段 `DELEGATION_TOOLS_PROMPT`（教模型调 `delegate_to_*`），
+// 已**整段删除**。原因：main-agent 这条路由从未把 `agents` 传给 provider
+// （全文件只有那段提示词提到 agents），所以这些工具根本不存在 —— 提示词在教一个
+// 死工具，白花 token 并可能诱导瞎调。
+//
+// 真正的分身委派在 `routes/clone/index.ts`：`resolveCloneSubagents()` → provider
+// 注册单个 `Task` 工具（见 providers/pi/extensions/sub-agent-tool.ts）。
+// 下面 `delegationDetected` / `executeDelegation` 是 v59 之前的确定性委派残留，
+// 因为没有工具能触发，已经是死路径（保留仅为减小改动面，后续可一并清）。
 
 // 票10 投喂泛化：策展工具契约段（与 orchestrator SKILL.md「knowledge_curation」分支的
 // ingest_to_wiki 同名单源）。仅当 curation 接线时注入——未接线不注册（死工具零教学）。
@@ -288,7 +285,7 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
       ? cacheCtx.getOrCreatePromptSnapshot(sessionId!, () => assembler.assemble()).systemPrompt
       : assembler.assemble()
     const curationSegment = curation ? `\n\n${CURATION_TOOLS_PROMPT}` : ''
-    const systemPrompt = `${baseSystemPrompt}\n\n${DELEGATION_TOOLS_PROMPT}${curationSegment}\n\n${EVOLUTION_TOOLS_PROMPT}\n\n${RECORD_DAILY_TOOLS_PROMPT}`
+    const systemPrompt = `${baseSystemPrompt}${curationSegment}\n\n${EVOLUTION_TOOLS_PROMPT}\n\n${RECORD_DAILY_TOOLS_PROMPT}`
 
     return streamSSE(c, async (stream) => {
       let aborted = false
