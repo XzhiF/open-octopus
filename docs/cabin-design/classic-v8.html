@@ -992,9 +992,9 @@ const pad2=n=>String(n).padStart(2,'0');
 const fmtStamp=iso=>{if(!iso)return '';const d=new Date(iso);if(Number.isNaN(d.getTime()))return '';return `${d.getMonth()+1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;};
 /* 立绘：classic 专用半身动图（docs/cabin-design/classic/，本轮新做）
    全舱模式素材（packages/web-app/public/cabin/、docs/cabin-design/crew/、assets/）一律不动。
-   boot 复用 thinking；动画 WebP 优先，静态 PNG 兜底。 */
+   boot 复用 thinking；只留动画 WebP（48~60 帧）—— 静态 PNG 兜底图已删：
+   现代浏览器均支持动图 WebP，那 9 张 1024×1280 的母图改为不入库（只当生成源）。 */
 const PORTRAIT=m=>`./classic/xiyin-${m==='boot'?'thinking':m}.webp`;
-const PORTRAIT_STILL=m=>`./classic/xiyin-${m==='boot'?'thinking':m}.png`;
 /* 预加载全部状态动图：避免切换状态时图片重新加载造成闪白 */
 const XY_MOODS=['idle','working','alert','happy','sleep','thinking','cheer','wink','worried'];
 const _preloaded={};
@@ -1002,16 +1002,14 @@ function preloadPortraits(){
   XY_MOODS.forEach(k=>{
     if(_preloaded[k])return;
     const im=new Image();
-    im.onerror=()=>{_preloaded[k].src=`./classic/xiyin-${k}.png`;};
-    im.src=`./classic/xiyin-${k}.webp`;
+    im.src=PORTRAIT(k);
     _preloaded[k]=im;
   });
 }
-/* 生成带兜底的 <img>：动画 WebP → 静态 PNG */
+/* 生成立绘 <img>（只指一个源，不重建节点） */
 function portraitImg(m,alt,extra=''){
   const k=m==='boot'?'thinking':m;
-  return `<img src="./classic/xiyin-${k}.webp" alt="${alt||'汐音'}" data-mood="${k}" ${extra}
-    onerror="this.onerror=null;if(this.dataset.fb!=='png'){this.dataset.fb='png';this.src='./classic/xiyin-${k}.png'}">`;
+  return `<img src="${PORTRAIT(k)}" alt="${alt||'汐音'}" data-mood="${k}" ${extra}>`;
 }
 /* 切换浮舱立绘：只改 src，不重建节点（重建会导致动图重新加载闪白） */
 function swapPodPortrait(imgEl,mood){
@@ -1019,13 +1017,8 @@ function swapPodPortrait(imgEl,mood){
   const k=mood==='boot'?'thinking':mood;
   if(imgEl.dataset.mood===k)return;
   const pre=_preloaded[k];
-  if(pre&&pre.complete&&pre.naturalWidth>0){
-    imgEl.dataset.mood=k;
-    imgEl.src=pre.currentSrc||pre.src;
-  }else{
-    imgEl.dataset.mood=k;
-    imgEl.src=`./classic/xiyin-${k}.webp`;
-  }
+  imgEl.dataset.mood=k;
+  imgEl.src=(pre&&pre.complete&&pre.naturalWidth>0)?(pre.currentSrc||pre.src):PORTRAIT(k);
 }
 
 /* ── 词表（源码 cabin-meta.ts / cockpit.ts / job-status.ts / task-board） ── */
