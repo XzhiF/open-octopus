@@ -100,10 +100,13 @@ describe('pi provider — 子代理事件接线', () => {
     const tool = taskTools[0]
 
     // 模型调用子代理（Claude 同形参数）
+    // 显式同步：本用例要钉的是「一次调用期间 started→completed 全流到宿主」，
+    // 后台路径（立刻返回 + 轮末 join）由 subagent-background.test.ts 负责。
     await tool.execute('call-sub-1', {
       description: '找鉴权代码',
       prompt: '找鉴权代码',
       subagent_type: 'scout',
+      run_in_background: false,
     })
 
     // 主轮收尾

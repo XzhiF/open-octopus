@@ -97,8 +97,15 @@ export interface SubAgentToolOptions extends SubAgentRunOptions {
   registerBackground?: (handle: BackgroundSubagentHandle) => void
   /**
    * 未显式传 `run_in_background` 时是否默认后台跑。
-   * Claude 侧默认 true（AgentInput 注释：只有下一步依赖它时才 false）；
-   * 我们默认 **false** —— 未实测前不改变现有交互（同步阻塞是当前已验证行为）。
+   *
+   * **默认 true**（与本参数缺省一致）—— 对齐 Claude AgentInput：子代理默认后台跑，
+   * 主 agent 继续做别的事，完成时通知；只有「你的下一步就必须靠它」时才传 false。
+   *
+   * 同步阻塞在这里是纯浪费：模型派完子代理手就是空的，尤其它一轮派 3 个时，
+   * 让它干等几十秒没有任何收益（同轮多 tool call 本来就是 Promise.all 并发，
+   * 所以「同步」并不会把 3 个变成串行，只是把主线程也拖住）。
+   *
+   * 要退回全同步，传 `backgroundByDefault: false`。
    */
   backgroundByDefault?: boolean
 }
@@ -472,10 +479,9 @@ export function toTaskTool(
         run_in_background: {
           type: 'boolean',
           description:
-            'Run the sub-agent in the background (Claude AgentInput.run_in_background). ' +
-            'Set true when you can usefully keep working while it runs; its report is ' +
-            'delivered to you automatically at the end of this turn. Omit/false when your ' +
-            'very next step depends on this result and nothing else could happen meanwhile.',
+            'Defaults to true (background). Leave it alone unless your very next step ' +
+            'depends on this result and nothing else could usefully happen meanwhile — ' +
+            'pass false only in that case, to get the answer back inside this turn.',
         },
       },
       required: ['description', 'prompt'],
@@ -512,7 +518,7 @@ export function toTaskTool(
       // 立即返回，由 provider 在轮末 join 并把结果注入下一轮（Claude 同义）。
       const wantsBackground =
         args?.run_in_background === true ||
-        (args?.run_in_background === undefined && opts.backgroundByDefault === true)
+        (args?.run_in_background === undefined && opts.backgroundByDefault !== false)
 
       const parentCwd = typeof ctx?.cwd === 'string' && ctx.cwd ? ctx.cwd : opts.cwd
       const modelOverride = typeof args?.model === 'string' && args.model.trim() ? args.model.trim() : undefined

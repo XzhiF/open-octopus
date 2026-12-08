@@ -280,7 +280,7 @@ export function toTaskTool(agents: Record<string, OctopusAgentDef>, cwd: string,
 | `model` 单次覆盖 | ✅ | Task 参数；对齐 `AgentInput.model` |
 | `effort` 单次覆盖 | ✅ | Task 参数；经 `effortToThinkingLevel()` 单一映射源（`max → xhigh`，避免之前 `'maximum'` 不在 pi 枚举导致思考被关的坑）；非法值静默忽略 |
 | `name` | ❌ 不做 | Claude 的 `name` 是给 `SendMessage({to:name})` 追加指令用的。我们没有 SendMessage 通道，只做个展示字段是半残功能 |
-| `run_in_background` | ✅ | 见下（默认仍为 false，待实测再调默认值） |
+| `run_in_background` | ✅ | 见下（**默认 true**，对齐 Claude） |
 
 #### `run_in_background` 实施记录（2026-12-08 晚 · 第三轮）
 
@@ -300,9 +300,17 @@ in-process 模型下的等价实现：
 5. 主轮 abort / 异常收尾 → `abortBackgroundSubagents()` 跟死，
    不让事件打到已关的桥上。
 
-**默认值刻意保持 false**（`backgroundByDefault`）：Claude 侧默认 true，
-但默认开启意味着**每个**子代理都会多跑一轮注入，token 与延迟都增加 ——
-等实机验一轮再调。要改成默认后台，只改一个参数。
+**默认值：true**（`backgroundByDefault` 缺省即后台，2026-12-08 晚修正）。
+
+第一版我保守地设成 false，理由是「未实测不改交互」。用户当场指出这不合理：
+模型派完子代理手就是空的，让它干等是纯浪费。这个判断是对的 ——
+
+- 同轮多个 Task 本来就是 `Promise.all` 并行（`agent-loop.js:372`），所以「同步」
+  并不会把 3 个子代理变成串行，只是把**主线程**也一起拖住；
+- 异步唯一的代价是可能多一次注入轮，且有 `BG_MAX_ROUNDS=2` 兜着；
+- 对齐 Claude 的缺省语义（`AgentInput` 注释：只有「你的下一步就必须靠它」才 false）。
+
+要退回全同步，传 `backgroundByDefault: false`（或模型显式传 `run_in_background: false`）。
 
 #### 代价与风险（保留作参考）
 
