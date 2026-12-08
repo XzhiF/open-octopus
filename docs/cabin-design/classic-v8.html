@@ -126,6 +126,7 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
 .row .badge-main{flex:none;border-radius:4px;border:1px solid rgba(255,133,92,.42);color:var(--pop-pink);font-size:9px;line-height:14px;padding:0 4px;font-weight:600}
 .row .meta{flex:none;display:flex;align-items:center;gap:6px;font-size:10px;color:rgba(150,152,163,.55)}
 .row .slab{font-size:10px;color:var(--pop-dim)}
+.crow .slab{font-size:10px;color:var(--pop-dim);white-space:nowrap}
 .row .date{font-size:10.5px;color:rgba(150,152,163,.5);font-variant-numeric:tabular-nums}
 .row .acts{display:none;flex:none;align-items:center;gap:2px}
 .row:hover .acts{display:flex}
@@ -199,6 +200,81 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
 .m-tool .ok{color:var(--pop-green)}.m-tool .err{color:var(--pop-red)}.m-tool .run{color:var(--pop-dim)}
 .m-work{display:flex;align-items:center;gap:8px;padding:4px 0;color:var(--pop-dim)}
 .m-work .spin{color:var(--pop-violet)}.m-work .ph{color:rgba(245,245,242,.8)}.m-work .sec{color:var(--pop-violet);font-variant-numeric:tabular-nums}
+/* ══ 工具行（源码 TuiTranscript.ToolLine）：一行简报 toolBrief + 点开看 input / result ══ */
+.m-tool .tb{display:flex;align-items:baseline;gap:0;width:100%;text-align:left;color:var(--pop-dim);transition:color .12s;white-space:nowrap;overflow:hidden}
+.m-tool .tb:hover{color:var(--pop-ink)}
+.m-tool .tb .arg{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.m-tool .tb .mk{flex:none;margin-left:6px}
+.m-tool .tdet{margin:2px 0 4px 12px;padding-left:8px;border-left:1px solid var(--pop-bd)}
+.m-tool .tdet .lb{font-size:10px;font-weight:800;color:var(--pop-cyan)}
+.m-tool .tdet .lb.res{color:var(--pop-green)}
+.m-tool .tdet .lb.err{color:var(--pop-red)}
+.m-tool .tdet pre{margin:0;max-height:30vh;overflow-y:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.62;color:var(--pop-dim)}
+.m-tool .tdet pre.err{color:rgba(255,92,92,.85)}
+/* ══ 流尾「后台运行中」（源码 ChatArea data-tui-workline="background"） ══ */
+.m-bg{display:flex;align-items:center;gap:8px;max-width:100%;width:fit-content;padding:4px 0;font-size:12.5px;color:var(--pop-dim)}
+.m-bg .spin{flex:none;color:var(--pop-violet)}
+.m-bg .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(245,245,242,.8)}
+.m-bg .ij{color:var(--pop-green);flex:none}
+.m-bg .sec{flex:none;margin-left:auto;padding-left:8px;color:var(--pop-violet);font-variant-numeric:tabular-nums}
+/* ══ 子代理窗（源码 chat-workbench/subagent-window.tsx） ══ */
+.sa-wrap{display:flex;flex-direction:column;height:100%;min-height:0;font-family:var(--font-mono)}
+.sa-h{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px 7px;border-bottom:1px solid rgba(255,255,255,.06)}
+.sa-h .kind{flex:none;border-radius:4px;border:1px solid rgba(210,168,255,.35);background:var(--pop-purple-soft);padding:0 4px;font-size:9px;line-height:14px;color:var(--pop-purple)}
+.sa-h .desc{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600;color:var(--pop-ink);font-family:var(--font-ui)}
+.sa-h .pill{flex:none;display:inline-flex;align-items:center;gap:4px;border-radius:999px;border:1px solid;padding:0 6px;font-size:9px;font-weight:700;font-family:var(--font-ui)}
+@keyframes saSpin{to{transform:rotate(360deg)}}
+.sa-h .pill .spin{display:inline-block;animation:saSpin 1.1s linear infinite}
+.sa-h .pill.run{border-color:rgba(210,168,255,.35);background:rgba(34,30,41,.4);color:var(--pop-purple)}
+.sa-h .pill.done{border-color:rgba(126,231,135,.35);background:var(--pop-green-soft);color:var(--pop-green)}
+.sa-h .pill.fail{border-color:rgba(255,92,92,.35);background:rgba(42,20,20,.6);color:var(--pop-red)}
+.sa-h .sec{flex:none;font-size:9.5px;color:var(--pop-dim);font-variant-numeric:tabular-nums}
+.sa-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 12px 14px;font-size:12.5px}
+.sa-box{margin:6px 0 12px;border-radius:8px;border:1px solid;padding:8px}
+.sa-box.prompt{border-color:rgba(210,168,255,.25);background:rgba(34,30,41,.15)}
+.sa-box.sum{border-color:rgba(126,231,135,.3);background:rgba(24,33,26,.25)}
+.sa-box.art{border-color:rgba(79,209,217,.25);background:rgba(21,31,33,.15)}
+.sa-box .bh{display:flex;align-items:center;gap:4px;margin-bottom:4px;font-size:9px;font-weight:700;font-family:var(--font-ui)}
+.sa-box.prompt .bh{color:var(--pop-purple)}.sa-box.sum .bh{color:var(--pop-green)}.sa-box.art .bh{color:var(--pop-cyan)}
+.sa-box pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:10.5px;line-height:1.6;color:rgba(245,245,242,.9)}
+.sa-box .a-row{display:flex;align-items:flex-start;gap:8px;font-size:10px;line-height:1.5}
+.sa-box .a-row .p{min-width:0;flex:1;word-break:break-all;color:rgba(245,245,242,.85);text-decoration:underline dotted rgba(79,209,217,.3);text-underline-offset:2px}
+.sa-box .a-row .sz{flex:none;color:rgba(150,152,163,.7);font-variant-numeric:tabular-nums}
+.sa-empty{padding:24px 4px;text-align:center;font-size:10px;line-height:1.7;color:rgba(150,152,163,.7)}
+.sa-think{color:var(--pop-dim);font-size:12px}
+.sa-think .th{transition:color .12s}.sa-think .th:hover{color:var(--pop-ink)}
+.sa-think .clamp{margin-left:12px;padding-left:8px;border-left:1px solid rgba(210,168,255,.3);white-space:pre-wrap;line-height:1.62;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sa-think .full{margin-left:12px;padding-left:8px;border-left:1px solid rgba(210,168,255,.3);white-space:pre-wrap;line-height:1.62}
+.sa-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-top:1px solid rgba(255,255,255,.06);padding:6px 12px;font-size:9px;color:var(--pop-dim)}
+.sa-foot .c{border-radius:4px;border:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.2);padding:0 6px;font-variant-numeric:tabular-nums}
+.sa-foot .c b{font-weight:400;color:rgba(150,152,163,.6);margin-right:3px}
+.sa-foot .cost{display:inline-flex;align-items:center;gap:4px;border-radius:4px;border:1px solid rgba(255,200,87,.25);background:rgba(35,30,23,.6);color:var(--pop-amber);font-size:10px;font-weight:700;padding:0 6px}
+.sa-foot .sep{color:rgba(150,152,163,.4)}
+.sa-foot .live{margin-left:auto;display:flex;align-items:center;gap:4px;color:rgba(210,168,255,.8)}
+.sa-foot .live i{width:4px;height:4px;border-radius:50%;background:var(--pop-purple);animation:ckPulse 1.6s infinite}
+/* ══ 活动面板（源码 chat-workbench/inspector-activity.tsx） ══ */
+.actv{display:flex;flex-direction:column;height:100%;min-height:0;font-family:var(--font-mono);font-size:11px}
+.actv-h{flex:none;display:flex;align-items:center;gap:4px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.05);font-size:10px;color:var(--pop-dim)}
+.actv-scroll{flex:1;min-height:0;overflow-y:auto;padding:6px}
+.actv-g{margin-bottom:6px}
+.actv-g>h4{display:flex;align-items:center;gap:6px;margin:0;padding:4px 6px;font-size:9.5px;font-weight:400;color:var(--pop-dim)}
+.actv-row{display:flex;align-items:center;gap:8px;width:100%;border-radius:6px;border:1px solid transparent;padding:5px 6px;text-align:left}
+button.actv-row{cursor:pointer}
+button.actv-row:hover{border-color:rgba(255,255,255,.06);background:rgba(255,255,255,.04)}
+.actv-row .d{width:6px;height:6px;border-radius:50%;flex:none}
+.actv-row .d.g{background:var(--pop-green);animation:ckPulse 1.6s infinite}
+.actv-row .d.a{background:var(--pop-amber);animation:ckPulse 1.6s infinite}
+.actv-row .d.p{background:var(--pop-purple);animation:ckPulse 1.6s infinite}
+.actv-row .d.c{background:var(--pop-cyan)}
+.actv-row .d.r{background:var(--pop-red)}
+.actv-row .mid{min-width:0;flex:1}
+.actv-row .mid b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:400;color:var(--pop-ink)}
+.actv-row .mid span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;color:var(--pop-dim)}
+.actv-row .right{flex:none;font-size:9px;color:var(--pop-dim);font-variant-numeric:tabular-nums}
+.actv-row .chev{flex:none;color:var(--pop-dim)}
+.actv-empty{padding:30px 8px;text-align:center;font-size:11px;line-height:1.7;color:var(--pop-dim)}
+.actv-foot{flex:none;display:flex;align-items:center;gap:4px;border-top:1px solid rgba(255,255,255,.05);padding:5px 10px;font-size:9.5px;color:var(--pop-dim)}
+.pane-b.nopad{padding:0;overflow:hidden}
 .m-note{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:11px;color:rgba(150,152,163,.7);font-family:var(--font-ui)}
 .m-note .i{color:rgba(150,152,163,.6)}
 .receipt{border-radius:8px;border:1px solid rgba(61,220,151,.3);background:rgba(61,220,151,.06);padding:6px 12px;font-size:11px;color:rgba(245,245,242,.8);font-family:var(--font-ui)}
@@ -299,9 +375,8 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
 .xy-frame{position:relative;z-index:1;width:176px;height:220px;border-radius:16px;overflow:hidden;cursor:pointer;border:none;background:rgba(255,255,255,.02);transition:transform .18s,box-shadow .18s;transform:scale(var(--ck-char-scale));transform-origin:bottom center;box-shadow:0 0 calc(24px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 34%,transparent)}
 .xy-frame:hover{transform:scale(var(--ck-char-scale)) translateY(-3px);box-shadow:0 0 calc(32px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 48%,transparent)}
 .xy-frame:active{transform:scale(calc(var(--ck-char-scale) * .97))}
-.xy-frame img{width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;animation:xyIn .45s ease,xyBreath 4.4s ease-in-out infinite}
+.xy-frame img{width:100%;height:100%;object-fit:cover;object-position:50% 12%;display:block;animation:xyIn .45s ease}
 @keyframes xyIn{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:scale(1)}}
-@keyframes xyBreath{0%,100%{transform:scale(1) translateY(0)}50%{transform:scale(1.025) translateY(-2px)}}
 .xy-frame .xy-scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(180deg,color-mix(in srgb,var(--ck-a) 5%,transparent) 0 1px,transparent 1px 4px);mix-blend-mode:screen;opacity:.6}
 .xy-frame .xy-sweep{position:absolute;left:0;right:0;height:46px;top:-46px;pointer-events:none;background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--ck-a) 22%,transparent),transparent);animation:xySweep 4.5s linear infinite}
 @keyframes xySweep{to{transform:translateY(300px)}}
@@ -322,6 +397,49 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
 @keyframes xyRipple{0%{opacity:.85;transform:scale(.92)}100%{opacity:0;transform:scale(1.22)}}
 .xy-spark{position:absolute;pointer-events:none;font-size:14px;color:var(--ck-a);animation:xySpark .8s ease-out forwards;z-index:5}
 @keyframes xySpark{0%{opacity:0;transform:translate(0,0) scale(.4)}25%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1.2)}}
+/* ══ 状态反馈层：每个状态一套专属动效（立绘本身已含呼吸/眨眼/发丝摆动） ══ */
+.xy-fb{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden;border-radius:16px}
+/* 状态角标：仅在切换瞬间弹出一次，之后保持静止（不做持续脉动，避免晃眼） */
+.crew-pod[data-state="working"] .xy-state-icon{box-shadow:0 0 calc(22px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 70%,transparent),inset 0 0 12px color-mix(in srgb,var(--xy-state) 45%,transparent)}
+.crew-pod[data-state="sleep"] .xy-state-icon{opacity:.7}
+/* 外框辉光：按状态取固定强度，不循环变化 */
+.crew-pod[data-state="alert"] .xy-frame,
+.crew-pod[data-state="worried"] .xy-frame{box-shadow:0 0 calc(34px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 58%,transparent)}
+.crew-pod[data-state="cheer"] .xy-frame,
+.crew-pod[data-state="happy"] .xy-frame{box-shadow:0 0 calc(30px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 50%,transparent)}
+.crew-pod[data-state="sleep"] .xy-frame{box-shadow:0 0 calc(14px * var(--ck-glow)) color-mix(in srgb,var(--xy-state) 22%,transparent)}
+.crew-pod[data-state="sleep"] .xy-aura{opacity:.4}
+/* 光环：统一慢速，不再按状态加速 */
+.crew-pod[data-state="working"] .xy-aura,
+.crew-pod[data-state="alert"] .xy-aura{animation-duration:3.4s}
+/* 扫描线：统一慢速 */
+.crew-pod[data-state="working"] .xy-sweep,
+.crew-pod[data-state="thinking"] .xy-sweep,
+.crew-pod[data-state="alert"] .xy-sweep{animation-duration:4.5s}
+.crew-pod[data-state="sleep"] .xy-sweep{animation-duration:9s;opacity:.4}
+/* 状态专属叠加物：低频、低幅度 */
+.xy-fb-zz{position:absolute;right:16px;top:14px;font-size:15px;font-weight:800;color:#9DB8FF;font-family:var(--font-ui);animation:xyZz 4.8s ease-in-out infinite;text-shadow:0 0 8px rgba(76,121,191,.8)}
+.xy-fb-zz:nth-child(2){right:26px;top:4px;font-size:11px;animation-delay:1.4s}
+.xy-fb-zz:nth-child(3){right:8px;top:26px;font-size:9px;animation-delay:2.8s}
+@keyframes xyZz{0%{opacity:0;transform:translate(0,6px) scale(.7)}30%{opacity:.9}100%{opacity:0;transform:translate(-10px,-22px) scale(1.15)}}
+.xy-fb-bang{position:absolute;left:50%;top:6px;width:28px;height:28px;margin-left:-14px;border-radius:50%;display:grid;place-items:center;font-size:16px;font-weight:900;color:#1A1206;background:radial-gradient(circle at 50% 35%,#FFE08A,#FFC857);box-shadow:0 0 14px rgba(255,200,87,.7)}
+.xy-fb-conf{position:absolute;left:0;right:0;top:0;height:100%;pointer-events:none}
+.xy-fb-conf i{position:absolute;width:5px;height:5px;border-radius:1px;animation:xyConf 3.2s ease-out infinite}
+@keyframes xyConf{0%{opacity:.85;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(130px) rotate(360deg)}}
+.xy-fb-sweat{position:absolute;right:34px;top:52px;width:9px;height:13px;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;background:linear-gradient(180deg,#D6F1FF,#7FC4F0);box-shadow:0 0 8px rgba(127,196,240,.7);animation:xySweat 4s ease-in infinite}
+@keyframes xySweat{0%{opacity:0;transform:translateY(-6px)}20%{opacity:.9}100%{opacity:0;transform:translateY(18px)}}
+.xy-fb-dots{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:5px}
+.xy-fb-dots i{width:6px;height:6px;border-radius:50%;background:#4FD1D9;box-shadow:0 0 6px rgba(79,209,217,.7);animation:xyDots 2.4s ease-in-out infinite}
+.xy-fb-dots i:nth-child(2){animation-delay:.4s}
+.xy-fb-dots i:nth-child(3){animation-delay:.8s}
+@keyframes xyDots{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:.9;transform:translateY(-3px)}}
+.xy-fb-star{position:absolute;left:14px;top:12px;font-size:14px;color:#FF855C;text-shadow:0 0 8px rgba(255,133,92,.8);animation:xyStar 3.6s ease-in-out infinite}
+@keyframes xyStar{0%,100%{transform:scale(.9) rotate(-8deg);opacity:.75}50%{transform:scale(1.1) rotate(8deg);opacity:1}}
+.xy-fb-run{position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--xy-state) 70%,transparent),transparent);animation:xyRun 3s linear infinite}
+@keyframes xyRun{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+/* 状态切换瞬间：轻微提亮一下（原来 1.7 太闪，降到 1.18） */
+.xy-frame.swap{animation:xySwap .42s ease}
+@keyframes xySwap{0%{filter:brightness(1.18)}100%{filter:none}}
 .xy-dialog{position:absolute;left:calc((var(--crew-w,252px) - 220px)/2);bottom:442px;z-index:28;width:220px;border-radius:14px;overflow:hidden;border:1.5px solid color-mix(in srgb,var(--ck-b) 50%,transparent);background:linear-gradient(180deg,rgba(24,24,32,.97),rgba(16,16,22,.97));backdrop-filter:blur(16px);box-shadow:0 0 calc(20px * var(--ck-glow)) color-mix(in srgb,var(--ck-b) 24%,transparent),var(--shadow-pop-lg);opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .25s,transform .25s}
 .xy-dialog.show{opacity:1;transform:translateY(0);pointer-events:auto;cursor:pointer}
 .xy-dialog::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--ck-a),var(--ck-b))}
@@ -641,7 +759,7 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
 .facts .v{min-width:0;color:rgba(245,245,242,.88)}
 .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .gcard{border-radius:10px;border:var(--pop-bdw) solid var(--pop-bd);background:var(--pop-idle);padding:8px;text-align:center}
-.gcard img{width:100%;height:150px;object-fit:cover;object-position:50% 16%;border-radius:7px;background:rgba(255,255,255,.02)}
+.gcard img{width:100%;height:150px;object-fit:cover;object-position:50% 12%;border-radius:7px;background:rgba(255,255,255,.02)}
 .gcard b{display:block;margin-top:6px;font-size:11px;color:var(--pop-ink);font-family:var(--font-ui)}
 .gcard span{font-size:9.5px;color:var(--pop-dim)}
 .tune-row{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:11px;font-family:var(--font-ui)}
@@ -721,6 +839,7 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
   <symbol id="i-todo" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></symbol>
   <symbol id="i-wf" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 6h4a4 4 0 014 4M8 18h4a4 4 0 004-4"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 19v-1.5a4 4 0 00-4-4H7a4 4 0 00-4 4V19"/><circle cx="9.5" cy="7" r="3"/><path d="M21 19v-1.5a4 4 0 00-3-3.87"/><path d="M16.5 4.2a3 3 0 010 5.6"/></symbol>
   <symbol id="i-main" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
@@ -745,6 +864,7 @@ mark{background:rgba(255,200,87,.2);color:var(--pop-ink);border-radius:3px;paddi
   <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
   <symbol id="i-bug" viewBox="0 0 24 24"><rect x="8" y="7" width="8" height="12" rx="4"/><path d="M8 11H4M20 11h-4M8 15H5M19 15h-3M9 7l-2-3M15 7l2-3"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><path d="M15.5 6.2a6 6 0 010 11.6"/></symbol>
   <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 6h4a4 4 0 014 4M8 18h4a4 4 0 004-4"/></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></symbol>
   <symbol id="i-items" viewBox="0 0 24 24"><path d="M4 7l1.5 1.5L8 6M4 13l1.5 1.5L8 12M4 19l1.5 1.5L8 18"/><path d="M11 7h9M11 13h9M11 19h9"/></symbol>
@@ -870,9 +990,43 @@ let _uid=0;const uid=p=>`${p||'id'}-${++_uid}`;
 const now=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 const pad2=n=>String(n).padStart(2,'0');
 const fmtStamp=iso=>{if(!iso)return '';const d=new Date(iso);if(Number.isNaN(d.getTime()))return '';return `${d.getMonth()+1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;};
-/* 立绘：/cabin/xiyin-{mood}.png（boot 复用 thinking）—— 原型里走相对路径指向真图 */
-const PORTRAIT=m=>`../../packages/web-app/public/cabin/xiyin-${m==='boot'?'thinking':m}.png`;
-const IMG_FALLBACK=`onerror="this.onerror=null;this.src='${PORTRAIT('idle')}'"`;
+/* 立绘：classic 专用半身动图（docs/cabin-design/classic/，本轮新做）
+   全舱模式素材（packages/web-app/public/cabin/、docs/cabin-design/crew/、assets/）一律不动。
+   boot 复用 thinking；动画 WebP 优先，静态 PNG 兜底。 */
+const PORTRAIT=m=>`./classic/xiyin-${m==='boot'?'thinking':m}.webp`;
+const PORTRAIT_STILL=m=>`./classic/xiyin-${m==='boot'?'thinking':m}.png`;
+/* 预加载全部状态动图：避免切换状态时图片重新加载造成闪白 */
+const XY_MOODS=['idle','working','alert','happy','sleep','thinking','cheer','wink','worried'];
+const _preloaded={};
+function preloadPortraits(){
+  XY_MOODS.forEach(k=>{
+    if(_preloaded[k])return;
+    const im=new Image();
+    im.onerror=()=>{_preloaded[k].src=`./classic/xiyin-${k}.png`;};
+    im.src=`./classic/xiyin-${k}.webp`;
+    _preloaded[k]=im;
+  });
+}
+/* 生成带兜底的 <img>：动画 WebP → 静态 PNG */
+function portraitImg(m,alt,extra=''){
+  const k=m==='boot'?'thinking':m;
+  return `<img src="./classic/xiyin-${k}.webp" alt="${alt||'汐音'}" data-mood="${k}" ${extra}
+    onerror="this.onerror=null;if(this.dataset.fb!=='png'){this.dataset.fb='png';this.src='./classic/xiyin-${k}.png'}">`;
+}
+/* 切换浮舱立绘：只改 src，不重建节点（重建会导致动图重新加载闪白） */
+function swapPodPortrait(imgEl,mood){
+  if(!imgEl)return;
+  const k=mood==='boot'?'thinking':mood;
+  if(imgEl.dataset.mood===k)return;
+  const pre=_preloaded[k];
+  if(pre&&pre.complete&&pre.naturalWidth>0){
+    imgEl.dataset.mood=k;
+    imgEl.src=pre.currentSrc||pre.src;
+  }else{
+    imgEl.dataset.mood=k;
+    imgEl.src=`./classic/xiyin-${k}.webp`;
+  }
+}
 
 /* ── 词表（源码 cabin-meta.ts / cockpit.ts / job-status.ts / task-board） ── */
 const STATUS={
@@ -891,7 +1045,7 @@ const ENDED_JOB=['done','completed','completed_with_failures','failed','cancelle
 const isEndedJob=s=>ENDED_JOB.includes(s);
 const jobTone=s=>isEndedJob(s)?'ended':s==='blocked'?'blocked':['running','archiving'].includes(s)?'run':['paused','pending','pending_approval','pending_interaction','pending_resume','awaiting_review','awaiting_archive'].includes(s)?'wait':'idle';
 const jobStatusLabel=s=>JOB_LABEL[s]||s||'—';
-const JOB_ICON={task:'todo',workflow:'wf',agent:'user'};
+const JOB_ICON={task:'todo',workflow:'wf',agent:'user',subagent:'users'};
 
 const TYPE_LABEL={ask:'待你定',start:'待放行',review:'待验收',blocked:'受阻'};
 const INBOX_GROUPS=[{key:'decide',label:'待你定',types:['ask','start']},{key:'review',label:'待验收',types:['review']},{key:'blocked',label:'受阻',types:['blocked']}];
@@ -939,8 +1093,8 @@ const HRANGES=[
   {k:'blur',label:'氛围模糊',min:0,max:12,step:1},
   {k:'charScale',label:'角色大小',min:.6,max:1.5,step:.05}
 ];
-const WIN_TITLE={overview:'概览',queue:'通讯队列',engineering:'工程',records:'记录',tasks:'任务',job:'作战详情',talk:'对话',missions:'作战清单',run:'运行',tuning:'舱面调校',gallery:'汐音立绘',usage:'消耗',items:'事项',changes:'变更',debug:'调试'};
-const WIN_SIZE={overview:[780,640],queue:[720,640],engineering:[860,620],records:[860,620],tasks:[960,620],job:[900,700],talk:[740,600],missions:[620,560],run:[900,640],tuning:[560,660],gallery:[780,660],usage:[680,560],items:[900,620],changes:[760,560],debug:[820,600]};
+const WIN_TITLE={overview:'概览',queue:'通讯队列',engineering:'工程',records:'记录',tasks:'任务',job:'作战详情',subagent:'子代理',talk:'对话',missions:'作战清单',run:'运行',tuning:'舱面调校',gallery:'汐音立绘',usage:'消耗',items:'事项',changes:'变更',debug:'调试'};
+const WIN_SIZE={overview:[780,640],queue:[720,640],engineering:[860,620],records:[860,620],tasks:[960,620],job:[900,700],subagent:[760,600],talk:[740,600],missions:[620,560],run:[900,640],tuning:[560,660],gallery:[780,660],usage:[680,560],items:[900,620],changes:[760,560],debug:[820,600]};
 const TASK_STATUS_META={draft:{label:'草稿',color:'cyan'},ready:{label:'待执行',color:'navy'},running:{label:'执行中',color:'green',pulse:true},paused:{label:'已暂停',color:'dim'},awaiting_review:{label:'待验收',color:'amber'},awaiting_archive:{label:'待归档',color:'pink'},archiving:{label:'归档中',color:'purple'},done:{label:'完成',color:'green'},failed:{label:'失败',color:'red'},aborted:{label:'中止',color:'dim'}};
 const KANBAN=[
   {key:'todo',label:'待执行',tone:'var(--pop-navy)',statuses:['draft','ready']},
@@ -988,13 +1142,41 @@ const state={
        {id:'j1',kind:'task',ref:'a-t1',title:'账务对账重构',status:'running',pct:46,meta:'settlement · feat/recon-tz',live:false},
        {id:'j2',kind:'task',ref:'a-t2',title:'结算网关压测',status:'awaiting_review',pct:100,meta:'settlement · bench',live:false},
        {id:'j3',kind:'task',ref:'a-t1',title:'汇率表迁移方案',status:'running',pct:45,meta:'pi · 作者在推进',live:true},
-       {id:'j4',kind:'workflow',ref:'',title:'nightly 对账巡检',status:'completed',pct:100,meta:'cron · 02:00',live:false}],
+       {id:'j4',kind:'workflow',ref:'',title:'汇率快照重建',status:'running',pct:62,meta:'workflow · 04:12',live:false},
+       {id:'j5',kind:'workflow',ref:'',title:'nightly 对账巡检',status:'completed',pct:100,meta:'cron · 02:00',live:false},
+       {id:'j6',kind:'subagent',ref:'sa-a1',title:'查 qoder SDK 接入',status:'running',pct:0,meta:'workspace · 子代理',live:true},
+       {id:'j7',kind:'subagent',ref:'sa-a2',title:'补 phase 2 单测',status:'completed',pct:null,meta:'task-doer · 子代理',live:false}],
+     /* 子代理（源码 subagent_runs）：编队行 / 活动面板 / 子代理窗 三处共用同一份 */
+     subagents:[
+       {id:'sa-a1',type:'workspace',desc:'查 qoder SDK 接入',status:'running',started:Date.now()-184000,
+        prompt:'调用子代理查一下 qoder agent sdk 的资料、接入方式，重点看流式与工具调用怎么接。',
+        summary:'',artifacts:[],toolUses:6,stepCount:14,model:'claude-sonnet-4.5',cost:'¥0.86',
+        tok:{in:18400,out:3200,cr:41200,cw:9000},
+        items:[
+          {k:'thinking',text:'仓库里已经有一份 qoder 调研，先看它，避免重复劳动。'},
+          {k:'tool',name:'read',input:{path:'C:\\xzf\\ai\\open-octopus\\docs\\research\\qoder-sdk-integration.md'},result:'# qoder SDK 集成调研\n\n## 1. 接入方式\n…'},
+          {k:'tool',name:'grep',input:{pattern:'qoder',path:'packages/providers/src'},result:'packages/providers/src/qoder/provider.ts:1:…'},
+          {k:'text',text:'仓库里已有一份较完整的调研（`docs/research/qoder-sdk-integration.md`），我补两点接入细节。'},
+          {k:'tool',name:'webfetch',input:{url:'https://qoder.dev/docs/agent-sdk'}}
+        ]},
+       {id:'sa-a2',type:'task-doer',desc:'补 phase 2 单测',status:'completed',started:Date.now()-1920000,ended:Date.now()-1560000,
+        prompt:'给结算网关压测补 phase 2 缺失的单测，覆盖 p99 阈值口径。',
+        summary:'补了 3 个用例：含 TLS / 不含 TLS / 阈值边界；`pnpm --filter gateway test` 全绿。',
+        artifacts:[{path:'C:\\xzf\\ai\\open-octopus\\packages\\settlement\\gateway\\bench.test.ts',bytes:8421}],
+        toolUses:9,stepCount:21,model:'claude-sonnet-4.5',cost:'¥1.42',
+        tok:{in:26400,out:5100,cr:88300,cw:14200},
+        items:[
+          {k:'tool',name:'read',input:{path:'packages/settlement/gateway/bench.md'},result:'p99 < 180ms（含 TLS 握手）'},
+          {k:'tool',name:'edit',input:{file_path:'packages/settlement/gateway/bench.test.ts'},result:'ok'}
+        ]}],
+     /* 活动面板的 Agent 分组（源码 runningAgents）：其他会话在跑的 */
+     agents:[{id:'ag-a1',title:'排查退款幂等 bug',clone:null,started:Date.now()-420000}],
      usage:{tokens:'1.84M',cost:'¥31.20',sessions:14,runs:38},
      activity:[
-       {t:'14:52',n:'汐音：同步对账差异结论到主对话',c:'var(--pop-cyan)'},
-       {t:'14:20',n:'settlement · feat/recon-tz 提交 a41c9e2',c:'var(--pop-green)'},
-       {t:'13:58',n:'结算网关压测跑完一轮 · p99 172ms',c:'var(--pop-violet)'},
-       {t:'11:30',n:'汐音：举牌「网关压测待验收」',c:'var(--pop-amber)'}],
+       {t:'14:52',n:'汐音：同步对账差异结论到主对话',c:'var(--pop-cyan)',kind:'note'},
+       {t:'14:20',n:'settlement · feat/recon-tz 提交 a41c9e2',c:'var(--pop-green)',kind:'commit'},
+       {t:'13:58',n:'结算网关压测跑完一轮 · p99 172ms',c:'var(--pop-violet)',kind:'run'},
+       {t:'11:30',n:'汐音：举牌「网关压测待验收」',c:'var(--pop-amber)',kind:'alert'}],
      files:[
        {t:'dir',n:'packages',d:0},{t:'dir',n:'settlement',d:1},{t:'dir',n:'recon',d:2},{t:'file',n:'day-boundary.ts',d:3},{t:'file',n:'tz.ts',d:3},
        {t:'dir',n:'gateway',d:2},{t:'file',n:'bench.md',d:3},{t:'dir',n:'docs',d:1},{t:'file',n:'brief-recon.md',d:2},{t:'file',n:'README.md',d:0}]},
@@ -1047,7 +1229,9 @@ const state={
   windows:{},winOrder:[],focused:null,pane:null,
   itemsTab:'open',itemsSel:'I-12',itemsPicks:[],itemsQuery:'',itemsPending:null,itemsSaving:null,
   recordsTab:'archive',engOpen:{settlement:true},
-  streaming:true,queue:[{label:'#I-09',text:'退款幂等 key 加索引'}],talk:null,debugRec:false
+  streaming:true,queue:[{label:'#I-09',text:'退款幂等 key 加索引'}],talk:null,debugRec:false,
+  /* 工具行展开（源码 ToolLine 的 open 状态，按航标行 id）；子代理窗当前作业 / thinking 展开 */
+  toolOpen:{},saOpen:{},subId:null
 };
 
 /* ── 数据定位 ── */
@@ -1208,15 +1392,19 @@ function seedThread(){
         {kind:'user',text:'把对账差异的定位结论同步到主对话；另外确认下网关压测的验收阈值。'},
         {kind:'asst',meta:META,text:'已同步。对账差异定位到 **汇率快照时区**：批次 12-05 的快照按 UTC 落库，而对账算子按 Asia/Shanghai 取日界，跨日订单会被算两次。\n\n网关压测的验收阈值 brief 里写的是 `p99 < 180ms`，但没写是否含 TLS 握手。'},
         {kind:'think',text:'阈值口径影响压测结论，需要你拍板后再继续。'},
-        {kind:'tool',name:'Read',args:'packages/settlement/gateway/bench.md',st:'ok'},
-        {kind:'tool',name:'Grep',args:'"p99" packages/settlement',st:'ok'},
+        /* 工具行：源码 toolBrief —— 首参是路径 → 中段省略；首参不是路径（pattern）→ 尾部附「 · 目录」 */
+        {kind:'tool',name:'Read',input:{file_path:'C:\\xzf\\ai\\open-octopus\\packages\\settlement\\recon\\src\\handlers\\day-boundary-resolver.ts'},st:'ok',result:'export function dayBoundary(at: Date) {\n  // 按 Asia/Shanghai 取日界\n  …'},
+        {kind:'tool',name:'Grep',input:{pattern:'"p99"',path:'packages/settlement'},st:'ok',result:'packages/settlement/gateway/bench.md:12:p99 < 180ms（含 TLS）'},
+        /* 子代理（Task 单入口）：运行中的工具行没有 result，标记是「…」；点行展开 input */
+        {kind:'tool',name:'Task',input:{description:'查 qoder SDK 接入',subagent_type:'workspace'},st:'run'},
         {kind:'ask',id:uid('ask'),title:'需要你确认',q:'网关压测的验收阈值按哪一版？',
          opts:[
            {label:'p99 < 180ms（含 TLS 握手）',sub:'与 brief 现有写法一致，不改文档'},
            {label:'p99 < 120ms（不含 TLS 握手）',sub:'更严格；需同步修订 brief 验收标准'},
            {label:'先跑基线再定阈值',sub:'压测任务转为「采集基线」，阈值留到验收前确认'}],
          sel:null,ans:null},
-        {kind:'work',text:'等待你确认验收阈值',sec:'12s'}
+        /* 流尾工作行：有子代理在后台跑 → 换成「后台运行中：…」，描述 20 字内 + 计时 */
+        {kind:'bg',desc:'查 qoder SDK 接入',sec:'03:04',interject:true}
       ];
     }else{
       t=[
@@ -1264,6 +1452,130 @@ function seedThread(){
 
 const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`(.+?)`/g,'<code>$1</code>');
 
+/* ══════════════════════════════════════════════════════════════
+   工具行简报 —— 源码 TuiTranscript（2026-12-08 5b15eb38 后的口径）
+   · TOOL_BRIEF_MAX = 76：工具名 + 空格 + 参数，各行右缘尽量对齐；
+   · 路径做「中段省略」：头（最多 35%）+ … + 尾尽量多的完整段；
+   · 参数名大小写不敏感：claude 是 `Read(`, `file_path`)，pi 是 `read` / `path`；
+   · 首参不是路径、但工具另带路径时，尾部再附「 · 目录」（预算内才加）。
+   子代理窗的工具行复用同一套（源码 toolInputPreview → toolBrief 单源）。
+   ══════════════════════════════════════════════════════════════ */
+const TOOL_BRIEF_MAX=76;
+const PATH_KEYS=['file_path','notebook_path','path','directory','dir','cwd','root'];
+const isPathLike=s=>s.includes('\\')||(s.includes('/')&&!/\s/.test(s));
+function takeHead(parts,cap,sep){
+  const head=[];
+  for(const p of parts){
+    if(head.length>=parts.length-1)break;
+    const next=head.length?`${head.join(sep)}${sep}${p}`:p;
+    if(next.length>cap)break;
+    head.push(p);
+  }
+  if(head.length===0)head.push(parts[0]);
+  return head;
+}
+function joinBrief(headParts,parts,sep,max){
+  const head=headParts.join(sep);
+  const budget=max-head.length-2;
+  const tail=[];
+  for(let i=parts.length-1;i>=headParts.length;i--){
+    const next=[parts[i],...tail];
+    if(next.join(sep).length>budget)break;
+    tail.unshift(parts[i]);
+  }
+  if(tail.length===0){
+    const name=parts[parts.length-1];
+    const keep=Math.max(12,max-2);
+    return `…${sep}${name.length<=keep?name:name.slice(-keep)}`;
+  }
+  return `${head}…${sep}${tail.join(sep)}`;
+}
+function briefValue(value,max=72){
+  const oneLine=String(value).trim().split('\n')[0];
+  if(oneLine.length<=max)return oneLine;
+  if(!isPathLike(oneLine))return `${oneLine.slice(0,max-1)}…`;
+  const sep=oneLine.includes('\\')?'\\':'/';
+  const parts=oneLine.split(/[\\/]+/).filter(Boolean);
+  if(parts.length<2)return `${oneLine.slice(0,max-1)}…`;
+  const headCap=Math.max(8,Math.floor(max*0.35));
+  let headParts=takeHead(parts,headCap,sep);
+  let out=joinBrief(headParts,parts,sep,max);
+  while(headParts.length>1&&out.length<max-16){
+    const shorter=headParts.slice(0,-1);
+    const next=joinBrief(shorter,parts,sep,max);
+    if(next.length<=out.length)break;
+    headParts=shorter;out=next;
+  }
+  return out;
+}
+function toolBrief(tc){
+  const inp=tc.input;
+  if(!inp||typeof inp!=='object')return tc.name;
+  const entries=Object.entries(inp).filter(([,v])=>typeof v==='string'&&v.trim());
+  if(entries.length===0)return tc.name;
+  const norm=k=>k.toLowerCase();
+  const pathKeys=PATH_KEYS.map(norm);
+  const [firstKey,firstValue]=entries[0];
+  const out=`${tc.name} ${briefValue(firstValue,Math.max(28,TOOL_BRIEF_MAX-tc.name.length-1))}`;
+  if(pathKeys.includes(norm(firstKey)))return out;
+  const pathEntry=entries.find(([k,v])=>k!==firstKey&&pathKeys.includes(norm(k))&&isPathLike(v));
+  if(!pathEntry)return out;
+  const dirBudget=TOOL_BRIEF_MAX-out.length-3;
+  if(dirBudget<8)return out;
+  return `${out} · ${briefValue(pathEntry[1],dirBudget)}`;
+}
+/* 工具状态标记：源码 toolStatusMark（success/result → ✓，fail → ✗，其余 …） */
+const toolMark=st=>st==='ok'?{g:'✓',c:'ok'}:st==='err'?{g:'✗',c:'err'}:{g:'…',c:'run'};
+const toolPayload=v=>typeof v==='string'?v:JSON.stringify(v,null,2);
+/* 「后台运行中：」后面的描述 —— provider 侧截到 20 字，跟计时并排不挤 */
+const bgDesc=s=>{const t=String(s||'').trim();return t.length<=20?t:t.slice(0,20)+'…';};
+/* 计时读数：源码 formatRunClock（mm:ss / 1:06:32），tabular-nums 不抖宽度 */
+const fmtClock=ms=>{
+  if(ms==null||!Number.isFinite(ms)||ms<0)return '—';
+  const t=Math.floor(ms/1000),h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=t%60,p=n=>String(n).padStart(2,'0');
+  return h>0?`${h}:${p(m)}:${p(s)}`:`${p(m)}:${p(s)}`;
+};
+/* 时长：源码 formatDuration（850ms / 45s / 26m 21s / 1h 17m） */
+const fmtDur=ms=>{
+  if(ms==null||!Number.isFinite(ms)||ms<=0)return '—';
+  if(ms<1000)return `${Math.round(ms)}ms`;
+  const t=Math.round(ms/1000);
+  if(t<60)return `${t}s`;
+  const m=Math.floor(t/60),h=Math.floor(m/60);
+  if(h<1)return `${m}m ${t%60}s`;
+  return `${h}h ${m%60}m`;
+};
+/* token：源码 formatTokenCount（950 / 18.4K / 1.8M） */
+const fmtTok=n=>n==null||Number.isNaN(n)?'—':n<1000?String(Math.round(n)):n<1e6?`${(n/1000).toFixed(1)}K`:`${(n/1e6).toFixed(1)}M`;
+/* 字节：源码 formatBytes（8421 → 8.2 KB） */
+const fmtBytes=n=>{
+  const u=['B','KB','MB','GB','TB'];let v=Math.max(0,n||0),i=0;
+  while(v>=1024&&i<u.length-1){v/=1024;i++;}
+  return i===0?`${Math.round(v)} B`:`${v.toFixed(1)} ${u[i]}`;
+};
+/* 子代理状态 → 人话（源码 lib/subagent-format.ts SUBAGENT_STATUS_LABEL，与运行窗同律） */
+const SUBAGENT_LABEL={running:'运行中',completed:'已完成',failed:'失败',killed:'已中止',aborted:'已中断',timeout:'超时',artifact_missing:'无产物'};
+const subagentStatusLabel=s=>SUBAGENT_LABEL[s]||s;
+const subagentTokenTotal=s=>s.tok.in+s.tok.out+s.tok.cr+s.tok.cw;
+
+/* 工具行渲染 —— chat 与子代理窗共用（源码 toolBrief / ToolLine 单源） */
+function toolRow(m){
+  if(m.id==null)m.id=uid('tl');
+  const open=!!state.toolOpen[m.id];
+  const brief=toolBrief(m);
+  const args=m.input?brief.slice(m.name.length):` ${String(m.args||'')}`;
+  const mk=toolMark(m.st);
+  const hasInput=m.input!==undefined&&m.input!==null;
+  const hasResult=m.result!==undefined&&m.result!==null&&m.result!=='';
+  return `<div class="m-tool" data-tui-tool="${open?'open':'closed'}">
+    <button class="tb" data-act="tool-toggle" data-id="${m.id}" title="${open?'收起工具详情':'展开本工具 input/result 全文'}"><span class="ar">${open?'▾':'▸'} </span><span class="nm">${esc(m.name)}</span><span class="arg">${esc(args)}</span><span class="mk ${mk.c}">[${mk.g}]</span>${!hasResult&&m.st==='run'?'<span class="dim" style="flex:none;margin-left:6px;font-size:10px">执行中…</span>':''}</button>
+    ${open?`<div class="tdet">
+      <div class="lb">input · ${esc(m.name)}</div>
+      <pre>${esc(hasInput?toolPayload(m.input):'（暂无输入）')}</pre>
+      ${hasResult?`<div class="lb res">result</div><pre>${esc(toolPayload(m.result))}</pre>`:''}
+    </div>`:''}
+  </div>`;
+}
 function renderMsg(m){
   switch(m.kind){
     case 'user':return `<div class="m-user"><span class="p">❯ </span>${esc(m.text)}</div>`;
@@ -1272,7 +1584,13 @@ function renderMsg(m){
       return `<div>${meta}<div class="m-asst"><span class="mark">✳</span>${fmt(m.text)}</div></div>`;
     }
     case 'think':return `<div class="m-think"><span class="g">◌ </span>${esc(m.text)}</div>`;
-    case 'tool':return `<div class="m-tool"><span class="ar">▸ </span><span class="nm">${esc(m.name)}</span> <span class="dim">${esc(m.args||'')}</span> <span class="${m.st==='ok'?'ok':m.st==='err'?'err':'run'}">[${m.st==='ok'?'✓':m.st==='err'?'✗':'…'}]</span></div>`;
+    /* 工具行（源码 TuiTranscript.ToolLine）：一行简报 + 点开看 input / result 全文 */
+    case 'tool':return toolRow(m);
+    /* 流尾「后台运行中」（源码 ChatArea）：描述 20 字内 +「可以直接说话」+ 计时靠右 */
+    case 'bg':return `<div class="m-bg" data-tui-workline="background" title="${esc(m.desc||'')}">
+      <span class="spin">⠹</span>
+      <span class="t">后台运行中：${esc(bgDesc(m.desc))}${m.interject?'<span class="ij"> · 可以直接说话</span>':''}</span>
+      <span class="sec">${esc(m.sec||'00:00')}</span></div>`;
     case 'work':return `<div class="m-work"><span class="spin">⠹</span><span class="ph">${esc(m.text)}</span><span class="sec">${esc(m.sec||'')}</span></div>`;
     case 'note':return `<div class="m-note">${icon('info','s12')}<span>${esc(m.text)}</span></div>`;
     case 'receipt':return `<div class="receipt">${icon('check','s12')} <b>${esc(m.title)}</b> · ${esc(m.text)}</div>`;
@@ -1411,7 +1729,143 @@ function renderTelemetry(){
 }
 
 /* ── 汐音浮舱（源码 CabinCrew） ── */
-let typeTimer=null,hideTimer=null,moodTimer=null,iconTimer=null,prevMood=null;
+let typeTimer=null,hideTimer=null,moodTimer=null,iconTimer=null,prevMood=null,swapTimer=null;
+let prevCabinId=null,prevPersonCount=null;
+/* 状态专属反馈叠加物：每个状态一套，立绘动图之外再给一层可感知反馈 */
+function stateFeedback(mood){
+  switch(mood){
+    case 'sleep':    return '<span class="xy-fb-zz">Z</span><span class="xy-fb-zz">z</span><span class="xy-fb-zz">z</span>';
+    case 'worried':  return '<span class="xy-fb-sweat"></span>';
+    case 'cheer':    return '<span class="xy-fb-conf">'+Array.from({length:14},(_,i)=>`<i style="left:${6+((i*37)%88)}%;top:${-6-((i*13)%20)}px;background:${['#7EE787','#FFC857','#FF855C','#4FD1D9','#D2A8FF'][i%5]};animation-delay:${(i*0.11).toFixed(2)}s"></i>`).join('')+'</span>';
+    case 'happy':    return '<span class="xy-fb-star">✦</span>';
+    case 'thinking': return '<span class="xy-fb-dots"><i></i><i></i><i></i></span>';
+    case 'working':  return '<span class="xy-fb-run"></span>';
+    case 'wink':     return '<span class="xy-fb-star">✧</span>';
+    default:         return '';
+  }
+}
+
+/* ══ 在场（主动搭话）—— 源码 cockpit.ts buildPresenceLine / presenceGate / presenceGap
+      + use-xiyin-state.ts 调度器。纯函数照搬，调度按「最后一次交互 + gap」计时。 ══ */
+const PRESENCE_RATES={active:{label:'活跃',seconds:30},std:{label:'标准',seconds:90},quiet:{label:'安静',seconds:300}};
+const presenceGap=r=>(PRESENCE_RATES[r]||PRESENCE_RATES.active).seconds*1000;
+const IDLE_AFTERNOON=[
+  {text:'下午的舱面很稳，没有冲突要裁决；想推进点什么直接说。',mood:'idle'},
+  {text:'指挥官，要不要看看我别的表情？点我一下就行 ✦',mood:'wink',open:'gallery',label:'开画廊 →'}
+];
+function buildPresenceLine(i){
+  let fact=null;
+  if(i.personAttention>0){
+    const one=i.personAttention===1&&i.firstAttentionTitle?`：${i.firstAttentionTitle}`:'';
+    fact={text:`指挥官，有 ${i.personAttention} 件事挂在你这里${one}。要我摆出来吗？`,mood:'alert',hold:9500,open:'overview',label:'看需要你 →'};
+  }else if(i.attentionTotal>0){
+    fact={text:`收件箱里还有 ${i.attentionTotal} 条在流转，我在盯着；需要你拍板时单独提卡。`,mood:'working',hold:8000,open:'queue',label:'看收件箱 →'};
+  }else if(i.queued>0){
+    fact={text:`队列里还有 ${i.queued} 个作业在排队，我按优先级理好了；你说一声我就去调度。`,mood:'working',hold:8500,open:'queue',label:'开队列 →'};
+  }else if(i.running>0){
+    fact={text:`编队里 ${i.running} 个作业在跑，测试与 diff 我都盯着；有回流第一时间报你。`,mood:'working',hold:7500,open:'missions',label:'看编队 →'};
+  }else if(i.dormant){
+    fact={text:'我眯一会儿…有事在 chat 喊我，听见就醒。',mood:'sleep',hold:8000};
+  }
+  const pool=i.hour<6?[
+    {text:'这么晚了还在指挥…我把舱面音量调低了，剩下的交给我，你去睡吧 ✦',mood:'worried'},
+    {text:'凌晨的编队很安静，没有异常；夜间心跳我一直开着。',mood:'sleep'}
+  ]:i.hour<11?[
+    {text:'早上好，指挥官 ✦ 昨晚没有失败回流，今天从干净的主线起步。',mood:'happy'},
+    {text:'新的一天，要不要先看一眼概览，挑一件最要紧的？',mood:'idle',open:'overview',label:'开概览 →'}
+  ]:i.hour<14?[
+    {text:'中午了，去吃点东西；编队我替你看着。',mood:'happy'},
+    {text:'这会儿没有待办，趁空我把昨天的知识沉淀翻了一遍。',mood:'working'}
+  ]:i.hour<19?IDLE_AFTERNOON:[
+    {text:'今天辛苦了 ✦ 收尾前我帮你把待验收的列一下？',mood:'idle',open:'overview',label:'看概览 →'},
+    {text:'晚间巡检完成：工作树干净、主线已同步，可以安心收工。',mood:'happy'}
+  ];
+  const finish=l=>Object.assign({hold:9000},l);
+  if(fact&&i.n%3!==2)return finish(fact);
+  const pick=pool[Math.min(pool.length-1,Math.floor(Math.random()*pool.length))];
+  if(i.lastText&&pool.length>1&&pick.text===i.lastText)return finish(pool[(pool.indexOf(pick)+1)%pool.length]);
+  return finish(pick);
+}
+function presenceGate(i){
+  if(!i.on)return 'off';
+  if(i.snoozedUntil>i.now)return 'snooze';
+  if(i.hidden)return 'hidden';
+  if(i.streaming)return 'streaming';
+  if(i.busy)return 'busy';
+  if(i.editing)return 'typing';
+  if(i.now-i.lastUserAt<i.idleMs)return 'busy';
+  if(i.hour>=22||i.hour<8)return 'quiet';
+  return 'ok';
+}
+/* 调度器状态：每舱一份，换舱归零 */
+const presence={dueAt:0,snoozeUntil:0,n:0,lastText:null,lastUserAt:Date.now(),timer:null,lastBump:0};
+function presenceReset(){
+  presence.dueAt=0;presence.snoozeUntil=0;presence.n=0;presence.lastText=null;presence.lastUserAt=Date.now();
+  if(presence.timer){clearTimeout(presence.timer);presence.timer=null;}
+}
+function presencePick(){
+  const cab=curCabin();
+  const att=cab?cab.attention:[];
+  return buildPresenceLine({
+    personAttention:att.filter(a=>a.awaiting==='person').length,
+    attentionTotal:att.length,
+    queued:cab?cab.health.queued:0,
+    running:cab?cab.health.running:0,
+    dormant:!!cab&&cab.status==='dormant',
+    firstAttentionTitle:att.length?att[0].title:null,
+    hour:new Date().getHours(),
+    n:presence.n,
+    lastText:presence.lastText
+  });
+}
+function presenceSchedule(delayMs){
+  if(presence.timer){clearTimeout(presence.timer);presence.timer=null;}
+  if(!state.prefs.presenceOn||!curCabin()){presence.dueAt=0;return;}
+  const now=Date.now();
+  const due=presence.snoozeUntil>now?presence.snoozeUntil
+    :delayMs!=null?now+delayMs
+    :presence.lastUserAt+presenceGap(state.prefs.presenceRate);
+  presence.dueAt=due;
+  presence.timer=setTimeout(presenceFire,Math.max(1200,due-now));
+}
+function presenceFire(){
+  if(!state.prefs.presenceOn||!curCabin()){presenceSchedule();return;}
+  const now=Date.now();
+  const ae=document.activeElement;
+  const hasDraft=!!ae&&('value' in ae?String(ae.value??'').length>0:(ae.textContent??'').length>0);
+  const editing=!!ae&&(ae.tagName==='TEXTAREA'||ae.tagName==='INPUT'||ae.isContentEditable)&&hasDraft;
+  const block=presenceGate({
+    on:state.prefs.presenceOn,now,snoozedUntil:presence.snoozeUntil,
+    hidden:document.hidden,streaming:!!state.streaming,
+    busy:!!state.dialog||!!state.hubOpen,editing,
+    lastUserAt:presence.lastUserAt,idleMs:0,hour:new Date(now).getHours()
+  });
+  if(block!=='ok'){presenceSchedule(block==='hidden'?20000:block==='quiet'?600000:15000);return;}
+  const line=presencePick();
+  presence.n+=1;presence.lastText=line.text;
+  say(line.text,line.mood,line.hold,{proactive:true,open:line.open,label:line.label,tag:'主动'});
+  presence.lastUserAt=Date.now();
+  presenceSchedule();
+}
+/* 人在就往后推（throttle 800ms，连打不狂渲染） */
+function presenceBump(){
+  presence.lastUserAt=Date.now();
+  const at=Date.now();
+  if(at-presence.lastBump<800)return;
+  presence.lastBump=at;
+  presenceSchedule();
+}
+function testPresence(){
+  const line=presencePick();
+  presence.n+=1;presence.lastText=line.text;
+  say(line.text,line.mood,line.hold,{proactive:true,open:line.open,label:line.label,tag:'主动'});
+}
+function snoozePresence(minutes){
+  state.dialog=null;paintDialog();
+  presence.snoozeUntil=Date.now()+Math.max(1,minutes)*60000;
+  toast(`已静 ${minutes} 分钟 · 汐音暂不主动搭话`);
+  presenceSchedule();
+}
 function deriveMood(){
   const cab=curCabin();
   if(state.prefs.mood!=='auto')return state.prefs.mood;
@@ -1477,25 +1931,65 @@ function renderCrew(){
     hub.classList.remove('open');hub.style.display='none';
     return;
   }
+  /* 换舱 = 换一份形象状态：本地对白 / 菜单 / 打字机 / 在场一并清掉（源码 scene.key 归零）
+     注意：prevPersonCount 不归零 —— 源码里 prevPerson 跨舱保留，否则每次换舱都会误报「有 N 件事等你裁决」 */
+  if(prevCabinId!==null&&prevCabinId!==cab.id){
+    clearInterval(typeTimer);clearTimeout(hideTimer);clearTimeout(moodTimer);
+    state.dialog=null;state.typed='';state.hubOpen=false;state.crewInfo=false;
+    state.moodOverride=null;state.sparks=[];state.ripples=[];state.recv=false;
+    presenceReset();
+  }
+  prevCabinId=cab.id;
+  /* 新待人 attention → 涟漪 + 提醒（源码 CabinCrew 的 prevPerson effect）
+     注意：receive()/say() 内部会再调 renderCrew()，必须先更新 prevPersonCount 防递归。
+     首次挂载不误报：prevPersonCount 为 null 时只记录当前值。 */
+  const personNow=cab.attention.filter(a=>a.awaiting==='person').length;
+  const shouldAlert=prevPersonCount!==null&&personNow>prevPersonCount;
+  prevPersonCount=personNow;
+  if(shouldAlert&&!renderCrew._alerting){
+    renderCrew._alerting=true;
+    try{
+      receive();
+      say(`指挥官，有 ${personNow} 件事等你裁决。点队列即可优先路由，我已在主 chat 整理好。`,'alert',6500);
+    }finally{renderCrew._alerting=false;}
+  }
   pod.style.display='';$('#xyDialog').style.display='';hub.style.display='';
   const mood=deriveMood(),meta=CREW[mood]||CREW.idle,att=cab.attention;
   if(prevMood!==null&&prevMood!==mood){
     state.iconPop=true;
-    clearTimeout(iconTimer);
+    state.moodSwap=true;
+    clearTimeout(iconTimer);clearTimeout(swapTimer);
     iconTimer=setTimeout(()=>{state.iconPop=false;renderCrew();},560);
+    swapTimer=setTimeout(()=>{state.moodSwap=false;renderCrew();},520);
   }
   prevMood=mood;
   pod.dataset.state=mood;
-  pod.innerHTML=`<span class="xy-aura"></span>
-    <div class="xy-frame ${state.recv?'recv':''}" data-action="xy-click" data-act="xy-click" title="汐音 · 点击互动">
-      <img src="${PORTRAIT(mood)}" alt="汐音" ${IMG_FALLBACK}>
+  /* 首次渲染建骨架；之后只增量更新，避免立绘 <img> 被重建导致动图重新加载闪白 */
+  if(!pod.querySelector('.xy-frame')){
+    pod.innerHTML=`<span class="xy-aura"></span>
+    <div class="xy-frame" data-action="xy-click" data-act="xy-click" title="汐音 · 点击互动">
+      ${portraitImg(mood,'汐音')}
       <span class="xy-scan"></span><span class="xy-sweep"></span><span class="xy-glow"></span>
-      ${state.sparks.map(s=>`<span class="xy-spark" style="left:${s.left}px;top:${s.top}px;--dx:${s.dx}px;--dy:${s.dy}px">✦</span>`).join('')}
+      <span class="xy-fb"></span>
+      <span class="xy-sparks"></span>
     </div>
-    ${state.ripples.map(r=>`<span class="xy-ripple" style="animation-delay:${r.delay}s"></span>`).join('')}
-    <span class="xy-state-icon ${state.iconPop?'pop':''}" title="${meta.label}"><span class="xyi-glyph">${XY_ICON[mood]||'✦'}</span>${att.length?`<span class="xyi-count">${att.length}</span>`:''}</span>
+    <span class="xy-ripples"></span>
+    <span class="xy-state-icon" title="${meta.label}"><span class="xyi-glyph"></span><span class="xyi-cnt"></span></span>
     <div class="xy-name"><span class="xn">汐音 <small>· 助理</small></span></div>
     <button class="xy-menu" data-act="xy-menu" title="助理菜单">${icon('grid','s12')}助理菜单</button>`;
+  }
+  const frame=pod.querySelector('.xy-frame');
+  frame.classList.toggle('recv',!!state.recv);
+  frame.classList.toggle('swap',!!state.moodSwap);
+  swapPodPortrait(frame.querySelector('img'),mood);
+  frame.querySelector('.xy-fb').innerHTML=stateFeedback(mood);
+  frame.querySelector('.xy-sparks').innerHTML=state.sparks.map(s=>`<span class="xy-spark" style="left:${s.left}px;top:${s.top}px;--dx:${s.dx}px;--dy:${s.dy}px">✦</span>`).join('');
+  pod.querySelector('.xy-ripples').innerHTML=state.ripples.map(r=>`<span class="xy-ripple" style="animation-delay:${r.delay}s"></span>`).join('');
+  const ic=pod.querySelector('.xy-state-icon');
+  ic.title=meta.label;
+  ic.classList.toggle('pop',!!state.iconPop);
+  ic.querySelector('.xyi-glyph').textContent=XY_ICON[mood]||'✦';
+  ic.querySelector('.xyi-cnt').innerHTML=att.length?`<span class="xyi-count">${att.length}</span>`:'';
   paintDialog();
 
   hub.classList.toggle('open',state.hubOpen);
@@ -1503,7 +1997,7 @@ function renderCrew(){
   const running=cab.health.running,person=att.filter(a=>a.awaiting==='person').length;
   const hubItem=(mod,ic,title,sub2,badge,act)=>`<button class="ch-item" data-act="${act||'hub-open'}" data-mod="${mod||''}"><span class="ci">${icon(ic,'s15')}</span><span class="cm"><b>${title}</b><span>${sub2}</span></span>${badge?`<span class="cb">${badge}</span>`:''}<span class="chev">${icon('chev-r','s12')}</span></button>`;
   hub.innerHTML=`<div class="ch-h">
-      <span class="ch-av"><img src="${PORTRAIT(mood)}" alt="汐音" ${IMG_FALLBACK}></span>
+      <span class="ch-av">${portraitImg(mood,'汐音')}</span>
       <span class="ch-id"><b>汐音</b><span>助理 · 舱灵 · ${meta.label}</span></span>
       <button class="ch-close" data-act="xy-menu" title="关闭">${icon('x','s12')}</button>
     </div>
@@ -1579,13 +2073,14 @@ function renderFleet(){
   const rows=fleetRows(cab);
   if(!rows.length){el.innerHTML='';return;}
   const running=rows.filter(r=>r.live||(!isEndedJob(r.status)&&jobTone(r.status)==='run')).length;
+  const hasSub=rows.some(r=>r.kind==='subagent');
   el.innerHTML=`<div class="ck-fleet-h"><span class="lh">${running>0?'<i class="live"></i>':''}编队</span><b>${rows.length}</b></div>
     <div class="ck-fleet-list">${rows.map(r=>{
       const isLive=r.live&&r.status!=='running';
       const isDone=['done','completed','completed_with_failures'].includes(r.status);
       const statusText=isLive?'作者在推进':jobStatusLabel(r.status);
       const tone=r.live?'run':isDone?'done':jobTone(r.status);
-      const showPct=!isLive;
+      const showPct=!isLive&&r.kind!=='subagent'; /* 子代理没有阶段百分比，别显一个假 0% */
       return `<div class="ck-frow ${tone}" role="button" tabindex="0" data-act="fleet-chat" data-id="${r.id}" title="${esc(r.title)} · ${statusText}${showPct?` · ${r.pct}%`:''} · 点行 = 对话">
         <span class="ck-facts">
           <button class="ck-fb chat" data-act="fleet-chat" data-id="${r.id}" title="对话 · 弹窗，不切主线程">${icon('msg','s12')}</button>
@@ -1597,7 +2092,7 @@ function renderFleet(){
         ${showPct?`<span class="bar"><i style="width:${r.pct}%"></i></span>`:''}
       </div>`;
     }).join('')}</div>
-    <div class="ck-fleet-foot">点行 = 对话（弹窗）· ▦ = 详情</div>`;
+    <div class="ck-fleet-foot">${hasSub?'点行 = 对话 / 子代理窗（弹窗）· ▦ = 详情':'点行 = 对话（弹窗）· ▦ = 详情'}</div>`;
 }
 
 /* ── 事项排队条（源码 CabinItemsQueue） ── */
@@ -1628,7 +2123,9 @@ function renderDock(){
   if(cab){
     h+=dockBtn({act:'module',id:'changes',label:'变更',ic:'compare',active:!!state.windows.changes&&!state.windows.changes.min,marker:winMarker('changes')});
   }
-  h+=dockBtn({act:'pane',id:'activity',label:'活动',ic:'activity',active:state.pane==='activity',badge:cab?cab.activity.length:undefined,tone:'cyan'});
+  /* 活动徽标用 count 口径（源码）：队列 + 任务 + Agent + 子 agent，与面板顶部同一个数 */
+  const sn=cab?activitySnapshot(cab):null;
+  h+=dockBtn({act:'pane',id:'activity',label:'活动',ic:'activity',active:state.pane==='activity',badge:sn&&sn.count?sn.count:undefined,tone:'cyan'});
   h+=dockBtn({act:'module',id:'debug',label:'调试',ic:'bug',active:!!state.windows.debug&&!state.windows.debug.min,marker:winMarker('debug'),rec:state.debugRec,badge:state.debugRec?undefined:1,tone:'amber'});
   h+=dockBtn({act:'module',id:'usage',label:'消耗',ic:'chart',active:!!state.windows.usage&&!state.windows.usage.min,marker:winMarker('usage')});
   if(cab){
@@ -1649,6 +2146,70 @@ function renderDock(){
   $('#dock').innerHTML=h;
 }
 
+/* ── 活动快照（源码 chat-workbench/inspector-activity.tsx useActivitySnapshot）
+   计数口径（2026-12-08 5b15eb38 修的四处之一）：徽标 = count = 当前舱队列 + 当前舱任务
+   + 运行中 Agent + 子 agent；面板顶部用同一个 count，不再用 globalCount，两边才不会
+   对不上。子代理的工具名是 `Task`（对齐 Claude Agent SDK），旧的 `Agent` 早就不发生。 ── */
+const isRunJob=j=>j.status==='running'||j.status==='archiving';
+function activitySnapshot(cab){
+  if(!cab)return {queue:[],tasks:[],otherQueue:[],otherTasks:[],agents:[],subs:[],count:0,events:[]};
+  const queue=cab.jobs.filter(j=>j.kind==='workflow'&&isRunJob(j));
+  const tasks=cab.jobs.filter(j=>j.kind==='task'&&isRunJob(j));
+  const others=state.cabins.filter(c=>c.id!==cab.id);
+  const otherQueue=others.flatMap(c=>c.jobs.filter(j=>j.kind==='workflow'&&isRunJob(j)).map(j=>({j,c})));
+  const otherTasks=others.flatMap(c=>c.jobs.filter(j=>j.kind==='task'&&isRunJob(j)).map(j=>({j,c})));
+  const agents=cab.agents||[];
+  const subs=(cab.subagents||[]).filter(s=>s.status==='running');
+  return {queue,tasks,otherQueue,otherTasks,agents,subs,
+    count:queue.length+tasks.length+agents.length+subs.length,
+    events:(cab.activity||[]).slice(0,12)};
+}
+/* 源码 elapsedLabel：开始多久了 —— 60s 内给秒，以上给分 */
+const elapsedLabel=ms=>{
+  if(!ms)return '';
+  const d=Date.now()-ms;
+  if(!Number.isFinite(d)||d<0)return '';
+  const s=Math.floor(d/1000);
+  return s<60?`${s}s`:`${Math.floor(s/60)}m`;
+};
+/* ── 活动面板（源码 InspectorActivityPanel）：分组 + 行（标题 / meta / 右读数）────────── */
+function renderActivityPanel(cab){
+  const sn=activitySnapshot(cab);
+  const row=(o)=>{
+    const tag=o.act?'button':'div';
+    const attrs=o.act?` data-act="${o.act}" data-id="${o.id||''}"`:' ';
+    return `<${tag} class="actv-row"${attrs}>
+      <span class="d ${o.dot}"></span>
+      <span class="mid"><b>${esc(o.title)}</b><span>${esc(o.meta)}</span></span>
+      ${o.right?`<span class="right">${esc(o.right)}</span>`:''}
+      ${o.act?`<span class="chev">${icon('chev-r','s12')}</span>`:''}
+    </${tag}>`;
+  };
+  const group=(ic,label,rows)=>rows.length?`<div class="actv-g"><h4>${icon(ic,'s13')} ${label} · ${rows.length}</h4>${rows.join('')}</div>`:'';
+  const gQueue=group('terminal','工作流',sn.queue.map(j=>row({dot:'g',title:j.title,
+    meta:`${esc(j.meta)}${j.pct?` · ${j.pct}%`:''}`,right:elapsedLabel(j.startedAt),act:'fleet-detail',id:j.id})));
+  const gTasks=group('todo','任务',sn.tasks.map(j=>row({dot:'a',title:j.title,
+    meta:`${jobStatusLabel(j.status)} · ${(j.ref||j.id).slice(0,8)}`,act:'fleet-detail',id:j.id})));
+  const otherCount=sn.otherQueue.length+sn.otherTasks.length;
+  const gOther=group('terminal','其他工作空间',[
+    ...sn.otherQueue.map(({j,c})=>row({dot:'g',title:j.title,meta:`${esc(c.name)} · ${esc(j.meta)}`,right:elapsedLabel(j.startedAt),act:'fleet-detail',id:j.id})),
+    ...sn.otherTasks.map(({j,c})=>row({dot:'a',title:j.title,meta:`${esc(c.name)} · ${jobStatusLabel(j.status)}`,act:'fleet-detail',id:j.id}))
+  ]);
+  const gAgents=group('user','Agent',sn.agents.map(a=>row({dot:'g',title:a.title,
+    meta:a.clone?`clone · ${a.clone}`:'main chat',right:elapsedLabel(a.started),act:'actv-agent'})));
+  /* 子 agent：工具名 Task 的未结束调用（源码：meta 只给 subagent_type，右侧 running） */
+  const gSubs=group('users','子 agent',sn.subs.map(s=>row({dot:'p',title:s.desc,
+    meta:s.type||'subagent',right:'running',act:'sub-open',id:s.id})));
+  const gEvents=group('check','最近事件',sn.events.map(e=>row({dot:e.kind==='alert'?'a':e.kind==='commit'?'c':'c',
+    title:e.n,meta:`${e.kind||'event'} · ${e.t}`})));
+  const empty=!sn.count&&!otherCount&&!sn.events.length;
+  return `<div class="actv">
+    <div class="actv-h">${sn.count>0?`${sn.count} 项运行中`:'暂无运行中活动'}</div>
+    <div class="actv-scroll">${empty?`<div class="actv-empty">当前没有运行中的任务 / 工作流 / Agent。</div>`:gQueue+gTasks+gOther+gAgents+gSubs+gEvents}</div>
+    <div class="actv-foot">${icon('activity','s12')} 工作流 / 任务 / Agent / 子 agent</div>
+  </div>`;
+}
+
 /* ── 坞侧面板（源码 pane：文件 / 后台活动） ── */
 function renderPane(){
   const root=$('#paneRoot');
@@ -1659,12 +2220,13 @@ function renderPane(){
     title='文件';
     body=cab.files.map(f=>`<div class="tree-node ${f.t==='dir'?'dir':''}" style="padding-left:${6+f.d*14}px">${icon(f.t==='dir'?'folder':'file','s13')}<span class="trunc">${esc(f.n)}</span></div>`).join('');
   }else{
+    /* 后台活动 = 源码 InspectorActivityPanel（分组 / 计数口径 / 脚注都按它） */
     title='后台活动';
-    body=cab.activity.map(a=>`<div class="act-row"><span class="ad" style="background:${a.c}"></span><span class="at">${esc(a.t)}</span><span class="ax">${esc(a.n)}</span></div>`).join('')||'<div class="wb-empty">暂无活动</div>';
+    body=renderActivityPanel(cab);
   }
   root.innerHTML=`<div class="pane" style="right:81px;width:300px">
     <div class="pane-h">${icon(state.pane==='files'?'tree':'activity','s13')}${title}<span class="dim">${esc(cab.name)}</span><button class="x" data-act="pane-close" title="关闭">${icon('x','s12')}</button></div>
-    <div class="pane-b">${body}</div>
+    <div class="pane-b ${state.pane==='files'?'':'nopad'}">${body}</div>
   </div>`;
 }
 
@@ -1744,7 +2306,7 @@ function renderWindows(){
         </div>
         <div class="win-title"><b>${esc(WIN_TITLE[id]||id)} · ${esc(cab.name)}</b></div>
       </div>
-      <div class="win-body ${id==='talk'?'talk':''}">${moduleBody(id,cab)}</div>
+      <div class="win-body ${(id==='talk'||id==='subagent')?'talk':''}">${moduleBody(id,cab)}</div>
       <span class="win-resize" data-resize-win="${id}"></span>
     </div>`;
   }).join('');
@@ -1958,13 +2520,15 @@ function modTuning(){
     <div class="sec-h">光效</div>
     ${HRANGES.map(r=>`<div class="tune-row"><span class="k">${r.label}</span><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${p[r.k]}" data-tune="${r.k}"><span class="v">${p[r.k]}</span></div>`).join('')}
     <div class="sec-h">在场</div>
-    <div class="tune-row"><span class="k">主动搭话</span><button class="wbtn ${p.presenceOn?'pri':''}" data-act="presence-toggle">${p.presenceOn?'开':'关'}</button><span class="dim">静默 ${p.presenceRate==='active'?'30 秒':p.presenceRate==='std'?'90 秒':'5 分钟'}后开口</span></div>
+    <div class="tune-row"><span class="k">主动搭话</span><button class="wbtn ${p.presenceOn?'pri':''}" data-act="presence-toggle">${p.presenceOn?'开':'关'}</button><span class="dim">静默 ${p.presenceRate==='active'?'30 秒':p.presenceRate==='std'?'90 秒':'5 分钟'}后开口</span>
+      <span class="sp"></span><button class="wbtn" data-act="presence-test" title="立刻让汐音主动搭一句话（验证在场用）">试一句</button></div>
+    <div class="tune-row"><span class="k">搭话频率</span>${Object.keys(PRESENCE_RATES).map(k=>`<button class="wbtn ${p.presenceRate===k?'pri':''}" data-act="presence-rate" data-rate="${k}">${PRESENCE_RATES[k].label}</button>`).join('')}<span class="dim">从最后一次交互起算</span></div>
     <div class="tune-row"><span class="k">汐音表情</span><button class="wbtn ${p.mood==='auto'?'pri':''}" data-act="mood-cycle">${p.mood==='auto'?'自动':CREW[p.mood].label}</button><span class="dim">点一下切换 · 自动 = 按舱况派生</span></div>
     <div class="tune-row"><span class="k">随机整套</span><button class="wbtn" data-act="theme-random">${icon('dices','s12')}随机风格</button></div>`;
 }
 function modGallery(){
   return `${WbH('user','汐音立绘',`${XY_FORMS.length} 种表情 · 可导出`,`<button class="wbtn" data-act="gallery-export" style="margin-left:10px">导出</button>`)}
-    <div class="gallery">${XY_FORMS.map(f=>`<div class="gcard"><img src="${PORTRAIT(f.k)}" alt="${f.name}" ${IMG_FALLBACK}><b>${f.name} · ${f.tag}</b><span>${f.desc}</span></div>`).join('')}</div>`;
+    <div class="gallery">${XY_FORMS.map(f=>`<div class="gcard">${portraitImg(f.k,f.name)}<b>${f.name} · ${f.tag}</b><span>${f.desc}</span></div>`).join('')}</div>`;
 }
 function modUsage(cab){
   return `${WbH('chart','消耗',`${esc(cab.name)} · 累计`)}
@@ -1999,6 +2563,59 @@ function modJob(cab){
       <div class="nodes">${phasesFor(task).map(p=>`<span class="node ${p.s}">${p.n}</span>`).join('')}</div></div>`
       :'<div class="wb-empty">没有关联任务</div>'}`;
 }
+/* ── 子代理窗（源码 chat-workbench/subagent-window.tsx，2026-11-04 TUI 改版 + 12-08 四处修正）
+   全窗只一个滚动条；工具行 / thinking 默认收起，点开原地展开（不内滚）；
+   「主 Agent 的指令」「最终汇报」保留圆角框、正文全文铺开；
+   底部 token 四列 + 合计 + 费用 + 工具次数 + model；运行中直接显示实时值（不再「—」）。 ── */
+function modSubagent(cab){
+  const list=cab.subagents||[];
+  const sa=list.find(s=>s.id===state.subId)||list[0];
+  if(!sa)return '<div class="wb-empty">这个子代理没有留下操作日志。</div>';
+  const live=sa.status==='running';
+  const elapsed=live?Date.now()-sa.started:(sa.ended?sa.ended-sa.started:null);
+  const total=subagentTokenTotal(sa);
+  const pillCls=live?'run':sa.status==='failed'?'fail':'done';
+  const pillIc=live?'<span class="spin" style="font-size:10px">⠹</span>':sa.status==='failed'?'!':'✓';
+  const items=(sa.items||[]).map((it,i)=>{
+    if(it.k==='thinking'){
+      const key=sa.id+'#'+i,open=!!state.saOpen[key];
+      return `<div class="sa-think"><button class="th" data-act="sa-think" data-key="${key}" title="${open?'收回 3 行窗口':'展开本段 thinking 全文'}"><span style="color:var(--pop-purple)">◌ 思考</span><span style="margin-left:4px;font-size:10px;opacity:.75">${open?'▾ 收起':'▸ 全文'}</span></button><div class="${open?'full':'clamp'}">${esc(it.text)}</div></div>`;
+    }
+    if(it.k==='text'){
+      return `<div style="margin:2px 0;white-space:pre-wrap;word-break:break-word"><span style="margin-right:6px;font-size:11px;font-weight:700;color:rgba(255,133,92,.85)">✳</span>${fmt(it.text)}</div>`;
+    }
+    /* 工具行：复用 chat 同一条规则（toolBrief 单源） */
+    return toolRow({id:sa.id+'#'+i,name:it.name,input:it.input,result:it.result,
+      st:it.result!==undefined?'ok':(it.isError?'err':'run')});
+  });
+  const arts=sa.artifacts||[];
+  return `<div class="sa-wrap">
+    <div class="sa-h">
+      <span class="kind">${esc(sa.type||'subagent')}</span>
+      <span class="desc" title="${esc(sa.desc||sa.id)}">${esc(sa.desc||sa.id)}</span>
+      <span class="pill ${pillCls}">${pillIc} ${esc(subagentStatusLabel(sa.status))}</span>
+      <span class="sec">${elapsed!=null?fmtDur(elapsed):'—'}</span>
+    </div>
+    <div class="sa-body">
+      <div class="sa-box prompt"><div class="bh">${icon('terminal','s12')} 主 Agent 的指令</div><pre>${esc(sa.prompt||'（SDK 未回传指令正文）')}</pre></div>
+      ${items.length?items.join(''):`<div class="sa-empty">${live?'子代理已启动，正在等待第一条输出…':'这个子代理没有留下操作日志。'}</div>`}
+      ${sa.summary?`<div class="sa-box sum"><div class="bh">${icon('check','s12')} 最终汇报</div><pre>${esc(sa.summary)}</pre></div>`:''}
+      ${arts.length?`<div class="sa-box art" data-testid="subagent-artifacts"><div class="bh">${icon('file','s12')} 产物 · ${arts.length}</div>
+        ${arts.map(a=>`<div class="a-row"><span style="flex:none;margin-top:1px;color:rgba(79,209,217,.7)">▸</span><span class="p">${esc(a.path)}</span><span style="flex:none;color:rgba(79,209,217,.7)">↗</span>${a.bytes!=null?`<span class="sz">${fmtBytes(a.bytes)}</span>`:''}</div>`).join('')}</div>`:''}
+    </div>
+    <div class="sa-foot">
+      <span class="c"><b>输入</b>${fmtTok(sa.tok.in)}</span>
+      <span class="c"><b>输出</b>${fmtTok(sa.tok.out)}</span>
+      <span class="c"><b>缓存读</b>${fmtTok(sa.tok.cr)}</span>
+      <span class="c"><b>缓存写</b>${fmtTok(sa.tok.cw)}</span>
+      <span class="sep">·</span><span>合计 ${fmtTok(total)} tok</span>
+      <span class="sep">·</span><span class="cost">${icon('coins','s10')} 费用 ${esc(sa.cost||'—')}</span>
+      <span class="sep">·</span><span>${sa.toolUses?`${sa.toolUses} 次工具`:`${sa.stepCount||0} 条记录`}</span>
+      ${sa.model?`<span class="sep">·</span><span style="color:rgba(150,152,163,.7)">${esc(sa.model)}</span>`:''}
+      ${live?'<span class="live"><i></i> 实时更新中</span>':''}
+    </div>
+  </div>`;
+}
 function modTalk(){
   const t=state.talk;
   if(!t)return '<div class="wb-empty">没有打开的对话</div>';
@@ -2025,9 +2642,20 @@ function moduleBody(id,cab){
     case 'usage':return modUsage(cab);
     case 'debug':return modDebug(cab);
     case 'job':return modJob(cab);
+    case 'subagent':return modSubagent(cab);
     case 'talk':return modTalk();
     default:return '<div class="wb-empty">未实现</div>';
   }
+}
+
+/* ── 子代理窗入口（源码 SubagentWindow：sessionId + agentId）── */
+function openSub(id){
+  const cab=curCabin()||boxOf(state.sel.cabin)||state.cabins[0];
+  const list=cab.subagents||[];
+  const sa=list.find(s=>s.id===id)||list[0];
+  if(!sa){toast('这个舱没有子代理记录');return;}
+  state.subId=sa.id;
+  openModule('subagent');
 }
 
 /* ── 对话浮窗（源码 openTalk） ── */
@@ -2392,7 +3020,10 @@ document.addEventListener('click',e=>{
     case 'xy-menu':state.hubOpen=!state.hubOpen;state.crewInfo=false;state.dialog=null;renderCrew();paintDialog();break;
     case 'xy-dismiss':state.dialog=null;paintDialog();break;
     case 'presence-open':{const mod=state.dialog&&state.dialog.open;state.dialog=null;paintDialog();if(mod)openModule(mod);break;}
-    case 'presence-snooze':state.dialog=null;paintDialog();toast('30 分钟内不再主动搭话');break;
+    case 'presence-snooze':snoozePresence(30);break;
+    case 'presence-toggle':state.prefs.presenceOn=!state.prefs.presenceOn;if(!state.prefs.presenceOn){state.dialog=null;paintDialog();presenceReset();}else presenceSchedule();renderWins();break;
+    case 'presence-test':testPresence();break;
+    case 'presence-rate':state.prefs.presenceRate=t.dataset.rate;presenceSchedule();renderWins();break;
     case 'hub-open':state.hubOpen=false;renderCrew();openModule(t.dataset.mod);break;
     case 'crew-info':state.crewInfo=!state.crewInfo;renderCrew();break;
     case 'theme':state.theme=t.dataset.theme;renderAtmosphere();renderCrew();renderWins();toast(`色调 · ${THEMES[state.theme].name}`);break;
@@ -2400,7 +3031,6 @@ document.addEventListener('click',e=>{
       const keys=Object.keys(THEMES).filter(k=>k!==state.theme);
       state.theme=keys[Math.floor(Math.random()*keys.length)];
       renderAtmosphere();renderCrew();renderWins();toast(`已随机色调 · ${THEMES[state.theme].name}`);break;}
-    case 'presence-toggle':state.prefs.presenceOn=!state.prefs.presenceOn;renderWins();break;
     case 'mood-cycle':{
       const opts=['auto','working','alert','happy','sleep','idle','boot','thinking','cheer','wink','worried'];
       state.prefs.mood=opts[(opts.indexOf(state.prefs.mood)+1)%opts.length];
@@ -2416,11 +3046,27 @@ document.addEventListener('click',e=>{
     case 'fleet-chat':{
       const cab=curCabin();if(!cab)break;
       const j=cab.jobs.find(x=>x.id===t.dataset.id);if(!j)break;
+      /* 子代理作业：进它的子代理窗（源码 job-face 对 kind=subagent 挂 SubagentWindow） */
+      if(j.kind==='subagent'){openSub(j.ref);break;}
       const task=cab.tasks.find(x=>x.id===j.ref);
       const st=task?task.status:j.status;
       openTalk({kind:'job',id:j.id,title:j.title,identity:st==='draft'?'作者 · task-author':isEndedJob(st)?'主 Agent':'执行者 · task-doer'});
       break;}
-    case 'fleet-detail':state.jobId=t.dataset.id;openModule('job');break;
+    case 'fleet-detail':{
+      const cab=curCabin();if(!cab)break;
+      const j=cab.jobs.find(x=>x.id===t.dataset.id);if(!j)break;
+      if(j.kind==='subagent'){openSub(j.ref);break;}
+      state.jobId=t.dataset.id;openModule('job');break;}
+    /* 子代理链路：行展开 / thinking 展开 / 开子代理窗 */
+    case 'tool-toggle':{
+      const id=t.dataset.id;state.toolOpen[id]=!state.toolOpen[id];
+      renderTranscript();
+      if(state.windows.subagent&&!state.windows.subagent.min)renderWins();
+      break;}
+    case 'sa-think':{
+      const k=t.dataset.key;state.saOpen[k]=!state.saOpen[k];renderWins();break;}
+    case 'sub-open':openSub(t.dataset.id);break;
+    case 'actv-agent':toast('切换到该会话（原型未接后端）');break;
     case 'task-open':{const cab=curCabin();if(!cab)break;select('task',cab.id,t.dataset.id);break;}
     /* 作业坞 / 面板 / 浮窗 */
     case 'pane':state.pane=state.pane===t.dataset.id?null:t.dataset.id;renderDock();renderPane();break;
@@ -2626,7 +3272,11 @@ document.addEventListener('mouseup',()=>{dragWin=null;resizeWin=null;});
   document.addEventListener('mouseup',()=>{if(on){on=false;document.body.style.cursor='';}});
 })();
 
+preloadPortraits();
 render();
+/* 在场调度：键鼠/滚轮都算「人在」，每次交互把下一轮开口往后推 */
+['pointerdown','keydown','input','wheel'].forEach(ev=>window.addEventListener(ev,presenceBump,true));
+presenceSchedule();
 setTimeout(()=>toast('左栏 = 本轮父子树 · 右侧按源码还原（汐音 / 要我处理 / 编队 / 作业坞 / 舱浮窗）'),600);
 </script>
 </body>
