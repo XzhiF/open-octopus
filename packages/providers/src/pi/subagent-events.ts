@@ -137,6 +137,13 @@ export function createSubagentObserver(
   let toolUses = 0
   let lastToolName: string | undefined
   let stopped = false
+  // 累计 token：子代理自己的账要能边跑边看（2026-12-08 用户：运行中也要看到输入/输出/缓存）。
+  // pi 的 usage 在 message_end 的 message.usage 上，与主轮 tokenAgg 同源。
+  let accInput = 0
+  let accOutput = 0
+  let accCacheRead = 0
+  let accCacheWrite = 0
+  const hasUsage = () => accInput + accOutput + accCacheRead + accCacheWrite > 0
 
   const base = () => ({
     id: opts.id,
@@ -169,6 +176,9 @@ export function createSubagentObserver(
       ...(lastToolName ? { lastToolName } : {}),
       toolUses,
       durationMs: Date.now() - t0,
+      ...(hasUsage()
+        ? { usage: { input: accInput, output: accOutput, cacheRead: accCacheRead, cacheWrite: accCacheWrite } }
+        : {}),
     })
   }
 
@@ -216,9 +226,18 @@ export function createSubagentObserver(
             flushText()
             break
           }
-          case 'message_end':
+          case 'message_end': {
+            const usage = event.message?.usage
+            if (usage) {
+              accInput += usage.input ?? 0
+              accOutput += usage.output ?? 0
+              accCacheRead += usage.cacheRead ?? 0
+              accCacheWrite += usage.cacheWrite ?? 0
+            }
             flushText(true)
+            emitProgress()
             break
+          }
           case 'agent_end':
             flushText(true)
             emitProgress()

@@ -273,9 +273,12 @@ export class PiAgentProvider implements IAgentProvider {
     const out: Array<{ id: string; description: string; taskType?: string }> = []
     for (const h of bucket.values()) {
       if (h.settled) continue
+      // 描述要在 chat 流尾那一行里放得下（后面还要跟计时）—— 模型写的 description
+      // 可能很长，这里截到 20 字，与 Task 参数说明里的上限对齐。
+      const short = h.description.length > 20 ? `${h.description.slice(0, 20)}…` : h.description
       out.push({
         id: h.id,
-        description: `${h.agentName} 子代理：${h.description}`,
+        description: `${h.agentName}：${short}`,
         taskType: 'subagent',
       })
     }

@@ -29,6 +29,31 @@ function fakeSession() {
 }
 
 describe('createSubagentObserver', () => {
+  it('运行中的 progress 带实时累计 token（用户：边跑边看输入/输出/缓存）', () => {
+    const events: SubagentEvent[] = []
+    const { session, emitEvent } = fakeSession()
+    createSubagentObserver(
+      session,
+      { id: 'call-u', agentType: 'scout', description: 'x', prompt: 'go' },
+      (e) => events.push(e),
+    )
+    events.length = 0
+
+    // 子会话每轮结束都会给一条 message_end，usage 在 message.usage 上（pi 结构）。
+    emitEvent({
+      type: 'message_end',
+      message: { role: 'assistant', usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 5 } },
+    })
+    emitEvent({
+      type: 'message_end',
+      message: { role: 'assistant', usage: { input: 50, output: 10, cacheRead: 200, cacheWrite: 5 } },
+    })
+
+    const progress = events.filter((e) => e.phase === 'progress')
+    expect(progress.length).toBeGreaterThanOrEqual(2)
+    // 是**累计**，不是最后一次：150 / 30 / 500 / 10
+    expect(progress.at(-1)?.usage).toEqual({ input: 150, output: 30, cacheRead: 500, cacheWrite: 10 })
+  })
   it('第一帧就是 started，且带上 agent 身份与 prompt', () => {
     const events: SubagentEvent[] = []
     const { session } = fakeSession()

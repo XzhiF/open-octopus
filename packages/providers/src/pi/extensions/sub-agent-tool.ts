@@ -467,7 +467,9 @@ export function toTaskTool(
       properties: {
         description: {
           type: 'string',
-          description: 'A short (3-5 word) label for the task, shown to the user.',
+          description:
+            'A short (3-5 word, max 20 characters) label for the task, shown to the user ' +
+            'next to a running timer. Keep it terse — long text gets truncated.',
         },
         prompt: {
           type: 'string',

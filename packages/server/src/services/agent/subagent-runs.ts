@@ -188,6 +188,16 @@ export class SubagentRunService {
           status: 'running',
           tool_uses: event.toolUses,
           duration_ms: event.durationMs ?? null,
+          // 运行中的实时 token（2026-12-08 用户要）：子代理每轮 message_end 都
+          // 把累计用量随 progress 推上来，卡片就能边跑边看，不用等结束。
+          ...(event.usage
+            ? {
+                input_tokens: event.usage.input ?? 0,
+                output_tokens: event.usage.output ?? 0,
+                cache_read_tokens: event.usage.cacheRead ?? 0,
+                cache_creation_tokens: event.usage.cacheWrite ?? 0,
+              }
+            : {}),
           model: event.model ?? null,
           cwd: ctx.cwd ?? null,
           sdk_session_id: event.sdkSessionId ?? null,
