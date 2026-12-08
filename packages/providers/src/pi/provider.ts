@@ -1,4 +1,4 @@
-import type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput } from '../types'
+import type { IAgentProvider, SendQueryOptions, MessageChunk, SystemPromptInput, SubagentEvent } from '../types'
 import type { LLMCallRecord } from '../llm-call-tracker'
 import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
@@ -11,7 +11,8 @@ import { buildSessionEnv } from './security'
 import { resolveModel } from './model-resolver'
 import { parseVarsUpdate } from './prompt-enhancer'
 import { createOctopusHooks } from './extensions/octopus-hooks'
-import { toSubAgentTool } from './extensions/sub-agent-tool'
+import { toTaskTool } from './extensions/sub-agent-tool'
+import type { BackgroundSubagentHandle } from './extensions/sub-agent-tool'
 import { mcpServersToPiTools } from './mcp-tools-bridge'
 import { createInteractionTools } from './interaction-tools'
 import { parseLocalCommand, type PiLocalCommand } from './local-commands'
@@ -149,6 +150,38 @@ async function compactSession(
   return { output, tokensAfter, usage }
 }
 
+/**
+ * 给按轮工具加「本轮是否激活」守卫。
+ *
+ * 包在 execute 外层而不是改各工具实现：sub-agent、MCP 桥、interaction 三类工具
+ * 共用一套语义，单点维护不漂移。`getActive` 是**惰性求值**的 —— session 复用时
+ * 工具定义是旧的，必须在每次调用时去查当前轮的工具集，不能在建 tool 时捕获。
+ */
+function withTurnGuard(tool: any, getActive: () => Set<string> | undefined): any {
+  const exec = tool?.execute
+  const name = tool?.name
+  if (typeof exec !== 'function' || typeof name !== 'string') return tool
+  return {
+    ...tool,
+    execute: async (...args: any[]) => {
+      const active = (() => {
+        try { return getActive() } catch { return undefined }
+      })()
+      if (active && !active.has(name)) {
+        return {
+          content: [{
+            type: 'text',
+            text: `Tool "${name}" is not available in this turn — it was mounted for an earlier turn only ` +
+              `(e.g. a previous /moa turn) and is no longer active. Do not retry it; continue without it.`,
+          }],
+          isError: true,
+        }
+      }
+      return exec(...args)
+    },
+  }
+}
+
 export class PiAgentProvider implements IAgentProvider {
   private sessionCache: SessionCache
   private llmTracker = new LLMCallTracker()
@@ -156,6 +189,168 @@ export class PiAgentProvider implements IAgentProvider {
   private configLoaded = false
   /** Background shell tasks started by this provider's sessions (bg_run). */
   private bgTasks = new BackgroundTaskManager()
+  /**
+   * 子代理事件出口，按 cwd 分（一个 provider 实例可并发服务多个工作区）。
+   *
+   * 为什么用 map 而不是把 `bridge.pushChunk` 闭包直接传进 tool：
+   * 恢复会话时 `SessionCache` 会复用同一个 pi session，tool 是**建 session 时**
+   * 注册的 —— 闭包会一直指向第一轮的 bridge（早已 `end()`，事件静默丢弃）。
+   * 这里让 tool 每次 emit 都按 cwd 查最新 sink，缓存命中也能接到当轮的桥。
+   */
+  private subagentSinks = new Map<string, (event: SubagentEvent) => void>()
+
+  /**
+   * 派出去的子代理（异步，唯一形态），按 cwd 分组。
+   *
+   * 用途：`Task.execute` 立即返回让模型继续干活，轮末（prompt 结算后）由
+   * `joinBackgroundSubagents()` 等它们完成并把报告作为一条提醒注入、再跑一轮 ——
+   * 这就是「主代理看情况继续做还是等」的兼现：有事就去做，没事时轮末自然等到。
+   * node 进程级 Map，不落库：进程挂了子代理也该没。
+   */
+  private bgSubagents = new Map<string, Map<string, BackgroundSubagentHandle>>()
+
+  /** cwd → 「重发 background_tasks 电平」回调（当轮 sendQuery 注册，finally 撤销）。 */
+  private subagentLevelCbs = new Map<string, () => void>()
+
+  /** 轮末 join 的总超时（单个子代理自己的 timeoutMs 仍然独立生效）。 */
+  private static readonly BG_JOIN_TIMEOUT_MS = 10 * 60_000
+  /**
+   * 最多注入几轮后台结果。防止「子代理完成 → 模型又派新子代理 → 又完成…」
+   * 把一轮无限延长（单轮变长比子代理跑丢更烦人）。
+   */
+  private static readonly BG_MAX_ROUNDS = 2
+
+  /**
+   * 本轮「应当可用」的工具名，按 cwd 分（按轮工具的护栏）。
+   *
+   * 为什么需要：pi 的 customTools 只能在 createSession 时固化，而 MoA /
+   * octopus-compact-plan 是**按轮挂载**的。SessionCache 只在「本轮要求新增」时
+   * 重建，所以 `/moa` 那一轮之后，`moa_*` 会留在 session 里被后续普通轮看到。
+   * 那些工具的 handler 闭包绑的是**已收口的那一轮**（SSE 流已关），误调会往死流写。
+   *
+   * 因此：每个按轮工具执行前先查本轮集合，不在集合里就返回错误而不是真的执行。
+   */
+  private activeTurnTools = new Map<string, Set<string>>()
+
+  /** 子代理事件 → 当轮 bridge。桥已结束时 pushChunk 自身会丢弃，不额外判空。 */
+  private emitSubagentEvent(cwd: string, event: SubagentEvent): void {
+    try {
+      this.subagentSinks.get(cwd)?.(event)
+    } catch {
+      // 观测面失败不能影响子代理执行
+    }
+  }
+
+  // ── 派出去的子代理（异步，唯一形态）────────────────────────────
+
+  private registerBackgroundSubagent(cwd: string, handle: BackgroundSubagentHandle): void {
+    let bucket = this.bgSubagents.get(cwd)
+    if (!bucket) {
+      bucket = new Map()
+      this.bgSubagents.set(cwd, bucket)
+    }
+    bucket.set(handle.id, handle)
+    // 完成时就地打标，但**不删表项** —— join 还要靠它取结果。
+    void handle.done.finally(() => {
+      handle.settled = true
+      this.notifySubagentLevel(cwd)
+    })
+    this.notifySubagentLevel(cwd)
+  }
+
+  /** 本 cwd 下是否还有未结束的子代理（quiesce 靠它别提前关流）。 */
+  private hasRunningSubagents(cwd: string): boolean {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return false
+    for (const h of bucket.values()) if (!h.settled) return true
+    return false
+  }
+
+  /** 未结束子代理的任务描述（并入 `background_tasks` 电平，chat 才能显示「后台运行中」）。 */
+  private runningSubagentInfos(cwd: string): Array<{ id: string; description: string; taskType?: string }> {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return []
+    const out: Array<{ id: string; description: string; taskType?: string }> = []
+    for (const h of bucket.values()) {
+      if (h.settled) continue
+      // 描述要在 chat 流尾那一行里放得下（后面还要跟计时）—— 模型写的 description
+      // 可能很长，这里截到 20 字，与 Task 参数说明里的上限对齐。
+      const short = h.description.length > 20 ? `${h.description.slice(0, 20)}…` : h.description
+      out.push({
+        id: h.id,
+        description: `${h.agentName}：${short}`,
+        taskType: 'subagent',
+      })
+    }
+    return out
+  }
+
+  /** 子代理生命周期变化 → 让当轮 sendQuery 重发 `background_tasks` 电平。 */
+  private notifySubagentLevel(cwd: string): void {
+    try {
+      this.subagentLevelCbs.get(cwd)?.()
+    } catch {
+      // 电平推送失败不影响执行
+    }
+  }
+
+  /** 取走当前 cwd 下所有登记的后台子代理（取走即清，避免残留被下一轮重复 join）。 */
+  private takeBackgroundSubagents(cwd: string): BackgroundSubagentHandle[] {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return []
+    const out = [...bucket.values()]
+    this.bgSubagents.delete(cwd)
+    return out
+  }
+
+  /** 中止本 cwd 下所有后台子代理（主轮被中断时跟死）。 */
+  private abortBackgroundSubagents(cwd: string): void {
+    const bucket = this.bgSubagents.get(cwd)
+    if (!bucket) return
+    for (const h of bucket.values()) {
+      try {
+        h.abort()
+      } catch {
+        // 已结束就忽略
+      }
+    }
+  }
+
+  /**
+   * 轮末 join：等后台子代理完成（带超时），把报告拼成一条提醒交回模型。
+   * 返回 null = 没有可注入的内容（全部超时或空输出）。
+   */
+  private async joinBackgroundSubagents(cwd: string): Promise<string | null> {
+    const handles = this.takeBackgroundSubagents(cwd)
+    if (handles.length === 0) return null
+
+    const joined = await Promise.all(
+      handles.map(async (h) => {
+        const timeout = new Promise<null>((resolve) => {
+          const t = setTimeout(() => resolve(null), PiAgentProvider.BG_JOIN_TIMEOUT_MS)
+          ;(t as unknown as { unref?: () => void }).unref?.()
+        })
+        const res = await Promise.race([h.done, timeout])
+        return res ? { handle: h, ...res } : null
+      }),
+    )
+
+    const done = joined.filter((x): x is NonNullable<typeof x> => x !== null)
+    if (done.length === 0) return null
+
+    const sections = done.map(({ handle, status, output }) => {
+      const secs = Math.max(1, Math.round((Date.now() - handle.startedAt) / 1000))
+      const body = output.length > 8_000 ? `${output.slice(0, 8_000)}\n…（已截断）` : output
+      return `### ${handle.agentName} · ${handle.description}\n状态：${status} · 耗时 ${secs}s\n\n${body}`
+    })
+
+    return (
+      '[后台子代理完成报告]\n' +
+      '以下是你之前派到后台的子代理的结果。这**不是**用户消息，也不是让你重做一遍 —— ' +
+      '请基于这些结果继续推进：能定论就直接给用户结论，缺什么就补什么。\n\n' +
+      sections.join('\n\n---\n\n')
+    )
+  }
 
   /** Lazy-load models config from models.yaml on first use */
   private loadConfig(): any {
@@ -299,11 +494,24 @@ export class PiAgentProvider implements IAgentProvider {
     }
 
     // S15: Build sub-agent tools if agents are provided
+    //
+    // 2026-12-08（P0 可观测）：emit 走 provider 的 cwd→sink 表，而不是直接闭包
+    // 捕获下面的 bridge —— 恢复会话时 session（连同自定义 tool）是复用的，
+    // 闭包会绑死在第一轮的桥上。
+    //
+    // 2026-12-08（P0 形态）：从「一 agent 一工具」换成单个 `Task` —— 与 Claude
+    // Agent SDK 同形同参，工具表不再随分身数量膨胀，模型也认得这个工具名。
     const subAgentTools: any[] = []
-    if (options?.agents) {
-      for (const [name, def] of Object.entries(options.agents)) {
-        subAgentTools.push(toSubAgentTool(name, def, cwd))
-      }
+    if ((options?.agents && Object.keys(options.agents).length > 0) || options?.resolveAgent) {
+      subAgentTools.push(
+        toTaskTool(options.agents ?? {}, {
+          cwd,
+          maxConcurrency: options.subagentConcurrency,
+          resolveAgent: options.resolveAgent,
+          registerBackground: (handle) => this.registerBackgroundSubagent(cwd, handle),
+          emit: (event) => this.emitSubagentEvent(cwd, event),
+        }),
+      )
     }
     // Bridge in-process MCP control tools (workflow / task / memory / cabin) to
     // Pi custom tools, so a pi session can drive the same workspace controls.
@@ -391,6 +599,18 @@ export class PiAgentProvider implements IAgentProvider {
       return Array.isArray(chunks) ? enriched : enriched[0]
     })
 
+    // 子代理事件出口：注册到 cwd → sink 表（见 subagentSinks 注释）。
+    // 必须在 session 创建（tool 注册）之前就位，否则首个 delegate 调用会丢事件。
+    const subagentSink = (event: SubagentEvent) => {
+      try {
+        bridge.pushChunk({ type: 'subagent', event })
+      } catch {
+        // 桥已结束（轮已收口）—— 子代理事件静默丢弃，不影响主轮
+      }
+    }
+    this.subagentSinks.set(cwd, subagentSink)
+    /** 本轮的重发电平回调；在 try 外声明，finally 才能比值撤销。 */
+    let subagentLevelCb: (() => void) | undefined
     // Interaction tools (parity with Claude's built-in AskUserQuestion /
     // complete_interaction). Pi has neither, so register equivalents when the
     // caller asked for an interaction session. Each tool pushes its chunk and
@@ -426,10 +646,23 @@ export class PiAgentProvider implements IAgentProvider {
     let drainTimer: ReturnType<typeof setTimeout> | undefined
     const abortHandler = () => {
       if (sessionResult) PiSdk.abortSession(sessionResult.session)
+      // 后台子代理跟死：主轮都中断了，再让它们继续烧 token 没道理。
+      this.abortBackgroundSubagents(cwd)
       if (drainTimer) return
       drainTimer = setTimeout(() => { bridge.end() }, PI_INTERRUPT_DRAIN_MS)
       ;(drainTimer as unknown as { unref?: () => void }).unref?.()
     }
+    // 按轮工具护栏：本轮该有哪些工具名（见 activeTurnTools 注释）。
+    // 所有类别（delegate / MCP 桥 / interaction）已 push 完，此处一次收集。
+    // 必须在 try 之前定义 —— finally 里要比对同一个引用再清理。
+    const activeToolNames = new Set(
+      subAgentTools.map((t) => t?.name).filter((n): n is string => typeof n === 'string'),
+    )
+    this.activeTurnTools.set(cwd, activeToolNames)
+    const guardedTools = subAgentTools.map((t) =>
+      withTurnGuard(t, () => this.activeTurnTools.get(cwd)),
+    )
+
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
 
     try {
@@ -444,7 +677,7 @@ export class PiAgentProvider implements IAgentProvider {
       // Step 1: Get or create session (with extensions S14/S15 and filteredEnv)
       const sr = await this.sessionCache.getOrCreate(cwd, resumeSessionId, {
         filteredEnv,
-        subAgentTools,
+        subAgentTools: guardedTools,
         systemPrompt: resolvedSystemPrompt,
         skills: options?.skills,
         customProviders: options?.customProviders,
@@ -599,10 +832,21 @@ export class PiAgentProvider implements IAgentProvider {
       let injectionsPending = 0
 
       const emitBackgroundLevel = () => {
-        const tasks = this.bgTasks.running(piSessionId).map(toTaskInfo)
+        // 子代理也算「后台在干活」：chat 的「后台运行中：xxx」靠这条电平，
+        // 只算 bg_run 的话用户派了子代理却看不到任何提示（2026-12-08 用户报）。
+        const tasks = [
+          ...this.bgTasks.running(piSessionId).map(toTaskInfo),
+          ...this.runningSubagentInfos(cwd),
+        ]
         levelDirty = tasks.length > 0
         bridge.pushChunk({ type: 'background_tasks', tasks })
       }
+      subagentLevelCb = () => {
+        emitBackgroundLevel()
+        // 子代理全跑完时再排一次收尾（quiesce 的 tryFinish 会重查）
+        if (!this.hasRunningSubagents(cwd) && !this.bgTasks.hasRunning(piSessionId)) scheduleQuiesce?.()
+      }
+      this.subagentLevelCbs.set(cwd, subagentLevelCb)
       const onBackgroundChanged = (event: { sessionId?: string }) => {
         if (event?.sessionId !== piSessionId) return
         emitBackgroundLevel()
@@ -734,7 +978,7 @@ export class PiAgentProvider implements IAgentProvider {
         const tryFinish = () => {
           timer = null
           if (done) return
-          if (this.bgTasks.hasRunning(piSessionId) || turnActive || localCommandRunning || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
+          if (this.bgTasks.hasRunning(piSessionId) || this.hasRunningSubagents(cwd) || turnActive || localCommandRunning || injectionsPending > 0 || (sr.session as any)?.isStreaming) {
             return // still busy — a later change or agent_end re-checks
           }
           cleanup()
@@ -830,10 +1074,34 @@ export class PiAgentProvider implements IAgentProvider {
       // Snapshot the entry count so the turn's user message can be mapped to its
       // Pi entry id for /rewind (see recordUserMessageCheckpoint).
       const entryCountBeforePrompt = PiSdk.getEntryCount(sr.session)
-      PiSdk.promptSession(sr.session, effectivePrompt, {
-        model: resolvedModel,
-        thinkingLevel: effortToThinkingLevel(options?.effort),
-      }).then(
+
+      // 派出去的子代理的「完成通知」就在这里接上：
+      //
+      // 第一轮 prompt 结算后，如果本轮有子代理还在后台跑，等它们（带超时），
+      // 把报告作为一条提醒再喂给同一个 session —— 于是模型会接着开口汇报，
+      // 观众看到的是一条连续的回答，而不是「子代理跑完了但没人收」。
+      //
+      // 这与 claude 侧的 `awaitBackgroundTasks` + 注入是同一个思路，
+      // 区别是那边由 SDK 管，这里由我们自己管（pi 是 in-process session）。
+      const runPromptTurn = (prompt: string) =>
+        PiSdk.promptSession(sr.session, prompt, {
+          model: resolvedModel,
+          thinkingLevel: effortToThinkingLevel(options?.effort),
+        })
+
+      const runTurnWithBackgroundJoin = async (firstPrompt: string): Promise<void> => {
+        await runPromptTurn(firstPrompt)
+        // 上限轮数：防「子代理完成 → 模型又派新的 → 又完成」把一轮无限拉长。
+        for (let round = 0; round < PiAgentProvider.BG_MAX_ROUNDS; round++) {
+          const notify = await this.joinBackgroundSubagents(cwd)
+          if (!notify) return
+          await runPromptTurn(notify)
+        }
+        // 还有残留（超过轮数上限）—— 抛掉，不能把整轮挂在这里。
+        this.takeBackgroundSubagents(cwd)
+      }
+
+      runTurnWithBackgroundJoin(effectivePrompt).then(
         () => { void settle() },
         (err: unknown) => { void settle(err) },
       )
@@ -876,6 +1144,16 @@ export class PiAgentProvider implements IAgentProvider {
         clearTimeout(drainTimer)
         drainTimer = undefined
       }
+      // 收轮：撤掉子代理事件出口（缓存 session 的 tool 仍会按 cwd 查，查不到就丢）。
+      // 比值再删 —— 同一 cwd 被后一轮覆盖时，旧轮不能把新轮的 sink 拆掉。
+      if (this.subagentLevelCbs.get(cwd) === subagentLevelCb) this.subagentLevelCbs.delete(cwd)
+      if (this.subagentSinks.get(cwd) === subagentSink) this.subagentSinks.delete(cwd)
+      // 同理撤掉本轮工具集会：下一轮的 guard 读新集合；残留工具将被拦。
+      if (this.activeTurnTools.get(cwd) === activeToolNames) this.activeTurnTools.delete(cwd)
+      // 后台子代理：正常路径已被轮末 join 取走；走到这里还剩的就是异常收尾。
+      // 先 abort 再清表 —— 否则任务还在跑，事件会打到已关的桥上。
+      this.abortBackgroundSubagents(cwd)
+      this.bgSubagents.delete(cwd)
     }
   }
 

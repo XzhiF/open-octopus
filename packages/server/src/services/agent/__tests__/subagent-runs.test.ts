@@ -205,4 +205,111 @@ describe("SubagentRunService", () => {
     // MoA token 来自事件本身，不读子代理 transcript。
     expect(mockGetSubagentMessages).not.toHaveBeenCalled()
   })
+
+  /**
+   * pi provider 的子代理事件落库（2026-12-08）。
+   *
+   * 事件序列抄自实机探针 scripts/probe-pi-subagent.mts 的真实抓包：
+   * started → log×N(thinking) → progress → completed。与 claude 侧的差异只有
+   * `sdkSessionId` 恒为 null（pi 没有 subagents/*.jsonl），所以 refreshUsage 必须
+   * 直接跳过 —— 否则会去翻不存的 transcript。
+   */
+  it("pi 侧事件（无 sdkSessionId）完整落库，作业坞 list/find 都能读到", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_00_ET_BtetT9d6yNGcMujOqB5I5578"
+
+    service.applyEvent(SESSION, {
+      id,
+      parentToolUseId: id,
+      agentType: "echo",
+      description: "测试用回显子代理",
+      prompt: "请回传 PONG 这个词",
+      model: "gzmiyuan/deepseek-v4-flash",
+      phase: "started",
+      status: "running",
+    }, { cwd: "/tmp/pi-subagent-probe" })
+
+    service.applyEvent(SESSION, {
+      id, phase: "log",
+      blocks: [{ kind: "thinking", text: "先想一下" }],
+    })
+
+    service.applyEvent(SESSION, {
+      id, phase: "progress", status: "running", toolUses: 1, durationMs: 900,
+    })
+
+    service.applyEvent(SESSION, {
+      id, phase: "completed", status: "completed",
+      summary: "PONG 已收到任务", toolUses: 1, durationMs: 1200,
+    })
+
+    const listRow = service.list(SESSION).find((r) => r.id === id)!
+    expect(listRow).toMatchObject({
+      id,
+      session_id: SESSION,
+      parent_tool_use_id: id,       // 幂等：pi 侧与 toolCallId 同值
+      agent_type: "echo",
+      description: "测试用回显子代理",
+      prompt: "请回传 PONG 这个词",
+      status: "completed",
+      summary: "PONG 已收到任务",
+      model: "gzmiyuan/deepseek-v4-flash",
+      cwd: "/tmp/pi-subagent-probe",
+      sdk_session_id: null,
+      tool_uses: 1,
+      duration_ms: 1200,
+    })
+    expect(listRow.step_count).toBe(1)
+
+    const detail = service.find(SESSION, id)!
+    expect(detail.steps?.map((s) => s.kind)).toEqual(["thinking"])
+    // 没有 sdkSessionId → 绝不能去读 claude 的 subagents/*.jsonl。
+    expect(mockGetSubagentMessages).not.toHaveBeenCalled()
+  })
+
+  it("pi 侧 completed 自带 usage 时直接落 token 列，不再去读 transcript", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_usage_1"
+
+    service.applyEvent(SESSION, {
+      id, parentToolUseId: id, agentType: "archive",
+      phase: "started", status: "running", prompt: "调研",
+      model: "gzmiyuan/deepseek-v4-flash",
+    }, { cwd: "/tmp/ws" })
+    service.applyEvent(SESSION, {
+      id, phase: "completed", status: "completed", summary: "完成",
+      model: "gzmiyuan/deepseek-v4-flash",
+      toolUses: 3, durationMs: 5_000,
+      usage: { input: 1200, output: 300, cacheRead: 8000, cacheWrite: 0 },
+    })
+
+    expect(service.find(SESSION, id)).toMatchObject({
+      status: "completed",
+      input_tokens: 1200,
+      output_tokens: 300,
+      cache_read_tokens: 8000,
+      cache_creation_tokens: 0,
+    })
+    // 带了真值就不能再读 claude 的 subagents/*.jsonl（读也是空，反会用 0 盖掉）
+    expect(mockGetSubagentMessages).not.toHaveBeenCalled()
+  })
+
+  it("pi 侧失败（超时/中断）也落成 failed/killed 并带 summary", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_timeout_1"
+
+    service.applyEvent(SESSION, {
+      id, parentToolUseId: id, agentType: "researcher",
+      phase: "started", status: "running", prompt: "调研",
+    }, { cwd: "/tmp/ws" })
+    service.applyEvent(SESSION, {
+      id, phase: "completed", status: "failed", summary: "子代理超时（600s）已中止。", durationMs: 600_000,
+    })
+
+    expect(service.find(SESSION, id)).toMatchObject({
+      status: "failed",
+      summary: "子代理超时（600s）已中止。",
+      duration_ms: 600_000,
+    })
+  })
 })
