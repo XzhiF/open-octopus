@@ -736,6 +736,10 @@ export function ChatSidebar({
                   {filteredCabins.map((c) => {
                     const meta = CABIN_STATUS_META[c.status]
                     const active = activeCabinId === c.id
+                    // 舱主对话运行中（2026-12-08 用户）：舱行也要像会话行那样转起来。
+                    // 舱主对话不在左栏「会话」段里（服务端 listSessions 不返回它），
+                    // 所以这里用 cabin.main_session_id 去对运行中的会话集合。
+                    const running = !!c.main_session_id && !!runningSessionIds?.has(c.main_session_id)
                     // 行菜单（2026-11-15）：跟任务行同一套 —— 悬停出「⋯」，
                     // 点开是 重命名 / 复制名称 / 删除。
                     const manageable = !!onRenameCabin || !!onDeleteCabin
@@ -744,8 +748,9 @@ export function ChatSidebar({
                         <button
                           type="button"
                           data-cabin-row={c.id}
+                          data-running-cabin={running ? 'true' : undefined}
                           aria-current={active ? 'page' : undefined}
-                          title={`${c.name} · ${meta.label}`}
+                          title={running ? `${c.name} · 主对话运行中` : `${c.name} · ${meta.label}`}
                           onClick={() => onSelectCabin?.(c.id)}
                           className={cn(
                             ROW,
@@ -756,15 +761,17 @@ export function ChatSidebar({
                         >
                           <Container className="size-[13px] shrink-0 text-pop-yellow/80" strokeWidth={1.9} />
                           <span className={cn('size-1.5 shrink-0 rounded-full', meta.dot)} aria-hidden />
+                          {running && <span className="sr-only">主对话运行中</span>}
                           <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                          {/* 悬停让位给「⋯」，不然状态字和按钮会叠在一起 */}
+                          {/* 悬停让位给「⋯」，不然状态字和按钮会叠在一起。
+                              运行中时状态字换成同款「运行中」药丸（跟会话行一致）。 */}
                           <span
                             className={cn(
                               'shrink-0 text-[9.5px] text-pop-dim/70',
                               manageable && 'group-hover/cabin:opacity-0',
                             )}
                           >
-                            {meta.label}
+                            {running ? <RunningPill /> : meta.label}
                           </span>
                         </button>
                         {manageable && (
