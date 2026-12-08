@@ -45,14 +45,6 @@ export interface SubAgentRunOptions {
   maxDepth?: number
   /** 单次委派的最长墙钟时间，默认 10 分钟。 */
   timeoutMs?: number
-  /**
-   * 单次委派的步数上限（每轮模型调用算一步），默认 60。
-   *
-   * pi-agent-core 的 agent-loop 是 `while (true)`，SDK 侧没有上限。子代理
-   * 「找不到文件→换路径重试」时能跑几百步不停（实测 400 步 / 4 分钟），
-   * 所以这个闸必须在工具层加。
-   */
-  maxSteps?: number
   /** 子代理过程事件出口。不传 = 黑盒行为（只返回最终文本）。 */
   emit?: SubagentEmit
   /** 写型子代理的隔离策略。`auto`（默认）= writable 就隔离；`off` = 一律共享父 cwd。 */
@@ -132,14 +124,6 @@ export interface SubAgentTool {
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_MAX_CONCURRENCY = 3
-/**
- * 子代理步数上限（每轮模型调用算一步）。
- *
- * pi-agent-core 的 agent-loop 是 `while (true)`，本身没有上限；正常调研任务
- * 10~30 步，跑满 60 步基本可以断定在循环重试。写型子代理改代码可能更长，
- * 需要时用 `opts.maxSteps` 单独放宽。
- */
-const DEFAULT_MAX_STEPS = 60
 
 /**
  * 内置通用子代理 —— 对应 Claude Agent SDK 里 `subagent_type` 留空时的
@@ -294,23 +278,28 @@ export async function runSubAgent(
   const displayModel = (resolvedModel as any)?.id ?? modelName
 
   let observer: ReturnType<typeof import('../subagent-events').createSubagentObserver> | undefined
-  let stopReason: 'timeout' | 'aborted' | 'max-steps' | null = null
+  let stopReason: 'timeout' | 'aborted' | null = null
   let rejectStop: ((err: Error) => void) | undefined
   const stopPromise = new Promise<never>((_, reject) => { rejectStop = reject })
   stopPromise.catch(() => { /* raced out normally */ })
 
-  const stop = (reason: 'timeout' | 'aborted' | 'max-steps') => {
+  const stop = (reason: 'timeout' | 'aborted') => {
     if (stopReason) return
     stopReason = reason
     abortSession(result.session)
     rejectStop?.(new Error(`sub-agent ${reason}`))
   }
 
-  // 步数闸：pi-agent-core 的 agent-loop 是 `while (true)`，**没有步数上限**
-  // （agent-loop.js:92）。子代理一旦陷入「读不到文件→换路径重试」的循环，
-  // 就会一直跑下去 —— 实测跑过 400 步 / 4 分钟仍未停，token 只在 completed 时
-  // 落库，于是作业坞那行永远是 0。超时（10min）能盖住，但 10 分钟内已经烧了很多钱。
-  // 这里按 turn 计数（每轮模型调用 = 一步）硬停。
+  // 关于「步数闸」（2026-12-08 晚，曾加过又撤）：
+  //
+  // 一度以为 400 步 = 失控循环，加了 maxSteps=60 硬停。查库后发现那个子代理
+  // 是**正常完成**的（4 分 21 秒、44 次工具调用、108k input token），而出问题那次
+  // 的 400 条「steps」里 222 条是流式文本分块、只有 20 次工具调用 ——
+  // step_count 是被 MAX_STEPS=400 截断过的「日志块数」，不是步数。
+  // 按 60 条日志停，等于在模型写结题报告之前把它腰斩。
+  //
+  // 目前没有证据表明存在失控循环，所以不加臆测的闸 —— 墙钟超时（默认 10min）
+  // 足以兵底。真要防应该防「连续完全相同的工具调用」，那得有实际数据再定。
 
   if (opts.emit) {
     const { createSubagentObserver } = await import('../subagent-events')
@@ -331,15 +320,6 @@ export async function runSubAgent(
   const timer = setTimeout(() => stop('timeout'), timeoutMs)
   const onAbort = () => stop('aborted')
   signal?.addEventListener?.('abort', onAbort)
-
-  // 步数计数与 observer 解耦：没传 emit（无观测面）时也必须能止损。
-  const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
-  let stepCount = 0
-  const unsubSteps = subscribeEvents(result.session, (event: any) => {
-    if (event?.type !== 'turn_end') return
-    stepCount += 1
-    if (stepCount >= maxSteps) stop('max-steps')
-  })
 
   const emitCompleted = (status: 'completed' | 'failed' | 'killed', summary: string, extra?: {
     diffStat?: string
@@ -431,20 +411,6 @@ export async function runSubAgent(
       outcome = { status: 'killed', text }
       return textResult(text)
     }
-    if (stopReason === 'max-steps') {
-      emitCompleted(
-        'failed',
-        `子代理跑满 ${maxSteps} 步仍未得出结果，已强制中止（多半是找不到目标文件后在循环重试）。` +
-          `请把任务范围说得更具体（具体文件、具体目录名），或换一个有相应工具的分身。`,
-      )
-      const text =
-        `Sub-agent "${agentName}" was stopped after ${maxSteps} steps without finishing. ` +
-        `It was most likely looping (re-searching after failing to find what it needed). ` +
-        `Retry with a narrower prompt (name the exact file/directory), or use a role whose ` +
-        `tools fit the job.`
-      outcome = { status: 'failed', text }
-      return textResult(text)
-    }
     emitCompleted('failed', `子代理执行失败：${message}`)
     const text = `Sub-agent "${agentName}" failed: ${message}`
     outcome = { status: 'failed', text }
@@ -453,7 +419,6 @@ export async function runSubAgent(
     if (outcome) opts.onSettled?.(outcome)
     clearTimeout(timer)
     signal?.removeEventListener?.('abort', onAbort)
-    unsubSteps()
     // 先断事件，再销毁会话 —— 否则 dispose 触发的事件打到已释放的 session。
     observer?.unsubscribe()
     disposeSession(result.session)
@@ -479,7 +444,6 @@ export function toTaskTool(
   const runOpts: SubAgentRunOptions = {
     maxDepth: opts.maxDepth,
     timeoutMs: opts.timeoutMs,
-    maxSteps: opts.maxSteps,
     isolation: opts.isolation,
     onIsolationError: opts.onIsolationError,
   }
@@ -605,7 +569,7 @@ export function toTaskTool(
             .filter((c: any) => c?.type === 'text')
             .map((c: any) => c.text)
             .join('')
-          // 状态以 onSettled 为准（超时 / max-steps / 主轮中断都在那里定），
+          // 状态以 onSettled 为准（超时 / 主轮中断都在那里定），
           // 拿不到才退化为「有输出就算完成」。
           const settledStatus = (settled as { status: 'completed' | 'failed' | 'killed' } | null)?.status
           const status = settledStatus ?? ((text.includes('aborted') && ac.signal.aborted) ? 'killed' : 'completed')

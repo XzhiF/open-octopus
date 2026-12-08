@@ -288,25 +288,16 @@ describe('Task 工具形态', () => {
     expect(['completed', 'failed', 'killed']).toContain(done.status)
   })
 
-  it('步数超上限硬停 —— 子代理循环重试时不能一直烧钱', async () => {
-    const handles: any[] = []
-    const tool = toTaskTool(AGENTS, {
-      cwd: '/tmp/ws',
-      registerBackground: (x) => handles.push(x),
-      maxSteps: 3,
-    })
-    await tool.execute('call-loop', { description: '会打转', prompt: 'go', subagent_type: 'scout' })
-    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
-
-    // pi-agent-core 的 agent-loop 是 while(true)，不会自己停；这里模拟它一直转。
-    for (let i = 0; i < 6; i++) h.stepCbs.forEach((cb) => cb({ type: 'turn_end' }))
-    h.release[0]()
-
-    const done = await handles[0].done
-    expect(done.status).toBe('failed')
-    expect(done.output).toContain('stopped after 3 steps')
-    // 不能把子会话留着 —— 否则它在后台继续调用模型
-    expect(h.created.length).toBe(1)
+  it('不设「步数上限」—— step_count 是日志块数，拿它当步数会在写报告前腰斩', () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws', registerBackground: () => {} })
+    // 2026-12-08 晚：曾经加过 maxSteps=60 硬停，查库后发现是误判 ——
+    // 一次正常完成的子代理有 400 条「steps」，其中 222 条是流式文本分块，
+    // 只有 20 次工具调用。按日志条数停 = 在模型写结题报告前把它砍了。
+    // 目前没有失控证据，只保留墙钟超时兑底。
+    expect((tool as any).parameters.properties.maxSteps).toBeUndefined()
+    expect(Object.keys(tool.parameters.properties).sort()).toEqual(
+      ['description', 'effort', 'model', 'prompt', 'subagent_type'].sort(),
+    )
   })
 
   it('execute 不设置 executionMode="sequential"，否则 pi 会把整批 tool call 串行化', () => {

@@ -381,7 +381,10 @@ export function SubagentWindow({
           <Coins className="size-2.5" /> 费用 {costLabel}
         </span>
         <span className="text-pop-dim/40">·</span>
-        <span>{run.step_count} 步</span>
+        {/* 这里原来显示 step_count「N 步」—— 但它其实是日志块数（流式文本分块也算），
+            还会被 MAX_STEPS=400 截断，看着像「跑了 400 步」其实可能只有 20 次工具调用。
+            工具调用次数才是能看懂的工作量。 */}
+        <span>{run.tool_uses ? `${run.tool_uses} 次工具` : `${run.step_count} 条记录`}</span>
         {run.model && (
           <>
             <span className="text-pop-dim/40">·</span>
