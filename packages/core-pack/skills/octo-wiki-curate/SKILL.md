@@ -1,6 +1,6 @@
 ---
 name: octo-wiki-curate
-description: 策展人（archive 分身）写侧操作手册 — 指向 SCHEMA.md 共演约定 + 编译 API 用法。纪律正文已入册 SCHEMA.md（知识中心票05），本技能只留指针与接口。仅分身层（clone-tier）分发，消费侧分身不可见不可用。
+description: wiki 写侧操作手册 — 指向 SCHEMA.md 共演约定 + 编译 API 用法。纪律正文已入册 SCHEMA.md（知识中心票05），本技能只留指针与接口。共享层分发（2026-12-08 archive 分身删除后）：任何对话都能按本手册调编译 API；写权闸门在编译队列与 SCHEMA 人工确认制，不在「谁看得见这份手册」。
 category: knowledge
 tags: [wiki, curator, compile, schema, git]
 ---

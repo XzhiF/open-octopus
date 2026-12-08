@@ -7,8 +7,13 @@ tags: [wiki, knowledge, navigation, search, citation, cases]
 
 # Octo Wiki — 知识查阅（只读）
 
-本 skill 是消费侧查阅协议：wiki 页由策展人（archive 分身，octo-wiki-curate）编译写入，
-执行分身只读。写权单一闸门 = raw 投喂即编译（全局串行队列，唯一写闸收口落盘）→ git commit。
+本 skill 是消费侧查阅协议：wiki 页由编译服务写入，执行分身只读。
+写权单一闸门 = raw 投喂即编译（全局串行队列，唯一写闸收口落盘）→ git commit。
+
+**要写 wiki 怎么办**（2026-12-08：archive 分身已删）：
+- **日常记一条** → 当场调 `ingest_to_wiki`（落 raw + 入队，秒回执，后台编译）
+- **多页重构 / 冲突裁决 / 批量重编译** → 按 `octo-wiki-curate` 手册调编译 API
+不要为了记一条 wiki 去派子代理 —— 那是两次 HTTP 调用的事。
 
 ## 何时查阅
 动手前必查：① 项目/服务/工具现状 → entities/{name}.md

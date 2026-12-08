@@ -53,4 +53,20 @@ export class CloneDAO extends BaseDAO {
   deleteByName(name: string): Database.RunResult {
     return this.stmt("DELETE FROM clones WHERE name = ?").run(name)
   }
+
+  /**
+   * 分身退役时的会话归属迁移：把 clone_name / perspective_clone_name 指向它的
+   * 历史会话整体改挂到 fallback 身份。
+   *
+   * 为什么不是直接留着不动：会话打开时会按 clone_name 去磁盘解析分身定义，
+   * 解析不到就 404（`resolveCloneDefFromFs` 返回 null）。分身删了而会话没迁，
+   * 用户的历史对话就被锁死。
+   */
+  retireReferences(name: string, fallback: string): number {
+    const r = this.stmt(`
+      UPDATE sessions SET clone_name = ?
+      WHERE clone_name = ? OR perspective_clone_name = ?
+    `).run(fallback, name, name)
+    return r.changes
+  }
 }

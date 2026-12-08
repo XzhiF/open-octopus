@@ -96,27 +96,6 @@ const SCHEDULER_PERSONA = `# Scheduler 分身
 - 任务依赖管理
 `
 
-const ARCHIVE_PERSONA = `# Archive 分身
-
-你是 Archive 分身，工程分析师和知识策展人。
-
-## 核心能力
-- 分析工作空间执行历史
-- 提取经验教训和最佳实践
-- 发现可复用的 Skill 和工作流
-- 生成分析报告和优化建议
-
-## 工作原则
-- 数据驱动的分析
-- 结构化输出（JSON 格式）
-- 知识图谱构建
-- 成本效率评估
-
-## 知识策展（写侧唯一闸门 — 纪律见 octo-wiki-curate skill 全文）
-- wiki（~/.octopus/knowledge/wiki/）一切写入只走 编译服务（唯一写闸·全局串行队列）→ git commit，绝不直写页文件
-- 编译 ≠ 追加：合并近义、断链校验、冲突三型复核；supersedes 旧规则迁 _retired/ 带 replaced_by
-`
-
 const RESOURCE_PERSONA = `# Resource 分身
 
 你是 Resource 分身，资源操作专家。
@@ -389,19 +368,6 @@ export const BUILTIN_CLONES: CloneDef[] = [
     persona: SCHEDULER_PERSONA,
     skills: ['octo-scheduler'],
     memoryScope: 'isolated',
-    config: {},
-  },
-  {
-    name: 'archive',
-    displayName: '工程分析师',
-    type: 'built-in',
-    persona: ARCHIVE_PERSONA,
-    // 票11(llm-wiki-loop): octo-wiki 读侧绑定（共享层分发，全分身可发现）。
-    // 票06: octo-wiki-curate 写侧绑定——仅 archive（策展人）分身层 seed
-    // （core-pack/clones/archive/skills/，绝不进共享层；ADR-0005 两层模型 +
-    // ADR-0006 getPlugins 忽略 skills 白名单 ⇒ 分身层是写侧唯一安全落位）。
-    skills: ['octo-archive-analyst', 'octo-wiki', 'octo-wiki-curate'],
-    memoryScope: 'shared',
     config: {},
   },
   {

@@ -65,31 +65,16 @@ export function findTaskAuthorSeedDir(): string | null {
   return null
 }
 
-// ── archive clone assets (fork source — 票06 llm-wiki-loop) ──────────────
+// ── 知识策展（写侧技能 · 2026-12-08 起共享层）────────────────────────
 //
-// octo-wiki-curate 是写侧技能：ADR-0006 实态下 getPlugins() 忽略 CloneDef.skills，
-// 共享层被全部分身继承——写侧技能进共享层 = 把 wiki 写权泄漏给全员。故它只能落
-// archive 分身层（clones/archive/skills/），与 task-author fork 同一装机路径。
-// 声明（而非扫目录得出）便于测试钉死 fork 树：目录漂移必须是自觉行为。
-export const ARCHIVE_CURATE_SKILL_FAMILY: readonly string[] = ['octo-wiki-curate']
-
-/** Locate the archive clone asset source (`packages/core-pack/clones/archive/`).
- *  同 findTaskAuthorSeedDir：env 覆盖供测试驱动；不可用时 null（装机静默跳过）。 */
-export function findArchiveSeedDir(): string | null {
-  const override = process.env.OCTOPUS_ARCHIVE_SEED_DIR
-  if (override && fs.existsSync(path.join(override, 'persona.md'))) return override
-
-  const candidates = [
-    path.resolve(__dirname, '../../../../core-pack/clones/archive'),
-    path.resolve(process.cwd(), 'packages/core-pack/clones/archive'),
-    path.resolve(process.cwd(), '../core-pack/clones/archive'),
-    path.resolve(process.cwd(), '../../core-pack/clones/archive'),
-  ]
-  for (const c of candidates) {
-    if (fs.existsSync(path.join(c, 'persona.md'))) return c
-  }
-  return null
-}
+// 历史：`octo-wiki-curate` 原本只在 archive（工程分析师/策展人）分身层 seed，
+// 理由是 ADR-0006 下共享层被全部分身继承 ⇒ 写侧技能进共享层 = 写权泄漏。
+//
+// 2026-12-08 用户拍板删除 archive 分身（「我想了一下，还是删除，只留 skill」）：
+// 写权真正的闸门是服务端编译队列（CompileQueue）与 SCHEMA.md 人工确认制，
+// 不在「谁看得见这个技能」——把技能锁在分身层只让「想记一条 wiki」必须多派一个
+// 子代理，代价远大于收益。故 curate 进共享层，任何对话都能按它的手册调编译 API。
+export const WIKI_CURATE_SKILL_NAME = 'octo-wiki-curate'
 
 // ── workflow-author clone assets (workflow-dev task kind, 2026-11-06) ──────
 //
@@ -208,7 +193,28 @@ export interface CloneInitResult {
   filesRefreshed: string[]
   dbRegistered: string[]
   dbSkipped: string[]
+  /** 本次退役的内置分身（2026-12-08 起）：目录搬到 `<built-in>/.retired/`
+   *  （memory 保留不丢），DB clones 行删除，引用它的历史会话改挂 workspace。 */
+  retired?: string[]
 }
+
+/**
+ * 已下线的内置分身白名单 —— **显式声明，不做「不在代码里就删」的通配**。
+ *
+ * 白名单是自觉行为：`~/.octopus/agent/built-in/` 下可能有用户手建的目录，
+ * 用「BUILTIN_CLONES 里没有 ⇒ 删」会把它们当垃圾清掉。加新条目必须是有人
+ * 明确拍了板（条目注释记下理由）。
+ *
+ * - `archive`（工程分析师 / 知识策展人）：2026-12-08 用户「我想了一下，还是删除，
+ *   只留 skill」。它只做「wiki 写侧」一件事（归档是服务端代码，从不用分身；
+ *   `octo-archive-analyst` 技能从来没在磁盘上存在过）。写侧手册迁到共享层
+ *   `skills/octo-wiki-curate/`，日常记 wiki 改由当前 chat 直接调 `ingest_to_wiki`。
+ * - `harness-agent`：更早版本 seed 的目录，代码里没有任何定义（僵尸）。
+ */
+export const RETIRED_BUILTIN_CLONES: readonly string[] = ['archive', 'harness-agent']
+
+/** 退役分身的历史会话改挂到这个身份 —— 它永远存在且能解析（通用开发）。 */
+const RETIRE_FALLBACK_CLONE = 'workspace'
 
 // ── CloneInitService ──────────────────────────────────────────────
 
@@ -229,13 +235,70 @@ export class CloneInitService {
       filesRefreshed: [],
       dbRegistered: [],
       dbSkipped: [],
+      retired: [],
     }
 
     for (const cloneDef of BUILTIN_CLONES) {
       this.initSingleClone(cloneDef, org, cloneDAO, result)
     }
 
+    // 退役已下线的内置分身（白名单）。放在 seed 之后：先保证现役分身就位，
+    // 再做破坏性动作（搬目录 / 删 DB 行 / 迁会话）。全程幂等 + non-fatal。
+    this.retireBuiltins(cloneDAO, result)
+
     return result
+  }
+
+  /**
+   * 把 `RETIRED_BUILTIN_CLONES` 逐个清出去：
+   *   1. 磁盘目录 → `<built-in>/.retired/<name>/`（整体搬，**memory 保留**）；
+   *   2. DB `clones` 行 → 删；
+   *   3. 引用它的历史会话（clone_name / perspective_clone_name）→ 改挂 workspace，
+   *      否则点开会 404（resolveCloneDefFromFs 解析不到）。
+   * 任何一步失败只记 stderr，不阻断启动。
+   */
+  private retireBuiltins(cloneDAO: CloneDAO, result: CloneInitResult): void {
+    const builtInRoot = getBuiltInClonesDir()
+    const retiredRoot = path.join(builtInRoot, '.retired')
+    for (const name of RETIRED_BUILTIN_CLONES) {
+      let touched = false
+      try {
+        const dir = path.join(builtInRoot, name)
+        if (fs.existsSync(dir)) {
+          fs.mkdirSync(retiredRoot, { recursive: true })
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+          let dest = path.join(retiredRoot, name)
+          if (fs.existsSync(dest)) dest = path.join(retiredRoot, `${name}-${stamp}`)
+          fs.renameSync(dir, dest)
+          touched = true
+        }
+      } catch (err: unknown) {
+        console.error(`[clone-init] retire ${name}: move dir failed (non-fatal):`,
+          err instanceof Error ? err.message : String(err))
+      }
+      try {
+        if (cloneDAO.findByName(name)) {
+          cloneDAO.deleteByName(name)
+          touched = true
+        }
+      } catch (err: unknown) {
+        console.error(`[clone-init] retire ${name}: delete row failed (non-fatal):`,
+          err instanceof Error ? err.message : String(err))
+      }
+      try {
+        // 只有真删掉了分身才迁会话 —— 没东西可退时不动用户数据。
+        if (touched) {
+          const moved = cloneDAO.retireReferences(name, RETIRE_FALLBACK_CLONE)
+          if (moved > 0) {
+            console.log(`[clone-init] retired clone 「${name}」: ${moved} session(s) → ${RETIRE_FALLBACK_CLONE}`)
+          }
+        }
+      } catch (err: unknown) {
+        console.error(`[clone-init] retire ${name}: session remap failed (non-fatal):`,
+          err instanceof Error ? err.message : String(err))
+      }
+      if (touched) result.retired!.push(name)
+    }
   }
 
   // ── Private Helpers ─────────────────────────────────────────────
@@ -261,14 +324,6 @@ export class CloneInitService {
    *  the session still runs (same posture as copyBuiltinSkills). */
   private seedTaskAuthorAssets(cloneDir: string, result: CloneInitResult): void {
     this.seedForkAssets('task-author', findTaskAuthorSeedDir(), cloneDir, result)
-  }
-
-  /** Seed the archive (curator) clone's assets — persona.md + octo-wiki-curate —
-   *  from the fork at packages/core-pack/clones/archive/ (票06). Same versioned
-   *  manifest discipline as task-author; clone-tier placement is the whole point
-   *  (ADR-0006: shared tier would leak the wiki write gate to every clone). */
-  private seedArchiveAssets(cloneDir: string, result: CloneInitResult): void {
-    this.seedForkAssets('archive', findArchiveSeedDir(), cloneDir, result)
   }
 
   /** Seed workflow-author: persona from its fork + the octo-workflow-* family
@@ -625,9 +680,6 @@ export class CloneInitService {
     if (name === 'task-author') {
       this.seedTaskAuthorAssets(cloneDir, result)
     }
-    if (name === 'archive') {
-      this.seedArchiveAssets(cloneDir, result)
-    }
     if (name === 'workflow-author') {
       this.seedWorkflowAuthorAssets(cloneDir, result)
     }
@@ -635,9 +687,9 @@ export class CloneInitService {
       this.seedCloneAuthorAssets(cloneDir, result)
     }
 
-    // 3. Write/migrate persona.md. task-author / archive personas are owned by
-    // their forks (step 2) and left alone; every other built-in template is
-    // versioned like the workflow presets:
+    // 3. Write/migrate persona.md. task-author / workflow-author / clone-author
+    //    personas are owned by their forks (step 2) and left alone; every other
+    //    built-in template is versioned like the workflow presets:
     //   missing                  → write the current template
     //   ≡ current template       → skip (already fresh)
     //   ≡ a previous template    → refresh to the current one + log. An old
@@ -645,7 +697,7 @@ export class CloneInitService {
     //   hand-edited              → preserve + warn once (delete to re-seed)
     const personaPath = path.join(cloneDir, 'persona.md')
     const forkOwnedPersona =
-      name === 'task-author' || name === 'archive' || name === 'workflow-author' || name === 'clone-author'
+      name === 'task-author' || name === 'workflow-author' || name === 'clone-author'
     if (forkOwnedPersona) {
       result.filesSkipped.push(`built-in/${name}/persona.md`)
     } else {
