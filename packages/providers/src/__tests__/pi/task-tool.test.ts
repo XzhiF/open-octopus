@@ -81,21 +81,73 @@ beforeEach(() => {
 })
 
 describe('Task 工具形态', () => {
-  it('无论多少分身，只出一个 Task 工具，分身是 enum 取值', () => {
+  it('无论多少分身，只出一个 Task 工具，分身是自由字符串（无 enum）', () => {
     const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
     expect(tool.name).toBe('Task')
-    expect(tool.parameters.properties.subagent_type.enum).toEqual(['scout', 'writer'])
-    expect(tool.parameters.required).toEqual(['description', 'prompt', 'subagent_type'])
-    // 分身清单写进 description，模型据此选 enum
+    // 2026-12-08：**不设 enum**。分身是从文件系统动态发现的，用户随时可新建，
+    // 写死 enum 会把「以后才存在的分身」挡在门外（Claude SDK 的 subagent_type 也是自由 string）。
+    expect(tool.parameters.properties.subagent_type.enum).toBeUndefined()
+    expect(tool.parameters.required).toEqual(['description', 'prompt'])
+    // 已知分身写进 description 作提示，而不是做硬约束
     expect(tool.description).toContain('scout')
     expect(tool.description).toContain('侦察兵')
+    expect(tool.description).toContain('general-purpose')
     expect(tool.description).not.toContain('delegate_to_')
   })
 
-  it('未知 subagent_type 直接报错，不起子会话', async () => {
+  it('省略 subagent_type 时落内置 general-purpose（对齐 Claude SDK）', async () => {
     const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
-    const result = await tool.execute('call-x', {
-      description: '找点东西',
+    const p = tool.execute('call-gp', { description: '查点东西', prompt: '调研 X' })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    await p
+    expect(h.created[0].systemPrompt).toContain('通用子代理')
+    expect(h.created[0].tools).toEqual(['read', 'grep', 'glob'])
+  })
+
+  it('显式传 general-purpose 同理', async () => {
+    const tool = toTaskTool(AGENTS, { cwd: '/tmp/ws' })
+    const p = tool.execute('call-gp2', {
+      description: '查点东西',
+      prompt: '调研 Y',
+      subagent_type: 'general-purpose',
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    await p
+    expect(h.created[0].systemPrompt).toContain('通用子代理')
+  })
+
+  it('roster 里没有的名字 → 由 resolveAgent 现场解析（用户新建的分身也能叫）', async () => {
+    const seen: string[] = []
+    const tool = toTaskTool(AGENTS, {
+      cwd: '/tmp/ws',
+      resolveAgent: async (name: string) => {
+        seen.push(name)
+        return name === 'brand-new-clone'
+          ? { description: '刚建的分身', prompt: 'You are brand new.' }
+          : null
+      },
+    })
+    const p = tool.execute('call-new', {
+      description: '调新分身',
+      prompt: 'do it',
+      subagent_type: 'brand-new-clone',
+    })
+    await vi.waitFor(() => expect(h.promptCalls).toBe(1))
+    h.release[0]()
+    await p
+    expect(seen).toContain('brand-new-clone')
+    expect(h.created[0].systemPrompt).toBe('You are brand new.')
+  })
+
+  it('resolveAgent 也解析不出时报错并列出可用项', async () => {
+    const tool = toTaskTool(AGENTS, {
+      cwd: '/tmp/ws',
+      resolveAgent: () => null,
+    })
+    const result = await tool.execute('call-ghost', {
+      description: '查点东西',
       prompt: 'do it',
       subagent_type: 'ghost',
     })

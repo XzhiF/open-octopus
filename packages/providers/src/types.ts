@@ -115,6 +115,16 @@ export interface SendQueryOptions {
    * 只读子代理很便宜，但每个都是一次真实 LLM 调用 —— 无限并发会打爆网关限流。
    */
   subagentConcurrency?: number
+  /**
+   * 任意子代理名的**运行时解析器**。
+   *
+   * 为什么需要它：`agents` map 只含「本会话 roster」（为了 KV cache 不被打碎，
+   * roster 在第 0 轮就固定了）。但分身是**动态的** —— 用户随时可以新建一个，
+   * 或者 `@新分身` 点名一个还没进 roster 的。如果把可用名单写死进工具的 enum，
+   * 新建的分身就永远叫不动。所以 `Task` 接受任意名字，命中不在 map 里时
+   * 由这个回调去文件系统现场解析。返回 null = 确实不存在。
+   */
+  resolveAgent?: (name: string) => OctopusAgentDef | null | Promise<OctopusAgentDef | null>
   /** In-process MCP servers (e.g. octopus workflow control tools). */
   mcpServers?: Record<string, unknown>
   plugins?: Array<{ type: 'local'; path: string }>

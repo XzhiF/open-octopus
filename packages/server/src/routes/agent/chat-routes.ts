@@ -27,7 +27,7 @@ import { RewindError, RewindService } from '../../services/agent/rewind-service'
 import type { AgentSessionDAO, SafetyDAO, ScheduleConfigDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { resolveSessionExpertRoster } from '../../services/agent/session-expert-roster'
-import { parseCloneMentions, resolveCloneInfo, resolveCloneSubagents } from '../../services/agent/clone-resolver'
+import { parseCloneMentions, resolveCloneInfo, resolveCloneSubagents, resolveAnySubagent } from '../../services/agent/clone-resolver'
 import { pendingRoleCard } from '../../services/agent/role-card'
 import { appendRoleSwitchEvent, roleSwitchEventPayload } from '../../services/agent/role-switch-event'
 import { buildProviderMessage } from '../../services/agent/prompt-reminder'
@@ -1875,6 +1875,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           ...(extra?.messageUuid ? { messageUuid: extra.messageUuid } : {}),
           ...(extra?.env ? { env: extra.env } : {}),
           ...(extra?.agents ? { agents: extra.agents } : {}),
+          // 分身是动态的（用户可随时新建），所以 Task 工具不写死名单：
+          // 不在本轮 roster 里的名字由 server 现场去文件系统解析。
+          resolveAgent: resolveAnySubagent,
           ...(extra?.mcpServers ? { mcpServers: extra.mcpServers } : {}),
           ...(extra?.plugins ? { plugins: extra.plugins } : {}),
           ...(extra?.onBeforeToolCall ? { onBeforeToolCall: extra.onBeforeToolCall } : {}),

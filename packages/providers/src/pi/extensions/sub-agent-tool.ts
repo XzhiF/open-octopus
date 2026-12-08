@@ -58,6 +58,11 @@ export interface SubAgentToolOptions extends SubAgentRunOptions {
   maxConcurrency?: number
   /** 父工作目录（工具被创建时的 cwd）。 */
   cwd: string
+  /**
+   * 任意子代理名的运行时解析器。命中不在 `agents` 里的名字时（用户新建的分身、
+   * `@新分身` 点名的、以及任何未进 roster 的）由它现场去文件系统解析。
+   */
+  resolveAgent?: (name: string) => OctopusAgentDef | null | Promise<OctopusAgentDef | null>
 }
 
 export interface SubAgentTool {
@@ -70,6 +75,21 @@ export interface SubAgentTool {
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_MAX_CONCURRENCY = 3
+
+/**
+ * 内置通用子代理 —— 对应 Claude Agent SDK 里 `subagent_type` 留空时的
+ * `general-purpose`。用户说「派个子代理去查 X」但没指定具体分身时落在这里，
+ * 而不是因为名字对不上被拒绝。
+ */
+export const GENERAL_PURPOSE_AGENT = 'general-purpose'
+const GENERAL_PURPOSE_DEF: OctopusAgentDef = {
+  description: '通用子代理（未指定分身时使用）',
+  prompt:
+    '你是一个通用子代理。独立完成交给你的调研、检索或多步任务，做完给出自包含的结论。\n' +
+    '你只能看到这条 prompt，看不到主对话的历史 —— 结论里不要出现「如上所述」「刚才那个」这类指代。\n' +
+    '你的工具是只读的（read / grep / glob），需要写文件或执行命令时在结论里说明。',
+  tools: ['Read', 'Grep', 'Glob'],
+}
 
 function textResult(text: string): any {
   return { content: [{ type: 'text' as const, text }] }
@@ -349,8 +369,13 @@ export function toTaskTool(
       'Launch a sub-agent to handle one isolated task and return only its final report.\n' +
       'The sub-agent has its own system prompt, its own tools (usually read-only) and a fresh ' +
       'context — you do NOT see its intermediate steps, only the result. It cannot delegate further.\n' +
-      'Available subagent_type:\n' + namesLine + '\n' +
-      `Emit several Task calls in one message to run them in parallel (max ${opts.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY} concurrent).`,
+      'Emit several Task calls in one message to run them in parallel (max ' +
+      `${opts.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY} concurrent).\n\n` +
+      'subagent_type picks the role. Omit it (or pass "general-purpose") for a general-purpose ' +
+      'sub-agent when no specialised role fits. Any installed clone name is accepted — the list ' +
+      'below is just what is currently mounted; if the user names a clone you do not see here, ' +
+      'pass that name anyway.\n\n' +
+      'Known subagent_type:\n' + (namesLine || '- (none mounted)'),
     promptSnippet: 'Launch a sub-agent (Task)',
     parameters: {
       type: 'object',
@@ -365,23 +390,47 @@ export function toTaskTool(
         },
         subagent_type: {
           type: 'string',
-          enum: names,
-          description: 'Which sub-agent type to run.',
+          //
+          // 刻意**不设 enum**（2026-12-08）：分身是从文件系统动态发现的，用户随时
+          // 可以新建一个、也可以 @ 一个还没进本会话 roster 的。把名单写死进 enum
+          // 等于把「以后才存在的分身」永久挡在门外。Claude Agent SDK 的
+          // `AgentInput.subagent_type` 也是自由 string。
+          //
+          // 防呆靠运行时：先查 agents，再走 resolveAgent 现查，都不命中时
+          // 报错并列出当前已知项。
+          description:
+            'Which sub-agent role to run. Omit or pass "general-purpose" for a general-purpose ' +
+            'sub-agent. Any installed clone name is accepted.',
         },
       },
-      required: ['description', 'prompt', 'subagent_type'],
+      required: ['description', 'prompt'],
     },
     execute: async (toolCallId: string, args: any, signal?: any, _onUpdate?: any, ctx?: any) => {
-      const agentName = String(args?.subagent_type ?? '').trim()
+      const rawName = String(args?.subagent_type ?? '').trim()
+      const agentName = rawName || GENERAL_PURPOSE_AGENT
       const prompt = String(args?.prompt ?? '').trim()
-      const def = agents[agentName]
-      if (!def) {
-        return textResult(
-          `Error: unknown subagent_type "${agentName}". Available: ${names.join(', ') || '(none)'}.`,
-        )
-      }
+
       if (!prompt) {
         return textResult('Error: Task requires a non-empty "prompt".')
+      }
+
+      // 1) 本会话 roster → 2) 内置通用型 → 3) 现场解析（用户新建 / @ 点名的分身）
+      let def: OctopusAgentDef | undefined = agents[agentName]
+      if (!def && agentName === GENERAL_PURPOSE_AGENT) def = GENERAL_PURPOSE_DEF
+      if (!def && opts.resolveAgent) {
+        try {
+          const resolved = await opts.resolveAgent(agentName)
+          if (resolved) def = resolved
+        } catch {
+          // 解析器自己挂了不该当成「名字不存在」——下面照常报未知
+        }
+      }
+      if (!def) {
+        const known = [GENERAL_PURPOSE_AGENT, ...names].join(', ')
+        return textResult(
+          `Error: unknown subagent_type "${agentName}". ` +
+          `Known: ${known}${opts.resolveAgent ? '；任何已安装的分身名也接受' : ''}.`,
+        )
       }
 
       const release = await semaphore.acquire()

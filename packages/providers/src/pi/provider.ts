@@ -369,11 +369,12 @@ export class PiAgentProvider implements IAgentProvider {
     // 2026-12-08（P0 形态）：从「一 agent 一工具」换成单个 `Task` —— 与 Claude
     // Agent SDK 同形同参，工具表不再随分身数量膨胀，模型也认得这个工具名。
     const subAgentTools: any[] = []
-    if (options?.agents && Object.keys(options.agents).length > 0) {
+    if ((options?.agents && Object.keys(options.agents).length > 0) || options?.resolveAgent) {
       subAgentTools.push(
-        toTaskTool(options.agents, {
+        toTaskTool(options.agents ?? {}, {
           cwd,
           maxConcurrency: options.subagentConcurrency,
+          resolveAgent: options.resolveAgent,
           emit: (event) => this.emitSubagentEvent(cwd, event),
         }),
       )
