@@ -41,4 +41,14 @@ describe('cabin-orchestrator persona — 能调度，也能开发', () => {
     expect(persona).toContain('worktree')
     expect(persona).toContain('cabin_note_job')
   })
+
+  // 2026-12-08 真机：用户说「调用子代理去查 X」→ 模型调了 cabin_delegate_task，
+  // 真的新开了一个 D 号会话。两个工具名字都像「子代理」，成本差一个量级，
+  // 角色卡必须把边界写清楚，否则模型会顺着「跑个调研写结论」那条走到委派去。
+  it('separates 子代理 (delegate_to_*) from 轻量委派 (D 号会话)', () => {
+    const persona = getBuiltinCloneDef('cabin-orchestrator')!.persona
+    expect(persona).toContain('delegate_to_')
+    expect(persona).toContain('子代理')
+    expect(persona).toContain('不进编队')
+  })
 })

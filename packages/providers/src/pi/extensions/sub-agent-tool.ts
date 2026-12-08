@@ -61,7 +61,18 @@ export function toSubAgentTool(
   return {
     name: toolName,
     label: toolName,
-    description: `Delegate a task to the ${name} sub-agent. ${def.description}`,
+    /**
+     * 触发词写进描述里是有原因的：模型在「子代理」和「派个活」之间分不清，
+     * 真机发生过用户说「调用子代理去查一下」→ 模型调了轻量委派工具、
+     * 真的新开了一个会话。这两个机制成本差一个量级，描述里必须把边界写明。
+     */
+    description:
+      `Delegate a task to the ${name} sub-agent. ${def.description} ` +
+      `USE THIS when the user says 子代理 / subagent / 派个分身看看 / 并行调研几条线: ` +
+      `it runs as an **isolated in-process sub-session** and returns only the final text — ` +
+      `fast (seconds), no new chat session, not visible in the 编队. ` +
+      `If the user wants a **persistent delegated session they can follow up in** (a D-number 委派), ` +
+      `that is a different tool — do not fake it by opening a new session yourself.`,
     promptSnippet: `Delegate tasks to ${name} sub-agent`,
     parameters: {
       type: 'object',
