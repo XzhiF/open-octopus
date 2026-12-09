@@ -1,0 +1,1047 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>octopus ▸ router ▸ r-01</title>
+<style>
+:root{
+  --bg:#080a0b; --bg2:#0a0d0f; --sel:#0f2530;
+  --fg:#c2ced5; --dim:#6a828d; --faint:#37474f; --line:#2b3a42;
+  --cyan:#56cfd6; --green:#77cf7a; --yellow:#d9bd6a; --red:#e5625e;
+  --magenta:#c58bd6; --blue:#7fa6e8; --orange:#dc9a5f;
+  --fs:13px; --lh:17px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:#050708}
+body{
+  font-family:ui-monospace,"SFMono-Regular","SF Mono",Menlo,Consolas,"DejaVu Sans Mono","Noto Sans Mono CJK SC",monospace;
+  font-size:var(--fs);line-height:var(--lh);color:var(--fg);background:var(--bg);
+  overflow:hidden;-webkit-font-smoothing:antialiased;
+  font-variant-ligatures:none;letter-spacing:0;
+}
+b{font-weight:600}
+.c-green{color:var(--green)}.c-yellow{color:var(--yellow)}.c-red{color:var(--red)}
+.c-cyan{color:var(--cyan)}.c-magenta{color:var(--magenta)}.c-dim{color:var(--dim)}
+.c-faint{color:var(--faint)}
+.c-ddim{color:var(--faint)}.c-blue{color:var(--blue)}.c-orange{color:var(--orange)}
+
+.app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+/* ── header ───────────────────────────────── */
+.hdr{height:var(--lh);flex:none;display:flex;align-items:center;gap:0;
+  padding:0 1ch;white-space:pre;overflow:hidden;background:var(--bg2);color:var(--dim)}
+.hdr .brand{color:var(--cyan)}
+.hdr .hs{color:var(--faint);padding:0 1ch}
+.hdr .lock{color:var(--yellow)}
+.hdr .grow{flex:1}
+.hdr .pill{color:var(--fg);padding-left:1ch}
+.hdr .pill i{color:var(--dim);font-style:normal}
+
+/* ── panes ────────────────────────────────── */
+.panes{flex:1;display:flex;min-height:0;padding:0 4px;overflow:hidden}
+.col{display:flex;flex-direction:column;min-height:0;min-width:0}
+.col-sessions{width:46ch;flex:none}
+.col-router{flex:1 1 92ch;min-width:52ch}
+.col-right{width:62ch;flex:none}
+.sep{width:1ch;flex:none;color:var(--line);white-space:pre;overflow:hidden;line-height:var(--lh);user-select:none}
+
+.fl{display:flex;height:var(--lh);line-height:var(--lh);flex:none;
+  white-space:pre;overflow:hidden;color:var(--line)}
+.fl .cap,.fl .lab{flex:none}
+.fl .lab{color:var(--dim)}
+.fl .rule{flex:1 1 auto;min-width:0;overflow:hidden;white-space:pre}
+.col.focused > .fl{color:#3d7b80}
+.col.focused > .fl .lab{color:var(--cyan)}
+.col.focused > .fl .lab.r{color:var(--fg)}
+
+.pb{flex:1;display:flex;min-height:0;min-width:0}
+.content{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;padding:0 1ch;
+  scrollbar-width:thin;scrollbar-color:#22303a transparent}
+.content::-webkit-scrollbar{width:5px;height:5px}
+.content::-webkit-scrollbar-thumb{background:#22303a}
+.content::-webkit-scrollbar-track{background:transparent}
+
+/* ── session list ─────────────────────────── */
+.srow{padding:0;cursor:pointer;white-space:pre;overflow:hidden}
+.srow:hover{background:#0c1418}
+.srow.sel{background:var(--sel)}
+.srow .l1{display:flex;line-height:var(--lh)}
+.srow .l1>span{flex:none;white-space:pre;overflow:hidden}
+.srow .cur{width:1ch;color:var(--cyan)}
+.srow .idx{width:2ch;color:var(--dim)}
+.srow .gl{width:2ch;text-align:center}
+.srow .nm{width:15ch;padding-left:1ch;color:var(--fg)}
+.srow .st{width:8ch;padding-left:1ch}
+.srow .pct{width:5ch;text-align:right;color:var(--dim)}
+.srow .spark{width:7ch;padding-left:1ch;color:var(--faint);letter-spacing:0}
+.srow .new{width:3ch;text-align:right;color:var(--yellow)}
+.srow.sel .nm{color:#eef6f9}
+.srow.tgt .idx{background:var(--yellow);color:#080a0b}
+.srow .l2{display:flex;padding-left:3ch;color:var(--faint);font-size:12px}
+.srow .l2 .ty{width:4ch;flex:none;color:#33454d}
+.srow .l2 .ex{width:13ch;flex:none;overflow:hidden;color:var(--dim)}
+.srow .l2 .last{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.listmeta{padding:0;color:var(--faint)}
+.empty{color:var(--faint);padding:0}
+
+/* ── bindings ─────────────────────────────── */
+.bh{color:var(--yellow);padding-top:0}
+.bh .n{color:var(--dim)}
+.brow{display:flex;color:var(--dim);white-space:pre}
+.brow .arr{width:4ch;flex:none;color:var(--yellow)}
+.brow .arr.in{color:var(--cyan)}
+.brow .btxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .bt{width:6ch;flex:none;text-align:right;color:var(--faint)}
+.rule{color:var(--line);white-space:pre;overflow:hidden}
+
+/* ── chat ─────────────────────────────────── */
+.msg{display:flex;align-items:flex-start;white-space:pre-wrap;word-break:break-word;padding:0}
+.msg .mt{width:5ch;flex:none;color:var(--faint)}
+.msg .mbar{width:2ch;flex:none;color:var(--faint)}
+.msg .mw{width:4ch;flex:none;color:var(--dim)}
+.msg .chip{width:5ch;flex:none}
+.msg .mtx{flex:1;min-width:0;color:var(--fg)}
+.msg[data-who=you] .mw{color:#e7f1f5}
+.msg[data-who=rtr] .mw{color:var(--cyan)}
+.msg[data-who=sys] .mtx{color:var(--faint)}
+.chip.out{color:var(--yellow)}
+.chip.in{color:var(--cyan)}
+.sysline{color:var(--faint)}
+
+/* ── composer ─────────────────────────────── */
+.comp{flex:none}
+.crow{display:flex;height:var(--lh);line-height:var(--lh);white-space:pre}
+.cbar{width:1ch;flex:none;color:var(--line)}
+.cin{flex:1;min-width:0;position:relative;overflow:hidden;white-space:pre;display:flex;align-items:center}
+.cin .pr{width:2ch;flex:none;color:var(--cyan)}
+#mirror{white-space:pre;color:var(--fg);min-width:0;overflow:hidden}
+.ph{color:var(--faint)}
+.cur{display:inline-block;width:1ch;height:13px;background:transparent;vertical-align:-2px}
+.comp.focused .cur{background:var(--fg);animation:blink 1.05s steps(1) infinite}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+#inp{position:absolute;left:2ch;right:0;top:0;bottom:0;width:calc(100% - 2ch);
+  background:transparent;border:0;outline:0;padding:0;margin:0;font:inherit;
+  color:transparent;caret-color:transparent;z-index:2}
+
+/* ── fleet ────────────────────────────────── */
+.frow{display:flex;white-space:pre;color:var(--dim)}
+.frow .fi{width:2ch;flex:none;color:var(--faint)}
+.frow .fg{width:2ch;flex:none;text-align:center}
+.frow .fb{width:12ch;flex:none;padding-left:1ch;color:var(--line)}
+.frow .fb b{color:var(--cyan);font-weight:400}
+.frow .fp{width:5ch;flex:none;text-align:right;color:var(--dim)}
+.frow .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;padding-left:1ch;color:var(--fg)}
+.frow .fs{width:9ch;flex:none;text-align:right;color:var(--faint)}
+.fsum{color:var(--dim);white-space:pre;overflow:hidden}
+.fsum b{color:var(--fg)}
+.fconc{color:var(--dim);white-space:pre}
+.fspark{color:var(--faint);white-space:nowrap;overflow:hidden}
+.fspark b{color:var(--cyan);font-weight:400}
+
+/* ── stream ───────────────────────────────── */
+.ev{display:flex;white-space:pre;color:var(--dim)}
+.ev .ts{width:9ch;flex:none;color:var(--faint)}
+.ev .tag{width:5ch;flex:none;color:var(--blue);cursor:pointer}
+.ev .tag:hover{background:#132630;color:var(--cyan)}
+.ev .kg{width:2ch;flex:none;text-align:center}
+.ev .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.ev .rt{width:3ch;flex:none;text-align:right;color:var(--faint)}
+.ev[data-new="1"] .rt{color:var(--yellow)}
+.streambadge{color:var(--yellow)}
+
+/* ── footer ───────────────────────────────── */
+.status{height:var(--lh);flex:none;display:flex;align-items:center;gap:0;white-space:pre;
+  padding:0 1ch;background:#0d1214;color:var(--dim);overflow:hidden}
+.status .s{padding-right:1ch}
+.status .grow{flex:1}
+.status .tab{color:var(--faint)}
+.status .tab.on{color:var(--cyan)}
+.status .id{color:var(--bg2);background:var(--cyan);padding:0 1ch;margin-right:1ch}
+.status .hook{cursor:pointer}
+.status .hook[data-state="OFF"]{color:var(--faint)}
+.status .hook[data-state="ROUTE"]{color:var(--yellow)}
+.status .hook[data-state="ROUTE+ECHO"]{color:var(--cyan)}
+.status .newc{color:var(--yellow);cursor:pointer}
+.status .mode{color:var(--bg2);background:var(--dim);padding:0 1ch;margin-left:1ch}
+.keys{height:var(--lh);flex:none;display:flex;align-items:center;white-space:pre;
+  padding:0 1ch;background:var(--bg2);color:var(--faint);overflow:hidden}
+.keys .k{color:var(--fg)}
+.keys .d{color:var(--faint)}
+.keys .grow{flex:1}
+
+/* ── help overlay ─────────────────────────── */
+.overlay{position:fixed;inset:0;background:rgba(3,6,7,.82);display:none;z-index:50;padding-top:60px}
+.overlay.on{display:block}
+.help{width:76ch;margin:0 auto;background:var(--bg2)}
+.help .pb{flex:none;height:calc(var(--lh)*33)}
+.hrow{display:flex;white-space:pre;color:var(--dim)}
+.hrow .hk{width:14ch;flex:none;color:var(--yellow)}
+.hrow .hv{flex:1;min-width:0;color:var(--fg)}
+.chipbtn{color:var(--cyan);cursor:pointer;padding-right:1ch}
+.chipbtn:hover{background:#132630}
+.hnote{color:var(--faint);padding-top:0}
+
+@media (max-width:1260px){
+  .panes>.col-right,.panes>.s2{display:none}
+}
+@media (max-width:920px){
+  .panes>.col-sessions,.panes>.s1{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .comp.focused .cur{animation:none;background:var(--fg)}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-view="normal" data-hookup="off">
+
+  <div class="hdr" data-hook="header">
+    <span class="brand">octopus</span><span class="hs">╱</span>作战舱 <span class="hs">╱</span> router
+    <span class="hs">│</span><span class="lock">[clone r-01 ◈ locked]</span>
+    <span class="hs">│</span><span>不可切换</span>
+    <span class="grow"></span>
+    <span class="pill"><i>reg</i> <b id="hReg">10</b></span>
+    <span class="pill"><i>inbox</i> <b class="c-yellow" data-hook="inbox-count">▲2</b></span>
+    <span class="pill"><i>hookup</i> <b id="hHook">off</b></span>
+    <span class="pill">? 帮助</span>
+  </div>
+
+  <div class="panes" id="panes">
+
+    <!-- [0] sessions + [4] bindings -->
+    <section class="col col-sessions focused" data-pane="sessions" data-focus="sessions">
+      <div class="fl" data-k="top" data-l="0:sessions" data-r=""></div>
+      <div class="pb"><div class="content" id="list" data-hook="registry"></div></div>
+      <div class="fl" data-k="mid" data-l="4:bindings · 去向" data-r=""></div>
+      <div class="pb" style="flex:none;height:calc(var(--lh)*22)"><div class="content" id="bindings" data-hook="bindings"></div></div>
+      <div class="fl" data-k="bot" data-l="" data-r=""></div>
+    </section>
+
+    <div class="sep s1" aria-hidden="true"></div>
+
+    <!-- [1] router : me & router -->
+    <section class="col col-router" data-pane="router">
+      <div class="fl" data-k="top" data-l="1:router · 我和路由" data-r="" id="flRouterTop"></div>
+      <div class="pb"><div class="content" id="chat" data-hook="chat"></div></div>
+      <div class="comp" data-pane="composer" id="comp">
+        <div class="fl" data-k="mid" data-l="reply" data-r="TO ROUTER" id="flComp"></div>
+        <div class="crow">
+          <span class="cbar">│</span>
+          <div class="cin">
+            <span class="pr" id="pr">&gt;</span><span class="ph" id="ph">对路由说 · @04 定向 · : 命令 · / 过滤</span><span id="mirror"></span><span class="cur"></span>
+            <input id="inp" data-hook="input" autocomplete="off" spellcheck="false" aria-label="输入">
+          </div>
+          <span class="cbar">│</span>
+        </div>
+        <div class="fl" data-k="bot" data-l="" data-r=""></div>
+      </div>
+    </section>
+
+    <div class="sep s2" aria-hidden="true"></div>
+
+    <!-- [2] fleet + [3] stream -->
+    <section class="col col-right" data-pane="right">
+      <div class="fl" data-k="top" data-l="2:fleet · top" data-r="" id="flFleet"></div>
+      <div class="pb" style="flex:none;height:calc(var(--lh)*15)"><div class="content" id="fleet" data-hook="fleet"></div></div>
+      <div class="fl" data-k="mid" data-l="3:stream" data-r="" id="flStream"></div>
+      <div class="pb"><div class="content" id="stream" data-hook="stream"></div></div>
+      <div class="fl" data-k="bot" data-l="" data-r=""></div>
+    </section>
+
+  </div>
+
+  <div class="status" id="status" data-hook="statusline"></div>
+  <div class="keys" id="keys" data-hook="keyhint"></div>
+
+  <!-- help -->
+  <div class="overlay" id="overlay" data-hook="help">
+    <div class="help">
+      <div class="fl" data-k="top" data-l="keys · 快捷键" data-r="? 关闭"></div>
+      <div class="pb"><div class="content" id="helpBody"></div></div>
+      <div class="fl" data-k="bot" data-l="" data-r=""></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+/* ══════════════ 0. utils ══════════════ */
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>Array.prototype.slice.call(r.querySelectorAll(s));
+const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const rnd = n=>Math.floor(Math.random()*n);
+const pick = a=>a[rnd(a.length)];
+const SPK = '▁▂▃▄▅▆▇█';
+const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const T0 = Date.now();
+const BASE = 18*3600 + 41*60 + 6;
+const nowSec = ()=> BASE + Math.floor((Date.now()-T0)/1000);
+const hhmmss = s=>{const h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60,x=s%60;
+  return [h,m,x].map(v=>String(v).padStart(2,'0')).join(':');};
+const hhmm = s=>hhmmss(s).slice(0,5);
+
+/* ══════════════ 1. 状态机 ══════════════ */
+const META = {
+  RUN:    {g:'●', c:'green',  label:'RUN',     cn:'在跑'},
+  JUDGE:  {g:'◐', c:'yellow', label:'JUDGE',   cn:'等我拍板'},
+  VERIFY: {g:'◇', c:'cyan',   label:'VERIFY',  cn:'待验收'},
+  BLOCK:  {g:'■', c:'red',    label:'BLOCK',   cn:'阻塞'},
+  DONE:   {g:'✓', c:'green',  label:'DONE',    cn:'已完成'},
+  STANDBY:{g:'○', c:'dim',    label:'STANDBY', cn:'待命'},
+  ASK:    {g:'?', c:'magenta',label:'ASK',     cn:'随口一问'},
+  ARCH:   {g:'░', c:'ddim',   label:'ARCH',    cn:'已归档'}
+};
+const SEV = {BLOCK:0, JUDGE:1, VERIFY:2, ASK:3, RUN:4, STANDBY:5, DONE:6, ARCH:7};
+
+const SEED = [
+  {id:'01', type:'SES', name:'audit-sweep',    ex:'shard-7',     state:'RUN',    pct:68,  el:'00:41', last:'扫描 node_modules · 3,412 文件'},
+  {id:'02', type:'TSK', name:'schema-migrate', ex:'clone-β',     state:'JUDGE',  pct:100, el:'00:12', last:'ALTER TABLE runs 有 2 处破坏性变更'},
+  {id:'03', type:'WKF', name:'release-1130',   ex:'fleet',       state:'VERIFY', pct:86,  el:'00:53', last:'产物 tarball 就绪 · 12/14 步骤'},
+  {id:'04', type:'EXT', name:'gh-ci',          ex:'GH Actions',  state:'BLOCK',  pct:0,   el:'01:07', last:'runner 配额耗尽 · 重试 3/3 挂起'},
+  {id:'05', type:'SES', name:'docs-pass',      ex:'shard-2',     state:'RUN',    pct:22,  el:'00:18', last:'改写第 6 章 · 预计 4 分钟'},
+  {id:'06', type:'CLN', name:'research-spike', ex:'clone-γ',     state:'DONE',   pct:100, el:'04:12', last:'调研稿 → notes/spike.md'},
+  {id:'07', type:'TSK', name:'flaky-triage',   ex:'shard-9',     state:'STANDBY',pct:0,   el:'—',     last:'排队：等 01 的扫描结果'},
+  {id:'08', type:'AGT', name:'reviewer-bot',   ex:'gpt-reviewer',state:'ASK',    pct:0,   el:'00:03', last:'问：PR-4821 要合入 hotfix 吗？'},
+  {id:'09', type:'SES', name:'cockpit-css',    ex:'shard-4',     state:'RUN',    pct:91,  el:'00:37', last:'样式变量替换 38/41 文件'},
+  {id:'10', type:'EXT', name:'hotfix-1102',    ex:'GH Actions',  state:'ARCH',   pct:100, el:'—',     last:'已归档 · 交付于 11-02 18:04'}
+];
+const DENSE = [
+  {id:'11', type:'SES', name:'log-replay',     ex:'shard-5',  state:'RUN',    pct:37, el:'00:19', last:'回放 11-30 的 4.2h 日志'},
+  {id:'12', type:'TSK', name:'dep-bump',       ex:'clone-δ',  state:'RUN',    pct:12, el:'00:05', last:'升级 7 个次要依赖'},
+  {id:'13', type:'WKF', name:'e2e-nightly',    ex:'fleet',    state:'VERIFY', pct:94, el:'01:22', last:'128 用例全绿 · 待验收'},
+  {id:'14', type:'AGT', name:'sec-scan',       ex:'gpt-sec',  state:'BLOCK',  pct:0,  el:'00:44', last:'发现高危 CVE-2026-1180 · 挂起'},
+  {id:'15', type:'SES', name:'doc-i18n',       ex:'shard-3',  state:'RUN',    pct:55, el:'00:26', last:'英译中 · 第 12/22 篇'},
+  {id:'16', type:'CLN', name:'perf-probe',     ex:'clone-ε',  state:'JUDGE',  pct:100,el:'00:31', last:'P95 涨 18%，要不要回滚？'},
+  {id:'17', type:'TSK', name:'cache-warm',     ex:'shard-8',  state:'STANDBY',pct:0,  el:'—',     last:'排队：等 12 的依赖结果'},
+  {id:'18', type:'SES', name:'ui-kbd',         ex:'shard-6',  state:'RUN',    pct:8,  el:'00:02', last:'键盘优先级重构 · 起步'},
+  {id:'19', type:'EXT', name:'slack-bridge',   ex:'webhook',  state:'ASK',    pct:0,  el:'00:01', last:'问：#ops 频道要不要同步进度？'},
+  {id:'20', type:'TSK', name:'cleanup-tmp',    ex:'shard-1',  state:'DONE',   pct:100,el:'00:09', last:'清理 12.4G 临时产物'}
+];
+const mkSpark = ()=>{const a=[];for(let i=0;i<6;i++)a.push(SPK[rnd(4)+2]);return a;};
+
+const S = {
+  sessions: SEED.map(s=>Object.assign({}, s, {spark:mkSpark()})),
+  sel:'01', target:null, hookup:0, paused:false, zoom:false,
+  mode:'msg', filter:'', sort:'sev', focus:'sessions',
+  unread:{}, bindings:[], msgs:[], evRate:[], tsCount:0,
+  routed:0, evTotal:0, scn:'normal', hist:[]
+};
+
+const CHAT_SEED = [
+  {who:'sys', txt:'router r-01 · clone locked · 10 registered · hookup OFF · 按 ? 看快捷键'},
+  {who:'you', txt:'现在几条在动？阻塞的只有那条 CI 吧'},
+  {who:'rtr', txt:'在跑 3 · 待你拍板 1 · 待验收 1 · 阻塞 1（04 gh-ci，runner 配额耗尽，重试 3/3 已挂起 21 分）。'},
+  {who:'you', txt:'04 别重试了，换 runner 组；01 扫完直接把结果丢给 07。'},
+  {who:'rtr', txt:'→04 已转达 · 回执 12s · runner 组切到 elite-8', out:'04'},
+  {who:'rtr', txt:'→01 已加注：完成后自动移交 07 flaky-triage', out:'01'},
+  {who:'rtr', txt:'提示：02 schema-migrate 有 2 处破坏性变更等你拍板 —— 正式处置在右栏 inbox，这里只标记。'},
+  {who:'you', txt:'第 6 章只改正文，别动标题', out:'05'},
+  {who:'rtr', txt:'↳05 docs-pass 收到（shard-2）· 0.4s', in:'05'}
+];
+
+/* ══════════════ 2. 框线（字符画） ══════════════ */
+const CORNER = {top:['┌','┐'], mid:['├','┤'], bot:['└','┘']};
+function frame(node){
+  const L = node.dataset.l || '';
+  const R = node.dataset.r || '';
+  const k = node.dataset.k || 'top';
+  const c = CORNER[k] || CORNER.top;
+  node.innerHTML =
+    '<span class="cap">' + c[0] + '</span>' +
+    (L ? '<span class="lab">─ ' + esc(L) + ' </span>' : '<span class="lab">─</span>') +
+    '<span class="rule">' + '─'.repeat(240) + '</span>' +
+    (R ? '<span class="lab r"> ' + esc(R) + ' ─</span>' : '') +
+    '<span class="cap">' + c[1] + '</span>';
+}
+function buildFrames(root){
+  (root||document).querySelectorAll('.fl').forEach(frame);
+}
+function vrule(n){
+  return '│\n'.repeat(n||80);
+}
+
+/* ══════════════ 3. 渲染 ══════════════ */
+function counts(){
+  const c = {RUN:0,JUDGE:0,VERIFY:0,BLOCK:0,DONE:0,STANDBY:0,ASK:0,ARCH:0};
+  S.sessions.forEach(s=>{ c[s.state] = (c[s.state]||0)+1; });
+  return c;
+}
+function find(id){ return S.sessions.filter(s=>s.id===id)[0]; }
+
+function visible(){
+  let a = S.sessions.slice();
+  if(S.filter){
+    const q = S.filter.toLowerCase();
+    a = a.filter(s=>(s.id+' '+s.name+' '+s.type+' '+s.ex+' '+META[s.state].label+' '+META[s.state].cn)
+      .toLowerCase().indexOf(q) >= 0);
+  }
+  const act = s=>s.spark.reduce((p,c)=>p + SPK.indexOf(c),0);
+  if(S.sort==='sev') a.sort((x,y)=> (SEV[x.state]-SEV[y.state]) || x.id.localeCompare(y.id));
+  else if(S.sort==='name') a.sort((x,y)=> x.name.localeCompare(y.name));
+  else a.sort((x,y)=> act(y)-act(x));
+  return a;
+}
+
+function renderList(){
+  const box = $('#list');
+  const top = box.scrollTop;
+  const rows = visible();
+  let html = '';
+  if(S.filter) html += '<div class="listmeta">/' + esc(S.filter) + ' · ' + rows.length + ' 匹配 · Esc 清除</div>';
+  html += rows.map(s=>{
+    const m = META[s.state];
+    const un = S.unread[s.id] || 0;
+    return '<div class="srow' + (s.id===S.sel?' sel':'') + (s.id===S.target?' tgt':'') + '"' +
+      ' data-session="' + s.id + '" data-state="' + s.state + '">' +
+      '<div class="l1">' +
+        '<span class="cur">' + (s.id===S.sel?'▸':' ') + '</span>' +
+        '<span class="idx">' + s.id + '</span>' +
+        '<span class="gl c-' + m.c + '">' + m.g + '</span>' +
+        '<span class="nm">' + esc(s.name) + '</span>' +
+        '<span class="st c-' + m.c + '">' + m.label + '</span>' +
+        '<span class="pct">' + String(s.pct).padStart(3,' ') + '%</span>' +
+        '<span class="spark">' + s.spark.join('') + '</span>' +
+        '<span class="new">' + (un? '▲'+un : '') + '</span>' +
+      '</div>' +
+      '<div class="l2"><span class="ty">' + s.type + '</span>' +
+        '<span class="ex">' + esc(s.ex) + '</span>' +
+        '<span class="last">' + esc(s.last) + '</span></div>' +
+    '</div>';
+  }).join('');
+  if(!S.sessions.length){
+    html = '<div class="empty">(注册表为空)</div>' +
+           '<div class="empty">用 :spawn ses &lt;name&gt; 开一条</div>';
+  }
+  box.innerHTML = html;
+  box.scrollTop = S.filter ? 0 : top;
+  // 标题右标签：新回复计数
+  const un = unreadTotal();
+  const tl = $('.col-sessions .fl[data-k=top]');
+  tl.dataset.r = un ? ('▲' + un + ' new') : '';
+  frame(tl);
+}
+
+function unreadTotal(){
+  return Object.keys(S.unread).reduce((a,k)=>a+(S.unread[k]||0),0);
+}
+
+function renderBindings(){
+  const box = $('#bindings');
+  const out = S.bindings.slice(-5);
+  const back = S.sessions.filter(s=>['JUDGE','VERIFY','BLOCK'].indexOf(s.state)>=0);
+  const queue = S.sessions.filter(s=>s.state==='STANDBY');
+  let h = '';
+  h += '<div class="bh">→ 定向 <span class="n">(' + out.length + ')</span></div>';
+  h += out.length ? out.map(b=>
+      '<div class="brow"><span class="arr">→' + b.id + '</span>' +
+      '<span class="btxt">' + esc(b.txt) + '</span><span class="bt">' + b.t + '</span></div>').join('')
+    : '<div class="brow"><span class="arr c-ddim">·</span><span class="btxt">还没定向过 —— 选会话 + Enter</span></div>';
+  h += '<div class="bh">← 回向 <span class="n">(' + back.length + ' · inbox 处置)</span></div>';
+  h += back.length ? back.map(s=>{
+      const m = META[s.state];
+      return '<div class="brow"><span class="arr in">←' + s.id + '</span>' +
+        '<span class="btxt c-' + m.c + '">' + m.label + ' · ' + esc(m.cn) + '</span>' +
+        '<span class="bt">' + s.el + '</span></div>';
+    }).join('') : '<div class="brow"><span class="arr c-ddim">·</span><span class="btxt">无待处置</span></div>';
+  h += '<div class="bh">· 队列 <span class="n">(' + queue.length + ')</span></div>';
+  h += queue.length ? queue.map(s=>
+      '<div class="brow"><span class="arr c-dim">○' + s.id + '</span>' +
+      '<span class="btxt">' + esc(s.name) + '</span><span class="bt">' + esc(s.el) + '</span></div>').join('')
+    : '<div class="brow"><span class="arr c-ddim">·</span><span class="btxt">空</span></div>';
+  box.innerHTML = h;
+}
+
+function bar(pct, width, head){
+  const w = width || 10;
+  const n = Math.max(0, Math.min(w, Math.round(pct/100*w)));
+  return (head||'█').repeat(n) + '░'.repeat(w-n);
+}
+
+function renderFleet(){
+  const c = counts();
+  const run = c.RUN;
+  const hot = visible().slice(0,6);
+  const seq = S.evRate.slice(-26).map(v=>SPK[Math.max(0,Math.min(7,v))]).join('');
+  let h = '';
+  h += '<div class="fsum">reg <b>' + S.sessions.length + '</b>  run ' + run +
+       '  hold ' + (c.JUDGE + c.ASK + c.VERIFY) + '  block ' + c.BLOCK +
+       '  done ' + c.DONE + '  arch ' + c.ARCH + '</div>';
+  h += '<div class="fconc">conc <span class="c-cyan">' + bar(run*100/Math.max(1,16), 14) +
+       '</span> <b class="c-dim">' + run + '/16</b>   q ' + c.STANDBY + '   tok ' + (70+rnd(30)) + '/s</div>';
+  h += '<div class="fspark">ev/m <b>' + seq + '</b> ' + (S.evTotal? (S.evTotal/10).toFixed(1)+'k' : '0') + '</div>';
+  h += '<div class="rule">' + '─'.repeat(60) + '</div>';
+  h += hot.map(s=>{
+    const m = META[s.state];
+    return '<div class="frow" data-session="' + s.id + '">' +
+      '<span class="fi">' + s.id + '</span>' +
+      '<span class="fg c-' + m.c + '">' + m.g + '</span>' +
+      '<span class="fb">' + bar(s.pct,10) + '</span>' +
+      '<span class="fp">' + String(s.pct).padStart(3,' ') + '%</span>' +
+      '<span class="fn">' + esc(s.name) + '</span>' +
+      '<span class="fs c-' + m.c + '">' + m.label + '</span>' +
+    '</div>';
+  }).join('');
+  if(S.sessions.length > hot.length){
+    h += '<div class="frow"><span class="fi">  </span><span class="fn c-ddim">… 还有 ' +
+         (S.sessions.length - hot.length) + ' 条（左栏全量）</span></div>';
+  }
+  $('#fleet').innerHTML = h;
+}
+
+const KIND = {
+  PROG:  {g:'·', c:'dim'},
+  ACK:   {g:'·', c:'dim'},
+  ASK:   {g:'?', c:'magenta'},
+  JUDGE: {g:'◐', c:'yellow'},
+  BLOCK: {g:'■', c:'red'},
+  VERIFY:{g:'◇', c:'cyan'},
+  DONE:  {g:'✓', c:'green'},
+  HOLD:  {g:'○', c:'dim'},
+  WAKED: {g:'●', c:'green'},
+  SYS:   {g:'·', c:'faint'}
+};
+function evRow(ev, isNew){
+  const k = KIND[ev.kind] || KIND.PROG;
+  const routed = S.hookup>0 && ev.id!=='--';
+  return '<div class="ev" data-kind="' + ev.kind + '" data-session="' + ev.id + '" data-new="' + (isNew?1:0) + '">' +
+    '<span class="ts">' + hhmmss(ev.ts) + '</span>' +
+    '<span class="tag" data-jump="' + ev.id + '">[' + ev.id + ']</span>' +
+    '<span class="kg c-' + k.c + '">' + k.g + '</span>' +
+    '<span class="tx">' + esc(ev.txt) + '</span>' +
+    '<span class="rt">' + (routed?'↳':'') + '</span>' +
+  '</div>';
+}
+function pushEvent(ev, opts){
+  const box = $('#stream');
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+  box.insertAdjacentHTML('beforeend', evRow(ev, opts && opts.isNew));
+  while(box.children.length > 240) box.removeChild(box.firstChild);
+  if(near) box.scrollTop = box.scrollHeight;
+  S.evTotal++;
+  const tl = $('#flStream');
+  tl.dataset.r = (S.paused? '⏸ paused' : '▶ live') + ' · ' + (S.evTotal);
+  frame(tl);
+}
+
+function renderChat(){
+  const box = $('#chat');
+  box.innerHTML = S.msgs.map(m=>{
+    const chip = m.out ? ('<span class="chip out">→' + m.out + '</span>')
+              : m.in  ? ('<span class="chip in">←' + m.in + '</span>')
+              : '<span class="chip"></span>';
+    return '<div class="msg" data-who="' + m.who + '"' +
+      (m.out? ' data-to="' + m.out + '"' : '') +
+      (m.in? ' data-from="' + m.in + '"' : '') + '>' +
+      '<span class="mt">' + (m.t || '') + '</span>' +
+      '<span class="mbar">│</span>' +
+      '<span class="mw">' + m.who + '</span>' + chip +
+      '<span class="mtx">' + esc(m.txt) + '</span></div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function addMsg(m){
+  m.t = hhmm(m.tsec || nowSec());
+  S.msgs.push(m);
+  if(S.msgs.length > 120) S.msgs.shift();
+  renderChat();
+}
+
+function renderStatus(){
+  const c = counts();
+  const hook = ['OFF','ROUTE','ROUTE+ECHO'][S.hookup];
+  const un = unreadTotal();
+  $('#app').dataset.hookup = hook.toLowerCase().replace('+','-');
+  $('#status').innerHTML =
+    '<span class="s id">r-01</span>' +
+    '<span class="s tab on">0:sessions</span><span class="s tab">1:router*</span>' +
+    '<span class="s tab">2:fleet</span><span class="s tab">3:stream</span>' +
+    '<span class="s c-dim">│</span>' +
+    '<span class="s">reg <b>' + S.sessions.length + '</b></span>' +
+    '<span class="s c-green">run ' + c.RUN + '</span>' +
+    '<span class="s c-yellow">hold ' + (c.JUDGE + c.ASK) + '</span>' +
+    '<span class="s c-cyan">verif ' + c.VERIFY + '</span>' +
+    '<span class="s c-red">block ' + c.BLOCK + '</span>' +
+    '<span class="s c-dim">│</span>' +
+    '<span class="s hook" data-hook="hookup" data-state="' + hook + '">hookup[' + hook + ']</span>' +
+    '<span class="s c-dim">│</span>' +
+    '<span class="s">conc <span class="c-cyan">' + bar(c.RUN*100/16,8) + '</span> ' + c.RUN + '/16</span>' +
+    '<span class="s">q ' + c.STANDBY + '</span>' +
+    '<span class="s newc" data-hook="new-count">✉' + un + '</span>' +
+    '<span class="s c-dim">│</span>' +
+    '<span class="s">' + (S.paused? '⏸ paused' : '▶ live') + '</span>' +
+    '<span class="grow"></span>' +
+    '<span class="s">' + hhmmss(nowSec()) + '</span>' +
+    '<span class="mode">' + (S.mode==='msg' ? '-- NORMAL --' : '-- ' + S.mode.toUpperCase() + ' --') + '</span>';
+  $('#hReg').textContent = S.sessions.length;
+  $('#hHook').textContent = hook.toLowerCase().replace('+echo','+echo');
+  const tl = $('.col-sessions .fl[data-k=top]');
+  const want = un ? ('▲' + un + ' new') : '';
+  if(tl.dataset.r !== want){ tl.dataset.r = want; frame(tl); }
+}
+
+function renderKeys(){
+  let h = '';
+  if(S.mode==='cmd'){
+    h = '<span class="k">:spawn</span> &lt;type&gt; &lt;name&gt;  <span class="k">:load</span> 10|20|0|block  ' +
+        '<span class="k">:hook</span> off|route|echo  <span class="k">:go</span> NN  <span class="k">:pause</span>  ' +
+        '<span class="k">Esc</span> 取消';
+  } else if(S.mode==='filter'){
+    h = '<span class="k">输入</span> 过滤（名字/状态/执行者）  <span class="k">Esc</span> 清除';
+  } else if(S.focus==='sessions'){
+    h = '<span class="k">j/k</span> 选择  <span class="k">Enter</span> 定向并开写  <span class="k">i</span> 输入  ' +
+        '<span class="k">:</span> 命令  <span class="k">/</span> 过滤  <span class="k">f</span> 反馈接入  ' +
+        '<span class="k">p</span> 暂停  <span class="k">z</span> 缩放  <span class="k">?</span> 帮助';
+  } else {
+    h = '<span class="k">i</span> 输入  <span class="k">@04</span> 定向  <span class="k">Tab</span> 切窗格  ' +
+        '<span class="k">:</span> 命令  <span class="k">/</span> 过滤  <span class="k">f</span> 反馈接入  ' +
+        '<span class="k">p</span> 暂停  <span class="k">z</span> 缩放  <span class="k">?</span> 帮助';
+  }
+  $('#keys').innerHTML = h + '<span class="grow"></span>' +
+    '<span class="d">最新 </span><span class="k">' + hhmmss(nowSec()) + '</span>';
+}
+
+function renderCompFrame(){
+  const n = $('#flComp');
+  const t = S.target ? find(S.target) : null;
+  n.dataset.l = 'reply';
+  n.dataset.r = t ? ('TO →' + t.id + ' ' + t.name) : 'TO ROUTER';
+  frame(n);
+  const tf = $('#flRouterTop');
+  const hook = ['OFF','ROUTE','ROUTE+ECHO'][S.hookup];
+  tf.dataset.r = (S.target? '定向中' : 'hookup ' + hook);
+  frame(tf);
+}
+
+function renderAll(){
+  renderList(); renderBindings(); renderFleet(); renderChat(); renderStatus(); renderKeys(); renderCompFrame();
+}
+
+/* ══════════════ 4. 动作 ══════════════ */
+function select(id, bind){
+  if(!find(id)) return;
+  S.sel = id;
+  delete S.unread[id];
+  if(bind) S.target = id;
+  renderList(); renderBindings(); renderStatus(); renderCompFrame();
+}
+function setTarget(id){
+  S.target = id;
+  renderList(); renderCompFrame();
+}
+function moveSel(d){
+  const rows = visible();
+  if(!rows.length) return;
+  let i = rows.map(r=>r.id).indexOf(S.sel);
+  i = (i<0? 0 : i+d);
+  i = Math.max(0, Math.min(rows.length-1, i));
+  select(rows[i].id, false);
+}
+
+function markUnread(id){
+  if(id === S.sel) return;
+  S.unread[id] = Math.min(9, (S.unread[id]||0) + 1);
+}
+
+function levelFor(s){
+  if(s.state==='RUN') return SPK[4+rnd(4)];
+  if(s.state==='BLOCK'||s.state==='JUDGE') return SPK[1+rnd(3)];
+  if(s.state==='STANDBY'||s.state==='ARCH') return SPK[0];
+  return SPK[2+rnd(3)];
+}
+
+function makeEvent(s){
+  const m = META[s.state];
+  let kind = s.state, txt = s.last;
+  if(s.state==='RUN'){
+    s.pct = Math.min(99, s.pct + rnd(3) + 1);
+    kind = 'PROG';
+    txt = pick(['进度 ' + s.pct + '% · 继续',
+                '心跳 · 上下文 ' + (40+rnd(60)) + 'k / 128k',
+                '子步骤 ' + s.pct + '% 完成',
+                '产出 diff +' + (rnd(90)+10) + ' 行']);
+  } else if(s.state==='JUDGE'){
+    txt = '等你拍板 · ' + (1+rnd(3)) + ' 项未决（inbox）';
+  } else if(s.state==='BLOCK'){
+    txt = '重试 ' + (1+rnd(3)) + '/3 仍失败 · 已挂起';
+  } else if(s.state==='VERIFY'){
+    txt = pick(['产物已签名 · 待验收','产物 tarball 就绪 · 待验收']);
+  } else if(s.state==='ASK'){
+    txt = pick(['问：PR-4821 要合入 hotfix 吗？','问：bench 用哪一版基线？']);
+  } else if(s.state==='STANDBY'){
+    kind = 'HOLD'; txt = '仍在排队 · 前序未完成';
+  } else if(s.state==='DONE'){
+    txt = '交付物已上传 · 可归档';
+  } else {
+    txt = '归档校验通过';
+  }
+  s.last = txt;
+  s.spark.push(levelFor(s)); s.spark.shift();
+  return {ts:nowSec(), id:s.id, kind:kind, txt:txt};
+}
+
+function tick(){
+  if(S.paused || !S.sessions.length){
+    S.evRate.push(0); if(S.evRate.length>26) S.evRate.shift();
+    renderStatus();
+    return;
+  }
+  const live = S.sessions.filter(s=>s.state!=='ARCH');
+  if(!live.length) return;
+  const pool = [];
+  live.forEach(s=>{
+    const w = s.state==='RUN'?6 : s.state==='BLOCK'?3 : s.state==='JUDGE'?2 : 1;
+    for(let i=0;i<w;i++) pool.push(s);
+  });
+  const s = pick(pool);
+  const ev = makeEvent(s);
+  const isNew = ['JUDGE','BLOCK','ASK','VERIFY','DONE'].indexOf(ev.kind)>=0;
+  pushEvent(ev, {isNew:isNew});
+  if(isNew) markUnread(s.id);
+  S.evRate.push(1 + rnd(4)); if(S.evRate.length>26) S.evRate.shift();
+  // hookup 回显：只回显「我的去向」里的会话，不淹没主会话
+  if(S.hookup===2 && isNew && S.bindings.some(b=>b.id===s.id)){
+    addMsg({who:'rtr', txt:'↳' + s.id + ' ' + ev.txt, in:s.id});
+  }
+  if(S.hookup===1 && isNew) S.routed++;
+  renderList(); renderFleet(); renderStatus(); renderBindings();
+}
+
+/* ── 发消息 ── */
+function routerAnswer(text){
+  const c = counts();
+  let reply;
+  if(/阻塞|block|卡|挂/.test(text)){
+    reply = '阻塞只有 04 gh-ci（runner 配额耗尽，重试 3/3 已挂起 21 分）。要我 →04 转达换 runner 组吗？正式处置在 inbox。';
+  } else if(/进度|进展|几条|多少|怎么样|status|状态/.test(text)){
+    reply = '注册 ' + S.sessions.length + ' · 在跑 ' + c.RUN + ' · 待你拍板 ' + c.JUDGE +
+            ' · 待验收 ' + c.VERIFY + ' · 阻塞 ' + c.BLOCK + ' · 待命 ' + c.STANDBY +
+            ' · 已完成 ' + c.DONE + '。近 5 分钟 ' + (S.evTotal||0) + ' 条回报，需你处置的已进 inbox。';
+  } else if(/催|盯|push|加快/.test(text)){
+    reply = '→01 已加急（P1，插到 shard-7 队首）· →09 剩 3 个文件，约 36s 完成。';
+    dispatchTo('01', '加急：P1，插队到队首', true);
+  } else if(/开|新建|spawn|要一条/.test(text)){
+    reply = '收到。:spawn ses <name> 立刻开一条分身；要拆活就把目标说给我，我出 1 条 workflow + N 条分身。';
+  } else if(/停|暂停|pause/.test(text)){
+    reply = '已暂停推送（p 恢复）。注册表仍在跑，回报只落 stream，不进这里。';
+  } else {
+    reply = '记下了。当前 ' + S.sessions.length + ' 条注册、' + c.RUN + ' 条在跑。' +
+            '要我把这句当指令发给谁？@NN 或选中左栏任一行。';
+  }
+  setTimeout(()=>addMsg({who:'rtr', txt:reply}), REDUCED? 120 : 620);
+}
+
+function dispatchTo(id, text, silent){
+  const s = find(id);
+  if(!s) return;
+  if(!silent){
+    S.bindings.push({id:id, txt:text.slice(0,26), t:hhmm(nowSec())});
+    if(S.bindings.length > 40) S.bindings.shift();
+  }
+  s.last = text;
+  const wasStandby = s.state === 'STANDBY';
+  if(wasStandby){ s.state = 'RUN'; s.pct = 2; }
+  pushEvent({ts:nowSec(), id:id, kind:'ACK', txt:'收到定向指令 · 0.4s · ' + text.slice(0,26)},
+            {isNew:false});
+  if(wasStandby){
+    setTimeout(()=>{
+      pushEvent({ts:nowSec(), id:id, kind:'WAKED', txt:'由 STANDBY 转入执行（被指令唤醒）'}, {isNew:false});
+      renderList(); renderFleet(); renderStatus();
+    }, 700);
+  }
+  if(S.hookup===2){
+    setTimeout(()=>addMsg({who:'rtr', txt:'收到，正在执行 · ' + (wasStandby?'已唤醒':'已排入' ), in:id}), 900);
+  }
+  renderList(); renderBindings(); renderFleet(); renderStatus();
+}
+
+function send(){
+  const raw = $('#inp').value.trim();
+  if(!raw) return;
+  S.hist.push(raw);
+  let text = raw, to = S.target, m;
+  m = raw.match(/^[@→](\d{1,2})\s+([\s\S]+)$/);
+  if(m){ to = m[1].padStart(2,'0'); text = m[2]; }
+  if(to && !find(to)) { addMsg({who:'sys', txt:'没有 ' + to + ' 这条注册'}); return; }
+  addMsg({who:'you', txt:text, out: to||null});
+  if(to) dispatchTo(to, text);
+  else routerAnswer(text);
+  $('#inp').value = '';
+  updateMirror();
+  if(to) S.target = to;
+  renderCompFrame();
+  renderBindings();
+}
+
+/* ── 命令 ── */
+function toast(t){ addMsg({who:'sys', txt:t}); }
+
+function scenario(name){
+  S.scn = name;
+  if(name==='normal'){
+    S.sessions = SEED.map(s=>Object.assign({}, s, {spark:mkSpark()}));
+  } else if(name==='dense'){
+    S.sessions = SEED.concat(DENSE).map(s=>Object.assign({}, s, {spark:mkSpark()}));
+  } else if(name==='empty'){
+    S.sessions = [];
+  } else if(name==='block'){
+    S.sessions = SEED.map(s=>Object.assign({}, s, {spark:mkSpark()}))
+      .map(s=>({...s, state: s.state==='ARCH' ? 'ARCH' : 'BLOCK', pct: s.state==='ARCH'?100:0,
+                last:'同一依赖源不可用 · 全局阻塞'}));
+  }
+  S.sel = S.sessions.length ? S.sessions[0].id : null;
+  S.target = null;
+  S.unread = {};
+  S.bindings = [];
+  $('#app').dataset.view = name;
+  pushEvent({ts:nowSec(), id:'--', kind:'SYS', txt:'scenario → ' + name + ' · reg ' + S.sessions.length}, {isNew:false});
+  renderAll();
+}
+
+function runCmd(raw){
+  const parts = raw.trim().split(/\s+/);
+  const c = parts[0], a = parts.slice(1);
+  if(!c) return;
+  if(c==='go' || c==='goto'){
+    const id = String(a[0]||'').padStart(2,'0');
+    if(find(id)) { select(id, true); toast('选中 →' + id + ' ' + find(id).name); }
+    else toast('没有 ' + id + ' 这条注册');
+  } else if(c==='spawn'){
+    const type = (a[0]||'ses').toUpperCase().slice(0,3);
+    const name = a[1] || ('adhoc-' + (S.sessions.length+1));
+    const id = String(Math.max.apply(null, S.sessions.map(s=>+s.id).concat([0])) + 1).padStart(2,'0');
+    S.sessions.push({id:id, type:type, name:name, ex:'router', state:'STANDBY', pct:0, el:'00:00',
+                     last:'由路由器新建 · 待派活', spark:mkSpark()});
+    pushEvent({ts:nowSec(), id:id, kind:'SYS', txt:'spawned ' + type + ' ' + name + ' by router'}, {isNew:true});
+    select(id, true);
+    renderFleet(); renderStatus(); renderBindings();
+    toast('已开 ' + id + ' ' + name + '（STANDBY）');
+  } else if(c==='load'){
+    const n = a[0];
+    if(n==='20' || n==='dense') scenario('dense');
+    else if(n==='0' || n==='empty') scenario('empty');
+    else if(n==='block') scenario('block');
+    else scenario('normal');
+  } else if(c==='hook'){
+    const v = a[0];
+    S.hookup = v==='route'?1 : (v==='echo'||v==='route+echo')?2 : 0;
+    renderStatus(); renderCompFrame();
+    toast('反馈接入 → ' + ['OFF','ROUTE','ROUTE+ECHO'][S.hookup]);
+  } else if(c==='pause'){ S.paused = true; renderStatus(); frame($('#flStream')); }
+  else if(c==='resume'){ S.paused = false; renderStatus(); }
+  else if(c==='clear'){ S.msgs = []; renderChat(); }
+  else if(c==='help' || c==='?'){ openHelp(); }
+  else toast('未知命令 :' + c + '  · 试 :help');
+}
+
+/* ── 输入框 ── */
+const comp = $('#comp'), inp = $('#inp');
+function updateMirror(){
+  $('#mirror').textContent = inp.value;
+  $('#ph').style.display = (inp.value || comp.classList.contains('focused')) ? 'none' : 'inline';
+  $('#pr').textContent = S.mode==='cmd' ? ':' : S.mode==='filter' ? '/' : '>';
+}
+function focusCompose(mode, seed){
+  S.mode = mode || 'msg';
+  comp.classList.add('focused');
+  inp.value = seed || '';
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  updateMirror(); renderStatus(); renderKeys();
+  if(S.mode==='filter'){ S.filter = inp.value.slice(1); renderList(); }
+}
+function exitCompose(){
+  S.mode = 'msg';
+  comp.classList.remove('focused');
+  inp.value = '';
+  updateMirror();
+  inp.blur();
+  renderStatus(); renderKeys();
+}
+inp.addEventListener('keydown', e=>{
+  if(e.key==='Enter'){
+    e.preventDefault();
+    if(S.mode==='filter'){
+      S.filter = inp.value.slice(1); renderList(); exitCompose();
+    } else if(S.mode==='cmd'){
+      const c = inp.value.slice(1);
+      exitCompose();
+      runCmd(c);
+    } else {
+      send();
+    }
+  } else if(e.key==='Escape'){
+    e.preventDefault();
+    if(inp.value && S.mode==='filter'){ inp.value='/'; S.filter=''; renderList(); }
+    else { exitCompose(); if(S.target){ S.target=null; renderCompFrame(); } }
+  } else if(e.key==='Tab'){
+    e.preventDefault();
+    exitCompose();
+  } else if(e.key==='ArrowUp' && S.mode==='msg' && !inp.value && S.hist.length){
+    e.preventDefault();
+    inp.value = S.hist[S.hist.length-1];
+    updateMirror();
+  }
+});
+inp.addEventListener('input', ()=>{
+  updateMirror();
+  if(S.mode==='filter'){ S.filter = inp.value.slice(1); renderList(); }
+});
+
+/* ── 键盘 ── */
+document.addEventListener('keydown', e=>{
+  if(e.target === inp) return;
+  const k = e.key;
+  if(k==='?' ){ e.preventDefault(); openHelp(); return; }
+  if(k==='Escape'){
+    if($('#overlay').classList.contains('on')){ closeHelp(); return; }
+    if(S.target){ S.target = null; renderCompFrame(); renderList(); }
+    if(S.filter){ S.filter=''; renderList(); }
+    return;
+  }
+  if(k==='j' || k==='ArrowDown'){ e.preventDefault(); moveSel(1); return; }
+  if(k==='k' || k==='ArrowUp'){ e.preventDefault(); moveSel(-1); return; }
+  if(k==='Enter'){ e.preventDefault(); if(S.sel){ select(S.sel, true); focusCompose('msg'); } return; }
+  if(k==='i'){ e.preventDefault(); focusCompose('msg'); return; }
+  if(k===':'){ e.preventDefault(); focusCompose('cmd', ':'); return; }
+  if(k==='/'){ e.preventDefault(); focusCompose('filter', '/'); return; }
+  if(k==='Tab'){
+    e.preventDefault();
+    const order = ['sessions','router','right'];
+    let i = order.indexOf(S.focus);
+    i = (i + (e.shiftKey? order.length-1 : 1)) % order.length;
+    S.focus = order[i];
+    $$('.col').forEach(c=>c.classList.toggle('focused', c.dataset.pane===S.focus));
+    renderKeys();
+    return;
+  }
+  if(k==='f'){
+    S.hookup = (S.hookup+1) % 3;
+    renderStatus(); renderCompFrame(); frame($('#flRouterTop'));
+    return;
+  }
+  if(k==='p'){ S.paused = !S.paused; renderStatus(); frame($('#flStream')); return; }
+  if(k==='z'){
+    S.zoom = !S.zoom;
+    $('#panes').classList.toggle('zoomed', S.zoom);
+    $('#app').dataset.view = S.zoom ? 'zoom' : S.scn;
+    $$('.col-sessions, .col-right, .sep').forEach(n=>{ n.style.display = S.zoom? 'none':''; });
+    return;
+  }
+  if(k==='s'){
+    S.sort = S.sort==='sev' ? 'name' : S.sort==='name' ? 'activity' : 'sev';
+    renderList();
+    const tl = $('.col-sessions .fl[data-k=mid]');
+    tl.dataset.r = 'sort ' + S.sort;
+    frame(tl);
+    return;
+  }
+  if(/^[0-9]$/.test(k)){
+    const id = (k==='0' ? '10' : '0'+k);
+    if(find(id)) select(id, false);
+    return;
+  }
+});
+
+/* ── 鼠标 ── */
+$('#list').addEventListener('click', e=>{
+  const row = e.target.closest('[data-session]');
+  if(!row) return;
+  select(row.dataset.session, true);
+});
+$('#stream').addEventListener('click', e=>{
+  const t = e.target.closest('[data-jump]');
+  if(!t) return;
+  const id = t.dataset.jump;
+  if(find(id)) select(id, false);
+});
+comp.addEventListener('mousedown', e=>{
+  if(document.activeElement === inp || e.target === inp) return;
+  e.preventDefault();
+  focusCompose(S.mode, S.mode==='cmd' ? ':' : S.mode==='filter' ? '/' : '');
+});
+$('#fleet').addEventListener('click', e=>{
+  const row = e.target.closest('[data-session]');
+  if(row && find(row.dataset.session)) select(row.dataset.session, true);
+});
+document.addEventListener('click', e=>{
+  const h = e.target.closest('[data-hook="hookup"]');
+  if(h){ S.hookup = (S.hookup+1)%3; renderStatus(); renderCompFrame(); return; }
+  const n = e.target.closest('[data-hook="new-count"]');
+  if(n){ S.unread = {}; renderList(); renderStatus(); return; }
+  const scn = e.target.closest('[data-scn]');
+  if(scn){ scenario(scn.dataset.scn); closeHelp(); return; }
+});
+
+/* ── 帮助 ── */
+const HELP_ROWS = [
+  ['j / k  ↑ ↓', '在注册表里上下选择'],
+  ['Enter', '把选中会话设为定向目标（TO），并开始输入'],
+  ['@04 文本', '在输入框里直接定向给 04（→04 亦可）'],
+  ['Esc', '清掉定向 / 关闭浮层'],
+  ['i', '进入输入（NORMAL → INSERT）'],
+  [':', '命令行：:spawn / :load / :hook / :go / :pause'],
+  ['/', '过滤注册表（名字 / 类型 / 状态 / 执行者）'],
+  ['f', '反馈接入三态：OFF → ROUTE → ROUTE+ECHO'],
+  ['p', '暂停 / 恢复事件流'],
+  ['s', '排序：严重度 / 名字 / 活跃度'],
+  ['z', '缩放主窗格（等价 tmux prefix+z）'],
+  ['Tab', '在 sessions / router / fleet+stream 之间移焦'],
+  ['0-9', '按编号跳到对应会话'],
+  ['?', '本帮助']
+];
+function openHelp(){
+  const body = $('#helpBody');
+  let h = HELP_ROWS.map(r=>'<div class="hrow"><span class="hk">' + esc(r[0]) + '</span>' +
+      '<span class="hv">' + esc(r[1]) + '</span></div>').join('');
+  h += '<div class="rule">' + '─'.repeat(72) + '</div>';
+  h += '<div class="hrow"><span class="hk">scenario</span><span class="hv">' +
+       '<span class="chipbtn" data-scn="normal">10 · normal</span>' +
+       '<span class="chipbtn" data-scn="dense">20 · dense</span>' +
+       '<span class="chipbtn" data-scn="empty">0 · empty</span>' +
+       '<span class="chipbtn" data-scn="block">all blocked</span>' +
+       '</span></div>';
+  h += '<div class="hrow"><span class="hk">边界</span><span class="hv">拍板 / 验收 / 阻塞的正式处置只在右栏 inbox；' +
+       '这里只做「看全量 + 对话 + 定向回复 + 追进展」。</span></div>';
+  h += '<div class="hnote">字符网格：13px / 17px 行高，ui-monospace，≈7.8px/字符 → 1600×950 约 204 列 × 55 行；' +
+       '本窗 46 + 1 + 92 + 1 + 62 = 202 列。</div>';
+  body.innerHTML = h;
+  $('#overlay').classList.add('on');
+}
+function closeHelp(){ $('#overlay').classList.remove('on'); }
+$('#overlay').addEventListener('click', e=>{ if(e.target.id==='overlay') closeHelp(); });
+
+/* ══════════════ 5. 启动 ══════════════ */
+function boot(){
+  $$('.sep').forEach(n=>{ n.textContent = vrule(80); });
+  buildFrames();
+  S.bindings = [
+    {id:'04', txt:'别重试了，换 runner 组', t:hhmm(nowSec()-240)},
+    {id:'01', txt:'扫完直接把结果丢给 07', t:hhmm(nowSec()-180)},
+    {id:'05', txt:'第 6 章只改正文，别动标题', t:hhmm(nowSec()-60)}
+  ];
+  CHAT_SEED.forEach((m,i)=>{ m.tsec = nowSec() - (CHAT_SEED.length-i)*25; addMsg(m); });
+  S.evRate = Array.from({length:26},()=>rnd(4));
+  [
+    {id:'06', kind:'DONE',  txt:'调研稿 → notes/spike.md · 04:12'},
+    {id:'09', kind:'PROG',  txt:'样式变量替换 38/41'},
+    {id:'04', kind:'BLOCK', txt:'runner 配额耗尽 · 重试 3/3 · 已挂起 21m'},
+    {id:'02', kind:'JUDGE', txt:'2 处破坏性变更等你拍板（inbox）'},
+    {id:'01', kind:'PROG',  txt:'扫描 3,412 / 5,000 文件'},
+    {id:'08', kind:'ASK',   txt:'问：PR-4821 要合入 hotfix 吗？'},
+    {id:'03', kind:'VERIFY',txt:'产物 tarball 就绪 · 12/14 步骤'}
+  ].forEach((e,i)=>pushEvent({ts:nowSec()-(7-i)*14, id:e.id, kind:e.kind, txt:e.txt}, {isNew:false}));
+  renderAll();
+  const box = $('#stream');
+  box.scrollTop = box.scrollHeight;
+
+  const period = REDUCED ? 5200 : 1900;
+  setInterval(tick, period);
+  setInterval(()=>{ renderStatus(); renderKeys(); }, 1000);
+}
+boot();
+</script>
+</body>
+</html>

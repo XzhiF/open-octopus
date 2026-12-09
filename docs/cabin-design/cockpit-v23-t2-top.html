@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1600">
+<title>Octopus · ROUTER — 调度台 TUI 原型</title>
+<style>
+  :root{
+    --bg:#060809; --bg2:#0a0e10; --sel:#101a14;
+    --fg:#b2b2b2; --dim:#585858; --vdim:#3a3f3f; --line:#26302e;
+    --blk:"#303030";
+    --g:#67d787;  --gd:#2f5f3a;   /* green  run/done   */
+    --y:#ffd75f;  --yd:#7a6633;   /* yellow decide    */
+    --r:#d75f5f;                 /* red    blocked   */
+    --c:#5fd7d7;                 /* cyan   review    */
+    --b:#87afd7;                 /* blue   idle      */
+    --m:#d787d7;                 /* magenta external */
+    --o:#ffaf5f;                 /* orange new       */
+    --w:#eeeeee;
+    --ch:7.8px; --lh:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);height:100%}
+  body{
+    font-family:"Cascadia Mono","JetBrains Mono",ui-monospace,Consolas,"Sarasa Mono SC","Noto Sans Mono CJK SC",Menlo,monospace;
+    font-size:13px; line-height:var(--lh); color:var(--fg);
+    background:var(--bg); padding:4px 20px 4px; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  b{font-weight:700}
+  #app{display:flex;flex-direction:column;height:942px;gap:0}
+
+  .cline{white-space:pre;overflow:hidden;display:block;height:var(--lh)}
+  .fill{color:var(--line)}
+  .dim{color:var(--dim)} .vdim{color:var(--vdim)} .w{color:var(--w)}
+  .g{color:var(--g)} .y{color:var(--y)} .r{color:var(--r)} .c{color:var(--c)}
+  .b{color:var(--b)} .m{color:var(--m)} .o{color:var(--o)}
+
+  /* ── statusline ─────────────────────────────── */
+  #statusline{background:#0d1214;overflow:hidden;white-space:pre;height:var(--lh);
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .sl-k{color:#060809;background:var(--g);padding:0 1px;font-weight:700}
+  .sl-k2{color:#060809;background:var(--b);padding:0 1px;font-weight:700}
+  .sl-sep{color:var(--vdim)}
+  .sl-new{color:#060809;background:var(--o);padding:0 1px;font-weight:700}
+
+  /* ── panes ──────────────────────────────────── */
+  .pane-title{height:var(--lh);white-space:pre;overflow:hidden;display:flex;align-items:baseline}
+  #ticker{display:flex;align-items:baseline}
+  .fill{flex:1;min-width:0;overflow:hidden;color:var(--line)}
+  .pane-title .tag{color:#060809;background:var(--fg);padding:0 2px;font-weight:700;flex:none}
+  .pane.focused .pane-title .tag{background:var(--g)}
+  .pane.focused .pane-title .fname{color:var(--w);font-weight:700}
+  #colhead{color:var(--dim);white-space:pre;height:var(--lh);overflow:hidden;
+    border-bottom:1px solid var(--line)}
+  #rows{flex:1;overflow:hidden}
+  .row{white-space:pre;height:var(--lh);overflow:hidden;cursor:pointer;outline:none}
+  .row:hover{background:#0d1113}
+  .row.sel{background:var(--sel);color:var(--w)}
+  .row.sel .caret{color:var(--g);font-weight:700}
+  .row.arch{color:var(--dim)}
+  .row .caret{color:var(--vdim)}
+  .pulse{color:var(--g)}
+  .newdot{color:#060809;background:var(--o);font-weight:700;padding:0 1px}
+  .watch{color:var(--c)}
+  .bar{color:var(--g)} .barz{color:#1c2a24} .barm{color:var(--y)} .barb{color:var(--r)}
+
+  /* ── ticker ─────────────────────────────────── */
+  #ticker{height:var(--lh);white-space:pre;overflow:hidden;color:var(--dim);
+    border-top:1px solid var(--line);background:var(--bg2)}
+  #ticker .tk-new{color:var(--o)}
+
+  /* ── bottom split ───────────────────────────── */
+  #tablep{display:flex;flex-direction:column;flex:none;min-height:0}
+  #bottom{flex:1;display:grid;grid-template-columns:122fr 76fr;min-height:0;gap:0}
+  #bottom > .pane{display:flex;flex-direction:column;min-height:0;min-width:0}
+  #channelp{border-left:1px solid var(--line)}
+  .stream{flex:1;overflow-y:auto;scrollbar-width:none}
+  .stream::-webkit-scrollbar{display:none}
+  .ln{white-space:pre-wrap;word-break:break-all}
+  .ln .who{font-weight:700}
+  .in-note{color:var(--dim)}
+  .out-note{color:var(--c)}
+  .sys-note{color:var(--vdim)}
+  .router-note{color:var(--g)}
+  .fb-note{color:var(--m)}
+  .promptline{display:flex;align-items:baseline;height:calc(var(--lh) + 1px);border-top:1px solid var(--line);white-space:pre}
+  .prompt{font-weight:700;padding-right:2px}
+  .targetchip{color:#060809;background:var(--c);padding:0 2px;margin:0 2px;font-weight:700}
+  input.tui{flex:1;background:transparent;border:none;outline:none;color:var(--w);
+    font:inherit;caret-color:var(--g)}
+  .histdim{color:var(--vdim)}
+
+  /* ── fn bar ─────────────────────────────────── */
+  #fnbar{height:var(--lh);white-space:pre;overflow:hidden;background:#0d1214;
+    border-top:1px solid var(--line);color:var(--dim)}
+  .fk{color:#060809;background:var(--b);padding:0 1px;font-weight:700}
+  .fkv{color:var(--w)}
+  .fk-off{background:var(--dim)} .fk-route{background:var(--y)} .fk-echo{background:var(--m)}
+
+  /* ── help overlay ───────────────────────────── */
+  #help{position:fixed;inset:0;background:rgba(3,5,6,.88);display:flex;
+    align-items:center;justify-content:center;z-index:50}
+  #help[hidden]{display:none}
+  .helpbox{border:1px solid var(--line);background:var(--bg2);padding:14px 22px;width:1020px}
+  .helpbox h3{color:var(--w);font-size:13px;margin-bottom:8px}
+  .helpgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:34px}
+  .helpgrid .h-sec{color:var(--g);grid-column:1/-1;margin-top:6px}
+  .helpgrid div{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+  .hk{color:var(--y)}
+
+  /* ── motion ─────────────────────────────────── */
+  .blink{animation:bl 1s steps(2,start) infinite}
+  @keyframes bl{50%{opacity:.15}}
+  .flash{animation:fl .6s ease-out}
+  @keyframes fl{0%{background:#3a2f10}100%{background:transparent}}
+  @media (prefers-reduced-motion:reduce){
+    .blink{animation:none} .flash{animation:none}
+  }
+</style>
+</head>
+<body>
+<div id="app" data-region="router-window">
+
+  <!-- ① statusline -->
+  <div id="statusline" data-region="statusline" class="cline"></div>
+
+  <!-- ② top 式注册表 -->
+  <div id="tablep" class="pane" data-region="registry">
+    <div class="pane-title" id="tableTitle"></div>
+    <div id="colhead" class="cline"></div>
+    <div id="rows" role="listbox" aria-label="注册会话"></div>
+  </div>
+
+  <!-- ③ 事件脉搏 -->
+  <div id="ticker" class="cline" data-region="ticker"></div>
+
+  <!-- ④ 控制台(我和路由) + 通道(定向回复) -->
+  <div id="bottom">
+    <div class="pane" id="consolep" data-region="console">
+      <div class="pane-title" id="consoleTitle"></div>
+      <div class="stream" id="consoleLog"></div>
+      <div class="promptline">
+        <span class="prompt g" id="consolePrompt">&gt;&nbsp;路由&gt;</span>
+        <span id="consoleTarget"></span>
+        <input class="tui" id="cin" spellcheck="false" autocomplete="off"
+               placeholder="说 / 命令 —— ? 查看命令语法" data-hook="console-input">
+      </div>
+    </div>
+    <div class="pane" id="channelp" data-region="channel">
+      <div class="pane-title" id="channelTitle"></div>
+      <div class="stream" id="channelLog"></div>
+      <div class="promptline">
+        <span class="prompt c">&nbsp;↳&nbsp;</span>
+        <span class="targetchip" id="chanTarget" data-hook="reply-target"></span>
+        <input class="tui" id="chin" spellcheck="false" autocomplete="off"
+               placeholder="定向回复此会话，Enter 发送" data-hook="channel-input">
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑤ 功能键条 -->
+  <div id="fnbar" class="cline" data-region="fnbar"></div>
+
+  <!-- help overlay -->
+  <div id="help" hidden data-region="help-overlay">
+    <div class="helpbox">
+      <h3>══ ROUTER 命令与快捷键 ══════════════════════════════ ESC 关闭 ══</h3>
+      <div class="helpgrid" id="helpgrid"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ───────────────────────── helpers ───────────────────────── */
+const CJK = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/;
+function dw(s){let n=0;for(const ch of s)n+=CJK.test(ch)?2:1;return n}
+function pad(s,w){return s+" ".repeat(Math.max(0,w-dw(s)))}
+function lpad(s,w){return " ".repeat(Math.max(0,w-dw(s)))+s}
+function cut(s,w){let n=0,o="";for(const ch of s){const k=CJK.test(ch)?2:1;if(n+k>w-1)return o+"…";o+=ch;n+=k}return o}
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function escCut(s,w){return esc(cut(s,w))}
+const RM = matchMedia("(prefers-reduced-motion:reduce)").matches;
+let CHARW = 7.8;
+function measure(){const p=document.createElement("span");p.style.cssText="position:absolute;white-space:pre;visibility:hidden";
+  p.textContent="X".repeat(100);document.body.appendChild(p);CHARW=p.getBoundingClientRect().width/100;p.remove();}
+function hline(el){ // fill ─ chars to available px width
+  requestAnimationFrame(()=>{el.textContent="─".repeat(Math.max(1,Math.floor(el.clientWidth/CHARW)))});
+}
+function now(){const d=new Date();return d.toTimeString().slice(0,8)}
+
+/* ───────────────────────── data ───────────────────────── */
+const STATES = { // key: [glyph,label,color,barclass]
+  run:    ["▸","在跑","g","bar"],
+  decide: ["!","待拍板","y","barm"],
+  review: ["◇","待验收","c","bar"],
+  block:  ["■","阻塞","r","barb"],
+  done:   ["●","已完成","g","bar"],
+  idle:   ["○","待命","b","barz"],
+  arch:   ["▒","已归档","dim","barz"],
+};
+const SESS = [
+ {id:"WF-01",type:"workflow",name:"pipeline-ingest",exec:"分身·α",state:"run",t:"42:10",prog:66,new:0,watch:true,
+  last:"分片 3/5 已回执 · schema 对齐通过",
+  log:[["sys","03:41 注册进路由 · 心跳 30s"],["in","回执 #11：分片2入库，行数 128,344"],["out","router代答：继续，分片4前先 diff"],["in","回执 #12：分片3/5 66%"]]},
+ {id:"WF-07",type:"workflow",name:"eval-harness",exec:"分身·γ",state:"run",t:"01:12",prog:28,new:2,watch:false,
+  last:"基线跑完，差异表已生成（2 条待读）",
+  log:[["sys","注册 · 依赖 CLN-09 的题库"],["in","基线完成：acc 0.81"],["in","发现回归：case#44 由 ✓→✗"]]},
+ {id:"TSK-12",type:"task",name:"api-contract 评审",exec:"分身·β",state:"decide",t:"58:02",prog:90,new:1,watch:false,
+  last:"问：v2 破坏性变更要不要并入本期？",
+  log:[["in","扫描 34 个端点"],["out","router：先按「不并入」拟影响面"],["in","影响面就绪；此问题需人拍板 → 已镜像到 inbox"],["new","⚖ 等你拍板（inbox #A-3）"]]},
+ {id:"TSK-15",type:"task",name:"支付回调重构",exec:"分身·β",state:"block",t:"02:20",prog:41,new:0,watch:true,
+  last:"沙箱凭证过期，已停 2h20m，需人续期",
+  log:[["in","重构 17/41 处"],["sys","凭证 401 · 自动重试 3 次失败"],["out","router：已冻结任务并挂阻塞 · inbox #B-1"]]},
+ {id:"TSK-18",type:"task",name:"crawler-hotfix 交付",exec:"分身·δ",state:"review",t:"35:44",prog:100,new:1,watch:false,
+  last:"修复包 + 回归报告就绪，待你验收",
+  log:[["in","fix 完成，回归 118/118 ✓"],["new","◇ 交付就绪 → inbox #R-2"]]},
+ {id:"AG-03",type:"agent",name:"claude-code(外部)",exec:"外部·cx",state:"run",t:"05:02",prog:55,new:0,watch:false,
+  last:"12 tests passed · refactor 继续中",
+  log:[["in","checkout feat/parser ✓"],["in","12 tests passed，继续重构 AST 遍历"]]},
+ {id:"CLN-09",type:"clone",name:"竞品定价调研",exec:"分身·ε",state:"done",t:"01:47",prog:100,new:3,watch:false,
+  last:"摘要就绪：5 家 / 22 引用 / 3 档定价",
+  log:[["in","抓取 5 家官网定价页"],["in","摘要生成"],["new","● 调研结果出来了（3 段新回执未读）"]]},
+ {id:"SES-22",type:"session",name:"主会话旁路·草稿",exec:"人·草稿",state:"idle",t:"--:--",prog:0,new:0,watch:false,
+  last:"闲置，可被路由唤醒",
+  log:[["sys","注册为待命通道"]]},
+ {id:"TSK-21",type:"task",name:"文档站 i18n 同步",exec:"分身·ζ",state:"decide",t:"12:30",prog:77,new:0,watch:false,
+  last:"术语表 3 处冲突待选（附 diff）",
+  log:[["in","diff 就绪：zh/en/ja"],["new","⚖ 等你拍板 → inbox #A-4"]]},
+ {id:"WF-04",type:"workflow",name:"nightly-digest",exec:"分身·η",state:"arch",t:"36:00",prog:100,new:0,watch:false,
+  last:"归档于 11-30 23:59",
+  log:[["sys","窗口关闭 · 已归档（只读）"]]},
+];
+
+/* 列布局（字符格，总宽 200）*/
+const COLS = [ // [key, width, header, align]
+  ["sel", 2, "  ", 0], ["id", 7, "PID", 0], ["type", 9, "TYPE", 0],
+  ["state", 8, "ST", 0], ["name", 23, "NAME", 0], ["exec", 10, "EXEC", 0],
+  ["time", 7, "TIME", 1], ["prog", 16, "PROGRESS", 0], ["new", 5, "NEW", 1],
+];
+const LASTW = 200 - COLS.reduce((a,c)=>a+c[1],0) - 1;
+
+/* ───────────────────────── view state ───────────────────────── */
+const V = { sel:0, focus:"table", fb:"off", view:"flat", attn:false,
+            target:null, hist:[], histIx:-1, events:[], lastEv:"" };
+const FB_LABEL = {off:"关", route:"路由", echo:"路由+回显"};
+const byId = id => SESS.find(s=>s.id.toLowerCase()===String(id).toLowerCase());
+function visibleRows(){
+  let arr = SESS.map((s,i)=>i);
+  if(V.attn) arr = arr.filter(i=>["decide","review","block"].includes(SESS[i].state)||SESS[i].new>0);
+  if(V.view==="tree"){
+    const order=["workflow","task","agent","clone","session"];
+    arr.sort((a,b)=>order.indexOf(SESS[a].type)-order.indexOf(SESS[b].type)||a-b);
+  }
+  return arr;
+}
+
+/* ───────────────────────── renderers ───────────────────────── */
+function renderStatus(){
+  const st = {run:0,decide:0,review:0,block:0,done:0,idle:0,arch:0};
+  let nw=0; SESS.forEach(s=>{st[s.state]++;nw+=s.new});
+  const el=document.getElementById("statusline");
+  el.innerHTML =
+    `<span class="sl-k"> ROUTER-α </span> `+
+    `<span class="w">octopus://cabin-1130/router</span> <span class="dim">锁分身·不可切换 · 编排器 v0.9</span> `+
+    `<span class="sl-sep">│</span> <span class="dim">uptime</span> <span class="g">03:41:22</span> `+
+    `<span class="sl-sep">│</span> <span class="dim">通道</span> <span class="w">${SESS.length}</span> `+
+    `<span class="dim">在跑</span> <span class="g">${st.run}</span> `+
+    `<span class="dim">拍板</span> <span class="y">${st.decide}</span> `+
+    `<span class="dim">验收</span> <span class="c">${st.review}</span> `+
+    `<span class="dim">阻塞</span> <span class="r">${st.block}</span> `+
+    `<span class="sl-sep">│</span> <span class="dim">watch</span> <span class="c">${SESS.filter(s=>s.watch).length}</span> `+
+    `<span class="sl-sep">│</span> <span class="dim">反馈接入</span> <span class="${V.fb==="off"?"dim":(V.fb==="route"?"y":"m")}">${FB_LABEL[V.fb]}</span> `+
+    `<span class="sl-sep">│</span> 新回复 <span class="sl-new"> ${nw} </span>`+
+    `<span class="sl-sep">│</span> <span class="dim">tok/s ▁▂▃▅▃▂▅▆▄▃ 2.4k</span>`;
+}
+function renderTable(){
+  document.getElementById("tableTitle").innerHTML =
+    `<span class="tag">TABLE</span> <span class="fname w">注册表 / REGISTRY</span> `+
+    `<span class="dim">${V.view==="tree"?"树形·按类型":"扁平·按状态"}</span>`+
+    (V.attn?` <span class="y">F4=只看需我</span>`:``)+
+    ` <span class="fill" data-fill></span>`;
+  document.getElementById("colhead").innerHTML = COLS.map(c=>
+    `<span class="dim">${pad(c[2],c[1])}</span>`).join("")+`<span class="dim">${pad("LAST ACTION",LASTW)}</span>`;
+
+  const order={decide:0,block:1,review:2,run:3,done:4,idle:5,arch:6};
+  const arr=visibleRows();
+  const rowsEl=document.getElementById("rows"); let h=""; let lastType=null;
+  arr.forEach(i=>{
+    const s=SESS[i];
+    if(V.view==="tree"&&s.type!==lastType){lastType=s.type;
+      h+=`<div class="cline dim" data-group="${s.type}">┄┄ ${s.type.toUpperCase()} ${"┄".repeat(Math.max(2,Math.floor(1560/CHARW)-dw(s.type)-8))}</div>`;}
+    let [gl,lb,cls]=STATES[s.state];
+    const stTxt=cut(gl+" "+lb,7);
+    const sel=(i===V.sel);
+    const bw=12, f=Math.round(s.prog/100*bw);
+    const barCls = s.state==="block"?"barb":(s.state==="decide"||s.state==="review"?"barm":(s.state==="idle"||s.state==="arch"?"barz":"bar"));
+    const bar=`<span class="${barCls}">${"█".repeat(f)}</span><span class="barz">${"░".repeat(bw-f)}</span>${lpad(s.prog+"%",5)}`;
+    const glyphCls = s.state==="run"&&!RM?"pulse blink":cls;
+    const newc = s.new>0?`<span class="newdot">${s.new}</span>`:`<span class="vdim">·</span>`;
+    h+=`<div class="row${sel?" sel":""}${s.state==="arch"?" arch":""}" data-row="${s.id}" data-state="${s.state}" data-new="${s.new}" role="option" aria-selected="${sel}">`+
+      `<span class="caret">${sel?"▸":" "}</span>`+
+      pad(s.id,6)+` `+ pad(s.type,8)+` `+
+      `<span class="${glyphCls}">${stTxt}</span>`+` `.repeat(Math.max(0,8-dw(stTxt)))+
+      pad(escCut(s.name,22),23)+` `+ pad(escCut(s.exec,9),10)+` `+
+      lpad(s.t,6)+` `+ bar+` `+ (s.new>0?`<span class="o blink" style="font-weight:700">${lpad("●"+s.new,4)}</span>`:`<span class="vdim">   ·</span>`)+` `+
+      (s.watch?`<span class="watch">◉</span> `:`  `)+
+      `<span class="dim">${escCut(s.last,LASTW-3)}</span>`+
+      `</div>`;
+  });
+  rowsEl.innerHTML=h;
+  rowsEl.querySelectorAll("[data-row]").forEach(r=>r.addEventListener("click",()=>{
+    V.sel=SESS.findIndex(s=>s.id===r.dataset.row); V.focus="table"; renderAll();
+  }));
+}
+function renderTicker(){
+  const t=[...V.events].slice(-4).reverse()
+    .map(e=>`<span class="dim">${e.time}</span> <span class="${e.cls||"tk-new"}">${esc(cut(e.text,40))}</span>`).join("  ·  ")
+    ||`<span class="vdim">监听中——无新事件</span>`;
+  document.getElementById("ticker").innerHTML=
+    `<span class="c">◂ 脉搏</span> <span class="vdim">${"─".repeat(6)}</span> ${t} <span class="fill" data-fill></span>`;
+}
+function renderConsoleTitle(){
+  document.getElementById("consoleTitle").innerHTML=
+    `<span class="tag">CONSOLE</span> <span class="fname w">我和路由 / DIRECT</span> `+
+    `<span class="dim">fb:${FB_LABEL[V.fb]}</span>`+
+    (V.target?` <span class="targetchip">⇒${V.target}</span>`:``)+
+    ` <span class="fill" data-fill></span>`;
+}
+function renderConsole(){
+  const el=document.getElementById("consoleLog");
+  el.innerHTML=CONSOLE.map(l=>`<div class="ln ${l.k}" data-line="${l.k}">${l.h}</div>`).join("");
+  el.scrollTop=el.scrollHeight;
+  document.getElementById("consoleTarget").innerHTML = V.target
+    ? `<span class="targetchip" data-hook="console-target">⇒${V.target}</span>` : ``;
+  document.getElementById("consolePrompt").className="prompt "+(V.target?"c":"g");
+}
+function renderChannel(){
+  const s=SESS[V.sel]; if(!s)return;
+  document.getElementById("channelTitle").innerHTML=
+    `<span class="tag">CHANNEL</span> <span class="fname w">${s.id} ${escCut(s.name,26)}</span> `+
+    `<span class="${STATES[s.state][2]}">${STATES[s.state][0]} ${STATES[s.state][1]}</span> `+
+    `<span class="dim">${s.prog}% · ${s.t} · ${s.watch?'<span class="watch">◉watch</span>':'<span class="vdim">○watch</span>'}</span>`+
+    ` <span class="fill" data-fill></span>`;
+  const el=document.getElementById("channelLog");
+  el.innerHTML = s.log.map(([k,t])=>{
+    if(k==="sys")  return `<div class="ln sys-note">  ┄ ${esc(t)}</div>`;
+    if(k==="in")   return `<div class="ln"><span class="who o">◂${s.id}</span> ${esc(t)}</div>`;
+    if(k==="out")  return `<div class="ln router-note">  ⇒路由▸ ${esc(t)}</div>`;
+    if(k==="you")  return `<div class="ln out-note">  ↳你⇒${s.id}: ${esc(t)}</div>`;
+    if(k==="new")  return `<div class="ln y">  ${esc(t)}</div>`;
+    if(k==="fb")   return `<div class="ln fb-note">  ⚶回显: ${esc(t)}</div>`;
+    return `<div class="ln">  ${esc(t)}</div>`;
+  }).join("");
+  el.scrollTop=el.scrollHeight;
+  document.getElementById("chanTarget").textContent=s.id;
+  document.getElementById("channelp").dataset.active=s.id;
+}
+function renderFns(){
+  const fbCls={off:"fk fk-off",route:"fk fk-route",echo:"fk fk-echo"}[V.fb];
+  document.getElementById("fnbar").innerHTML=
+    `<span class="fk">F1</span>帮助  <span class="fk">F4</span><span class="fkv">${V.attn?"全部":"只看需我"}</span>  `+
+    `<span class="fk">F5</span>视图:<span class="fkv">${V.view==="tree"?"树":"扁平"}</span>  `+
+    `<span class="fk">F9</span>聚焦通道  <span class="fk">F10</span>模拟回执  `+
+    `<span class="fk ${fbCls}">F12</span>反馈接入:<span class="fkv">${FB_LABEL[V.fb]}</span>  `+
+    `<span class="fk">Tab</span>切窗格  <span class="fk">j/k</span>选行  <span class="fk">r</span>定向  `+
+    `<span class="fk">?</span>命令语法  <span class="fkv">router</span> `+
+    `<span class="dim">${now()}</span>`;
+}
+function renderAll(){
+  document.querySelectorAll(".pane").forEach(p=>p.classList.remove("focused"));
+  ({table:document.getElementById("tablep"),
+    console:document.getElementById("consolep"),
+    channel:document.getElementById("channelp")})[V.focus]?.classList.add("focused");
+  renderStatus();renderTable();renderTicker();renderConsoleTitle();renderConsole();renderChannel();renderFns();
+  document.querySelectorAll("[data-fill]").forEach(hline);
+}
+
+/* ───────────────────────── console model ───────────────────────── */
+const CONSOLE=[];
+function clog(k,h){CONSOLE.push({k,h});if(CONSOLE.length>200)CONSOLE.shift();renderConsole();}
+function boot(){
+  [
+   ["sys-note","router boot · Octopus/Router v0.9 · 锁定分身 [α] —— 本窗格不可切换执行者"],
+   ["sys-note","已注册 10 通道 · 轮询心跳 30s · 回执解析器 loaded"],
+   ["router-note","▸ 路由: 我盯着全部线。4 在跑 / 2 等你拍板 / 1 待验收 / 1 阻塞——拍板类已镜像到右栏 inbox，此处不做处置。"],
+   ["router-note","  直接说话，或按语法:  &gt; WF-07 nudge   :send TSK-12 并入   /watch CLN-09   ? 看全部"],
+  ].forEach(l=>CONSOLE.push({k:l[0],h:l[1]}));
+}
+function routerSay(lines,delay=260){
+  lines.forEach((l,i)=>setTimeout(()=>clog("router-note",l),RM?0:delay*(i+1)));
+}
+function pushEvent(text,cls){
+  V.events.push({time:now(),text,cls}); if(V.events.length>30)V.events.shift();
+  const el=document.getElementById("ticker");el.classList.remove("flash");void el.offsetWidth;if(!RM)el.classList.add("flash");
+}
+
+/* ── command language ── */
+function submitConsole(raw){
+  const line=raw.trim(); if(!line)return;
+  V.hist.unshift(line);V.histIx=-1;
+  const tw = V.target?`<span class="targetchip">⇒${V.target}</span> `:``;
+  clog("out-note",`<span class="b">你 ${tw}</span>${esc(line)}`);
+  let m;
+  if(m=line.match(/^[>:]\s*send\s+(\S+)\s+([\s\S]+)$/i)){directReply(m[1],m[2]);return}
+  if(m=line.match(/^@\s*(\S+)\s+([\s\S]+)$/)){directReply(m[1],m[2]);return}
+  if(m=line.match(/^>\s*(\S+)\s+(retry|nudge|halt|peek|timeout\s*\S+)\s*$/i)){devCommand(m[1],m[2].trim());return}
+  if(m=line.match(/^\/(un)?watch\s+(\S+)$/i)){toggleWatch(m[2],!m[1]);return}
+  if(m=line.match(/^\/fb\s+(off|route|echo)$/i)){setFb(m[1].toLowerCase());return}
+  if(m=line.match(/^\/view\s+(tree|flat)$/i)){V.view=m[1];renderAll();return}
+  if(m=line.match(/^\/focus\s+(\S+)$/i)){const s=byId(m[1]);if(s){V.sel=SESS.indexOf(s);V.focus="channel";renderAll()}return}
+  if(line==="?"||line==="/help"){document.getElementById("help").hidden=false;return}
+  if(line.startsWith("/")){clog("sys-note",`  未知命令 ${esc(line)} —— ? 查看语法`);return}
+  chatToRouter(line);
+}
+function chatToRouter(q){
+  if(/进展|状态|怎样|汇总/.test(q)){
+    routerSay(["▸ 路由: 汇总 —— 在跑 4 (WF-01/WF-07/AG-03/TSK-18收尾) · 等你拍板 2 (TSK-12,TSK-21) · 阻塞 1 (TSK-15 凭证过期 2h20m)。",
+               "  最紧的是 TSK-15：要人续凭证，其余我都能接。单条细看:  <b>&gt; TSK-15 peek</b>"]);
+  }else if(/催|盯|心跳/.test(q)){
+    routerSay(["▸ 路由: 已向 3 条在跑通道注入心跳催办 ——",
+               "  ◂ WF-01 「分片4进行中, 约 6m」 · ◂ AG-03 「ok, tests 15/15」 · ◂ WF-07 静默 8s → 我给它挂了 timeout 60s"]);
+    SESS[1].new++;pushEvent("WF-07 静默超时预警","y");
+  }else if(/新回复|最近|刚/.test(q)){
+    routerSay(["▸ 路由: 未读回执 7 条，大头是 CLN-09(3, 调研摘要) 与 WF-07(2, 回归差异表)。",
+               "  反馈接入=关，它们不会灌进这里；<b>F12</b> 可开「路由」或「路由+回显」。"]);
+  }else{
+    routerSay([`▸ 路由: 收到 —— 拆解为 2 步：1) 我先问相关通道补数据；2) 有决策点才升级给你。`,
+               `  参考语法: <b>&gt; WF-07 nudge</b> 或 <b>:send CLN-09 把摘要发我</b>`]);
+  }
+}
+function devCommand(id,cmd){
+  const s=byId(id);
+  if(!s){clog("sys-note",`  未知通道 ${esc(id)}`);return}
+  const echo=(arr)=>{clog("sys-note",`  ┄ router ⇒ ${s.id} \`${esc(cmd)}\``);routerSay(arr,200)};
+  if(cmd==="peek") echo([`◂ ${s.id}: "${esc(cut(s.last,46))}"`,
+    `  路由: 状态 ${STATES[s.state][1]} · 进度 ${s.prog}% · 未读 ${s.new}。完整通道 → F9`]);
+  else if(cmd==="nudge") echo([`  路由: 已催。预计 30s 内回执；再静默将自动重试 1 次后升级给 inbox。`]);
+  else if(cmd==="retry") echo([`  路由: 已注入重试 attempt 2/3（${s.id} 需要 在跑/阻塞 才有意义——演示态照发）。`]);
+  else if(cmd==="halt")  echo([`  路由: 已挂起 ${s.id}，保留现场。恢复: <b>&gt; ${s.id} retry</b>`]);
+  else echo([`  路由: 指令 ${esc(cmd)} 不在动词表 {retry,nudge,halt,peek,timeout}`]);
+}
+function toggleWatch(id,on){
+  const s=byId(id); if(!s){clog("sys-note",`  未知通道 ${esc(id)}`);return}
+  s.watch=on;renderAll();
+  clog("sys-note",`  ┄ ${on?"◉ 订阅":"○ 退订"} ${s.id} —— watch 开启时其回执强制回显到本窗格（不受 F12 影响）`);
+}
+function setFb(mode){
+  V.fb=mode;renderStatus();renderFns();
+  clog("fb-note",`  ⚶ 反馈接入 = ${FB_LABEL[mode]}${mode==="off"?"（回执只进 NEW 计数与通道）":mode==="route"?"（路由代答要点进本窗格）":"（原始回执 + 代答要点都进本窗格）"}`);
+}
+
+/* ── 定向回复 ── */
+function directReply(idOrSel,text){
+  const s = idOrSel==="+"||!idOrSel?SESS[V.sel]:(byId(idOrSel)||SESS[V.sel]);
+  s.log.push(["you",text]);
+  if(V.target) clog("out-note",`<span class="c">⇒已定向 ${s.id}</span> ${esc(cut(text,90))}`);
+  else clog("out-note",`<span class="c">⇒已定向 ${s.id}</span> ${esc(cut(text,90))}`);
+  pushEvent(`${s.id} ← 定向回复 已送达`,"c");
+  // 模拟该会话回一句
+  setTimeout(()=>{
+    const r = {run:`◂ 收到，并入当前批次；下个心跳给回执。`,
+               decide:`◂ 好，我把两个选项的影响面补齐再等你拍板（inbox #A 同步）。`,
+               review:`◂ 收到，验收清单已附上；如需改动我热更。`,
+               block:`◂ 仍卡在凭证——你若拿到新 token 直接 :send ${s.id} <token> 即可。`,
+               done:`◂ 摘要已按你的口径重排，新增 2 条引用。`,
+               idle:`◂ （待命通道被唤醒，10s 内应）`,
+               arch:`◂ [归档只读] 消息仅存日志，无执行者接收。`}[s.state];
+    const isRead = (V.sel===SESS.indexOf(s));
+    s.log.push(["in",r]); if(!isRead)s.new++;
+    if(V.fb==="echo")  clog("fb-note",`◂ ${s.id} 回显: ${esc(cut(r,80))}`);
+    if(V.fb==="route") clog("router-note",`  路由代答 ${s.id} ▸ 「要点：不改变既定范围，无需人工」。`);
+    if(s.watch)        clog("router-note",`◉watch ${s.id}: ${esc(cut(r,80))}`);
+    pushEvent(`${s.id} 回复了你（定向）`,"o");
+    renderAll();
+  },RM?60:1400);
+  if(V.focus==="channel")renderChannel();
+}
+function emitRandom(){ // F10 / 定时
+  const pool=SESS.filter(s=>["run","review","decide","done","block"].includes(s.state));
+  const s=pool[Math.floor(Math.random()*pool.length)];
+  const msg=[
+    `回执 #${13+Math.floor(Math.random()*30)}：心跳正常，无异常`,
+    `一段新结果就绪（${1+Math.floor(Math.random()*4)}k tokens）`,
+    `小问题：默认值取 3 还是 5？——我先按 3 干了`,
+    `子步骤完成，水位 ${Math.min(99,s.prog+Math.ceil(Math.random()*7))}%`,
+  ][Math.floor(Math.random()*4)];
+  s.log.push(["in",msg]); s.new++;
+  pushEvent(`${s.id} ${msg}`, s.watch?"o":"tk-new");
+  if(s.watch) clog("router-note",`◉watch ${s.id}: ${esc(msg)}`);
+  else if(V.fb==="echo") clog("fb-note",`◂ ${s.id} 回显: ${esc(msg)}`);
+  else if(V.fb==="route") clog("router-note",`  路由已代答 ${s.id}（例行心跳，不打扰你）。`);
+  const row=document.querySelector(`[data-row="${s.id}"]`);
+  renderAll();
+  const r2=document.querySelector(`[data-row="${s.id}"]`);
+  if(r2&&!RM){r2.classList.add("flash");setTimeout(()=>r2.classList.remove("flash"),700);}
+}
+
+/* ───────────────────────── keys ───────────────────────── */
+function moveSel(d){const arr=visibleRows();if(!arr.length)return;
+  let p=arr.indexOf(V.sel);p=Math.max(0,Math.min(arr.length-1,p+d));V.sel=arr[p];
+  if(V.focus==="channel")renderTable(),renderChannel();else renderAll();}
+addEventListener("keydown",e=>{
+  const inInput=document.activeElement&&(document.activeElement.tagName==="INPUT");
+  if(e.key==="Escape"){
+    if(!document.getElementById("help").hidden){document.getElementById("help").hidden=true;return}
+    if(V.target){V.target=null;renderConsole();return}
+    if(inInput){document.activeElement.blur();V.focus="table";renderAll();return}
+    V.focus="table";renderAll();return;
+  }
+  if(e.key==="F1"){e.preventDefault();document.getElementById("help").hidden=false;return}
+  if(e.key==="F4"){e.preventDefault();V.attn=!V.attn;V.sel=visibleRows()[0]??0;renderAll();return}
+  if(e.key==="F5"){e.preventDefault();V.view=V.view==="tree"?"flat":"tree";renderAll();return}
+  if(e.key==="F9"){e.preventDefault();V.focus="channel";renderAll();document.getElementById("chin").focus();return}
+  if(e.key==="F10"){e.preventDefault();emitRandom();return}
+  if(e.key==="F12"){e.preventDefault();setFb({off:"route",route:"echo",echo:"off"}[V.fb]);return}
+  if(inInput){
+    if(e.key==="Enter"){
+      const a=document.activeElement;
+      if(a.id==="cin"){const v=a.value;a.value="";submitConsole(v)}
+      else if(a.id==="chin"){const v=a.value;a.value="";if(v.trim()){directReply(SESS[V.sel].id,v.trim())}}
+    }
+    if(e.key==="ArrowUp"&&document.activeElement.id==="cin"&&!document.activeElement.value&&V.hist.length){
+      e.preventDefault();V.histIx=Math.min(V.histIx+1,V.hist.length-1);document.getElementById("cin").value=V.hist[V.histIx];}
+    if(e.key==="ArrowDown"&&document.activeElement.id==="cin"&&V.histIx>=0){
+      e.preventDefault();V.histIx--;document.getElementById("cin").value=V.histIx<0?"":V.hist[V.histIx];}
+    return;
+  }
+  if(e.key==="Tab"){e.preventDefault();
+    V.focus={table:"console",console:"channel",channel:"table"}[V.focus];renderAll();
+    if(V.focus==="console")document.getElementById("cin").focus();
+    return}
+  if(V.focus==="table"){
+    if(e.key==="j"||e.key==="ArrowDown"){e.preventDefault();moveSel(1)}
+    if(e.key==="k"||e.key==="ArrowUp"){e.preventDefault();moveSel(-1)}
+    if(e.key==="Enter"){e.preventDefault();V.focus="channel";renderAll()}
+    if(e.key==="r"){e.preventDefault();V.target=SESS[V.sel].id;V.focus="console";renderAll();
+      clog("sys-note",`  ┄ 目标锁定 ${V.target}：接下来直接输入的话，将定向发给它（Esc 解除）`);
+      document.getElementById("cin").focus()}
+    if(e.key==="w"){e.preventDefault();toggleWatch(SESS[V.sel].id,!SESS[V.sel].watch)}
+    if(e.key==="n"){e.preventDefault();const i=SESS.findIndex(s=>s.new>0);if(i>=0){V.sel=i;renderAll()}}
+    if(e.key==="?"){e.preventDefault();document.getElementById("help").hidden=false}
+  }
+  if(V.focus==="channel"){
+    if(e.key==="j"||e.key==="ArrowDown"){e.preventDefault();moveSel(1)}
+    if(e.key==="k"||e.key==="ArrowUp"){e.preventDefault();moveSel(-1)}
+    if(e.key==="r"){e.preventDefault();document.getElementById("chin").focus()}
+    if(e.key==="w"){e.preventDefault();toggleWatch(SESS[V.sel].id,!SESS[V.sel].watch)}
+  }
+});
+
+/* ───────────────────────── help ───────────────────────── */
+const HELP=[
+ ["h","— 调度语法 —"],
+ ["<b>&gt; ID 动词</b>","对通道下指令 · 动词 retry/nudge/halt/peek/timeout"],
+ ["<b>:send ID 文本</b>","定向回复某会话（等价 @ID 文本 / 表内按 r）"],
+ ["<b>/watch ID · /unwatch ID</b>","订阅：该通道回执强制回显进控制台"],
+ ["<b>/fb off|route|echo</b>","反馈接入三态（同 F12，默认关）"],
+ ["<b>/view tree|flat · /focus ID</b>","视图切换 · 直接进某通道"],
+ ["h","— 键位 —"],
+ ["<b>j/k · ↑/↓</b>","选行　<b>Enter</b> 进通道　<b>r</b> 定向回复　<b>w</b> watch　<b>n</b> 跳到有未读"],
+ ["<b>Tab</b>","TABLE → CONSOLE → CHANNEL 循环聚焦　<b>Esc</b> 退回 TABLE/解除目标"],
+ ["<b>F4</b>","只看需我（拍板/验收/阻塞/未读）——非队列，只是过滤"],
+ ["<b>F10</b>","模拟一条新回执抵达（演示 NEW 计数/脉搏/反馈三态差异）"],
+ ["h","— 边界 —"],
+ ["拍板/验收/阻塞的正式处置","只在右栏 inbox；本窗口 = 看全量 · 对话 · 定向回复 · 追进展"],
+];
+document.getElementById("helpgrid").innerHTML=HELP.map(([k,v])=>
+  k==="h"?`<div class="h-sec">${v}</div>`:`<div><span class="hk">${k}</span>  ${v}</div>`).join("")+
+  `<div class="h-sec">关闭: ESC / 点任意处</div>`;
+document.getElementById("help").addEventListener("click",()=>document.getElementById("help").hidden=true);
+
+/* ───────────────────────── boot ───────────────────────── */
+measure();boot();
+pushEvent("路由接管 10 通道，开始监听","c");
+pushEvent("CLN-09 调研摘要就绪 ×3","o");
+renderAll();
+document.getElementById("cin").addEventListener("focus",()=>{V.focus="console";
+  document.querySelectorAll(".pane").forEach(p=>p.classList.remove("focused"));
+  document.getElementById("consolep").classList.add("focused");});
+document.getElementById("chin").addEventListener("focus",()=>{V.focus="channel";
+  document.querySelectorAll(".pane").forEach(p=>p.classList.remove("focused"));
+  document.getElementById("channelp").classList.add("focused");});
+addEventListener("resize",()=>{measure();renderAll();});
+/* 自动事件：节流 9s；reduced-motion 下关闭自动打扰，仅手动 F10 */
+if(!RM) setInterval(()=>{if(!document.hidden&&Math.random()<0.65)emitRandom();},9000);
+setInterval(renderFns,30000);
+</script>
+</body>
+</html>
