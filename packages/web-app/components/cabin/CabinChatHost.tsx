@@ -221,7 +221,6 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
       else router.push(`/cabin/${id}`)
     },
     onCreateCabin: onCreateCabin ?? (() => router.push('/cabin/new')),
-    onExitCabin,
     tasks: chatTasks,
     tasksLoading: chatTasksLoading,
     activeTaskId: activeTask?.id ?? null,

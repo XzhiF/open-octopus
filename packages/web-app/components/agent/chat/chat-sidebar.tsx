@@ -95,7 +95,8 @@ interface ChatSidebarProps {
   onRenameCabin?: (cabin: CabinDetail, name: string) => Promise<void>
   /** 舱行「⋯」：删除。软删除 + 确认弹框；`deleteFiles` = 勾了「同时删除本地文件」。 */
   onDeleteCabin?: (cabin: CabinDetail, opts: { deleteFiles: boolean }) => Promise<void>
-  /** 桌面舱模式：退出回普通对话（舱段标题右侧的小箭头）。兄弟壳不传。 */
+  /** @deprecated 2026-12-09 用户口径：树已完整涵盖全部内容（含「舱外 · 全局」），
+   *  「返回普通对话」整套逻辑彻底删除，左栏不再有这个入口。属性保留仅为何兼容，不再渲染。 */
   onExitCabin?: () => void
   /** 左栏改父子树（classic-v8 原型「左栏父子树」）。只给 classic 兄弟壳传；
    *  桌面 / 分屏保持三段平铺。传了 cabins 才生效。 */
@@ -359,7 +360,6 @@ export function ChatSidebar({
   onCancelDraft,
   onRenameCabin,
   onDeleteCabin,
-  onExitCabin,
   cabinTree = false,
 }: ChatSidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -1060,41 +1060,15 @@ const renderSessionRow = (session: AgentSession) => {
     return (
       <>
         <div data-testid="cabin-tree">
-          {/* 「作战舱」段头整行可点（原型 .grp data-act=toggle-all）：不再有单独小箭头按钮，
-              鼠标移上去就是小手，点一下全部展开 / 全部折叠。 */}
+          {/* 「作战舱」段头整行可点（原型 .grp data-act=toggle-all）：没有单独小箭头按钮，
+              鼠标移上去就是小手，点一下全部展开 / 全部折叠。
+              2026-12-09 用户：右边那两颗「+」「←」也去掉 —— 尤其 ←，一点就把左栏带成扁平三段，
+              看着全乱。建舱 / 返回普通对话的都收到上面的「开启新对话」下拉里。 */}
           <SectionLabel
             label="作战舱"
             count={treeCabins.length}
             onClick={toggleAllCabins}
             expanded={allCabinsOpen}
-            action={
-              <span className="flex items-center gap-0.5">
-                {onCreateCabin && (
-                  <button
-                    type="button"
-                    data-testid="cabin-section-new"
-                    title="新建作战舱"
-                    aria-label="新建作战舱"
-                    onClick={onCreateCabin}
-                    className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                  >
-                    <Plus className="size-3.5" strokeWidth={1.8} />
-                  </button>
-                )}
-                {onExitCabin && (
-                  <button
-                    type="button"
-                    data-testid="cabin-section-exit"
-                    title="返回普通对话"
-                    aria-label="返回普通对话"
-                    onClick={onExitCabin}
-                    className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                  >
-                    <ArrowLeft className="size-3.5" strokeWidth={1.8} />
-                  </button>
-                )}
-              </span>
-            }
           />
           {treeCabins.length === 0 ? (
             <p className="px-2 py-1 text-[12px] text-pop-dim/60">
@@ -1245,6 +1219,9 @@ const renderSessionRow = (session: AgentSession) => {
                 </span>
               </DropdownMenuItem>
             )}
+            {/* 返回普通对话：原来挂在「作战舱」段头右侧的「←」上，一点就把左栏带成扁平三段（用户
+                2026-12-09 说「全乱了」）。用户 2026-12-09 二次口径：这套逻辑彻底删掉 —— 树已完整
+                涵盖全部内容（含「舱外 · 全局」），不需要再退回扁平视图。 */}
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -1348,34 +1325,6 @@ const renderSessionRow = (session: AgentSession) => {
               <SectionLabel
                 label="作战舱"
                 count={filteredCabins.length + (pendingCabinMatches ? 1 : 0)}
-                action={onCreateCabin || onExitCabin ? (
-                  <span className="flex items-center gap-0.5">
-                    {onExitCabin && (
-                      <button
-                        type="button"
-                        data-testid="cabin-section-exit"
-                        title="返回普通对话"
-                        aria-label="返回普通对话"
-                        onClick={onExitCabin}
-                        className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                      >
-                        <ArrowLeft className="size-3.5" strokeWidth={1.8} />
-                      </button>
-                    )}
-                    {onCreateCabin && (
-                      <button
-                        type="button"
-                        data-testid="cabin-section-new"
-                        title="新建作战舱"
-                        aria-label="新建作战舱"
-                        onClick={onCreateCabin}
-                        className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                      >
-                        <Plus className="size-3.5" strokeWidth={1.8} />
-                      </button>
-                    )}
-                  </span>
-                ) : undefined}
               />
               {filteredCabins.length === 0 && !pendingCabinMatches ? (
                 <p className="px-2 py-1 text-[12px] text-pop-dim/60">
