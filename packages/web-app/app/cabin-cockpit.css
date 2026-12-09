@@ -406,15 +406,29 @@ body.float-holo [data-testid="cabin-window"]::after {
    2026-11-14 实测）。编队只在舱主对话里出现，非舱主对话让 ChatArea 自己的
    居中列生效。 */
 @media (min-width: 1321px) {
+  /* 右栏（要我处理 / 编队）宽度与让位（2026-12-09 用户）：
+     192 → 168（原来太宽，挤到信息流里）；正文列与输入条**共用同一条右预留**，
+     于是两者左右缘、宽度相等：
+       84 帖坞 + 168 面板 + 8 间距 + 28 轨道 + 8 间距 = 287（正文侧）
+     输入条不在滚动容器里、不少那 9px 滚动条（globals.css:297），所以补回来 = 296。 */
+  [data-testid="cabin-chat-region"][data-cabin-thread="true"] { --ck-rail-reserve: 287px }
+  [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-testid="chat-transcript-scroll"] {
+    padding-right: var(--ck-rail-reserve);
+    /* 内容不满一屏时也占着滚动条位置：上下滚动不会让整列左右抽动。 */
+    scrollbar-gutter: stable;
+  }
   [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-tui-col]:not([data-tui-hero="true"]) {
-    max-width: min(756px, calc(100% - 284px));
-    /* 轨道右缘 right:284 + 容器 28，杠杠落在列右缘内 22px 处；32px 留白刚好错开。 */
-    padding-right: 32px;
+    max-width: 760px;
+    /* 不再单独给正文留 32px（只给正文留就成左齐右差一截）；右缘靠父容器的预留收。 */
+    padding-right: 0;
+  }
+  [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-tui-dock]:not([data-tui-hero="true"]) {
+    padding-right: calc(var(--ck-rail-reserve) + 9px);
   }
   [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-tui-dock]:not([data-tui-hero="true"]) [data-tui-composer] {
-    max-width: min(756px, calc(100% - 144px));
+    max-width: 760px;
   }
-  [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-testid="chat-timeline"] { right: 284px }
+  [data-testid="cabin-chat-region"][data-cabin-thread="true"] [data-testid="chat-timeline"] { right: 260px }
 }
 @media (max-width: 1280px) {
   .crew-pod, .xy-dialog, .crew-hub { display: none }
@@ -435,7 +449,7 @@ body.float-holo [data-testid="cabin-window"]::after {
    v6（2026-11-17）：提问行从编队拆到上方 inbox；这里只剩任务 / 工作流 / 分身。
    点行 = 只读详情；作答 / 验收 / 解阻都去 inbox。 */
 .ck-fleet {
-  position: absolute; top: 112px; right: 84px; z-index: 24; width: 192px;
+  position: absolute; top: 112px; right: 84px; z-index: 24; width: 168px;
   max-height: calc(100% - 252px); display: flex; flex-direction: column;
   border: 1px solid var(--w10); border-radius: 12px; overflow: hidden;
   background: color-mix(in srgb, var(--pop-paper) 82%, transparent);
@@ -506,7 +520,7 @@ body.float-holo [data-testid="cabin-window"]::after {
 /* ════════════ classic-v3 · inbox（v6：编队上方独立悬浮） ════════════
    常驻 chip 给「要我处理 N」+ 三色计数；点开在**图标左边**出待办列表。
    与编队同一断点：≤1320 一起隐藏。 */
-.ck-inbox { position: absolute; top: 52px; right: 84px; z-index: 26; width: 192px }
+.ck-inbox { position: absolute; top: 52px; right: 84px; z-index: 26; width: 168px }
 .ck-inbox-chip {
   position: relative; display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 8px 9px; border-radius: 12px; border: 1px solid rgba(255, 200, 87, .32);

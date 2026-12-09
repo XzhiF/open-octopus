@@ -129,13 +129,53 @@ const TASK_SHORT_LABEL: Record<string, string> = {
   aborted: '中止',
 }
 
-function SectionLabel({ label, count, action }: { label: string; count: number; action?: ReactNode }) {
-  return (
-    <div className="flex h-7 items-center px-2 pt-3">
+function SectionLabel({
+  label,
+  count,
+  action,
+  onClick,
+  expanded,
+  chevronIndent,
+}: {
+  label: string
+  count: number
+  action?: ReactNode
+  /** 传了就是可点的组头（classic-v8 左柆：「作战舱」「舱外 · 全局」整行点开/收）。 */
+  onClick?: () => void
+  expanded?: boolean
+  /** 子组标签的缩进（会话 / 任务），与舱行子缩对齐。 */
+  chevronIndent?: boolean
+}) {
+  const body = (
+    <>
+      {onClick && (
+        <ChevronRight
+          className={cn('size-3 shrink-0 text-pop-dim/60 transition-transform', expanded && 'rotate-90')}
+          strokeWidth={2}
+          aria-hidden
+        />
+      )}
       <span className="text-[11px] font-medium text-pop-dim/80">{label}</span>
       <span className="ml-1.5 text-[10.5px] tabular-nums text-pop-dim/45">{count}</span>
       {action && <span className="ml-auto">{action}</span>}
-    </div>
+    </>
+  )
+  if (!onClick) {
+    return <div className={cn('flex h-7 items-center gap-1 px-2 pt-3', chevronIndent && 'pl-4')}>{body}</div>
+  }
+  return (
+    <button
+      type="button"
+      data-section-toggle={label}
+      aria-expanded={expanded ? true : false}
+      onClick={onClick}
+      className={cn(
+        'flex h-7 w-full cursor-pointer items-center gap-1 rounded-[7px] px-2 pt-3 text-left transition-colors hover:bg-white/[0.035]',
+        chevronIndent && 'pl-4',
+      )}
+    >
+      {body}
+    </button>
   )
 }
 
@@ -516,9 +556,11 @@ const renderCabinRow = (c: CabinDetail, opts?: { expandable?: boolean; expanded?
                           aria-current={active ? 'page' : undefined}
                           title={running ? `${c.name} · 主对话运行中` : `${c.name} · ${meta.label}`}
                           onClick={() => {
-                            onSelectCabin?.(c.id)
-                            // 树形：点行=选舱并自动展开（chevron 才是单纯折叠）。
-                            if (opts?.expandable && !opts.expanded) opts.onToggle?.()
+                            // classic-v8 原型：舱行**整行**就是展开/折叠开关（.crow →
+                            // data-act=toggle-cabin），没有单独的小箭头按钮；选舱走主对话
+                            // 叶子或「⋯ → 进入该舱」。
+                            if (opts?.expandable) opts.onToggle?.()
+                            else onSelectCabin?.(c.id)
                           }}
                           className={cn(
                             ROW,
@@ -527,32 +569,17 @@ const renderCabinRow = (c: CabinDetail, opts?: { expandable?: boolean; expanded?
                             active ? 'bg-white/[0.07] text-pop-ink' : 'text-pop-dim hover:bg-white/[0.04] hover:text-pop-ink',
                           )}
                         >
-                          {/* 树形展开箭头（classic-v8 左栏父子树）：只有树形布局传 expandable。 */}
+                          {/* 树形展开指示（纯装饰、不可点）—— 整行才是热区，跟原型 .crow 里的
+                              <span class="chev"> 一致（原型从来没把箭头做成按钮）。 */}
                           {opts?.expandable && (
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              aria-expanded={opts.expanded ? true : false}
-                              aria-label={opts.expanded ? `折叠 ${c.name}` : `展开 ${c.name}`}
-                              data-cabin-toggle={c.id}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                opts.onToggle?.()
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key !== 'Enter' && event.key !== ' ') return
-                                event.preventDefault()
-                                event.stopPropagation()
-                                opts.onToggle?.()
-                              }}
-                              className="grid size-4 shrink-0 place-items-center rounded text-pop-dim/70 transition-colors hover:text-pop-ink"
-                            >
-                              {opts.expanded ? (
-                                <ChevronDown className="size-3" strokeWidth={2} />
-                              ) : (
-                                <ChevronRight className="size-3" strokeWidth={2} />
+                            <ChevronRight
+                              className={cn(
+                                'size-3 shrink-0 text-pop-dim/50 transition-transform duration-150',
+                                opts.expanded && 'rotate-90',
                               )}
-                            </span>
+                              strokeWidth={2}
+                              aria-hidden
+                            />
                           )}
                           <Container className="size-[13px] shrink-0 text-pop-yellow/80" strokeWidth={1.9} />
                           <span className={cn('size-1.5 shrink-0 rounded-full', meta.dot)} aria-hidden />
@@ -584,6 +611,16 @@ const renderCabinRow = (c: CabinDetail, opts?: { expandable?: boolean; expanded?
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="bottom" sideOffset={4}>
+                              {/* 树形下舱行点击已改给折叠，选舱的入口收到这里 + 主对话叶子。 */}
+                              {onSelectCabin && !active && (
+                                <DropdownMenuItem
+                                  data-testid="cabin-row-enter"
+                                  onClick={() => onSelectCabin(c.id)}
+                                  className="gap-2"
+                                >
+                                  <Container className="size-3.5" /> 进入该舱
+                                </DropdownMenuItem>
+                              )}
                               {onRenameCabin && (
                                 <DropdownMenuItem
                                   data-testid="cabin-row-rename"
@@ -846,6 +883,13 @@ const renderSessionRow = (session: AgentSession) => {
   // 扁平三段不删：桌面 / 分屏两条路仍然用它（cabinTree 不传就是扁平）。
   const [openCabins, setOpenCabins] = useState<Record<string, boolean>>({})
   const [treeAllOpen, setTreeAllOpen] = useState(false)
+  /** 子组展开态：会话 / 任务 各自可收（用户 2026-12-09：这些 label 也要有小手、点了就收）。 */
+  const [openSubs, setOpenSubs] = useState<Record<string, boolean>>({})
+  const subOpen = (cabinId: string, key: 'sessions' | 'tasks') => openSubs[`${cabinId}:${key}`] ?? true
+  const toggleSub = (cabinId: string, key: 'sessions' | 'tasks') =>
+    setOpenSubs((prev) => ({ ...prev, [`${cabinId}:${key}`]: !subOpen(cabinId, key) }))
+  /** 「舱外 · 全局」整组的展开态。 */
+  const [globalOpen, setGlobalOpen] = useState(true)
 
   const treeGroups = useMemo(() => {
     const sessionsOf = new Map<string, AgentSession[]>()
@@ -873,12 +917,15 @@ const renderSessionRow = (session: AgentSession) => {
   const toggleCabin = (id: string) =>
     setOpenCabins((prev) => ({ ...prev, [id]: !isCabinOpen(id) }))
 
-  /** 舱主对话行：服务端 listSessions 不返回它，所以自己拼一行。 */
+  /** 舱主对话行：服务端 listSessions 不返回它，所以自己拼一行。
+   *  文案按 classic-v8 原型 / 用户口径叫「汐音舰长」（原型 leafRow 的 badge-main「主」）。
+   *  点它 = 进到那间舱并打开主对话（跨舱时先切舱）。 */
   const renderMainSessionRow = (c: CabinDetail) => {
     const id = c.main_session_id
     if (!id) return null
     const active = activeSessionId === id
     const running = !!runningSessionIds?.has(id)
+    const isActiveCabin = activeCabinId === c.id
     return (
       <button
         key={`main-${id}`}
@@ -886,11 +933,14 @@ const renderSessionRow = (session: AgentSession) => {
         data-main-session={id}
         data-running-session={running ? 'true' : undefined}
         aria-current={active ? 'page' : undefined}
-        title={running ? '主对话 · Agent 运行中' : '主对话'}
-        onClick={() => onSelectSession(id)}
+        title={running ? '汐音舰长 · Agent 运行中' : '汐音舰长 · 舱主对话'}
+        onClick={() => {
+          if (!isActiveCabin) onSelectCabin?.(c.id)
+          onSelectSession(id)
+        }}
         className={cn(
           ROW,
-          'gap-2 pl-4',
+          'gap-2 pl-5',
           active
             ? 'bg-white/[0.07] text-pop-ink'
             : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
@@ -899,22 +949,37 @@ const renderSessionRow = (session: AgentSession) => {
         <span className="flex size-4 shrink-0 items-center justify-center text-pop-yellow/70">
           <MessageSquare className="size-[13px]" strokeWidth={1.9} aria-hidden />
         </span>
-        <span className="min-w-0 flex-1 truncate">主对话</span>
-        {running ? (
-          <RunningPill />
-        ) : (
-          <span className="shrink-0 text-[10px] text-pop-dim/60">舱主</span>
-        )}
+        <span className="min-w-0 flex-1 truncate">汐音舰长</span>
+        {/* 原型 badge-main：主 */}
+        <span className="shrink-0 rounded-[4px] border border-white/[0.10] px-1 text-[9px] leading-[14px] text-pop-dim/70">
+          主
+        </span>
+        {running && <RunningPill />}
       </button>
     )
   }
 
-  const treeSub = (label: string, count: number) => (
-    <div className="flex h-[22px] items-center gap-1.5 pl-5 pr-2 text-[10.5px] text-pop-dim/55">
-      <b className="font-medium">{label}</b>
-      <span className="tabular-nums">{count}</span>
-    </div>
-  )
+  /** 子组标签（会话 / 任务）：可点、有小手，点一下收起/展开这一组（用户 2026-12-09 口径）。 */
+  const treeSub = (cabinId: string, key: 'sessions' | 'tasks', label: string, count: number) => {
+    const open = subOpen(cabinId, key)
+    return (
+      <button
+        type="button"
+        data-sub-toggle={`${cabinId}:${key}`}
+        aria-expanded={open}
+        onClick={() => toggleSub(cabinId, key)}
+        className="flex h-[22px] w-full cursor-pointer items-center gap-1.5 rounded-[6px] pl-4 pr-2 text-[10.5px] text-pop-dim/55 transition-colors hover:bg-white/[0.03] hover:text-pop-dim"
+      >
+        <ChevronRight
+          className={cn('size-2.5 shrink-0 transition-transform duration-150', open && 'rotate-90')}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+        <b className="font-medium">{label}</b>
+        <span className="tabular-nums">{count}</span>
+      </button>
+    )
+  }
 
   const treeEmpty = (text: string) => (
     <p className="pl-5 py-0.5 text-[11px] text-pop-dim/45">{text}</p>
@@ -936,27 +1001,15 @@ const renderSessionRow = (session: AgentSession) => {
     return (
       <>
         <div data-testid="cabin-tree">
+          {/* 「作战舱」段头整行可点（原型 .grp data-act=toggle-all）：不再有单独小箭头按钮，
+              鼠标移上去就是小手，点一下全部展开 / 全部折叠。 */}
           <SectionLabel
             label="作战舱"
             count={treeCabins.length}
+            onClick={() => setTreeAllOpen((v) => !v)}
+            expanded={treeAllOpen}
             action={
               <span className="flex items-center gap-0.5">
-                {treeCabins.length > 0 && (
-                  <button
-                    type="button"
-                    data-testid="cabin-tree-toggle-all"
-                    title={treeAllOpen ? '全部折叠' : '全部展开'}
-                    aria-label={treeAllOpen ? '全部折叠' : '全部展开'}
-                    onClick={() => setTreeAllOpen((v) => !v)}
-                    className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                  >
-                    {treeAllOpen ? (
-                      <ChevronDown className="size-3.5" strokeWidth={1.8} />
-                    ) : (
-                      <ChevronRight className="size-3.5" strokeWidth={1.8} />
-                    )}
-                  </button>
-                )}
                 {onCreateCabin && (
                   <button
                     type="button"
@@ -1010,14 +1063,16 @@ const renderSessionRow = (session: AgentSession) => {
                         className="ml-[13px] space-y-px border-l border-white/[0.07] pl-0.5"
                       >
                         {renderMainSessionRow(c)}
-                        {treeSub('会话', sess.length)}
-                        {sess.length > 0
-                          ? sess.map((session) => renderSessionRow(session))
-                          : treeEmpty(needle ? '无匹配会话' : '暂无会话')}
-                        {treeSub('任务', tsks.length)}
-                        {tsks.length > 0
-                          ? tsks.map((task) => renderTaskRow(task))
-                          : treeEmpty(needle ? '无匹配任务' : '暂无任务')}
+                        {treeSub(c.id, 'sessions', '会话', sess.length)}
+                        {subOpen(c.id, 'sessions') &&
+                          (sess.length > 0
+                            ? sess.map((session) => renderSessionRow(session))
+                            : treeEmpty(needle ? '无匹配会话' : '暂无会话'))}
+                        {treeSub(c.id, 'tasks', '任务', tsks.length)}
+                        {subOpen(c.id, 'tasks') &&
+                          (tsks.length > 0
+                            ? tsks.map((task) => renderTaskRow(task))
+                            : treeEmpty(needle ? '无匹配任务' : '暂无任务'))}
                       </div>
                     )}
                   </div>
@@ -1030,15 +1085,24 @@ const renderSessionRow = (session: AgentSession) => {
         {/* 舱外 · 全局（不属于任何舱的活动，原 scope=external 那一批） */}
         {(globalCount > 0 || (!needle && scopeEligible)) && (
           <div data-testid="cabin-tree-global">
-            <SectionLabel label="舱外 · 全局" count={globalCount} />
-            {treeSub('会话', extSessions.length)}
-            {extSessions.length > 0
-              ? extSessions.map((session) => renderSessionRow(session))
-              : treeEmpty('暂无会话')}
-            {treeSub('任务', extTasks.length)}
-            {extTasks.length > 0
-              ? extTasks.map((task) => renderTaskRow(task))
-              : treeEmpty('暂无任务')}
+            <SectionLabel
+              label="舱外 · 全局"
+              count={globalCount}
+              onClick={() => setGlobalOpen((v) => !v)}
+              expanded={globalOpen}
+            />
+            {globalOpen && (<>
+              {treeSub('global', 'sessions', '会话', extSessions.length)}
+              {subOpen('global', 'sessions') &&
+                (extSessions.length > 0
+                  ? extSessions.map((session) => renderSessionRow(session))
+                  : treeEmpty('暂无会话'))}
+              {treeSub('global', 'tasks', '任务', extTasks.length)}
+              {subOpen('global', 'tasks') &&
+                (extTasks.length > 0
+                  ? extTasks.map((task) => renderTaskRow(task))
+                  : treeEmpty('暂无任务'))}
+            </>)}
           </div>
         )}
       </>
