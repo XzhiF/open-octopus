@@ -19,6 +19,7 @@ import {
   sameCockpitRef,
   COCKPIT_DEFAULT_TAB,
   COCKPIT_WIN_LIMIT,
+  RECEIPT_TTL_MS,
   defaultTabForRef,
   type CockpitChatApi,
   type CockpitChatWindow,
@@ -127,6 +128,10 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   // —— 换色 / 回传入场不该把船开走。
   const [sceneIndex, setSceneIndex] = useState(0)
   const receiptSeqRef = useRef(0)
+  /** 回执过期定时器（每条一个）：回执是「一次性同步提示」，该自己走 ——
+   *  以前只 push 不删，主对话的「✓ D2按「三个全上」交代下去」会永久压在
+   *  输入框上（2026-12-08 用户）。 */
+  const receiptTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const winSeqRef = useRef(0)
 
   // ── selection / tab ────────────────────────────────────────────────
@@ -187,17 +192,38 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setUnread((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + n }))
   }, [])
 
+  const clearReceipts = useCallback((key: string) => {
+    setReceipts((prev) => (prev[key]?.length ? { ...prev, [key]: [] } : prev))
+  }, [])
+
   const pushReceipt = useCallback((key: string, text: string) => {
     const id = ++receiptSeqRef.current
     setReceipts((prev) => ({
       ...prev,
       [key]: [...(prev[key] ?? []), { id, text, at: Date.now() }].slice(-40),
     }))
+    // 自己过期：RECEIPT_TTL_MS 后只删这一条（同线程里后来的回执不受影响）。
+    const timer = setTimeout(() => {
+      receiptTimersRef.current.delete(timer)
+      setReceipts((prev) => {
+        const list = prev[key]
+        if (!list?.some((r) => r.id === id)) return prev
+        const next = list.filter((r) => r.id !== id)
+        return { ...prev, [key]: next }
+      })
+    }, RECEIPT_TTL_MS)
+    receiptTimersRef.current.add(timer)
+  }, [])
+
+  // 卸载：清掉未触发的定时器（免得对已卸载组件 setState）。
+  useEffect(() => () => {
+    for (const timer of receiptTimersRef.current) clearTimeout(timer)
+    receiptTimersRef.current.clear()
   }, [])
 
   const threads = useMemo<CockpitThreadsApi>(
-    () => ({ unread, receipts, clearUnread, bumpUnread, pushReceipt }),
-    [unread, receipts, clearUnread, bumpUnread, pushReceipt],
+    () => ({ unread, receipts, clearUnread, bumpUnread, pushReceipt, clearReceipts }),
+    [unread, receipts, clearUnread, bumpUnread, pushReceipt, clearReceipts],
   )
 
   // ── v20 弹出窗（design 29 §4）────────────────────────────────────────

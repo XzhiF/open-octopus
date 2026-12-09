@@ -408,12 +408,17 @@ export function CockpitChatWindow() {
         className="ck12-comms-bodywrap"
         style={{ display: bodyVisible ? undefined : 'none' }}
       >
-        <div
-          ref={attachTranscript}
-          className="ck12-comms-body"
-          data-testid="cockpit-chat-transcript"
-        />
-        <CockpitReceipts threadKey={MAIN_THREAD_KEY} />
+        {/* 2026-12-08 用户：回执 overlay 的定位宿主换成「只看转录区」——
+            以前相对 bodywrap 的 bottom 定位，直接压在输入行上。放在 bodyarea 里
+            就自然落在输入行**上方**，不再遮挡输入框。 */}
+        <div className="ck12-comms-bodyarea">
+          <div
+            ref={attachTranscript}
+            className="ck12-comms-body"
+            data-testid="cockpit-chat-transcript"
+          />
+          <CockpitReceipts threadKey={MAIN_THREAD_KEY} />
+        </div>
         {/* 2026-11-24 用户：事项投递排队条（主对话在跑时贴在输入行上方）。 */}
         <CockpitItemsQueue />
         {/* 2026-11-20 用户：输入框上方的「待你决断 · N 项 · 键 1–9 直达」条已移除 ——
