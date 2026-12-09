@@ -17,9 +17,12 @@ import { useSplitFrame } from './split-frame'
 import {
   SPLIT_LAYOUTS,
   SPLIT_LAYOUT_BY_ID,
+  readSplitFrame,
   splitAvail,
+  splitRects,
   splitWhy,
 } from './split-layout'
+import { useDockDragState } from './split-drag'
 
 /** 版式分组（2 / 3 / 4 格），坞条上按组排，一眼扫到该给几格。 */
 const GROUPS = [2, 3, 4] as const
@@ -30,6 +33,7 @@ export function CockpitSplitDock() {
   const { split, wins, chatWindow, layer } = useCockpitState()
   const { byKey } = useCockpitThreads()
   const frame = useSplitFrame()
+  const dragState = useDockDragState()
 
   // Esc：先退单格放映，再退分屏（priority 70 —— 高于浮窗 62，低于改名 80）。
   useEffect(() => {
@@ -69,8 +73,56 @@ export function CockpitSplitDock() {
   const area = frame.area
   const cur = SPLIT_LAYOUT_BY_ID[split.layout]
   const outside = wins.windows.filter((win) => !split.slots.includes(win.id)).length
+  const rects = splitRects(split.layout, area, split.rx, split.ry)
+
+  /** 可拖的主分割线（6px 热区，2px 亮线）：竖线改 rx、横线改 ry。 */
+  const grips: { axis: 'rx' | 'ry'; x: number; y: number; w: number; h: number }[] = []
+  if (cur && (cur.grip === 'v' || cur.grip === 'both')) {
+    grips.push({
+      axis: 'rx',
+      x: area.x + Math.round(area.w * split.rx) - 3,
+      y: area.y,
+      w: 6,
+      h: area.h,
+    })
+  }
+  if (cur && (cur.grip === 'h' || cur.grip === 'both')) {
+    // 左主右二：横线只在右列（左格是一整条）。
+    const rightStart = split.layout === '3l' ? area.x + Math.round(area.w * split.rx) + 3 : area.x
+    grips.push({
+      axis: 'ry',
+      x: rightStart,
+      y: area.y + Math.round(area.h * split.ry) - 3,
+      w: area.x + area.w - rightStart,
+      h: 6,
+    })
+  }
+
+  const dropRect = dragState.to != null ? rects[dragState.to - 1] : null
+
+  /** 拖格线：直接按指针位置算比例（夹取在 split-layout 里）。 */
+  const startGrip = (axis: 'rx' | 'ry') => (event: React.PointerEvent<HTMLElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = readSplitFrame().area
+      const value = axis === 'rx'
+        ? (moveEvent.clientX - next.x) / Math.max(1, next.w)
+        : (moveEvent.clientY - next.y) / Math.max(1, next.h)
+      split.setRatio(axis, value)
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      document.body.classList.remove('ck12-sgripping')
+    }
+    document.body.classList.add('ck12-sgripping')
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
 
   return (
+    <>
     <div
       className="ck12-sdock"
       style={{ left: frame.bar.x, top: frame.bar.y, width: frame.bar.w }}
@@ -163,5 +215,31 @@ export function CockpitSplitDock() {
         ⇱ 退出分屏
       </button>
     </div>
+
+    {/* 格线：拖它改比例（原型口径：6px 热区 / hover 亮线）。坞条 overflow:hidden，
+        fixed 子元素放在坞条外面，绝不被裁。 */}
+    {grips.map((grip) => (
+      <div
+        key={grip.axis}
+        className={`ck12-sgrip is-${grip.axis === 'rx' ? 'v' : 'h'}`}
+        style={{ left: grip.x, top: grip.y, width: grip.w, height: grip.h }}
+        role="separator"
+        aria-orientation={grip.axis === 'rx' ? 'vertical' : 'horizontal'}
+        aria-label={grip.axis === 'rx' ? '左右比例' : '上下比例'}
+        data-testid={`cockpit-split-grip-${grip.axis}`}
+        onPointerDown={startGrip(grip.axis)}
+      />
+    ))}
+
+    {/* 拖窗头的落点高亮：松手就换到这一格。 */}
+    {dropRect && (
+      <div
+        className="ck12-sdrop"
+        style={{ left: dropRect.x, top: dropRect.y, width: dropRect.w, height: dropRect.h }}
+        data-testid="cockpit-split-drop"
+        aria-hidden="true"
+      />
+    )}
+    </>
   )
 }

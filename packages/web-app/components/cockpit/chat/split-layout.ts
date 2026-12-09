@@ -57,7 +57,7 @@ export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
   },
   {
     id: '3t', n: 3, label: '上主下二', hint: '上面看全', art: '1 1|2 3',
-    minW: 840, minH: 440, grip: 'both',
+    minW: 840, minH: 440, grip: 'h',
   },
   {
     id: '3c', n: 3, label: '三列', hint: '竖条速览', art: '123',

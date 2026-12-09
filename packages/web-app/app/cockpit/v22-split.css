@@ -319,3 +319,45 @@ body.ck12-split-on .ck12-cwin:not(.is-slot) {
   .ck12-sdock-btn { padding: 0 7px; }
   .ck12-sdchip { max-width: 110px; }
 }
+
+/* ── 格线（拖它改比例）· 落点高亮 · 拖拽中的源窗 ─────────────────────── */
+.ck12-sgrip {
+  position: fixed;
+  z-index: 138;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.ck12-sgrip.is-h { cursor: row-resize; }
+.ck12-sgrip::after {
+  content: '';
+  position: absolute;
+  background: color-mix(in srgb, var(--ck12-teal) 26%, transparent);
+  border-radius: 2px;
+  transition: background 0.14s, box-shadow 0.14s;
+}
+.ck12-sgrip.is-v::after { left: 2px; top: 0; bottom: 0; width: 2px; }
+.ck12-sgrip.is-h::after { top: 2px; left: 0; right: 0; height: 2px; }
+.ck12-sgrip:hover::after,
+body.ck12-sgripping .ck12-sgrip::after {
+  background: var(--ck12-teal);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ck12-teal) 65%, transparent);
+}
+body.ck12-sgripping { cursor: col-resize; user-select: none; }
+
+/* 拖窗头换格位：落点框 + 源窗半透明 */
+.ck12-sdrop {
+  position: fixed;
+  z-index: 139;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px dashed var(--waccent, var(--ck12-teal));
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 10%, transparent);
+  box-shadow: inset 0 0 32px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 20%, transparent);
+}
+.ck12-cwin.is-dragging {
+  opacity: 0.55;
+  filter: saturate(0.8);
+}
+.ck12-cwin.is-slot .ck12-cwin-head { cursor: grab; }
+.ck12-cwin.is-dragging .ck12-cwin-head { cursor: grabbing; }

@@ -31,6 +31,8 @@ import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { useWindowMaximize } from './use-window-maximize'
 import { useSplitSlot } from './use-split-slot'
+import { useDockDrag } from './use-dock-drag'
+import { useDockDragState } from './split-drag'
 import { setActiveWin, useActiveWin } from './active-win'
 import { RenameInput } from './RenameInput'
 import { useSessionRename } from './use-session-rename'
@@ -74,6 +76,9 @@ function CockpitPopWinView({
   const bumpZ = useCallback(() => setZ(nextZ()), [])
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
+  /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
+  const dockDrag = useDockDrag(win.id, slot)
+  const dragState = useDockDragState()
   const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min && !slot.inDock)
   // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
   // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
@@ -178,6 +183,7 @@ function CockpitPopWinView({
       ref={rootRef}
       className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
+        + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + ` split-h-${slot.tier.head} split-v-${slot.tier.body}`}
       data-testid={`cockpit-win-${win.id}`}
       data-thread={threadKey}
@@ -200,10 +206,10 @@ function CockpitPopWinView({
     >
       <header
         className="ck12-cwin-head"
-        onPointerDown={(event) => beginDrag(event, 'move')}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerDown={(event) => (slot.inDock ? dockDrag.onPointerDown(event) : beginDrag(event, 'move'))}
+        onPointerMove={(event) => (slot.inDock ? dockDrag.onPointerMove(event) : onPointerMove(event))}
+        onPointerUp={(event) => (slot.inDock ? dockDrag.onPointerUp(event) : endDrag(event))}
+        onPointerCancel={(event) => (slot.inDock ? dockDrag.onPointerCancel(event) : endDrag(event))}
       >
         {/* 舱系口径：✕ 一律在容器最左。 */}
         <button
@@ -420,6 +426,9 @@ function CockpitSessionWinView({
   const bumpZ = useCallback(() => setZ(nextZ()), [])
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
+  /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
+  const dockDrag = useDockDrag(win.id, slot)
+  const dragState = useDockDragState()
   const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min && !slot.inDock)
   // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
   // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
@@ -596,6 +605,7 @@ function CockpitSessionWinView({
       ref={rootRef}
       className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
+        + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + ` split-h-${slot.tier.head} split-v-${slot.tier.body}`}
       data-testid={`cockpit-win-${win.id}`}
       data-session={sessionId ?? undefined}
@@ -617,10 +627,10 @@ function CockpitSessionWinView({
     >
       <header
         className="ck12-cwin-head"
-        onPointerDown={(event) => beginDrag(event, 'move')}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerDown={(event) => (slot.inDock ? dockDrag.onPointerDown(event) : beginDrag(event, 'move'))}
+        onPointerMove={(event) => (slot.inDock ? dockDrag.onPointerMove(event) : onPointerMove(event))}
+        onPointerUp={(event) => (slot.inDock ? dockDrag.onPointerUp(event) : endDrag(event))}
+        onPointerCancel={(event) => (slot.inDock ? dockDrag.onPointerCancel(event) : endDrag(event))}
       >
         {/* 舱系口径：✕ 一律在容器最左。 */}
         <button
