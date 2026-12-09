@@ -212,6 +212,175 @@
 .ltype.t-deliver{color:var(--cyan)}.ltype.t-receipt{color:var(--faint)}
 .ltype.t-chat{color:var(--purple)}.ltype.t-decide{color:var(--amber)}
 .ltype.t-review{color:var(--purple)}.ltype.t-block{color:var(--red)}
+
+/* ═══════════════ 全域作战舱皮肤（2026-12-09 用户：排版用 C 的，风格用我们的） ═══════════════ */
+:root{
+  --bg:#0B0A16; --panel:rgba(20,16,48,.62); --panel2:rgba(16,13,40,.72);
+  --edge:rgba(185,179,217,.16);
+  --txt:#F5F5F2; --dim:#9698A3; --faint:#6B6D78;
+  --cyan:#4FD1D9; --purple:#D2A8FF; --amber:#FFC857; --red:#FF5C5C;
+  --green:#7EE787; --pink:#FF855C; --gray:#9698A3;
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+body{
+  background:
+    radial-gradient(1100px 620px at 20% -8%,rgba(79,209,217,.09),transparent 62%),
+    radial-gradient(900px 560px at 96% 106%,rgba(210,168,255,.10),transparent 60%),
+    linear-gradient(160deg,#0B0A16,#120E2C 46%,#0B0A16);
+  color:var(--txt);font-family:var(--ui)}
+.win{width:1060px;height:880px;border-radius:14px;
+  background:linear-gradient(160deg,rgba(20,16,48,.92),rgba(11,10,22,.95));
+  border:1px solid rgba(79,209,217,.26);backdrop-filter:blur(14px) saturate(1.2);
+  box-shadow:0 30px 90px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.03) inset}
+.win::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;z-index:2;
+  background:linear-gradient(90deg,var(--purple),var(--cyan),var(--amber));opacity:.8}
+.win::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:14px;
+  background:radial-gradient(ellipse at 22% -6%,rgba(210,168,255,.07),transparent 58%)}
+/* 头部 */
+.head{height:54px;flex:0 0 54px;background:transparent;border-bottom:1px solid var(--edge);gap:10px;padding:0 14px}
+.sigil{width:26px;height:30px;flex:0 0 26px;clip-path:var(--hex);border:0;border-radius:0;
+  background:linear-gradient(160deg,var(--purple),var(--cyan));color:#0B0A16;font-weight:800;font-size:12px;
+  box-shadow:none;display:grid;place-items:center}
+.head .ttl{font-family:var(--ui);font-size:14px;font-weight:800;letter-spacing:.01em;color:var(--ink);display:flex;flex-direction:column;line-height:1.2}
+.head .ttl b{color:var(--purple);font-size:8.5px;font-family:var(--mono);letter-spacing:.14em;font-weight:800}
+.lock{font-family:var(--mono);font-size:8.5px;color:var(--dim);border:1px solid var(--edge);
+  background:transparent;border-radius:4px;padding:2px 7px;white-space:nowrap}
+.qbadge{font-family:var(--mono);font-size:9px;color:var(--amber);border:1px solid rgba(255,200,87,.42);
+  background:rgba(255,200,87,.10);border-radius:20px;padding:3px 9px;white-space:nowrap}
+.qbadge.ghost{color:var(--pink);border-color:rgba(255,133,92,.42);background:rgba(255,133,92,.10)}
+.tri{border-color:var(--edge);border-radius:5px}
+.tri button{font-family:var(--mono);font-size:9px;padding:4px 8px;color:var(--faint)}
+.tri button.on{background:rgba(126,231,135,.14);color:var(--green)}
+/* 收件条 */
+.queue{flex:0 0 200px;height:200px;border-bottom:1px solid var(--edge);padding:9px 14px 0}
+.qhead{height:26px;margin-bottom:6px;gap:10px}
+.qhead .lab{color:var(--pink);font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:none}
+.qhead .cnt{font-family:var(--mono);font-size:8.5px;color:var(--faint);letter-spacing:.03em}
+.qhead .hint{font-family:var(--mono);font-size:8.5px;color:var(--faint)}
+.qrow{gap:10px;padding-bottom:10px}
+.qcard{flex:0 0 240px;width:240px;height:152px;border-radius:10px;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.014));
+  border:1px solid var(--edge);padding:9px 11px;gap:5px}
+.qcard:hover{border-color:rgba(255,200,87,.5);background:linear-gradient(180deg,rgba(255,200,87,.09),rgba(255,255,255,.02))}
+.qcard.sel{border-color:var(--purple);box-shadow:0 0 16px rgba(210,168,255,.18)}
+.qcard.p1{border-left:2px solid var(--red)}
+.qcard.p2{border-left:2px solid var(--amber)}
+.pbadge{font-family:var(--mono);font-size:8px;letter-spacing:.06em;padding:1px 5px;border-radius:3px;font-weight:800}
+.p1 .pbadge{background:rgba(255,92,92,.16);color:var(--red)}
+.p2 .pbadge{background:rgba(255,200,87,.16);color:var(--amber)}
+.qsid{font-family:var(--mono);font-size:8.5px;color:var(--cyan);letter-spacing:.04em}
+.qkind{margin-left:auto;font-size:7.5px;font-family:var(--mono);letter-spacing:.06em}
+.qname{font-family:var(--ui);font-size:12px;font-weight:800;color:var(--ink)}
+.qask{font-family:var(--ui);font-size:10.5px;color:var(--dim);line-height:1.5}
+.qadvice{font-family:var(--ui);font-size:9.5px;color:var(--purple);background:rgba(210,168,255,.09);
+  border-left:2px solid rgba(210,168,255,.7);line-height:1.45;padding:3px 6px;border-radius:0 4px 4px 0;max-height:32px}
+.qbtns{gap:5px}
+.qbtns button{font-family:var(--ui);font-size:9px;padding:4px 0;border-radius:5px;
+  background:rgba(255,255,255,.04);border:1px solid var(--edge);color:var(--dim)}
+.qbtns button:hover{color:var(--cyan);border-color:rgba(79,209,217,.55)}
+.qbtns button.primary{color:#0B0A16;background:var(--amber);border-color:var(--amber);font-weight:800}
+.qbtns button.primary:hover{filter:brightness(1.08);color:#0B0A16}
+.qempty{font-family:var(--mono);font-size:10px;color:var(--faint)}
+/* 分段（待你处理 / 新回复） */
+.seg{gap:3px;margin-left:4px}
+.seg button{font-family:var(--mono);font-size:9px;padding:3px 8px;border-radius:5px;color:var(--faint)}
+.seg button.on{color:var(--ink);background:rgba(255,255,255,.07);border-color:var(--edge)}
+.seg .segn{font-family:var(--mono);font-size:8px;min-width:14px;height:14px;border-radius:7px;
+  background:var(--amber);color:#1A1206;font-weight:800}
+.seg button[data-seg="read"] .segn{background:var(--pink)}
+.readall{font-family:var(--mono);font-size:9px;padding:3px 8px;border-radius:5px;border:1px solid var(--edge);color:var(--faint)}
+.readall:hover{color:var(--pink);border-color:rgba(255,133,92,.5)}
+/* 待过目卡：改成「新回复」观感 */
+.rcard{flex:0 0 300px;padding:8px 10px;border-radius:9px;background:linear-gradient(180deg,rgba(255,133,92,.07),rgba(255,255,255,.014));
+  border:1px solid rgba(255,133,92,.28)}
+.rcard:hover{border-color:rgba(255,133,92,.55)}
+.rcard.sel{border-color:var(--pink);box-shadow:0 0 14px rgba(255,133,92,.18)}
+.rcard .rt2{font-family:var(--mono);font-size:8px;letter-spacing:.05em;padding:1px 5px;border-radius:3px}
+.rcard .rrc-id{font-family:var(--mono);font-size:8px;color:var(--faint)}
+.rcard .rrc-body b{font-family:var(--ui);font-size:11.5px;font-weight:800;color:var(--ink)}
+.rcard .rrc-ask{font-family:var(--ui);font-size:10px;color:var(--dim);line-height:1.5}
+.rcard .rrc-res{font-family:var(--mono);font-size:9px;color:var(--cyan)}
+.rcard .rrc-btns button{font-family:var(--ui);font-size:9px;padding:3px 8px;border-radius:5px;
+  background:rgba(255,255,255,.04);border:1px solid var(--edge);color:var(--dim)}
+.rcard .rrc-btns button.primary{background:var(--pink);border-color:var(--pink);color:#1A0C06;font-weight:800}
+.rcard .rrc-btns button:hover{color:var(--ink);border-color:rgba(185,179,217,.4)}
+/* 主体 */
+.main{padding:11px 14px;gap:12px}
+.chat{flex:0 0 588px;width:588px;border-radius:11px;background:rgba(8,7,20,.42);border:1px solid var(--edge)}
+.chead{height:34px;flex:0 0 34px;background:rgba(16,13,40,.6);border-bottom:1px solid var(--edge);
+  font-family:var(--mono);font-size:9px;color:var(--dim);letter-spacing:.03em}
+.chead .dotp{background:var(--purple);box-shadow:0 0 8px var(--purple)}
+.tscr{padding:12px 13px;gap:9px}
+.tscr::-webkit-scrollbar-thumb{background:rgba(185,179,217,.22)}
+.msg{font-family:var(--ui);font-size:11.5px;line-height:1.6;border-radius:9px;padding:7px 10px;max-width:86%}
+.msg .who{font-family:var(--mono);font-size:8px;letter-spacing:.1em;margin-bottom:2px;opacity:.9}
+.msg .ts{font-family:var(--mono);font-size:8px;color:var(--faint)}
+.msg.user{align-self:flex-end;background:rgba(255,200,87,.13);border:1px solid rgba(255,200,87,.38);border-bottom-right-radius:3px}
+.msg.user .who{color:var(--amber)}
+.msg.router{align-self:flex-start;background:linear-gradient(180deg,rgba(210,168,255,.13),rgba(210,168,255,.06));
+  border:1px solid rgba(210,168,255,.32);border-bottom-left-radius:3px}
+.msg.router .who{color:var(--purple)}
+.msg.echo{font-family:var(--mono);font-size:8.5px;color:var(--faint);border:1px dashed rgba(185,179,217,.22);background:transparent}
+.msg .quote{font-family:var(--mono);font-size:8.5px;color:var(--pink);border-left:2px solid var(--pink);
+  background:rgba(255,133,92,.08);padding:2px 6px;border-radius:0 3px 3px 0}
+.mention{color:var(--cyan);font-family:var(--mono);font-size:10px}
+/* composer */
+.comp{flex:0 0 118px;height:118px;background:rgba(16,13,40,.55);border-top:1px solid var(--edge)}
+.qbar{height:30px;flex:0 0 30px;font-family:var(--mono);font-size:9px;color:var(--pink);
+  background:rgba(255,133,92,.08);border-bottom:1px solid rgba(255,133,92,.22)}
+.qbar .x{color:var(--faint);font-size:12px}
+.qbar .x:hover{color:var(--red)}
+.cbody{padding:9px 11px;gap:8px}
+.cbody textarea{height:52px;background:rgba(6,5,16,.62);border:1px solid var(--edge);
+  color:var(--ink);font-family:var(--ui);font-size:12px;border-radius:8px;padding:9px 11px}
+.cbody textarea:focus{border-color:rgba(210,168,255,.6);box-shadow:0 0 0 3px rgba(210,168,255,.08)}
+.cbody textarea::placeholder{color:var(--faint)}
+.send{height:52px;width:46px;padding:0;clip-path:var(--hex);border:0;border-radius:0;
+  background:linear-gradient(160deg,var(--purple),var(--cyan));color:#0B0A16;font-family:var(--ui);
+  font-size:15px;font-weight:800;letter-spacing:0}
+.send:hover{filter:brightness(1.08);box-shadow:none}
+/* 车道账本 */
+.lanes{border-radius:11px;background:rgba(8,7,20,.42);border:1px solid var(--edge);padding:9px;gap:7px}
+.lanes .railtitle{font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--faint);padding:1px 2px 3px}
+.lgroup{border-radius:8px;background:rgba(16,13,40,.5);border:1px solid var(--edge)}
+.lgroup.blockedG{border-color:rgba(255,92,92,.42)}
+.lgh{height:30px;flex:0 0 30px;background:transparent}
+.lgh:hover{background:rgba(255,255,255,.045)}
+.lgh .sname{font-family:var(--mono);font-size:9px;letter-spacing:.1em}
+.lgh .scount{font-family:var(--mono);font-size:8.5px;color:var(--faint)}
+.lgh .chev{color:var(--faint);font-size:9px}
+.lrow{height:46px;flex:0 0 46px;border-radius:7px;background:transparent}
+.lrow:hover{border-color:var(--edge);background:rgba(255,255,255,.045)}
+.lrow.sel{border-color:rgba(210,168,255,.5);background:rgba(210,168,255,.09)}
+.sdot{box-shadow:0 0 6px currentColor}
+.st-running{background:var(--cyan);color:var(--cyan)}
+.st-needs_decision{background:var(--amber);color:var(--amber)}
+.st-review{background:var(--purple);color:var(--purple)}
+.st-blocked{background:var(--red);color:var(--red)}
+.st-done{background:var(--green);color:var(--green)}
+.st-idle{background:var(--gray);color:var(--gray)}
+.st-archived{background:var(--faint);color:var(--faint)}
+.lmain .l1 .lid{font-family:var(--mono);font-size:8.5px;color:var(--faint)}
+.lmain .l1 .lname{font-family:var(--ui);font-size:11px;font-weight:700;color:var(--ink)}
+.lmain .l1 .lrun{font-family:var(--mono);font-size:8px;color:var(--faint)}
+.lmain .l2{font-family:var(--mono);font-size:9px;color:var(--dim)}
+.lmain .l2.selrow{color:var(--ink)}
+.ltime{font-family:var(--mono);font-size:8px;color:var(--faint)}
+.unread{background:var(--pink);color:#1A0C06;font-family:var(--mono);font-size:8.5px;font-weight:800;
+  box-shadow:0 0 10px rgba(255,133,92,.45)}
+.minibtns button{font-family:var(--ui);font-size:8.5px;background:rgba(255,255,255,.05);
+  border:1px solid var(--edge);color:var(--dim);border-radius:4px;padding:2px 7px}
+.minibtns button:hover{color:var(--cyan);border-color:rgba(79,209,217,.55)}
+.ltype{font-family:var(--mono);font-size:7.5px;padding:0 4px;border-radius:3px}
+.ltype.t-deliver,.ltype.t-receipt{color:var(--pink)}
+.ltype.t-chat{color:var(--purple)}
+/* 底部条 */
+.strip{flex:0 0 26px;height:26px;background:rgba(8,7,20,.55);border-top:1px solid var(--edge);
+  font-family:var(--mono);font-size:8.5px;color:var(--dim);letter-spacing:.04em;gap:14px}
+.strip b{color:var(--ink);font-weight:700}
+.toast{background:rgba(16,13,40,.96);border:1px solid rgba(210,168,255,.55);color:var(--purple);
+  font-family:var(--mono);font-size:9.5px;border-radius:7px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 </style>
 </head>
 <body>
@@ -222,7 +391,7 @@
     <div class="ttl">路由 <b>ROUTER</b></div>
     <div class="lock">🔒 锁定分身 · super-agent</div>
     <div class="qbadge" id="qbadge" title="需要你动手：授权拍板 / 交付验收 / 阻塞处置">待你处理 2</div>
-    <div class="qbadge ghost" id="qbadge2" title="不需要你动手，过目即归档：交付就绪 / 完成回执 / 随口一问">待过目 3</div>
+    <div class="qbadge ghost" id="qbadge2" title="不需要你动手，看过即归档：交付就绪 / 完成回执 / 随口一问">新回复 3</div>
     <div class="spacer"></div>
     <span style="font-size:10px;color:var(--faint)">反馈接入</span>
     <div class="tri" data-block="feedback-mode" data-feedback-mode="echo" id="tri">
@@ -238,9 +407,9 @@
       <span class="lab">◫ 收件</span>
       <div class="seg" role="tablist" aria-label="收件分段">
         <button data-seg="do" class="on" role="tab" aria-selected="true"><span class="segn">2</span> 待你处理</button>
-        <button data-seg="read" role="tab" aria-selected="false"><span class="segn">3</span> 待过目</button>
+        <button data-seg="read" role="tab" aria-selected="false"><span class="segn">3</span> 新回复</button>
       </div>
-      <button class="readall" id="readAll" title="把待过目里所有回执一次归档（不需要批注）">全部过目 ✓</button>
+      <button class="readall" id="readAll" title="把「新回复」里所有回执一次归档（不需要批注）">全部看过 ✓</button>
       <span class="cnt" id="qcnt"></span>
     </div>
     <div class="qrow" id="qrow"></div>
@@ -261,9 +430,9 @@
         <div class="msg router"><div class="who">路由</div><span class="ts">14:09</span>
           <b class="mention" data-sid="WF-07">WF-07</b> 阶段 3/5 抓取完成，进入去重，预计 8 分钟后到验收点，我会先替你做一遍格式初检再提验收。</div>
         <div class="msg router"><div class="who">路由</div><span class="ts">14:12</span>
-          <b class="mention" data-sid="TSK-19">TSK-19</b> 调研完了：12 家竞品定价与手续费核完，8 页报告入库。<b style="color:var(--cyan)">这个不用你拍板</b>，放「待过目」就行，想看结论我随时贴。</div>
+          <b class="mention" data-sid="TSK-19">TSK-19</b> 调研完了：12 家竞品定价与手续费核完，8 页报告入库。<b style="color:var(--cyan)">这个不用你拍板</b>，放「新回复」就行，想看结论我随时贴。</div>
         <div class="msg router"><div class="who">路由</div><span class="ts">14:13</span>
-          <b class="mention" data-sid="SES-21">SES-21</b> 顺口问了一句要不要顺手更新 API 文档 —— 属于闲聊类，也放「待过目」，不占你的决策位。</div>
+          <b class="mention" data-sid="SES-21">SES-21</b> 顺口问了一句要不要顺手更新 API 文档 —— 属于闲聊类，也放「新回复」，不占你的决策位。</div>
       </div>
       <div class="comp" data-block="composer">
         <div class="qbar" id="qbar" data-block="quote-bar">
@@ -349,7 +518,7 @@ function renderQueue(){
   const need=needsList(), read=readsList();
   const row=$('qrow');
   $('qbadge').textContent='待你处理 '+need.length;
-  $('qbadge2').textContent='待过目 '+read.length;
+  $('qbadge2').textContent='新回复 '+read.length;
   document.querySelectorAll('[data-seg]').forEach(b=>{
     const on=b.dataset.seg===seg;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on));
     const n=b.dataset.seg==='do'?need.length:read.length;
@@ -357,15 +526,15 @@ function renderQueue(){
   });
   $('qcnt').textContent=seg==='do'
     ? '只有授权 / 验收 / 阻塞才拦你 · 其余不占决策位'
-    : '干完了 / 有产出 / 随口一问 · 过目即归档';
+    : '干完了 / 有产出 / 随口一问 · 看过即归档';
   row.innerHTML='';
   const items=seg==='do'?need:read;
 
   if(!items.length){
     row.innerHTML=seg==='do'
       ? `<div class="qempty">✓ 没有需要你拍板的事 · 路由正在盯 ${SESSIONS.filter(s=>s.state==='running').length} 条在跑<br>
-           <span style="font-size:10px">还有 ${read.length} 条待过目的回执在右边那段</span></div>`
-      : `<div class="qempty">✓ 回执都过目完了<br><span style="font-size:10px">新的完成回执会自己排到这里，不拦你的决策位</span></div>`;
+           <span style="font-size:10px">还有 ${read.length} 条新回复在右边那段</span></div>`
+      : `<div class="qempty">✓ 新回复都看过了<br><span style="font-size:10px">新的回执会自己排到这里，不拦你的决策位</span></div>`;
     return;
   }
 
@@ -415,11 +584,11 @@ function readCard(s){
     <span class="rrc-btns">
       ${q.result?'<button data-act="peek">看结论</button>':''}
       <button data-act="quote">引用回复</button>
-      <button data-act="read" class="primary">过目✓</button>
+      <button data-act="read" class="primary">看过✓</button>
     </span>`;
   c.addEventListener('click',e=>{
     const act=e.target.dataset.act;
-    if(act==='read'){q.done=true;toast(s.id+' 已过目 · 归档回执');renderAll();return}
+    if(act==='read'){q.done=true;toast(s.id+' 看过了 · 归档回执');renderAll();return}
     if(act==='peek'){selectSession(s.id);pushMsg('router',`<b class="mention" data-sid="${s.id}">${s.id}</b> 的产出：${q.result||''}（完整报告在「变更 / 产物」里，要我贴全文也行）`);return}
     if(act==='quote'){selectSession(s.id,true);setQuote(s.id,null);return}
     selectSession(s.id);
@@ -475,7 +644,7 @@ function renderStrip(){
   $('strip').innerHTML=STATE_ORDER.map(st=>
     `<span>${STATE_LABEL[st]} <b class="${st==='blocked'?'bc':''}" style="color:${st==='needs_decision'?'var(--amber)':st==='review'?'var(--purple)':st==='running'?'var(--cyan)':st==='blocked'?'var(--red)':'var(--dim)'}">${c[st]||0}</b></span>`
   ).join('')
-  +`<span style="color:var(--dim)">待你 <b style="color:var(--amber)">${needsList().length}</b> · 待过目 <b style="color:var(--cyan)">${readsList().length}</b></span>`
+  +`<span style="color:var(--dim)">待你 <b style="color:var(--amber)">${needsList().length}</b> · 新回复 <b style="color:var(--pink)">${readsList().length}</b></span>`
   +`<span style="margin-left:auto;color:var(--faint)">窄窗 <720px：收件折叠为竖排 · 车道收进 chips</span>`;
 }
 
@@ -505,7 +674,7 @@ document.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()
 }));
 $('readAll')?.addEventListener('click',()=>{
   const n=readsList().length;readsList().forEach(s=>{s.inbox.done=true});
-  toast(n+' 条回执已过目归档');renderAll();
+  toast(n+' 条回执已看过归档');renderAll();
 });
 
 /* ---- 三态 ---- */
@@ -540,7 +709,7 @@ function send(){
   }else{
     pushMsg('user',v);
     const n=needsList().length,r=readsList().length;
-    setTimeout(()=>pushMsg('router',`收到。现在待你处理 ${n} 条（授权/验收/阻塞），待过目 ${r} 条（干完了的、随口问的）；过目的不拦你，想批量清就点「全部过目」。`),450);
+    setTimeout(()=>pushMsg('router',`收到。现在待你处理 ${n} 条（授权/验收/阻塞），${r} 条新回复（干完了的、随口问的）；新回复不拦你，想批量清就点「全部看过」。`),450);
   }
   $('input').value='';
 }
