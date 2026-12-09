@@ -49,6 +49,20 @@ design 40 保留的只有：主会话零注入这条原则、以及 `chat-event-
 3. **`ephemeral` 跨会话**：卡在 thread、wake 在汐音并标 `ephemeral`，本意是「汐音不落重复消息」，实际导致**提问被隐藏、回答没隐藏** → 用户读到「无来由的回答」。
 4. **双份显示**：`mirrorCardToCabinMain` + `mirrorCardToTaskThread` 让同一事实存在两份，加上 wake 再读一遍 = 同一件事读三遍。
 
+### 3.3b 入站写手不止一个文件（2026-12-09 全量盘点后补）
+
+P0 初稿以为只改 `chat-event-bridge.ts`。盘点后发现**三个文件**都在往舱主会话写：
+
+| 文件 | 入站路径 | 写进去的样子 |
+|---|---|---|
+| `services/activity/chat-event-bridge.ts` | 8 处 `source_chat_session_id = main` 改写、`mirrorCardToCabinMain`、`wake(wakeSessionId)`、5 处 `INSERT INTO messages` | 事件卡 + 活动通知 + 唤醒开轮 |
+| `services/cabin/cabin-delegation-service.ts` | `announceToMain()`、`wakeTriage()` | **`role='user'` 的结论行**（`✓ #D1 标题 · 结论`）+ 唤醒让汐音「审一道再 ack」 |
+| `services/cabin/cabin-decision-service.ts` | `injectDecisionMessage()` / `appendReceipt()` / 讨论引导（L468/695/844） | 决策原文、回执行、讨论引导，**全是 `role='user'`** |
+
+`role='user'` 这一条尤其致命：汐音 chat 里那些「不是你打的字」，是服务端以用户身份插进去的。用户看到自己"说过"没说过的话 —— 这是「串了」最直接的可视证据。
+
+→ P0 的真实范围是**三个文件**（不是一个），且 `announceToMain` / `wakeTriage` / `injectDecisionMessage` / `appendReceipt` 四个方法一并下线或改指向 thread。
+
 ### 3.3 已经是对的、不要动的部分
 
 - `appendTaskCard(thread)` + `notifySession(thread)`：卡落任务线程、未读角标 —— 保留
@@ -58,7 +72,7 @@ design 40 保留的只有：主会话零注入这条原则、以及 `chat-event-
 
 ## 4. 实现方案
 
-### P0 · 服务端一刀切（只改 `chat-event-bridge.ts` 一个文件）
+### P0 · 服务端一刀切（三个文件，见 §3.3b）
 
 **P0-1 目标不再被改写**
 删掉 8 处 `if (main) row.source_chat_session_id = main`。目标取 `tasks.source_chat_session_id` 原值；为空则不投递（不回落汐音）。
@@ -86,16 +100,35 @@ design 40 保留的只有：主会话零注入这条原则、以及 `chat-event-
 **P0-6 灰度开关**
 `OCTOPUS_CHAT_MAIN_INBOUND=1` 可恢复旧行为（默认 0 = 新行为）。一个 env 值包住 P0-1/2/3 三处，方便你在真环境里对比一天，确认后删开关。
 
-### P1 · 归档
+### P1 · 归档（2026-12-09 用户已定：四类实体全做）
 
-现状：`sessions` 表只有 `is_active` / `is_deleted`，`deleteSession()` 走软删（`is_deleted=1, is_active=0`）；任务侧已有独立的归档生命周期（`awaiting_archive` → `archiving` → `done`）。**没有「会话归档」这个概念。**
+**先例（已有代码，不是新发明）**：`cabin_delegations.archived_at` 就是这套语义，注释写得很清楚 ——
 
-方案（待确认归档对象，见 §6-Q1）：
-1. 迁移：`sessions` 加 `archived_at TEXT NULL`（不复用 `is_deleted`，否则历史查不回来）
-2. API：`POST /api/agent/sessions/:id/archive`、`.../unarchive`
-3. 过滤：`listByCabin()` / 左栏父子树 / 编队面板统一 `archived_at IS NULL`
-4. 归档后：不再出现在编队、不再出现在 inbox（attention 过滤归档会话）
-5. 历史可查：`archived=1` 的入口放「已归档」抽屉（不进编队主列表）
+> 归档 ≠ 结束：`state=done` 只代表交完结论（编队写「待命」——人还能继续跟它互动）；归档是显式动作，写 `archived_at` 后编队才写「已归档」并沉到归档组。
+> · 还在跑 / 排队的会话不能归档 · `waiting_input` 归档时顺手收口成 done · 已归档再调是幂等的。
+
+`cabins` 表同样是 `status CHECK (... 'archived')` + `archived_at` 双轨。**新加的三个字段与这套完全同构，不是第二套语义。**
+
+| 实体 | 字段 | 语义 | 备注 |
+|---|---|---|---|
+| 会话 | `sessions.archived_at`（新） | 处理完的会话收起来，历史可查 | 不复用 `is_deleted`（那是删除，历史查不回来） |
+| 任务 | `tasks.archived_at`（新） | 完成 ≠ 归档：`status=done` 是交完活，`archived_at` 是「我不想再看见这张卡」 | 与 status 正交，不新增 status 值 |
+| 工作流执行 | `executions.archived_at`（新） | 同上，编队里的工作流行 | `execution_archive` 是「永久存指标」，不是隐藏位，别混 |
+| 委派 | `cabin_delegations.archived_at`（已存在） | 同上 | 编队过滤补上即可 |
+
+统一规则（照抄 delegation 的 archive()）：
+1. **跑着不许归档**（running/queued/streaming 先等终态或取消）
+2. **幂等**（已归档再调直接返回）
+3. **可撤销**（`unarchive`，只清 `archived_at`，不动 state/status）
+4. **不删数据**（归档只加一个时间戳）
+5. **归档即停投递**（`chat-event-bridge` 投递前查 `archived_at`，归档会话不再收事件 —— 否则会出现「归档了还在被写」）
+
+落地：
+1. 迁移：三个 `ALTER TABLE ... ADD COLUMN archived_at TEXT`
+2. API：`POST /api/cabin/archive` `{ kind: 'session'|'task'|'execution'|'delegation', id }` + `/unarchive`（一个端点四类，省得四个入口）
+3. 过滤点（四处，一次改完）：左栏父子树（sessions）、编队面板 `CabinFleet`（jobs = task/execution/delegation）、`CabinInbox`（attention 派生，需排除归档实体）、编队「已归档」组
+4. 入口：行右键/行尾「⋯」里一个「归档」；详情面板里一个；归档后进「已归档」抽屉，可撤销
+5. 谁触发：P1 只做**用户手动**。汐音代管（先反思写 wiki 再归档，delegation 注释里那条）留 P2
 
 ### P1 · UX 打磨（都是为了「不打扰也能看见」）
 
