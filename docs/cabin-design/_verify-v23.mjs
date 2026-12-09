@@ -1,16 +1,21 @@
-// cockpit-v23 验证：主会话只创建 · 路由会话专接反馈（复合视图窗口）
+// cockpit-v23 验证：主会话只创建 · 路由 = 「我和路由的 chat」+ 引用处理待回复
+//
+// 用户三轮口径（2026-12-09）：
+//   ① 必须有一块区域显示「我和路由的 chat」——这块不变，占满窗口；
+//   ② 不要第二份会话清单（那和左栏编队重复）；
+//   ③ 要回复的以 chat 流里的「待决策卡」出现，处理动作是**引用**；多条排队时一条一条来。
 //
 // 覆盖面：
-//   1) 编队最上方固定一行「路由」：ROUTER 徽标 / 锁定分身 / 三态开关 chip / 不是作业行 / 不计入编队统计
-//   2) 点路由 → 打开**复合视图窗口**（不是一条混着反馈的 chat）：
-//      左 = 它管理的会话清单（状态 / 未读 / 最后一条反馈）；右 = 双页签
-//   3) 「会话往来」= 路由 ↔ 该会话的往返（执行者左 / 路由右），带「回复该会话 / 转给舰长」
-//   4) 「我和路由」= 只有你 ↔ 路由，不混别人的反馈
-//   5) 底部输入框带「发给谁」：路由 / 选中的会话，各去各的线程
-//   6) 切会话行：右侧标题与往来跟着换；点开未读清 0
-//   7) 三态开关循环：关 → 路由 → 路由+回显 → 关（窗口内与外层 chip 同步）
-//   8) 主对话头部挂「舰长 · 只创建」；「转给舰长」只在主对话落一行灰徽标
-//   9) 全程 0 console / page 错误
+//   1) 编队最上方固定一行「路由」：ROUTER 徽标 / 锁定分身 / 三态开关 / 不是作业行 / 不计入统计
+//   2) 点路由 → 打开窗口，**没有**左栏会话清单；chat 区占满高度（≥ 窗口 70%）
+//   3) 待回复以 chat 流里的卡片出现（不另开清单），卡片带「引用回复 / 先搁着 / 转给舰长」
+//   4) 引用：点卡片 → composer 上方引用条写明来源 / 类型 / 原文 / 「待回复 N · 第 i 条」/「下一条 ›」
+//   5) 发送：来源卡片转「已回复」、消息带「↩ 来源」标记、队列自动跳到下一条、剩几条写在路由回话里
+//   6) 清空队列：引用条消失、徽标消失、回话说「队列空了」
+//   7) 「先搁着」：卡片转已搁置，待回复减少
+//   8) 开关三态循环，窗口与编队 chip 同步
+//   9) 主对话头部挂「舰长 · 只创建」；转给舰长只在主对话落一行灰徽标
+//   10) 全程 0 console / page 错误
 //
 // 跑：cd docs/cabin-design && node _verify-v23.mjs
 import { chromium } from 'playwright';
@@ -59,7 +64,7 @@ const rail = await page.evaluate(() => {
     lock: rt?.querySelector('.rt-lock')?.textContent?.trim() ?? null,
     mode: rt?.querySelector('.rt-mode')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
     notJob: !rt?.querySelector('.flpct') && !rt?.querySelector('.flpen') && ![...(rt?.querySelectorAll('.flact') ?? [])].some((b) => b.textContent === '▦'),
-    chip: document.querySelector('[data-rt-mode]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    chip: document.querySelector('.fr-h [data-rt-mode]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
     statsNoRouter: !document.querySelector('.fr-sub')?.textContent?.includes('⬢'),
   };
 });
@@ -72,129 +77,140 @@ ok((rail.chip || '').includes('反馈接入'), '编队段头有三态开关 chip
 ok(rail.statsNoRouter, '编队统计不计路由行');
 await page.screenshot({ path: path.join(SHOTS, 'v23-rail.png') });
 
-// ── 2) 复合视图窗口 ──
+// ── 2) 窗口 = 我和路由的 chat（不是第二份编队清单）──
 await page.click('[data-rail-router]');
-await page.waitForTimeout(500);
+await page.waitForTimeout(550);
 const win = await page.evaluate(() => {
   const w = document.querySelector('#routerWin');
-  const sel = w?.querySelector('.rt-row.on');
+  const log = w?.querySelector('#rtLog');
+  const wr = w?.getBoundingClientRect();
+  const lr = log?.getBoundingClientRect();
   return {
     open: !!w?.classList.contains('open'),
     title: w?.querySelector('.ph .pt b')?.textContent?.trim() ?? null,
     sub: w?.querySelector('.ph .pt span')?.textContent ?? null,
-    rows: w?.querySelectorAll('.rt-row').length ?? 0,
-    pending: w?.querySelector('[data-rtfilter]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
-    selName: sel?.querySelector('.nm')?.textContent?.trim() ?? null,
-    selPill: sel?.querySelector('.rt-pill')?.textContent?.trim() ?? null,
-    mhName: w?.querySelector('.rt-mh b')?.textContent?.trim() ?? null,
-    tabs: [...(w?.querySelectorAll('[data-rttab]') ?? [])].map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
-    tabOn: w?.querySelector('[data-rttab].on')?.textContent?.trim() ?? null,
-    doerBubbles: w?.querySelectorAll('.rt-b.doer').length ?? 0,
-    routerBubbles: w?.querySelectorAll('.rt-b.router').length ?? 0,
-    replyBtn: !!w?.querySelector('[data-rtreply]'),
-    to: w?.querySelector('[data-rtto] b')?.textContent?.trim() ?? null,
-    hint: w?.querySelector('.rt-to .hint')?.textContent?.trim() ?? null,
+    noSideList: !w?.querySelector('.rt-side'),
+    noSessionRows: !w?.querySelector('[data-rtsel]'),
+    logRatio: wr && lr ? +(lr.height / wr.height).toFixed(2) : 0,
+    feedsInStream: w?.querySelectorAll('#rtLog .feed').length ?? 0,
+    pendingBadge: w?.querySelector('.rq-badge')?.textContent?.trim() ?? null,
+    bar: w?.querySelector('.rq')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
     hasInput: !!w?.querySelector('#rtInput'),
   };
 });
-ok(win.open, '点路由打开复合视图窗口（不再是一条 chat）');
-ok((win.title || '').includes('路由 · 会话管理'), '窗口标题写「路由 · 会话管理」', String(win.title));
-ok((win.sub || '').includes('cabin-orchestrator'), '窗口副行写锁定分身', String(win.sub));
-ok(win.rows === 6, '左侧列出 6 条它管理的会话', String(win.rows));
-ok((win.pending || '').includes('待回复'), '左栏标出待回复条数', String(win.pending));
-ok(win.selPill === '待验收' && win.mhName === 'M2 · 结算对账', '默认选中 M2 且右侧标题跟随', `${win.selName} · ${win.selPill}`);
-ok(win.tabs.length === 2 && win.tabOn === '会话往来', '右侧双页签（会话往来 / 我和路由）', win.tabs.join(' | '));
-ok(win.doerBubbles >= 1 && win.routerBubbles >= 1, '会话往里有执行者与路由两侧气泡', `${win.doerBubbles}/${win.routerBubbles}`);
-ok(win.replyBtn, '执行者回报带「回复该会话」');
-ok(win.to === 'M2 · 结算对账', '输入框默认「发给」= 当前会话', String(win.to));
-ok((win.hint || '').includes('直接回'), '「发给会话」时提示不经路由转述', String(win.hint));
-ok(win.hasInput, '窗口有自己的输入框（chat 仍在）');
-await page.screenshot({ path: path.join(SHOTS, 'v23-router-thread.png') });
+ok(win.open, '点路由打开路由窗口');
+ok((win.title || '').includes('路由'), '窗口标题是「⬢ 路由」', String(win.title));
+ok((win.sub || '').includes('cabin-orchestrator'), '副行写锁定分身', String(win.sub));
+ok(win.noSideList && win.noSessionRows, '没有左栏会话清单（不重复编队）');
+ok(win.logRatio >= 0.7, 'chat 区占满窗口（≥70% 高度）', `log/win = ${win.logRatio}`);
+ok(win.feedsInStream === 4, '待回复以 chat 流里的卡片出现', String(win.feedsInStream));
+ok(win.pendingBadge === '2', '头部有待回复徽标', String(win.pendingBadge));
+ok((win.bar || '').includes('待回复 2') && (win.bar || '').includes('引用'), 'composer 上方有队列条（待回复 N + 引用入口）', String(win.bar));
+ok(win.hasInput, '有自己的输入框（chat 不变）');
+await page.screenshot({ path: path.join(SHOTS, 'v23-router-chat.png') });
 
-// ── 3) 切会话 ──
-await page.click('[data-rtsel="s-m2g"]');
+// ── 3) 引用 ──
+await page.click('[data-rq="rf1"]');
 await page.waitForTimeout(350);
-const sw = await page.evaluate(() => {
+const q = await page.evaluate(() => {
   const w = document.querySelector('#routerWin');
+  const bar = w?.querySelector('.rq.has');
   return {
-    mhName: w?.querySelector('.rt-mh b')?.textContent?.trim() ?? null,
-    pill: w?.querySelector('.rt-row.on .rt-pill')?.textContent?.trim() ?? null,
-    unreadGone: !w?.querySelector('.rt-row.on .un'),
-    to: w?.querySelector('[data-rtto] b')?.textContent?.trim() ?? null,
+    has: !!bar,
+    bar: bar?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    ph: w?.querySelector('#rtInput')?.placeholder ?? null,
+    tagMentionsSrc: !!bar?.querySelector('.rq-src'),
   };
 });
-ok(sw.mhName === 'M2 · 限流阈值' && sw.pill === '等你拍板', '切行：右侧标题与状态跟着换', `${sw.mhName} · ${sw.pill}`);
-ok(sw.unreadGone, '点开未读会话后红点清 0');
-ok(sw.to === 'M2 · 限流阈值', '「发给」跟着切到新会话', String(sw.to));
+ok(q.has && (q.bar || '').includes('M2 · 结算对账'), '引用后要写明来源会话', String(q.bar).slice(0, 40));
+ok((q.bar || '').includes('待回复 2 · 第 1 条'), '队列游标写「待回复 N · 第 i 条」', String(q.bar).slice(-30));
+ok((q.bar || '').includes('下一条'), '可「下一条」切换');
+ok((q.ph || '').includes('回复「M2 · 结算对账」'), '输入框占位跟着引用变', String(q.ph));
 
-// ── 4) 「我和路由」页签不混别人的反馈 ──
-await page.click('[data-rttab="mine"]');
+// 下一条
+await page.click('[data-rqnext]');
 await page.waitForTimeout(300);
-const mine = await page.evaluate(() => {
-  const w = document.querySelector('#routerWin');
-  return {
-    bubbles: w?.querySelectorAll('#rtBody .rt-b').length ?? 0,
-    doer: w?.querySelectorAll('#rtBody .rt-b.doer').length ?? 0,
-    hasReplyBtn: !!w?.querySelector('[data-rtreply]'),
-    kinds: [...(w?.querySelectorAll('#rtBody .rt-b .bh') ?? [])].map((n) => n.textContent.trim()),
-  };
-});
-ok(mine.doer === 0 && !mine.hasReplyBtn, '「我和路由」里没有执行者回报卡（不混）');
-ok(mine.bubbles >= 1, '「我和路由」有你和路由的对话', String(mine.bubbles));
-
-// ── 5) 发给路由 ──
-await page.click('[data-rtto]');
+const q2 = await page.evaluate(() => document.querySelector('#routerWin .rq.has .rq-src')?.textContent?.trim());
+ok(q2 === 'M1 · 退款链路', '「下一条」切到队列里下一条', String(q2));
+await page.click('[data-rq="rf1"]');
 await page.waitForTimeout(250);
-const toRouter = await page.evaluate(() => {
-  const w = document.querySelector('#routerWin');
-  return { to: w?.querySelector('[data-rtto] b')?.textContent?.trim(), hint: w?.querySelector('.rt-to .hint')?.textContent?.trim() };
-});
-ok(toRouter.to === '路由' && (toRouter.hint || '').includes('不进任何会话'), '「发给」可切到路由，并写明不进任何会话', `${toRouter.to} · ${toRouter.hint}`);
 
-await page.fill('#rtInput', '两条阻塞我先看 M1，M2 的 AC-4 记得别丢。');
+// ── 4) 发送（引用回复）──
+await page.fill('#rtInput', 'AC-4 这轮补齐再验收，别留尾巴。');
 await page.click('[data-rtsend]');
-await page.waitForTimeout(1200);
+await page.waitForTimeout(1500);
 const sent = await page.evaluate(() => {
   const w = document.querySelector('#routerWin');
-  const bubbles = [...(w?.querySelectorAll('#rtBody .rt-b') ?? [])];
+  const f = [...w.querySelectorAll('.feed')].find((x) => x.dataset.feed === 'rf1');
   return {
-    last: bubbles.slice(-1)[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
-    youCount: bubbles.filter((b) => b.classList.contains('you')).length,
-    routerCount: bubbles.filter((b) => b.classList.contains('router')).length,
-    inputCleared: (w?.querySelector('#rtInput')?.value ?? 'x') === '',
+    cardDone: f?.textContent.includes('已回复') ?? false,
+    quoteChip: w.querySelector('.tvia.tquote')?.textContent?.trim() ?? null,
+    bar: w.querySelector('.rq.has')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    badge: w.querySelector('.rq-badge')?.textContent?.trim() ?? null,
+    ack: [...w.querySelectorAll('#rtLog .tline.xy .tx')].slice(-1)[0]?.textContent ?? '',
+    inputCleared: (w.querySelector('#rtInput')?.value ?? 'x') === '',
   };
 });
-ok(sent.youCount >= 1 && sent.last.includes('已转达') === false, '发给路由：你的话落进「我和路由」', sent.last.slice(0, 26));
-ok(sent.routerCount >= 1, '路由回了你一句', String(sent.routerCount));
+ok(sent.cardDone, '来源卡片转「已回复」');
+ok((sent.quoteChip || '').includes('M2 · 结算对账'), '你这句话带「↩ 来源」标记（定向发给它）', String(sent.quoteChip));
+ok((sent.bar || '').includes('第 1 条') && (sent.bar || '').includes('M1'), '发完自动跳到下一条待回复', String(sent.bar).slice(0, 40));
+ok(sent.badge === '1', '待回复徽标从 2 减到 1', String(sent.badge));
+ok((sent.ack || '').includes('还剩 1 条'), '路由回话写清还剩几条', sent.ack.slice(0, 40));
 ok(sent.inputCleared, '发送后输入框清空');
+await page.screenshot({ path: path.join(SHOTS, 'v23-router-quoted.png') });
 
-// ── 6) 三态开关（窗口内 chip 与编队 chip 同步）──
+// ── 5) 清空队列 ──
+await page.fill('#rtInput', '原地修断言，别回滚。');
+await page.click('[data-rtsend]');
+await page.waitForTimeout(1500);
+const empty = await page.evaluate(() => {
+  const w = document.querySelector('#routerWin');
+  return {
+    bar: !!w.querySelector('.rq'),
+    badge: !!w.querySelector('.rq-badge'),
+    ack: [...w.querySelectorAll('#rtLog .tline.xy .tx')].slice(-1)[0]?.textContent ?? '',
+    ph: w.querySelector('#rtInput')?.placeholder ?? null,
+  };
+});
+ok(!empty.bar && !empty.badge, '队列清空后引用条与徽标都消失');
+ok((empty.ack || '').includes('队列空了'), '路由回话写「队列空了」', empty.ack.slice(0, 40));
+ok((empty.ph || '').includes('和路由说点什么'), '占位恢复成普通对话', String(empty.ph));
+
+// ── 6) 先搁着 ──
+await page.reload();
+await page.waitForTimeout(1700);
+await page.click('[data-rail-router]');
+await page.waitForTimeout(450);
+const hasSnooze = await page.evaluate(() => !!document.querySelector('#routerWin [data-rqsnooze]'));
+await page.click('[data-rqsnooze="rf2"]');
+await page.waitForTimeout(400);
+const snoozed = await page.evaluate(() => {
+  const w = document.querySelector('#routerWin');
+  const f = [...w.querySelectorAll('.feed')].find((x) => x.dataset.feed === 'rf2');
+  return { txt: f?.textContent.replace(/\s+/g, ' ').trim().slice(0, 30) ?? '', badge: w.querySelector('.rq-badge')?.textContent?.trim() ?? null };
+});
+ok(hasSnooze, '待决策卡带「先搁着」');
+ok((snoozed.txt || '').includes('已搁置'), '「先搁着」→ 卡片转已搁置', snoozed.txt);
+ok(snoozed.badge === '1', '待回复从 2 减到 1', String(snoozed.badge));
+
+// ── 7) 三态开关同步 ──
 const cycle = [];
 for (let i = 0; i < 4; i++) {
   cycle.push(await page.evaluate(() => document.querySelector('#routerWin [data-rt-mode]').textContent.replace(/\s+/g, ' ').trim()));
   await page.click('#routerWin [data-rt-mode]');
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(200);
 }
 const railChip = await page.evaluate(() => document.querySelector('.fr-h [data-rt-mode]')?.textContent.replace(/\s+/g, ' ').trim());
 const winChip = await page.evaluate(() => document.querySelector('#routerWin [data-rt-mode]')?.textContent.replace(/\s+/g, ' ').trim());
 ok(cycle[0].includes('关') && cycle[1].includes('路由') && cycle[2].includes('回显') && cycle[3].includes('关'), '开关循环 关 → 路由 → 路由+回显 → 关', cycle.join(' | '));
 ok(winChip === railChip, '窗口内切开关，编队 chip 同步', `${winChip} vs ${railChip}`);
-await page.screenshot({ path: path.join(SHOTS, 'v23-router-mine.png') });
+await page.screenshot({ path: path.join(SHOTS, 'v23-router-queue.png') });
 
-// ── 7) 转给舰长 → 主对话一行灰徽标 ──
-await page.click('[data-rttab="thread"]');
-await page.waitForTimeout(250);
-const fwd = await page.evaluate(() => {
-  const w = document.querySelector('#routerWin');
-  return !!w?.querySelector('[data-rtfwd]');
-});
-ok(fwd, '会话往里有「转给舰长」');
-
-// ── 8) 关闭窗口，回主对话看徽标 ──
+// ── 8) 关闭 + 主对话徽标 ──
 await page.click('#routerWin [data-rtclose]');
 await page.waitForTimeout(350);
 const closed = await page.evaluate(() => !document.querySelector('#routerWin').classList.contains('open'));
-ok(closed, '✕ 关闭复合视图窗口');
+ok(closed, '✕ 关闭路由窗口');
 
 await page.click('#rCmd');
 await page.waitForTimeout(400);

@@ -2501,6 +2501,37 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 #rtInput:focus{border-color:rgba(210,168,255,.6)}
 .rt-send{flex:none;width:34px;height:34px;border-radius:7px;border:none;background:#D2A8FF;color:#0F0D22;font-size:14px;font-weight:800;cursor:pointer;clip-path:var(--hex)}
 .rt-send:hover{filter:brightness(1.1)}
+/* ── v23 · 路由窗口 = 我和路由的 chat（第三轮口径：不要第二份编队清单） ── */
+#routerWin{width:min(880px,94vw);height:min(700px,calc(100vh - 150px))}
+.rtchat{display:flex;flex-direction:column;flex:1;min-height:0;padding:0}
+.rt-log{flex:1;min-height:0;overflow:auto;padding:12px 16px 6px}
+.rt-log .tline{margin:6px 0}
+.rq{flex:none;display:flex;align-items:center;gap:7px;margin:0 12px;padding:7px 9px;border-radius:8px;border:1px solid rgba(210,168,255,.3);background:rgba(210,168,255,.07);font-size:9.5px;font-family:var(--font-mono);letter-spacing:.03em;color:var(--metal2)}
+.rq.has{border-color:rgba(255,200,87,.5);background:rgba(255,200,87,.08)}
+.rq-tag{flex:none;font-size:7.5px;font-weight:800;letter-spacing:.1em;padding:1px 5px;border-radius:3px;background:rgba(255,200,87,.2);color:#FFC857}
+.rq-tag.idle{background:rgba(210,168,255,.18);color:#D2A8FF}
+.rq-src{flex:none;font-family:var(--font-ui);font-weight:700;color:#fff;font-size:10px}
+.rq-k{flex:none;font-size:7.5px;padding:0 4px;border-radius:3px;border:1px solid currentColor}
+.rq-k.blk{color:#FF5C5C}.rq-k.acc{color:#7EE787}.rq-k.rep{color:#4FD1D9}
+.rq-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-family:var(--font-ui);font-size:10.5px}
+.rq-clear{flex:none;width:16px;height:16px;border-radius:3px;border:1px solid rgba(185,179,217,.3);background:none;color:var(--ink2);cursor:pointer;font-size:9px;display:grid;place-items:center}
+.rq-clear:hover{border-color:#FF5C5C;color:#FF5C5C}
+.rq-sp{flex:none}
+.rq-pos{flex:none;color:var(--metal2)}
+.rq-hint{flex:1;min-width:0;color:var(--metal2);font-family:var(--font-ui);font-size:10.5px}
+.rq-nav{flex:none;font-size:9px;padding:2px 8px;border-radius:4px;border:1px solid rgba(185,179,217,.32);color:var(--ink2);background:rgba(16,13,40,.5);cursor:pointer;font-family:var(--font-ui)}
+.rq-nav:hover{border-color:#D2A8FF;color:#fff}
+.rq-nav.pri{background:#FFC857;border-color:#FFC857;color:#0F0D22;font-weight:800}
+.rq-nav.pri:hover{filter:brightness(1.1);color:#0F0D22}
+.rq-badge{flex:none;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#FFC857;color:#0F0D22;font-size:9px;font-weight:800;display:grid;place-items:center}
+.rt-inrow{flex:none;display:flex;gap:8px;align-items:flex-end;padding:8px 12px 12px}
+#rtInput{flex:1;min-height:40px;max-height:110px;resize:none;border-radius:8px;border:1px solid rgba(185,179,217,.26);background:rgba(6,5,16,.6);color:var(--ink);font-size:12px;padding:10px 12px;font-family:var(--font-ui);outline:none;line-height:1.5}
+#rtInput:focus{border-color:rgba(255,200,87,.6)}
+.rt-send{flex:none;width:40px;height:40px;border-radius:8px;border:none;background:#FFC857;color:#0F0D22;font-size:15px;font-weight:800;cursor:pointer;clip-path:var(--hex)}
+.feed.done{opacity:.62}
+.feed .feed-a button[data-rq]{background:#FFC857;border-color:#FFC857;color:#0F0D22;font-weight:800}
+.tvia.tquote{border-color:rgba(255,200,87,.5);color:#FFC857}
+.rt-mine-tag{flex:none;font-size:7.5px;letter-spacing:.1em;padding:1px 5px;border-radius:3px;background:rgba(150,152,163,.16);color:#B9B3D9;font-family:var(--font-mono)}
 </style>
 </head>
 <body>
@@ -2791,8 +2822,8 @@ const THREADS_INIT={
  /* v23 · 路由会话：它是固定会话，独立转录。谁的回执都不再进主对话。 */
  router:[{who:'sys',text:'—— 路由 · 专接编队反馈 · 分身锁定 cabin-orchestrator ——'},
   {who:'xy',name:'路由',text:'我是路由。编队的回执、阻塞、验收通知都接在我这里，舰长那边不再被打断。需要您拍板的，我原样举上来，不替您决定。',t:'09:30',mood:'idle'},
-  {who:'feed',id:'rf1',src:'M2 结算对账',whoName:'ledger-2',k:'acc',kLabel:'待验收',text:'做完了：2 文件 +184/−32 · 42 passed。AC-4 大额差异缺覆盖，本轮补不补？',t:'09:41',st:'待回复'},
-  {who:'feed',id:'rf2',src:'M1 退款链路',whoName:'gateway-2',k:'blk',kLabel:'阻塞',text:'verify 红了：expected 1 but got 2 · reconcile.test.ts:90。回滚还是原地修？',t:'09:38',st:'待回复'},
+  {who:'feed',id:'rf1',src:'M2 · 结算对账',whoName:'ledger-2',k:'acc',kLabel:'待验收',text:'做完了：2 文件 +184/−32 · 42 passed。AC-4 大额差异缺覆盖，本轮补不补？',t:'09:41',st:'待回复'},
+  {who:'feed',id:'rf2',src:'M1 · 退款链路',whoName:'gateway-2',k:'blk',kLabel:'阻塞',text:'verify 红了：expected 1 but got 2 · reconcile.test.ts:90。回滚还是原地修？',t:'09:38',st:'待回复'},
   {who:'feed',id:'rf3',src:'归档沉淀 · M2',whoName:'ledger-1',k:'rep',kLabel:'回执',text:'抽 2 条可复用结论 · 1 处术语冲突（已按新口径落 wiki）。',t:'09:36',st:'done'},
   {who:'feed',id:'rf4',src:'合规审计 · 网关',whoName:'claude-code',k:'rep',kLabel:'回执',text:'扫描 12 个配置文件 · 2 处突发偏差（staging 1800 / prod 1200）。',t:'09:36',st:'done'},
   {who:'badge',text:'已接管 3 条回执 · 主会话未收到任何一条',t:'09:42'}],
@@ -3011,8 +3042,8 @@ let conMsgs=[];
 /* v23 · 反馈接入三态：off（默认，只进右栏收件箱）/ router / echo（路由 + 主会话一行只读徽标）。 */
 /* 路由流水：不是注册表，只是这个固定会话自己的转录来源（状态 st: done / '待回复'）。 */
 const ROUTER_FEED_INIT=[
- {id:'rf1',src:'M2 结算对账',who:'ledger-2',k:'acc',kLabel:'待验收',text:'做完了：2 文件 +184/−32 · 42 passed。AC-4 大额差异缺覆盖，本轮补不补？',t:'09:41',st:'待回复'},
- {id:'rf2',src:'M1 退款链路',who:'gateway-2',k:'blk',kLabel:'阻塞',text:'verify 红了：expected 1 but got 2 · reconcile.test.ts:90。回滚还是原地修？',t:'09:38',st:'待回复'},
+ {id:'rf1',src:'M2 · 结算对账',who:'ledger-2',k:'acc',kLabel:'待验收',text:'做完了：2 文件 +184/−32 · 42 passed。AC-4 大额差异缺覆盖，本轮补不补？',t:'09:41',st:'待回复'},
+ {id:'rf2',src:'M1 · 退款链路',who:'gateway-2',k:'blk',kLabel:'阻塞',text:'verify 红了：expected 1 but got 2 · reconcile.test.ts:90。回滚还是原地修？',t:'09:38',st:'待回复'},
  {id:'rf3',src:'归档沉淀 · M2',who:'ledger-1',k:'rep',kLabel:'回执',text:'抽 2 条可复用结论 · 1 处术语冲突（已按新口径落 wiki）。',t:'09:36',st:'done'},
  {id:'rf4',src:'合规审计 · 网关',who:'claude-code',k:'rep',kLabel:'回执',text:'扫描 12 个配置文件 · 2 处突发偏差（staging 1800 / prod 1200）。',t:'09:36',st:'done'},
 ];
@@ -3743,11 +3774,13 @@ function linkDocs(text){return esc(text).replace(DOC_REF_RE,(m,ref)=>{const node
 function tlHTML(m){
  if(m.who==='sys')return `<div class="tline sys">${esc(m.text)}</div>`;
  if(m.who==='receipt')return rcptHTML(m);
- if(m.who==='feed')return feedHTML(m);
+ if(m.who==='feed')return feedHTMLNew(m);
  if(m.who==='badge')return `<div class="tline badge"><span>⊘</span><span>${esc(m.text)}</span></div>`;
  const tm=`<span class="tm">${copyBtn()}${esc(m.t||nowHM())}</span>`;
  if(m.who==='you'){const via=m.via==='items'&&m.items&&m.items.length?`<span class="tvia" title="从「事项」窗投递 · 来源写在消息 meta 里">☑ 事项 ×${m.items.length}</span>`:'';
-  return `<div class="tline me"><span class="p">❯ YOU</span><span class="tx">${esc(m.text)}${via}</span>${tm}</div>`;}
+  /* v23：引用回复 —— 这句话是定向发给某条会话的，写在消息上，别让人以为是说给路由听。 */
+  const qv=m.quote?`<span class="tvia tquote" title="引用回复 · 定向发给来源会话">↩ ${esc(m.quote.src)}</span>`:'';
+  return `<div class="tline me"><span class="p">❯ YOU</span><span class="tx">${esc(m.text)}${via}${qv}</span>${tm}</div>`;}
  if(m.who==='doer'){
   const bad=/红|失败|异常|error|✗|超时/i.test(m.text);
   const good=/完成|正常|通过|绿|✓|已出|命中/i.test(m.text);
@@ -3986,6 +4019,8 @@ function settleWinZ(){const L=$('#winLayer');if(!L)return;
 function renderDock(){const d=$('#conDock');d.hidden=!state.conMin;if(!state.conMin)return;const j=state.thread==='main'?null:jobOf(state.thread);$('#dockThread').textContent=j?j.short:'主对话';const n=Object.values(state.unread).reduce((a,b)=>a+b,0);const u=$('#dockUn');u.hidden=!n;u.textContent=n;}
 function setConMin(v){state.conMin=v;state.conTurns=false;closeConPop();$('#console').hidden=v;renderDock();Audio.sfx(v?'close':'open');if(!v)renderConsole();}
 function pushMsg(t,m){threadOf(t).push(m);
+ /* v23：路由是独立窗口，不是通讯台线程；它开着时要主动重绘，否则延迟 ack 不出现。 */
+ if(t==='router'&&state.rtOpen)renderRouterWin();
  const winVisible=state.wins.some(w=>w.job===t&&!w.min);
  const conVisible=state.thread===t&&!state.conMin;
  if(conVisible)renderConsole();
@@ -4007,51 +4042,105 @@ function openRouter(){state.rtOpen=true;renderRouterWin();Audio.sfx("open");}
 function closeRouter(){state.rtOpen=false;const w=$("#routerWin");if(w)w.classList.remove("open");Audio.sfx("close");}
 function rtSel(){return RT_SESSIONS.find(s=>s.id===state.rtSel)||RT_SESSIONS[0];}
 function rtMineMsgs(){return threadOf("router").filter(m=>m.who==="you"||m.who==="xy"||m.who==="sys");}
+/* ── v23 · 路由窗口（用户 2026-12-09 三轮口径）──
+   ① 必须有一块区域显示「我和路由」的 chat —— 这块不变，占满窗口；
+   ② 要恢复的不该是一张会话清单（那是把左栏编队抄一遍），而是 chat 流里的一张「待决策卡」；
+   ③ 处理方式是**引用**：点卡片「引用回复」→ 引用条挂进 composer → 你只写一句 →
+      路由定向回给来源会话；多条排队时 composer 上方有队列游标，一条一条来。 */
+function rtPending(){return state.routerFeed.filter(f=>f.st==='待回复'||f.st==='待回');}
+function rtQuoteFeed(){return state.routerFeed.find(f=>f.id===state.rtQuote)||null;}
+function rtAdvance(fromId){
+  const list=rtPending();
+  if(!list.length){state.rtQuote=null;return;}
+  const i=list.findIndex(f=>f.id===fromId);
+  state.rtQuote=list[(i+1)%list.length].id;
+}
+function rtFeedById(id){return state.routerFeed.find(f=>f.id===id);}
+function rtSrcStatus(src){const s=RT_SESSIONS.find(x=>x.name===src);return s?{st:s.st,stc:s.stc}:null;}
+function feedHTMLNew(m){
+  const done=m.st!=='待回复'&&m.st!=='待回';
+  const pill=rtSrcStatus(m.src);
+  return `<div class="feed${done?' done':''}" data-feed="${esc(m.id)}">
+  <div class="feed-h"><span class="k ${esc(m.k)}">${esc(m.kLabel)}</span><span class="src">${esc(m.src)}</span><span class="who">${esc(m.whoName||'')}</span>${pill?`<span class="rt-pill ${pill.stc}">${esc(pill.st)}</span>`:''}<span class="st${done?' done':''}">${done?(m.st==='已搁置'?'◦ 已搁置':'✓ 已回复'):'待回复'} · ${esc(m.t)}</span></div>
+  <div class="feed-b">${esc(m.text)}</div>
+  ${done?'':`<div class="feed-a"><button class="pri" data-rq="${esc(m.id)}">↩ 引用回复</button><button data-rqsnooze="${esc(m.id)}">先搁着</button><button data-rqfwd="${esc(m.id)}">转给舰长</button></div>`}
+ </div>`;
+}
 function renderRouterWin(){
- const w=$("#routerWin");if(!w)return;
- if(!state.rtOpen){w.classList.remove("open");return;}
- if(!RT_SESSIONS.some(s=>s.id===state.rtSel))state.rtSel=RT_SESSIONS[0].id;
- const sel=rtSel();const pending=RT_SESSIONS.filter(s=>s.un>0).length;
- const rows=RT_SESSIONS.map(s=>`<div class="rt-row${s.id===state.rtSel?" on":""}" data-rtsel="${s.id}" role="option" aria-selected="${s.id===state.rtSel}" tabindex="0">
-   <span class="ic">${s.kind==="任务"?"▦":s.kind==="工作流"?"◈":s.kind==="分身"?"◍":"❯"}</span>
-   <span class="bd"><span class="nm">${s.un?"<i></i>":""}${esc(s.name)}</span><span class="ls">${esc(s.last)}</span></span>
-   <span class="rp"><span class="rt-pill ${s.stc}">${esc(s.st)}</span>${s.un?`<span class="un">${s.un}</span>`:""}</span></div>`).join("");
- const th=RT_THREADS[state.rtSel]||[];
- const threadBody=th.map(m=>m.from==="sys"?`<div class="rt-b sys">${esc(m.text)}</div>`:
-  `<div class="rt-b ${m.from}"><div class="bh">${m.from==="doer"?`${esc(m.who||"执行者")} → 路由`:m.from==="router"?"路由 → 会话":"你 → 会话"}` + `${m.st?`<span class="st ${m.st==="已回"?"done":""}">${m.st}</span>`:""}</div>${esc(m.text)}`
-  + (m.from==="doer"?`<div class="acts"><button class="pri" data-rtreply="${m.t}">回复该会话</button><button data-rtfwd="${m.t}">转给舰长</button></div>`:"") + `</div>`).join("");
- const mineBody=rtMineMsgs().map(m=>m.who==="sys"?`<div class="rt-b sys">${esc(m.text)}</div>`
-  :`<div class="rt-b ${m.who==="you"?"you":"router"}"><div class="bh">${m.who==="you"?"你":"路由"}</div>${esc(m.text)}</div>`).join("");
+ const w=$('#routerWin');if(!w)return;
+ if(!state.rtOpen){w.classList.remove('open');return;}
+ const pending=rtPending();
+ if(state.rtQuote&&!pending.some(f=>f.id===state.rtQuote))state.rtQuote=null;
+ const q=rtQuoteFeed();
+ const msgs=threadOf('router');
+ const stream=msgs.map(tlHTML).join('');
+ const curIdx=q?pending.findIndex(f=>f.id===q.id):-1;
+ const quoteBar=q?`
+  <div class="rq has">
+   <span class="rq-tag">引用</span>
+   <span class="rq-src">${esc(q.src)}</span>
+   <span class="rq-k ${esc(q.k)}">${esc(q.kLabel)}</span>
+   <span class="rq-tx" title="${esc(q.text)}">${esc(q.text)}</span>
+   <button class="rq-clear" data-rqclear title="取消引用（Esc）">✕</button>
+   <span class="rq-sp"></span>
+   <span class="rq-pos">待回复 ${pending.length} · 第 ${curIdx+1} 条</span>
+   <button class="rq-nav" data-rqnext title="换下一条待回复">下一条 ›</button>
+  </div>`
+ :(pending.length?`
+  <div class="rq">
+   <span class="rq-tag idle">待回复 ${pending.length}</span>
+   <span class="rq-hint">点聊天里的「引用回复」，或直接引用最早那条</span>
+   <button class="rq-nav pri" data-rqfirst>↩ 引用「${esc(pending[0].src)}」</button>
+  </div>`
+ :'');
  w.innerHTML=`<div class="ph"><button class="phx" data-rtclose title="关闭（Esc）">✕</button>
-  <span class="pt"><b>⬢ 路由 · 会话管理</b><span>ROUTER · 分身锁定 cabin-orchestrator · 专接编队反馈</span></span>
-  <button class="rt-chip${state.injectMode==="off"?"":state.injectMode==="echo"?" echo":" on"}" data-rt-mode title="反馈接入 · 关 / 路由 / 路由+回显">反馈接入 <b>${INJECT_LABEL[state.injectMode]}</b> ▾</button>
+  <span class="pt"><b>⬢ 路由</b><span>ROUTER · 分身锁定 cabin-orchestrator · 专接编队反馈</span></span>
+  <button class="rt-chip${state.injectMode==='off'?'':state.injectMode==='echo'?' echo':' on'}" data-rt-mode title="反馈接入 · 关 / 路由 / 路由+回显">反馈接入 <b>${INJECT_LABEL[state.injectMode]}</b> ▾</button>
+  ${pending.length?`<span class="rq-badge" title="待你回复的编队反馈">${pending.length}</span>`:''}
   <span class="sp"></span></div>
-  <div class="pb rtb"><aside class="rt-side"><div class="rt-sh"><span>管理的会话</span><b>${RT_SESSIONS.length}</b><span class="rt-sf" data-rtfilter>待回复 ${pending}</span></div>
-  <div class="rt-list" role="listbox" aria-label="路由管理的会话">${rows}</div></aside>
-  <section class="rt-main"><div class="rt-mh"><span class="kind">${esc(sel.kind)}</span><b>${esc(sel.name)}</b><span class="who">${esc(sel.who)} · ${esc(sel.doing)}</span><span class="sp"></span><button class="op" data-rtopen-job title="打开这条作业自己的对话">打开该会话 →</button></div>
-  <div class="rt-tabs" role="tablist"><button data-rttab="thread" class="${state.rtTab==="thread"?"on":""}" role="tab" aria-selected="${state.rtTab==="thread"}">会话往来</button><button data-rttab="mine" class="${state.rtTab==="mine"?"on":""}" role="tab" aria-selected="${state.rtTab==="mine"}">我和路由 <b>${rtMineMsgs().filter(m=>m.who==="you").length}</b></button></div>
-  <div class="rt-body" id="rtBody">${state.rtTab==="thread"?threadBody:mineBody}</div>
-  <div class="rt-in"><div class="rt-to">发给 <button data-rtto title="切换收件人：路由 / 当前会话"><b>${state.rtTo==="router"?"路由":esc(sel.name)}</b> ▾</button><span class="hint">${state.rtTo==="router"?"只和路由说 · 不进任何会话":"直接回这条会话 · 不经路由转述"}</span></div>
-  <div class="rt-inrow"><textarea id="rtInput" rows="1" placeholder="${state.rtTo==="router"?"和路由说点什么…":"直接回「"+esc(sel.name)+"」…"}"></textarea><button class="rt-send" data-rtsend title="发送（⏎）">⏎</button></div></div></section></div>`;
- bindRouterWin();w.classList.add("open");const b=$("#rtBody");if(b)b.scrollTop=b.scrollHeight;}
-function bindRouterWin(){const w=$("#routerWin");if(!w)return;
- $("[data-rtclose]",w)?.addEventListener("click",closeRouter);
- $$("[data-rtsel]",w).forEach(r=>{const go=()=>{state.rtSel=r.dataset.rtsel;state.rtTab="thread";const s=RT_SESSIONS.find(x=>x.id===state.rtSel);if(s&&s.un)s.un=0;renderRouterWin();renderFleetRail();Audio.sfx("click");};
-  r.addEventListener("click",go);r.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}});});
- $$("[data-rttab]",w).forEach(b=>b.addEventListener("click",()=>{state.rtTab=b.dataset.rttab;renderRouterWin();Audio.sfx("click");}));
- $("[data-rtto]",w)?.addEventListener("click",()=>{state.rtTo=state.rtTo==="router"?"session":"router";renderRouterWin();Audio.sfx("click");});
- $("[data-rt-mode]",w)?.addEventListener("click",()=>{cycleInject();renderRouterWin();});
- $("[data-rtopen-job]",w)?.addEventListener("click",()=>{const s=rtSel();closeRouter();if(s&&s.job)openJobChat(s.job);});
- $$("[data-rtreply]",w).forEach(b=>b.addEventListener("click",()=>{const s=rtSel();(RT_THREADS[s.id]=RT_THREADS[s.id]||[]).push({from:"router",text:"收到，按这个走，出结果第一时间回报。",t:nowHM(),st:"已回"});toast("已回给「"+s.name+"」");renderRouterWin();Audio.sfx("click");}));
- $$("[data-rtfwd]",w).forEach(b=>b.addEventListener("click",()=>{const s=rtSel();pushMsg("main",{who:"badge",text:"已由路由接管 · "+s.name+" · "+s.st+"（只读一行，不入上下文）",t:nowHM()});toast("已转给舰长 · 一行只读徽标");Audio.sfx("click");}));
- const send=()=>{const ta=$("#rtInput");if(!ta)return;const v=ta.value.trim();if(!v)return;
-  if(state.rtTo==="router"){pushMsg("router",{who:"you",text:v,t:nowHM()});
-   pushReply("router",{who:"xy",name:"路由",text:"收到。这条我不往会话里转，先记着；要下发的我挂牌子再发。",t:nowHM(),mood:"idle"},800);}
-  else{const s=rtSel();(RT_THREADS[s.id]=RT_THREADS[s.id]||[]).push({from:"you",text:v,t:nowHM()});
-   setTimeout(()=>{(RT_THREADS[s.id]=RT_THREADS[s.id]||[]).push({from:"router",text:"已转达给执行者，我盯着结果。",t:nowHM(),st:"已回"});renderRouterWin();},700);}
-  ta.value="";toast(state.rtTo==="router"?"已和路由说":"已直接回给会话");renderRouterWin();Audio.sfx("click");};
- $("[data-rtsend]",w)?.addEventListener("click",send);
- const ta=$("#rtInput");if(ta)ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+  <div class="pb rtchat">
+   <div class="rt-log" id="rtLog" role="log" aria-label="我和路由的对话">${stream}</div>
+   ${quoteBar}
+   <div class="rt-inrow">
+    <textarea id="rtInput" rows="1" placeholder="${q?'回复「'+esc(q.src)+'」…（⏎ 发送 · Esc 取消引用）':'和路由说点什么…'}"></textarea>
+    <button class="rt-send" data-rtsend title="发送（⏎）">⏎</button>
+   </div>
+  </div>`;
+ bindRouterWin();w.classList.add('open');
+ const lg=$('#rtLog');if(lg)lg.scrollTop=lg.scrollHeight;
+}
+function bindRouterWin(){const w=$('#routerWin');if(!w)return;
+ $('[data-rtclose]',w)?.addEventListener('click',closeRouter);
+ $('[data-rt-mode]',w)?.addEventListener('click',()=>{cycleInject();renderRouterWin();});
+ const quote=(id)=>{state.rtQuote=id;renderRouterWin();Audio.sfx('click');requestAnimationFrame(()=>$('#rtInput')?.focus());};
+ $$('[data-rq]',w).forEach(b=>b.addEventListener('click',()=>quote(b.dataset.rq)));
+ $('[data-rqfirst]',w)?.addEventListener('click',()=>quote(rtPending()[0].id));
+ $('[data-rqnext]',w)?.addEventListener('click',()=>{const list=rtPending();if(!list.length)return;
+   const i=list.findIndex(f=>f.id===state.rtQuote);quote(list[(i+1)%list.length].id);});
+ $('[data-rqclear]',w)?.addEventListener('click',()=>{state.rtQuote=null;renderRouterWin();});
+ $$('[data-rqsnooze]',w).forEach(b=>b.addEventListener('click',()=>{const f=rtFeedById(b.dataset.rqsnooze);if(!f)return;
+   f.st='已搁置';const tm=threadOf('router').find(m=>m.who==='feed'&&m.id===f.id);if(tm)tm.st='已搁置';
+   if(state.rtQuote===f.id)state.rtQuote=null;toast('已搁置 · 仍留在右栏收件箱');renderRouterWin();renderFleetRail();Audio.sfx('click');}));
+ $$('[data-rqfwd]',w).forEach(b=>b.addEventListener('click',()=>{const f=rtFeedById(b.dataset.rqfwd);if(!f)return;
+   pushMsg('main',{who:'badge',text:`已由路由接管 · ${f.src} · ${f.kLabel}（只读一行，不入上下文）`,t:nowHM()});
+   toast('已转给舰长 · 一行只读徽标');Audio.sfx('click');}));
+ const send=()=>{const ta=$('#rtInput');if(!ta)return;const v=ta.value.trim();if(!v)return;
+  const f=rtQuoteFeed();
+  if(f){
+   pushMsg('router',{who:'you',text:v,quote:{src:f.src,kLabel:f.kLabel,id:f.id},t:nowHM()});
+   f.st='已回复';const tm=threadOf('router').find(m=>m.who==='feed'&&m.id===f.id);if(tm)tm.st='已回复';
+   rtAdvance(f.id);
+   const left=rtPending().length;
+   pushReply('router',{who:'xy',name:'路由',text:`已转达给「${f.src}」。${left?`还剩 ${left} 条待回复。`:'这条处理完了，队列空了。'}`,t:nowHM(),mood:'idle'},700);
+   toast(`已回「${f.src}」`+(left?` · 还剩 ${left} 条`:' · 队列已清'));
+  }else{
+   pushMsg('router',{who:'you',text:v,t:nowHM()});
+   pushReply('router',{who:'xy',name:'路由',text:'收到。要转给哪条会话，你点它那张卡的「引用回复」，我照原文送过去。',t:nowHM(),mood:'idle'},800);
+  }
+  ta.value='';renderRouterWin();renderFleetRail();Audio.sfx('click');};
+ $('[data-rtsend]',w)?.addEventListener('click',send);
+ const ta=$('#rtInput');if(ta){
+  ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});}
 }
 function openRouterLegacy(){state.thread="router";
  setConMin(false);renderConsole();const lg=$('#conLog');if(lg)lg.scrollTop=lg.scrollHeight;Audio.sfx('open');requestAnimationFrame(()=>$('#cmdInput').focus());}
