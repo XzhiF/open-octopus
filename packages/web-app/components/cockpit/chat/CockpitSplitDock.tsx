@@ -17,6 +17,7 @@ import { useSplitFrame } from './split-frame'
 import {
   SPLIT_LAYOUTS,
   SPLIT_LAYOUT_BY_ID,
+  clampSplitRatio,
   readSplitFrame,
   splitAvail,
   splitRects,
@@ -100,21 +101,56 @@ export function CockpitSplitDock() {
 
   const dropRect = dragState.to != null ? rects[dragState.to - 1] : null
 
-  /** 拖格线：直接按指针位置算比例（夹取在 split-layout 里）。 */
+  /**
+   * 拖格线：拖动期间**不碰 React state**，直接改格子的 inline 几何（rAF 节流），
+   * 松手才 setRatio 写回真源。
+   *
+   * 为什么（2026-12-09 用户「为什么卡住了」）：一次 move 走 setState 会让整个
+   * CockpitState 重渲染，配套 4 扇窗各重渲染一次 ChatPane —— 实测单次 move
+   * 150ms、拖一趟 80 次 move 主线程长任务 96 个，拖起来像死机。
+   * 松手时写回一次，值与 DOM 现状一致，不会跳。
+   */
   const startGrip = (axis: 'rx' | 'ry') => (event: React.PointerEvent<HTMLElement>) => {
     event.preventDefault()
     event.stopPropagation()
+    const next = { rx: split.rx, ry: split.ry }
+    let raf = 0
+
+    const paint = () => {
+      raf = 0
+      const areaNow = readSplitFrame().area
+      const rects = splitRects(split.layout, areaNow, next.rx, next.ry)
+      for (const el of document.querySelectorAll<HTMLElement>('.ck12-cwin.is-slot')) {
+        const rect = rects[Number(el.dataset.slot) - 1]
+        if (!rect) continue
+        el.style.left = `${rect.x}px`
+        el.style.top = `${rect.y}px`
+        el.style.width = `${rect.w}px`
+        el.style.height = `${rect.h}px`
+      }
+      const vLeft = areaNow.x + Math.round(areaNow.w * next.rx) - 3
+      const hTop = areaNow.y + Math.round(areaNow.h * next.ry) - 3
+      for (const el of document.querySelectorAll<HTMLElement>('.ck12-sgrip')) {
+        if (el.classList.contains('is-v')) el.style.left = `${vLeft}px`
+        else el.style.top = `${hTop}px`
+      }
+    }
+
     const onMove = (moveEvent: PointerEvent) => {
-      const next = readSplitFrame().area
-      const value = axis === 'rx'
-        ? (moveEvent.clientX - next.x) / Math.max(1, next.w)
-        : (moveEvent.clientY - next.y) / Math.max(1, next.h)
-      split.setRatio(axis, value)
+      const areaNow = readSplitFrame().area
+      if (axis === 'rx') {
+        next.rx = clampSplitRatio('rx', (moveEvent.clientX - areaNow.x) / Math.max(1, areaNow.w))
+      } else {
+        next.ry = clampSplitRatio('ry', (moveEvent.clientY - areaNow.y) / Math.max(1, areaNow.h))
+      }
+      if (!raf) raf = requestAnimationFrame(paint)
     }
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       document.body.classList.remove('ck12-sgripping')
+      if (raf) cancelAnimationFrame(raf)
+      split.setRatio(axis, axis === 'rx' ? next.rx : next.ry)
     }
     document.body.classList.add('ck12-sgripping')
     window.addEventListener('pointermove', onMove)

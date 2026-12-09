@@ -11,7 +11,7 @@
 // 流式输出与主 chat 同管线；身份用线程身份（执行者 / 作者 / 委派执行者），
 // 不再有「回主对话」条，也不再把任务线程锁成只读兜底。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ChatPane } from '@/components/agent/chat/ChatPane'
@@ -40,6 +40,14 @@ import { CockpitGateWindow } from '../gate/CockpitGateWindow'
 import { useGateWins } from '../gate/gate-store'
 
 const WIN_LAYER_PRIORITY = 62
+
+// v22-split（2026-12-09 用户「为什么卡住了」）：分屏后窗会频繁重渲染
+// （格位/比例/放映都改几何），而 ChatPane 是舱里最重的子树。
+//   · memo 让窗重渲染时 ChatPane 直接 bail out；
+//   · 前提是 props 引用稳定 —— 所以下面这些空回调必须是模块级常量，
+//     不能写 `onFocus={() => {}}`（每次 render 新函数，memo 形同虚设）。
+const NOOP = () => {}
+const MemoChatPane = memo(ChatPane)
 
 /** 坞内格号（① 起）—— 抬头就知道自己在第几格。 */
 const SLOT_MARK = ['', '①', '②', '③', '④']
@@ -350,7 +358,7 @@ function CockpitPopWinView({
       </header>
 
       <div className="ck12-cwin-body">
-        <ChatPane
+        <MemoChatPane
           pane="left"
           split={false}
           focused
@@ -358,20 +366,20 @@ function CockpitPopWinView({
           sessionId={sessionId}
           setSessionId={setSessionId}
           activeTask={null}
-          setActiveTask={() => {}}
+          setActiveTask={NOOP}
           pendingTaskSession={null}
-          setPendingTaskSession={() => {}}
+          setPendingTaskSession={NOOP}
           command={null}
           layerRoot={layerRoot}
           otherSessionId={null}
           otherTaskId={null}
           onOpenSession={setSessionId}
           shared={shared}
-          onFocus={() => {}}
-          onStreamingChange={() => {}}
-          onOpenSidebar={() => {}}
-          onExitSplit={() => {}}
-          onSwapPanes={() => {}}
+          onFocus={NOOP}
+          onStreamingChange={NOOP}
+          onOpenSidebar={NOOP}
+          onExitSplit={NOOP}
+          onSwapPanes={NOOP}
           canSwap={false}
           cabinId={cabinId}
           cabinWorkspaceId={cabin?.workspace_id ?? null}
@@ -773,7 +781,7 @@ function CockpitSessionWinView({
       </header>
 
       <div className="ck12-cwin-body">
-        <ChatPane
+        <MemoChatPane
           pane="left"
           split={false}
           focused
@@ -781,20 +789,20 @@ function CockpitSessionWinView({
           sessionId={sessionId}
           setSessionId={setSessionId}
           activeTask={null}
-          setActiveTask={() => {}}
+          setActiveTask={NOOP}
           pendingTaskSession={null}
-          setPendingTaskSession={() => {}}
+          setPendingTaskSession={NOOP}
           command={null}
           layerRoot={layerRoot}
           otherSessionId={null}
           otherTaskId={null}
           onOpenSession={setSessionId}
           shared={shared}
-          onFocus={() => {}}
-          onStreamingChange={() => {}}
-          onOpenSidebar={() => {}}
-          onExitSplit={() => {}}
-          onSwapPanes={() => {}}
+          onFocus={NOOP}
+          onStreamingChange={NOOP}
+          onOpenSidebar={NOOP}
+          onExitSplit={NOOP}
+          onSwapPanes={NOOP}
           canSwap={false}
           // 纯会话不属于舱线程：身份跟随会话自己的角色卡（分身选择器在 hero 行里）。
           cabinId={null}
