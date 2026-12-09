@@ -7,7 +7,9 @@
 //   · 条上最多 3 个（主通讯 + 优先级最高的 2 扇），其余折进 ＋N；正在看的窗
 //     必须留在条上（不够位时顶掉第 2 扇）。
 //   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
-//   · WINDOWS 本身就是收起/展开按钮，不再另放 ⌄。
+//   · WINDOWS 就是分屏坞的入口（2026-12-09 用户）：点窗口 chip = 把它放进坞 /
+//     换到某一格，不再另放「分屏」按钮，原来的「点一下就收起/展开」作废。
+//     主通讯 chip 仍是开合通讯台（它不进坞，坞条上有「✦ 主通讯」回位）。
 //
 // 数据：未读 → 待看（真源 CockpitStateProvider.threads）；运行中 →
 // GateCabinProvider 的 runningBySession（与时空隧道同一份 /sessions/running）；
@@ -18,10 +20,10 @@ import { formatRunClock } from '@/lib/format'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { useCockpitThreads } from './use-cockpit-threads'
-import { openFleetChat } from './open-fleet-window'
 import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
+import { SPLIT_SLOT_MARK } from './split-layout'
 
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 /** 浮层压过 inbox / activity（120），低于设置类面板。 */
@@ -131,7 +133,7 @@ function Tail({ item, state }: { item: BarItem; state: BarState }) {
   )
 }
 
-function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
+function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo?: number }) {
   const state = visOf(item)
   const cls = [
     'ck12-wbchip',
@@ -153,6 +155,11 @@ function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
       onClick={item.open}
     >
       <span aria-hidden="true">{item.glyph}</span>
+      {slotNo > 0 && (
+        <em className="ck12-wbchip-slot" title={`分屏第 ${slotNo} 格`} data-testid={`${item.testId}-slot`}>
+          {SPLIT_SLOT_MARK[slotNo]}
+        </em>
+      )}
       <span className="ck12-wbchip-name">{item.title}</span>
       <Tail item={item} state={state} />
     </button>
@@ -160,7 +167,7 @@ function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
 }
 
 export function CockpitWinBar() {
-  const { wins, chatWindow, threads: api, layer } = useCockpitState()
+  const { wins, chatWindow, threads: api, layer, split } = useCockpitState()
   const { threads, byKey } = useCockpitThreads()
   const gates = useGateWins()
   const { byId: gateCabins, runningBySession } = useGateCabins()
@@ -197,7 +204,11 @@ export function CockpitWinBar() {
       // 主通讯台是常驻台面，不参与「在看」显示（否则永远亮着）。
       active: false,
       finished: finished.has('main'),
-      open: () => chatWindow.openWithFocus(),
+      open: () => {
+        // 坞开着时点主通讯 = 回台面（坞条上也有「✦ 主通讯」，两处同一语义）。
+        if (split.on) split.exit()
+        chatWindow.openWithFocus()
+      },
     }
 
     const others: BarItem[] = []
@@ -222,7 +233,7 @@ export function CockpitWinBar() {
           watching,
           active: watching,
           finished: finished.has(win.id),
-          open: () => wins.setWindowMin(win.id, false),
+          open: () => split.place(win.id),
         })
         continue
       }
@@ -246,7 +257,10 @@ export function CockpitWinBar() {
         watching,
         active: watching,
         finished: finished.has(win.id),
-        open: () => openFleetChat(wins, api, threadKey, chatWindow),
+        open: () => {
+          api.clearUnread(threadKey)
+          split.place(win.id)
+        },
       })
     }
 
@@ -420,7 +434,12 @@ export function CockpitWinBar() {
           <>
             <Chip item={items.main} ping={false} />
             {visible.map((item) => (
-              <Chip key={item.id} item={item} ping={pings.has(item.id)} />
+              <Chip
+                key={item.id}
+                item={item}
+                ping={pings.has(item.id)}
+                slotNo={split.slots.indexOf(item.id) + 1}
+              />
             ))}
             {hidden.length > 0 && (
               <button
@@ -465,12 +484,17 @@ export function CockpitWinBar() {
                       ? <BarRunClock start={item.since} />
                       : STATE_GLYPH[state]}
                   </span>
+                  {split.slots.includes(item.id) && (
+                    <span className="ck12-wpop-slot" title={`分屏第 ${split.slots.indexOf(item.id) + 1} 格`}>
+                      {SPLIT_SLOT_MARK[split.slots.indexOf(item.id) + 1]}
+                    </span>
+                  )}
                   {onBar.has(item.id) && <span className="ck12-wpop-on" title="在条上">•</span>}
                 </button>
               )
             })}
           </div>
-          <div className="ck12-wpop-f">点条目回到对话 · 空闲 / 运行中一目了然</div>
+          <div className="ck12-wpop-f">点条目进分屏（坞满换下最久没碰的那格）· 空闲 / 运行中一目了然</div>
         </div>
       )}
     </>

@@ -11,6 +11,7 @@ import type { LlmUsageAggregates } from '@octopus/shared'
 import type { ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
 import type { MoodKey } from '@/components/cabin/cockpit'
+import type { SplitLayoutId } from '../chat/split-layout'
 
 /** 面上要显示哪一条：job / task / delegation / attention / project。
  *  全域只含入口舱（2026-11-15），cabinId 恒 = 入口舱；保留字段是为了 ref 形状稳定。
@@ -262,6 +263,47 @@ export interface CockpitWindowsApi {
   patchWindowRect(id: string, rect: CockpitRect): void
 }
 
+// ── v22-split（2026-12-09 用户）：会话分屏坞 ───────────────────────────────
+//
+// 用户在「全仓模式」下会同时开好几扇会话；原来只是级联叠窗，三扇以后互相盖住。
+// 分屏坞把作战面切成 2 / 3 / 4 格，一屏看多条，且：
+//   · 格位是**算出来的**，绝不写回 CockpitPopWin.rect —— 退出分屏即回原浮窗位置；
+//   · 单格放映（full）吃满坞，还原回到自己那一格（slots 下标不变）；
+//   · 入口在 WINDOWS 条：点窗口 chip 就进坞（不再另放「分屏」按钮），
+//     原来的「收起 / 展开」语义作废（2026-12-09 用户）。
+
+export interface CockpitSplitState {
+  on: boolean
+  layout: SplitLayoutId
+  /** 坞内窗 id，下标 = 格号 - 1（≤ SPLIT_MAX）。 */
+  slots: string[]
+  /** 单格放映的窗 id；null = 正常分屏。 */
+  full: string | null
+  /** 主分割线比例（可拖）。 */
+  rx: number
+  ry: number
+}
+
+export interface CockpitSplitApi extends CockpitSplitState {
+  /** 进坞；已在坞则只聚焦。`layout` 缺省按窗数自动挑版式。 */
+  enter(layout?: SplitLayoutId): void
+  /** 退坞：每扇窗回自己的 rect（几何本来就没改，只是关掉这层算法）。 */
+  exit(): void
+  toggle(): void
+  /** 换版式：放不下就降级并返回实际版式；被挤出的窗进 WINDOWS 条（不关窗）。 */
+  setLayout(layout: SplitLayoutId): SplitLayoutId
+  /** 放一扇窗进坞（WINDOWS 条 chip 点击 / 新开窗）：已在坞 = 聚焦；坞满换下最久没碰的格。 */
+  place(winId: string): void
+  /** 把一扇窗移出坞（窗头 ⌄）：后面的格补位前移。 */
+  park(winId: string): void
+  /** 单格放映 / 还原（full = null 还原）。 */
+  setFull(winId: string | null): void
+  /** 两格换位（拖窗头到另一格）。 */
+  swap(a: string, b: string): void
+  /** 拖格线改比例。 */
+  setRatio(axis: 'rx' | 'ry', value: number): void
+}
+
 export const COCKPIT_WIN_LIMIT = 5
 
 export interface CockpitState {
@@ -291,6 +333,9 @@ export interface CockpitState {
 
   /** v20：用户自开的弹出窗集合 + WINDOWS 条数据源。 */
   wins: CockpitWindowsApi
+
+  /** v22-split：会话分屏坞（2 / 3 / 4 格并排 · 单格放映 · 回格位）。 */
+  split: CockpitSplitApi
 
   /** v20：模态面板（ops / ledger / ws / poses / debug），null = 无。 */
   panel: CockpitPanelKind | null

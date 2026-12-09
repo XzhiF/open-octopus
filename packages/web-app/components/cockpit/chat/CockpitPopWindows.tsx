@@ -30,6 +30,7 @@ import { accentOfAnchor } from '../fleet/project-accent'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { useWindowMaximize } from './use-window-maximize'
+import { useSplitSlot } from './use-split-slot'
 import { setActiveWin, useActiveWin } from './active-win'
 import { RenameInput } from './RenameInput'
 import { useSessionRename } from './use-session-rename'
@@ -37,6 +38,9 @@ import { CockpitGateWindow } from '../gate/CockpitGateWindow'
 import { useGateWins } from '../gate/gate-store'
 
 const WIN_LAYER_PRIORITY = 62
+
+/** 坞内格号（① 起）—— 抬头就知道自己在第几格。 */
+const SLOT_MARK = ['', '①', '②', '③', '④']
 
 function viewportSize(): Viewport {
   return { width: window.innerWidth, height: window.innerHeight }
@@ -57,7 +61,7 @@ function CockpitPopWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, threads: threadApi, select } = useCockpitState()
+  const { wins, layer, threads: threadApi, select, split } = useCockpitState()
   const { cabinId, cabin } = useCabinContext()
   const { byKey } = useCockpitThreads()
   // 2026-11-30 用户：会话窗头就地改名（委派线程窗口 / 人自开会话窗口共用同一套）。
@@ -68,7 +72,9 @@ function CockpitPopWinView({
 
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
-  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
+  // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
+  const slot = useSplitSlot(win.id, win.rect)
+  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min && !slot.inDock)
   // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
   // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -126,14 +132,15 @@ function CockpitPopWinView({
   }, [win.min, win.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
-    if (maxed) return
+    // 坞内由版式排位：自由拖拽 / 缩放关闭（拖窗头换格位另行处理）。
+    if (maxed || slot.inDock) return
     if ((event.target as HTMLElement).closest('button, input, textarea')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
       mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, rect: rectRef.current,
     }
-  }, [maxed])
+  }, [maxed, slot.inDock])
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
@@ -169,18 +176,23 @@ function CockpitPopWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}`}
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+        + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
+        + ` split-h-${slot.tier.head} split-v-${slot.tier.body}`}
       data-testid={`cockpit-win-${win.id}`}
       data-thread={threadKey}
       data-focus={isFocus ? 'true' : undefined}
-      data-max={maxed ? 'true' : 'false'}
+      data-max={maxed && !slot.inDock ? 'true' : 'false'}
+      data-slot={slot.inDock ? slot.slotNo : undefined}
+      data-reel={slot.reel ? 'true' : undefined}
       style={{
-        zIndex: z,
-        left: win.rect.x,
-        top: win.rect.y,
-        width: win.rect.w,
-        height: win.rect.h,
-        display: win.min ? 'none' : undefined,
+        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上），坞外走共享 z 栈。
+        zIndex: slot.inDock ? 130 + slot.slotNo : z,
+        left: slot.rect.x,
+        top: slot.rect.y,
+        width: slot.rect.w,
+        height: slot.rect.h,
+        display: win.min || slot.hidden ? 'none' : undefined,
         // v22（2026-11-27）：每扇窗一个项目色 —— 边框 / 顶条 / 头带 / 输入焦点 /
         // 光晕共用；主通讯台的薄荷青保持不变，形成明显对比。
         ['--waccent' as string]: thread.accent,
@@ -211,7 +223,7 @@ function CockpitPopWinView({
         />
         {/* 遥测：与主通讯台同一套芯片 + 同一份真源（本窗自己的会话）。窗太窄时不画，
             保住名称与按钮。 */}
-        {win.rect.w >= 640 && (
+        {slot.rect.w >= 740 && (
           <CockpitConsoleTelemetry
             chat={telemetry}
             hostSelector=".ck12-cwin"
@@ -226,10 +238,20 @@ function CockpitPopWinView({
         />
         {/* 遥测 / 轮次贴左侧排（与主通讯台同序），余量在中间；窗自己的东西在右侧。 */}
         <span className="ck12-cwin-sp" aria-hidden="true" />
+        {/* v22-split：坞内第几格（① – ④），放映时也带着，抬头就知道自己在哪。 */}
+        {slot.inDock && (
+          <i
+            className="ck12-cwin-slotno"
+            title={`第 ${slot.slotNo} 格`}
+            data-testid={`cockpit-win-slot-${win.id}`}
+          >
+            {SLOT_MARK[slot.slotNo]}
+          </i>
+        )}
         {unread > 0 && <i className="ck12-cwin-unread">{unread > 9 ? '9+' : unread}</i>}
         <span className="ck12-cwin-emo" aria-hidden="true">{THREAD_EMO[thread.state]}</span>
         {/* v22 #5：在跟谁说话 —— 线程身份（执行者 / 作者 / 委派执行者）。 */}
-        {win.rect.w >= 460 && (
+        {slot.rect.w >= 740 && (
           <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{thread.identity}</span>
         )}
         {/* 2026-11-27 用户：会话 / 任务名称紧贴「▦ 详情」左边；点名称等同点详情。
@@ -286,16 +308,29 @@ function CockpitPopWinView({
         )}
         {/* 收起 = 最小化进 WINDOWS 条（与主通讯台的 ⌄ 收起同形）。 */}
         {/* 2026-11-30 用户：✕ 收起左边 = 最大化 / 还原。 */}
-        <button
-          type="button"
-          className="ck12-comms-act"
-          aria-label={maxed ? '还原窗口' : '最大化窗口'}
-          title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
-          data-testid={`cockpit-win-max-${win.id}`}
-          onClick={toggleMax}
-        >
-          {maxed ? '⤡ 还原' : '⛶ 最大化'}
-        </button>
+        {slot.inDock ? (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label={slot.reel ? '回到分屏' : '这一格全屏'}
+            title={slot.reel ? '⤡ 回分屏 · 其余格回到坞条' : '⛶ 放映 · 这一格吃满分屏坞'}
+            data-testid={`cockpit-win-reel-${win.id}`}
+            onClick={() => split.setFull(slot.reel ? null : win.id)}
+          >
+            {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label={maxed ? '还原窗口' : '最大化窗口'}
+            title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
+            data-testid={`cockpit-win-max-${win.id}`}
+            onClick={toggleMax}
+          >
+            {maxed ? '⤡ 还原' : '⛶ 最大化'}
+          </button>
+        )}
         <button
           type="button"
           className="ck12-comms-act"
@@ -371,7 +406,7 @@ function CockpitSessionWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, select, entryCabinId } = useCockpitState()
+  const { wins, layer, select, entryCabinId, split } = useCockpitState()
   const { cabin } = useCabinContext()
   // 登记委派后立刻刷一次编队，不用等 10s 轮询。
   const { rows: fleetRows, refetch: refetchFleet } = useCockpitFleet()
@@ -383,7 +418,9 @@ function CockpitSessionWinView({
   const [identityLabel, setIdentityLabel] = useState<string | null>(null)
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
-  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min)
+  // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
+  const slot = useSplitSlot(win.id, win.rect)
+  const { maxed, toggleMax } = useWindowMaximize(win.id, wins, win.rect, bumpZ, !win.min && !slot.inDock)
   // 2026-12-06 用户：窗内正文是 portal 进来的独立 React 子树，React 的
   // onPointerDownCapture 收不到；原生捕获监听保证点窗内任意位置都置顶。
   const raiseWin = useCallback(() => { bumpZ(); setActiveWin(win.id) }, [bumpZ, win.id])
@@ -446,14 +483,15 @@ function CockpitSessionWinView({
   }, [win.min, win.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: WinDrag['mode']) => {
-    if (maxed) return
+    // 坞内由版式排位：自由拖拽 / 缩放关闭（拖窗头换格位另行处理）。
+    if (maxed || slot.inDock) return
     if ((event.target as HTMLElement).closest('button, input, textarea')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     dragRef.current = {
       mode, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, rect: rectRef.current,
     }
-  }, [maxed])
+  }, [maxed, slot.inDock])
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
@@ -556,19 +594,24 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}`}
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+        + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
+        + ` split-h-${slot.tier.head} split-v-${slot.tier.body}`}
       data-testid={`cockpit-win-${win.id}`}
       data-session={sessionId ?? undefined}
       data-draft={isDraft ? 'true' : undefined}
       data-focus={isFocus ? 'true' : undefined}
-      data-max={maxed ? 'true' : 'false'}
+      data-max={maxed && !slot.inDock ? 'true' : 'false'}
+      data-slot={slot.inDock ? slot.slotNo : undefined}
+      data-reel={slot.reel ? 'true' : undefined}
       style={{
-        zIndex: z,
-        left: win.rect.x,
-        top: win.rect.y,
-        width: win.rect.w,
-        height: win.rect.h,
-        display: win.min ? 'none' : undefined,
+        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上），坞外走共享 z 栈。
+        zIndex: slot.inDock ? 130 + slot.slotNo : z,
+        left: slot.rect.x,
+        top: slot.rect.y,
+        width: slot.rect.w,
+        height: slot.rect.h,
+        display: win.min || slot.hidden ? 'none' : undefined,
         ['--waccent' as string]: accent,
       }}
     >
@@ -595,7 +638,7 @@ function CockpitSessionWinView({
           className="ck12-cwin-attach"
           data-testid={`cockpit-win-attach-${win.id}`}
         />
-        {sessionId && win.rect.w >= 640 && (
+        {sessionId && slot.rect.w >= 740 && (
           <CockpitConsoleTelemetry
             chat={telemetry}
             hostSelector=".ck12-cwin"
@@ -610,8 +653,18 @@ function CockpitSessionWinView({
           />
         )}
         <span className="ck12-cwin-sp" aria-hidden="true" />
+        {/* v22-split：坞内第几格（① – ④），放映时也带着，抬头就知道自己在哪。 */}
+        {slot.inDock && (
+          <i
+            className="ck12-cwin-slotno"
+            title={`第 ${slot.slotNo} 格`}
+            data-testid={`cockpit-win-slot-${win.id}`}
+          >
+            {SLOT_MARK[slot.slotNo]}
+          </i>
+        )}
         <span className="ck12-cwin-emo" aria-hidden="true">{isDraft ? '✚' : '💬'}</span>
-        {win.rect.w >= 460 && (
+        {slot.rect.w >= 740 && (
           <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{identity}</span>
         )}
         {/* 2026-11-30 用户：会话名右侧 ✎ 改名 —— 草稿（还没发第一条消息）不给，
@@ -674,16 +727,29 @@ function CockpitSessionWinView({
           </button>
         )}
         {/* 2026-11-30 用户：⌄ 收起左边 = 最大化 / 还原。 */}
-        <button
-          type="button"
-          className="ck12-comms-act"
-          aria-label={maxed ? '还原窗口' : '最大化窗口'}
-          title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
-          data-testid={`cockpit-win-max-${win.id}`}
-          onClick={toggleMax}
-        >
-          {maxed ? '⤡ 还原' : '⛶ 最大化'}
-        </button>
+        {slot.inDock ? (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label={slot.reel ? '回到分屏' : '这一格全屏'}
+            title={slot.reel ? '⤡ 回分屏 · 其余格回到坞条' : '⛶ 放映 · 这一格吃满分屏坞'}
+            data-testid={`cockpit-win-reel-${win.id}`}
+            onClick={() => split.setFull(slot.reel ? null : win.id)}
+          >
+            {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label={maxed ? '还原窗口' : '最大化窗口'}
+            title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
+            data-testid={`cockpit-win-max-${win.id}`}
+            onClick={toggleMax}
+          >
+            {maxed ? '⤡ 还原' : '⛶ 最大化'}
+          </button>
+        )}
         <button
           type="button"
           className="ck12-comms-act"

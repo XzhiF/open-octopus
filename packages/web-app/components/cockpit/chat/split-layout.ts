@@ -1,0 +1,309 @@
+// v22-split（2026-12-09 用户）—— 会话分屏坞的纯几何。
+//
+// 口径来自 docs/cabin-design/design/40-cockpit-v22-split.md + 原型
+// docs/cabin-design/cockpit-v22-split.html：
+//   · 坞只吃作战面：左编队右沿 → 右栏左沿，上贴 HUD、下让 WINDOWS 条；
+//   · 格位是**算出来的**，绝不写回窗自己的 rect —— 所以「放映 → 还原回原格」
+//     「退出分屏 → 回原浮窗位置」是几何天然成立的，不靠快照；
+//   · 七种版式按坞实测尺寸判可用，放不下的置灰并给原因，不硬挤窄条。
+//
+// 本文件无 React、无副作用（只有 read/split 两类读取函数用 DOM 量尺寸），
+// 几何与可用性都能在 node 环境里单测。
+
+import type { CockpitRect } from '../state/cockpit-state'
+
+/** 坞里最多几格（用户口径：最多能看 4 个）。 */
+export const SPLIT_MAX = 4
+/** 格与格的缝（px）。 */
+export const SPLIT_GAP = 6
+/** 坞条高度（版式选择 / 当前格 chip / 退出）。 */
+export const SPLIT_BAR_H = 34
+/** 坞条与内容之间的间距。 */
+export const SPLIT_BAR_GAP = 8
+/** 坞条 + 间距 = 内容区相对坞区顶部要下移的量。 */
+export const SPLIT_HEAD = SPLIT_BAR_H + SPLIT_BAR_GAP
+
+export type SplitLayoutId = '2v' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
+
+export interface SplitLayout {
+  id: SplitLayoutId
+  /** 格数。 */
+  n: number
+  /** 坞条上的标题（也是置灰时的原因说明主语）。 */
+  label: string
+  /** 一句话场景。 */
+  hint: string
+  /** 版式小网格：行 × 列里哪些格子被占（1 = 有窗），给坞条画预览用。 */
+  art: string
+  /** 最小坞宽 / 高（px）。 */
+  minW: number
+  minH: number
+  /** 可拖的主分割线：v = 竖向（rx）、h = 横向（ry）、both = 田字两条。 */
+  grip: 'v' | 'h' | 'both' | null
+}
+
+export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
+  {
+    id: '2v', n: 2, label: '左右分屏', hint: '并排看两条', art: '11',
+    minW: 620, minH: 320, grip: 'v',
+  },
+  {
+    id: '2h', n: 2, label: '上下分屏', hint: '行宽留给长回答', art: '1|1',
+    minW: 400, minH: 400, grip: 'h',
+  },
+  {
+    id: '3l', n: 3, label: '左主右二', hint: '主会话给宽', art: '1|1 2|1 2',
+    minW: 840, minH: 440, grip: 'both',
+  },
+  {
+    id: '3t', n: 3, label: '上主下二', hint: '上面看全', art: '1 1|2 3',
+    minW: 840, minH: 440, grip: 'both',
+  },
+  {
+    id: '3c', n: 3, label: '三列', hint: '竖条速览', art: '123',
+    minW: 1010, minH: 320, grip: null,
+  },
+  {
+    id: '4g', n: 4, label: '四格田字', hint: '一眼四条', art: '1 2|3 4',
+    minW: 760, minH: 600, grip: 'both',
+  },
+  {
+    id: '4v', n: 4, label: '四列', hint: '超宽屏才给', art: '1234',
+    minW: 1220, minH: 320, grip: null,
+  },
+] as const
+
+export const SPLIT_LAYOUT_BY_ID: Record<SplitLayoutId, SplitLayout> =
+  Object.fromEntries(SPLIT_LAYOUTS.map((l) => [l.id, l])) as Record<SplitLayoutId, SplitLayout>
+
+/** 主分割线比例的合法区间（拖到边会把格压成细条）。 */
+export const SPLIT_RX_MIN = 0.2
+export const SPLIT_RX_MAX = 0.8
+export const SPLIT_RY_MIN = 0.18
+export const SPLIT_RY_MAX = 0.82
+
+export interface SplitArea {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max)
+}
+
+export function clampSplitRatio(axis: 'rx' | 'ry', value: number): number {
+  if (!Number.isFinite(value)) return axis === 'rx' ? 0.58 : 0.56
+  const [min, max] = axis === 'rx' ? [SPLIT_RX_MIN, SPLIT_RX_MAX] : [SPLIT_RY_MIN, SPLIT_RY_MAX]
+  return clamp(value, min, max)
+}
+
+/**
+ * 版式几何：返回每一格在坞内的矩形（含缝）。默认比例与原型一致。
+ * 始终返回版式声明的 n 个格，调用方按 slots 长度自行取前 k 个。
+ */
+export function splitRects(
+  layout: SplitLayoutId,
+  area: SplitArea,
+  rx = 0.58,
+  ry = 0.56,
+): CockpitRect[] {
+  const g = SPLIT_GAP
+  const x = Math.round(area.x)
+  const y = Math.round(area.y)
+  const w = Math.max(1, Math.round(area.w))
+  const h = Math.max(1, Math.round(area.h))
+  const vx = clampSplitRatio('rx', rx)
+  const vy = clampSplitRatio('ry', ry)
+
+  /** 竖向切：左宽 = w·rx - g/2。 */
+  const vSplit = () => Math.round(w * vx) - Math.round(g / 2)
+  /** 横向切：上高 = h·ry - g/2。 */
+  const hSplit = () => Math.round(h * vy) - Math.round(g / 2)
+
+  switch (layout) {
+    case '2v': {
+      const left = vSplit()
+      const right = w - left - g
+      return [
+        { x, y, w: left, h },
+        { x: x + left + g, y, w: right, h },
+      ]
+    }
+    case '2h': {
+      const top = hSplit()
+      const bottom = h - top - g
+      return [
+        { x, y, w, h: top },
+        { x, y: y + top + g, w, h: bottom },
+      ]
+    }
+    case '3l': {
+      const left = vSplit()
+      const right = w - left - g
+      const top = hSplit()
+      const bottom = h - top - g
+      return [
+        { x, y, w: left, h },
+        { x: x + left + g, y, w: right, h: top },
+        { x: x + left + g, y: y + top + g, w: right, h: bottom },
+      ]
+    }
+    case '3t': {
+      const top = hSplit()
+      const bottom = h - top - g
+      const half = Math.round((w - g) / 2)
+      return [
+        { x, y, w, h: top },
+        { x, y: y + top + g, w: half, h: bottom },
+        { x: x + half + g, y: y + top + g, w: w - half - g, h: bottom },
+      ]
+    }
+    case '3c': {
+      const each = Math.round((w - g * 2) / 3)
+      return [
+        { x, y, w: each, h },
+        { x: x + each + g, y, w: each, h },
+        { x: x + each * 2 + g * 2, y, w: w - each * 2 - g * 2, h },
+      ]
+    }
+    case '4g': {
+      const left = vSplit()
+      const right = w - left - g
+      const top = hSplit()
+      const bottom = h - top - g
+      return [
+        { x, y, w: left, h: top },
+        { x: x + left + g, y, w: right, h: top },
+        { x, y: y + top + g, w: left, h: bottom },
+        { x: x + left + g, y: y + top + g, w: right, h: bottom },
+      ]
+    }
+    case '4v': {
+      const each = Math.round((w - g * 3) / 4)
+      return [
+        { x, y, w: each, h },
+        { x: x + each + g, y, w: each, h },
+        { x: x + each * 2 + g * 2, y, w: each, h },
+        { x: x + each * 3 + g * 3, y, w: w - each * 3 - g * 3, h },
+      ]
+    }
+    default:
+      return [{ x, y, w, h }]
+  }
+}
+
+/** 格号字形（下标 = 格号，0 不用）。坞条 / 窗头 / WINDOWS 条共用一套。 */
+export const SPLIT_SLOT_MARK = ['', '①', '②', '③', '④'] as const
+
+/** 这一档在这么小的坞里放得下吗。 */
+export function splitAvail(layout: SplitLayoutId, area: SplitArea): boolean {
+  const meta = SPLIT_LAYOUT_BY_ID[layout]
+  if (!meta) return false
+  return area.w >= meta.minW && area.h >= meta.minH
+}
+
+/** 放不下的人话原因（坞条 title / 置灰提示）。 */
+export function splitWhy(layout: SplitLayoutId, area: SplitArea): string {
+  const meta = SPLIT_LAYOUT_BY_ID[layout]
+  if (!meta) return '未知版式'
+  if (splitAvail(layout, area)) return `${meta.label} · ${meta.hint}`
+  const need: string[] = []
+  if (area.w < meta.minW) need.push(`要 ${meta.minW}px 宽（现在 ${Math.round(area.w)}）`)
+  if (area.h < meta.minH) need.push(`要 ${meta.minH}px 高（现在 ${Math.round(area.h)}）`)
+  return `${meta.label} 放不下：${need.join('，')}`
+}
+
+/** 窗数 → 首选版式（放不下就顺次降级到能用的最大格数版式）。 */
+export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId {
+  const order: SplitLayoutId[] = want >= 4
+    ? ['4g', '3l', '2v']
+    : want === 3
+      ? ['3l', '2v']
+      : ['2v']
+  for (const id of order) if (splitAvail(id, area)) return id
+  return '2v'
+}
+
+/** 版式能容纳的格数（切版式时用来判断要不要把多出来的窗挤出坞）。 */
+export function splitCapacity(layout: SplitLayoutId): number {
+  return SPLIT_LAYOUT_BY_ID[layout]?.n ?? 1
+}
+
+// ── 尺寸档位：窗头 / 正文按格宽高分档（原型 full/mid/slim + tight/micro）────
+
+export interface SplitTier {
+  /** 窗头档：full = 全遥测；mid = 合芯片；slim = 只留标题。 */
+  head: 'full' | 'mid' | 'slim'
+  /** 正文档：tight 收起「当前行」块；micro 再压选项与输入。 */
+  body: 'normal' | 'tight' | 'micro'
+}
+
+export function splitTier(w: number, h: number): SplitTier {
+  // 生产窗头比原型多三项（身份 / ✎ 改名 / ▦ 详情 / ⛶ 放映），所以 full 门槛
+  // 抬到 740：实测 739 宽仍会把「改名 + 详情 + 放映 + 收起」挤出右缘。
+  const head = w >= 740 ? 'full' : w >= 480 ? 'mid' : 'slim'
+  const body = h < 340 ? 'micro' : h < 420 ? 'tight' : 'normal'
+  return { head, body }
+}
+
+// ── 坞区读取（只在浏览器里用；SSR / 测试环境给兜底常量）──────────────────
+
+/** 内容区上下留白：上贴 HUD（左栏同 top 72），下让 WINDOWS 条。 */
+const SPLIT_TOP = 72
+const SPLIT_BOTTOM_GAP = 10
+const SPLIT_SIDE_GAP = 12
+
+function rectOf(selector: string): DOMRect | null {
+  if (typeof document === 'undefined') return null
+  const el = document.querySelector<HTMLElement>(selector)
+  if (!el) return null
+  const rect = el.getBoundingClientRect()
+  // 抽屉态（display:none / 零宽）不参与让位。
+  if (rect.width < 2 || rect.height < 2) return null
+  return rect
+}
+
+export interface SplitFrame {
+  /** 整个可用矩形（坞条 + 内容）。 */
+  frame: SplitArea
+  /** 坞条矩形。 */
+  bar: SplitArea
+  /** 内容区（已扣掉坞条）。 */
+  area: SplitArea
+}
+
+/**
+ * 量一次坞：左让编队、右让右栏、下让 WINDOWS 条，顶部给坞条留 42px。
+ * 每次渲染都要重算 —— 左栏会收成抽屉、右栏会因断点变窄。
+ */
+export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame {
+  const vw = viewport?.w ?? (typeof window === 'undefined' ? 1440 : window.innerWidth)
+  const vh = viewport?.h ?? (typeof window === 'undefined' ? 900 : window.innerHeight)
+  const rail = rectOf('.ck12-rail')
+  const right = rectOf('.ck12-rightrail')
+  const bar = rectOf('.ck12-winbar')
+
+  const left = (rail ? rail.right : 10) + SPLIT_SIDE_GAP
+  const rightEdge = right ? right.left - SPLIT_SIDE_GAP : vw - SPLIT_SIDE_GAP
+  const top = SPLIT_TOP
+  const bottom = bar ? bar.top - SPLIT_BOTTOM_GAP : vh - 58
+
+  const frame: SplitArea = {
+    x: Math.round(left),
+    y: Math.round(top),
+    w: Math.max(320, Math.round(rightEdge - left)),
+    h: Math.max(240, Math.round(bottom - top)),
+  }
+  return {
+    frame,
+    bar: { x: frame.x, y: frame.y, w: frame.w, h: SPLIT_BAR_H },
+    area: {
+      x: frame.x,
+      y: frame.y + SPLIT_HEAD,
+      w: frame.w,
+      h: Math.max(200, frame.h - SPLIT_HEAD),
+    },
+  }
+}

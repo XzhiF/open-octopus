@@ -64,7 +64,7 @@ function isCommandK(event: KeyboardEvent): boolean {
 export function CockpitShortcuts() {
   const active = useOptionalIsActiveRoute()
   const { rows } = useCockpitFleet()
-  const { select, chatWindow, openPanel, travel } = useCockpitState()
+  const { select, chatWindow, openPanel, travel, split } = useCockpitState()
   const cabin = useCabinOptional()?.cabin
 
   // 监听只挂一次（active 变化时重挂）；其余可变值走 ref，避免每 10s 轮询
@@ -75,6 +75,7 @@ export function CockpitShortcuts() {
   const jumpRef = useRef(travel)
   const cwRef = useRef(chatWindow)
   const panelRef = useRef(openPanel)
+  const splitRef = useRef(split)
   /** ⌥G 只在本舱 cwd 是独立 git 仓库时生效 —— 与右栏「变更」按钮同一出现条件。 */
   const cwdGitRef = useRef(false)
   rowsRef.current = rows
@@ -83,6 +84,7 @@ export function CockpitShortcuts() {
   jumpRef.current = travel
   cwRef.current = chatWindow
   panelRef.current = openPanel
+  splitRef.current = split
   cwdGitRef.current = cabin?.cwd_git === true
 
   useEffect(() => {
@@ -100,6 +102,31 @@ export function CockpitShortcuts() {
             ?.focus()
         })
         return
+      }
+
+      // v22-split（2026-12-09 用户）：⌥S 进 / 出分屏坞，⌥⇧1–4 切 2 / 3 / 4 格。
+      // 与 ⌥T 同口径：输入框里也生效（这是台面操作，不是打字键）。
+      if (event.altKey && !event.metaKey && !event.ctrlKey) {
+        const code = event.code || ''
+        const isS = code === 'KeyS' || event.key?.toLowerCase() === 's'
+        if (isS && !event.shiftKey) {
+          event.preventDefault()
+          splitRef.current.toggle()
+          return
+        }
+        if (event.shiftKey) {
+          const digit = /^(?:Digit|Numpad)?([1-4])$/.exec(code)?.[1]
+            ?? (/^[!@#$]$/.test(event.key ?? '') ? String('!@#$'.indexOf(event.key) + 1) : null)
+          if (digit) {
+            event.preventDefault()
+            const d = splitRef.current
+            // 1 / 2 / 3 / 4 = 2 格 / 3 格 / 4 格田字 / 4 格四列（放不下自动降级）。
+            const want = digit === '1' ? '2v' : digit === '2' ? '3l' : digit === '3' ? '4g' : '4v'
+            if (!d.on) d.enter(want)
+            else d.setLayout(want)
+            return
+          }
+        }
       }
 
       if (isEditableTarget(event.target)) {

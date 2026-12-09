@@ -3,7 +3,8 @@
 // 断言四条：
 //   1. 条上最多 3 个（主通讯 + 2 扇），其余折进 ＋N；
 //   2. 未读 → ✔ 待看，流式会话 → 转字 + 秒表；
-//   3. WINDOWS 本身就是收起 / 展开按钮（没有单独的 ⌄）；
+//   3. WINDOWS 是分屏坞的入口：点窗口 chip = 把它放进坞（2026-12-09 用户口径，
+//      原来的「点一下就收起/展开」作废）；WINDOWS 字样仍可折叠整条；
 //   4. ＋N 浮层按状态排序（受阻 → 待看 → 运行中 → 已看过）。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   openFleetChat: vi.fn(),
   focusGate: vi.fn(),
   setWindowMin: vi.fn(),
+  place: vi.fn(),
+  splitExit: vi.fn(),
   openWithFocus: vi.fn(),
 }))
 
@@ -95,6 +98,23 @@ beforeEach(() => {
       setWindowMin: mocks.setWindowMin,
     },
     chatWindow: { open: true, mini: false, docked: false, openWithFocus: mocks.openWithFocus },
+    split: {
+      on: false,
+      layout: '3l',
+      slots: [] as string[],
+      full: null,
+      rx: 0.58,
+      ry: 0.56,
+      enter: vi.fn(),
+      exit: mocks.splitExit,
+      toggle: vi.fn(),
+      setLayout: vi.fn(),
+      place: mocks.place,
+      park: vi.fn(),
+      setFull: vi.fn(),
+      swap: vi.fn(),
+      setRatio: vi.fn(),
+    },
     threads: {
       unread: { t3: 2 },
       clearUnread: vi.fn(),
@@ -142,12 +162,33 @@ describe('CockpitWinBar', () => {
     expect(runningRow?.querySelector('.ck12-wbchip-spin')?.textContent).toBeTruthy()
   })
 
-  it('WINDOWS 就是收起 / 展开按钮', () => {
+  it('点窗口 chip = 放进分屏坞（不再收起 / 展开）', () => {
     const { container, getByText } = render(<CockpitWinBar />)
+    // 条上不一定放得下 w1（按状态排序只留 2 扇）—— 点条上第一个窗口 chip 即可。
+    const chip = [...container.querySelectorAll('[data-winchip]')]
+      .find((el) => el.getAttribute('data-winchip') !== 'main')!
+    fireEvent.click(chip)
+    expect(mocks.place).toHaveBeenCalledWith(chip.getAttribute('data-winchip'))
+    // 老语义作废：点 chip 不再动 min。
+    expect(mocks.setWindowMin).not.toHaveBeenCalled()
+    // WINDOWS 字样仍是整条折叠开关（条自己的收放）。
     fireEvent.click(getByText('WINDOWS'))
     expect(container.querySelectorAll('[data-winchip]')).toHaveLength(0)
     fireEvent.click(getByText('WINDOWS'))
     expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
+  })
+
+  it('坞内 chip 带格号；坞开着点主通讯先退坞', () => {
+    const split = (mocks.cockpit.value as { split: Record<string, unknown> }).split
+    split.slots = ['w3', 'w1']
+    split.on = true
+    const { container } = render(<CockpitWinBar />)
+    expect(
+      container.querySelector('[data-testid="cockpit-winbar-chip-w3-slot"]')?.textContent,
+    ).toBe('①')
+    fireEvent.click(container.querySelector('[data-testid="cockpit-winbar-main"]')!)
+    expect(mocks.splitExit).toHaveBeenCalledTimes(1)
+    expect(mocks.openWithFocus).toHaveBeenCalledTimes(1)
   })
 
   it('＋N 浮层按状态排序：受阻 → 待看 → 运行中 → 已看过', () => {

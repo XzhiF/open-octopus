@@ -43,6 +43,7 @@ import { CockpitPopWindows } from '../chat/CockpitPopWindows'
 import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
 import { CockpitWinBar } from '../chat/CockpitWinBar'
+import { CockpitSplitDock } from '../chat/CockpitSplitDock'
 import { CockpitThreadActivity } from '../chat/CockpitThreadActivity'
 import { CockpitCrew } from '../crew/CockpitCrew'
 import { CockpitCrewSettingsLayer } from '../crew/CockpitCrewSettings'
@@ -228,6 +229,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitChatWindow />
       {/* v20：用户自开弹出窗 + WINDOWS 切换条 + 通讯台停靠 pill + 线程活动接线。 */}
       <CockpitPopWindows />
+      {/* v22-split（2026-12-09 用户）：2 / 3 / 4 格会话分屏坞 —— 入口在 WINDOWS 条。 */}
+      <CockpitSplitDock />
       <CockpitWinBar />
       <CockpitDock />
       <CockpitThreadActivity />

@@ -1,0 +1,321 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v22-split · 2026-12-09 用户：会话分屏坞（2 / 3 / 4 格并排）
+   —— 设计：docs/cabin-design/design/40-cockpit-v22-split.md
+   基线：cockpit-v22.html + cockpit-v22-split.html 原型
+
+   层级（与右栏 / 面板对齐）：
+     坞外自由窗（分屏中）30 · 坞内格 131–134 · 坞条 140 · 右栏 160 · 面板 201
+   加载顺序：index.css 里排在 v22-win.css 之后。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 分屏中：坞外的自由窗压到坞下面（不再盖住格） ────────────────────── */
+body.ck12-split-on .ck12-cwin:not(.is-slot) {
+  z-index: 30 !important;
+}
+
+/* ── 坞条 ───────────────────────────────────────────────────────────── */
+.ck12-sdock {
+  position: fixed;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 34%, var(--ck12-edge));
+  background:
+    linear-gradient(180deg, rgba(16, 26, 34, 0.96), rgba(8, 12, 20, 0.94));
+  box-shadow:
+    0 10px 28px rgba(8, 10, 20, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  font-size: 11px;
+  color: var(--ck12-ink2);
+  overflow: hidden;
+}
+.ck12-sdock-mark {
+  color: var(--ck12-teal);
+  font-size: 12px;
+  line-height: 1;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--ck12-teal) 60%, transparent);
+}
+.ck12-sdock-name {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ck12-ink);
+  white-space: nowrap;
+}
+.ck12-sdock-cur {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 30%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal) 12%, transparent);
+  color: var(--ck12-teal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ck12-sdock-sp { flex: 1 1 auto; min-width: 4px; }
+
+/* 版式选择：2 / 3 / 4 三组，放不下的置灰（title 里写原因） */
+.ck12-sdock-lays {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.ck12-sdock-grp {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.ck12-sdock-grp > b {
+  font-size: 9px;
+  color: var(--ck12-ink3);
+  font-weight: 600;
+  margin-right: 1px;
+}
+.ck12-sdlay {
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid rgba(185, 179, 217, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, opacity 0.14s;
+}
+.ck12-sdlay:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ck12-teal) 55%, transparent);
+  background: rgba(255, 255, 255, 0.08);
+}
+.ck12-sdlay.is-on {
+  border-color: var(--ck12-teal);
+  background: color-mix(in srgb, var(--ck12-teal) 18%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--ck12-teal) 35%, transparent);
+}
+.ck12-sdlay.is-off {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+/* 版式小网格：格数 = 子元素数，形状由 .is-* 的模板决定 */
+.ck12-sdlay-art {
+  display: grid;
+  gap: 1.5px;
+  width: 16px;
+  height: 12px;
+}
+.ck12-sdlay-art > i {
+  background: currentColor;
+  border-radius: 1px;
+  opacity: 0.75;
+}
+.ck12-sdlay { color: var(--ck12-ink2); }
+.ck12-sdlay.is-on { color: var(--ck12-teal); }
+.ck12-sdlay-art.is-2v { grid-template-columns: 1fr 1fr; }
+.ck12-sdlay-art.is-2h { grid-template-rows: 1fr 1fr; }
+.ck12-sdlay-art.is-3l {
+  grid-template-columns: 1.55fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.ck12-sdlay-art.is-3l > i:first-child { grid-row: 1 / span 2; }
+.ck12-sdlay-art.is-3t {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1.55fr 1fr;
+}
+.ck12-sdlay-art.is-3t > i:first-child { grid-column: 1 / span 2; }
+.ck12-sdlay-art.is-3c { grid-template-columns: repeat(3, 1fr); }
+.ck12-sdlay-art.is-4g {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.ck12-sdlay-art.is-4v { grid-template-columns: repeat(4, 1fr); }
+
+/* 格位 chip：坞内第几格（放映时其余格收在这里） */
+.ck12-sdock-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.ck12-sdchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 32%, transparent);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 10%, transparent);
+  color: var(--ck12-ink2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  max-width: 150px;
+  cursor: pointer;
+}
+.ck12-sdchip:hover {
+  border-color: var(--waccent, var(--ck12-teal));
+  color: var(--ck12-ink);
+}
+.ck12-sdchip.is-on {
+  border-color: var(--waccent, var(--ck12-teal));
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 24%, transparent);
+  color: var(--ck12-ink);
+}
+.ck12-sdchip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--waccent, var(--ck12-teal));
+  box-shadow: 0 0 8px var(--waccent, var(--ck12-teal));
+  flex: none;
+}
+.ck12-sdchip-no {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--ck12-ink3);
+  font-variant-numeric: tabular-nums;
+}
+.ck12-sdchip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 坞外计数 / 在场灯 / 按钮 */
+.ck12-sdock-out {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--ck12-amber, #ffb74d) 45%, transparent);
+  color: color-mix(in srgb, var(--ck12-amber, #ffb74d) 88%, #fff);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.ck12-sdock-xiyin {
+  flex: none;
+  color: color-mix(in srgb, var(--ck12-teal) 80%, #fff);
+  font-size: 10px;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+.ck12-sdock-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ck12-ink2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ck12-sdock-btn:hover {
+  border-color: color-mix(in srgb, var(--ck12-teal) 55%, transparent);
+  color: var(--ck12-ink);
+}
+.ck12-sdock-btn.is-exit:hover {
+  border-color: color-mix(in srgb, var(--ck12-pink) 60%, transparent);
+  color: var(--ck12-pink);
+}
+
+/* ── 坞内窗：格位现算，取消自由拖拽 / 缩放，缝里不越界 ───────────────── */
+.ck12-cwin.is-slot {
+  border-radius: 12px;
+  box-shadow:
+    0 14px 38px rgba(10, 8, 24, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.ck12-cwin.is-slot .ck12-cwin-resize { display: none; }
+.ck12-cwin.is-slot .ck12-cwin-head {
+  padding: 7px 10px 6px;
+  gap: 7px;
+  min-height: 38px;
+  cursor: default;
+}
+.ck12-cwin.is-slot .ck12-cwin-body { min-height: 0; }
+
+/* 格号角标 */
+.ck12-cwin-slotno {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 88%, #fff);
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 40%, transparent);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 14%, transparent);
+}
+
+/* 放映格：吃满坞，边框更亮（其余格收进坞条 chip） */
+.ck12-cwin.is-reel {
+  border-radius: 12px;
+  border-color: var(--waccent, var(--ck12-teal));
+  box-shadow:
+    0 18px 48px rgba(10, 8, 24, 0.55),
+    0 0 40px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 30%, transparent);
+}
+
+/* ── 窗头按格宽降级（full ≥740 / mid 480–739 / slim <480）─────────────
+   遥测芯片由 JS 门槛决定渲染与否（slot.rect.w >= 740）；这里收版面：
+   mid 去掉「身份 + 星核 + ✎ 改名」，只留 标题 / ▦ 详情 / ⛶ 放映 / ⌄ 收起。 */
+.split-h-mid .ck12-cwin-head {
+  padding: 6px 9px 5px;
+  gap: 6px;
+}
+.split-h-mid .ck12-cwin-idx,
+.split-h-mid .ck12-cwin-id,
+.split-h-mid .ck12-cwin-attach { display: none; }
+.split-h-mid .ck12-cwin-head .ck12-comms-act[aria-label='改名'] { display: none; }
+.split-h-mid .ck12-cwin-title { max-width: 46%; }
+
+.split-h-slim .ck12-cwin-head {
+  padding: 5px 8px;
+  gap: 5px;
+  min-height: 34px;
+}
+.split-h-slim .ck12-cwin-id,
+.split-h-slim .ck12-cwin-idx,
+.split-h-slim .ck12-cwin-emo { display: none; }
+/* 窄条上「改名 / 详情」收进详情面，窗头只留：✕ 星核 标题 ⌄ ⛶ */
+.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='改名'] { display: none; }
+.split-h-slim .ck12-cwin-title { font-size: 11.5px; max-width: 62%; }
+.split-h-slim .ck12-cwin-attach { display: none; }
+/* 窄条上连「▦ 详情」也收掉：点标题就看详情，窗头只留 ✕ 标题 ⌄ ⛶。 */
+.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='会话详情'],
+.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='作战详情'] { display: none; }
+
+/* ── 正文档：矮格收起与最后一条重复的抬头，输入区压一档 ─────────────── */
+.split-v-tight .ck12-cwin-body { padding-top: 0; }
+.split-v-tight [data-tui-msg] { margin-bottom: 6px; }
+.split-v-micro [data-tui-dock] { padding-top: 4px; }
+.split-v-micro [data-tui-ctrlbar] { display: none; }
+
+/* ── WINDOWS 条上的格号 ─────────────────────────────────────────────── */
+.ck12-wbchip-slot {
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 85%, #fff);
+  margin-right: 1px;
+}
+.ck12-wpop-slot {
+  font-size: 10px;
+  color: color-mix(in srgb, var(--ck12-teal) 80%, #fff);
+  margin-left: 2px;
+}
+
+/* ── 窄屏：坞条只留版式 + 退出（chip 折进 WINDOWS 条）────────────────── */
+@media (max-width: 1180px) {
+  .ck12-sdock-cur { display: none; }
+  .ck12-sdock-xiyin { display: none; }
+  .ck12-sdchip-name { max-width: 70px; }
+}
+@media (max-width: 980px) {
+  .ck12-sdock-lays { gap: 5px; }
+  .ck12-sdock-btn { padding: 0 7px; }
+  .ck12-sdchip { max-width: 110px; }
+}
