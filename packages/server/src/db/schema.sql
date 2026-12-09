@@ -94,11 +94,14 @@ CREATE TABLE IF NOT EXISTS executions (
   started_at TEXT,
   completed_at TEXT,
   duration INTEGER,
+  -- 归档闸（design 41）：编队里的工作流行；归档后不再列出（不删数据）。
+  is_archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
 );
 CREATE INDEX IF NOT EXISTS idx_executions_cabin ON executions(cabin_id);
+CREATE INDEX IF NOT EXISTS idx_executions_cabin_archived ON executions(cabin_id, is_archived);
 
 -- 2b. Execution ⇄ 归属会话/任务（2026-11-03 消耗口径）
 -- 任务轮靠 executions.task_id 归集，但两类执行拿不到 task_id：
@@ -656,6 +659,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   session_type TEXT NOT NULL DEFAULT 'main',
   is_active INTEGER NOT NULL DEFAULT 1,
   is_deleted INTEGER NOT NULL DEFAULT 0,
+  -- design 41 归档闸（2026-12-09 用户口径）：归档 ≠ 删除，也不等于「结束」。
+  -- 0/1 与 is_active / is_deleted 同风格；归档时间读 updated_at（归档后不再写）。
+  is_archived INTEGER NOT NULL DEFAULT 0,
   scope_id TEXT,
   -- Which agent provider runs this session's turns: 'claude' (default) or 'pi'.
   -- Chosen at birth; the chat route reads it to pick the provider instance.
@@ -706,6 +712,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   workflow_ref TEXT,
   version INTEGER NOT NULL DEFAULT 1,
   deleted_at TEXT,
+  -- 归档闸（design 41）：status=done 是「交完活」，is_archived 是「我不想再看见它」。
+  -- 与 status 正交，不新增 status 取值（先例：cabin_delegations.archived_at）。
+  is_archived INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
@@ -1001,6 +1010,8 @@ CREATE INDEX IF NOT EXISTS idx_sessions_clone ON sessions(clone_name);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active) WHERE is_deleted = 0;
 CREATE INDEX IF NOT EXISTS idx_sessions_last_message ON sessions(last_message_at DESC) WHERE is_deleted = 0;
 CREATE INDEX IF NOT EXISTS idx_sessions_scope ON sessions(scope_id) WHERE scope_id IS NOT NULL;
+-- design 41 归档：编队 / 左栏树 / inbox 都按 (cabin, is_archived) 过滤
+CREATE INDEX IF NOT EXISTS idx_sessions_cabin_archived ON sessions(cabin_id, is_archived) WHERE is_deleted = 0;
 
 -- Tasks indexes (schema v38; org demotion: repo_group is a repo-registry key only)
 -- kanban listByStatus + repo_group filter (active = deleted_at IS NULL)
@@ -1011,6 +1022,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_repo_group ON tasks(repo_group) WHERE delet
 CREATE INDEX IF NOT EXISTS idx_tasks_source_chat_session ON tasks(source_chat_session_id) WHERE source_chat_session_id IS NOT NULL AND deleted_at IS NULL;
 -- board recency sort
 CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_tasks_cabin_archived ON tasks(cabin_id, is_archived) WHERE deleted_at IS NULL;
 -- schema v41 (ADR-0021): the due-trigger scan. next_fire_at is the single cursor the
 -- scheduler reads; partial so it stays tiny (only armed, live, ready tasks index).
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(next_fire_at)

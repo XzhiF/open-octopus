@@ -57,6 +57,19 @@ export function applySchema(db: Database.Database): void {
     db.exec("ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
   } catch { /* table absent or column exists */ }
 
+  // 2026-12-09 design 41: 归档闸（is_archived 0/1）。
+  // 同样**不能**走上面的「column + TEXT」兜底循环（那会把 NOT NULL DEFAULT 0
+  // 拼成非法 DDL 并被 catch 静默吞掉，老库就没有这一列）。
+  for (const table of [
+    "sessions",
+    "tasks",
+    "executions",
+  ] as const) {
+    try {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0`)
+    } catch { /* table absent or column exists */ }
+  }
+
   // 2026-11-29: org config moved from orgs/<org>/config.yaml into the orgs row.
   // Existing DBs get the columns here; fresh DBs get the full shape from schema.sql.
   for (const [table, ddl] of [
