@@ -82,12 +82,15 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
       const cursor = c.req.query('cursor')
       const clone = c.req.query('clone')
       const session_type = c.req.query('session_type')
+      // design 41：默认只要未归档的；?archived=1 单独拿「已归档」列表。
+      const archived = c.req.query('archived') === '1'
 
       const result = getSessionService().listSessions({
         limit: Math.min(limit, 100),
         cursor,
         clone,
         session_type,
+        archived,
       })
 
       return c.json(result)

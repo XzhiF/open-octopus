@@ -1392,7 +1392,7 @@ export class CabinService {
    *  主线程正在流式 = 作者 agent 在推进（典型场景：人刚答完决策，watchdog /
    *  汐音把答案转达给作者，作者在任务线程里干活，而任务生命周期仍是 ready）。
    *  编队拿它把「待执行」换成「作者在推进」，避免看起来没人在跑。 */
-  listJobsView(cabinId: string): Array<CabinJobRow & {
+  listJobsView(cabinId: string, opts?: { archived?: boolean }): Array<CabinJobRow & {
     status: string; transport: string; project_keys: string[]; agent_running: boolean
   }> {
     const cabinRow = this.mustGet(cabinId)
@@ -1423,7 +1423,7 @@ export class CabinService {
       return false
     }
     return this.cabin.listJobs(cabinId)
-      .filter((j) => !archived(j.kind, j.ref_id ?? null))
+      .filter((j) => archived(j.kind, j.ref_id ?? null) === !!opts?.archived)
       .map((j) => {
       let status = "unknown"
       let project_keys: string[] = []

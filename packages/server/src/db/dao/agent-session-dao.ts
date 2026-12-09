@@ -34,9 +34,12 @@ export class AgentSessionDAO extends BaseDAO {
    *  id. */
   listSessions(filters?: {
     clone?: string; session_type?: string; limit?: number; cursor?: string
+    /** design 41：默认不列归档会话；true = 只要归档的（「已归档」抽屉）。 */
+    archived?: boolean
   }): { items: SessionRow[]; has_more: boolean; next_cursor: string | null } {
     const limit = filters?.limit ?? 20
     let sql = `SELECT * FROM sessions WHERE is_deleted = 0
+      AND is_archived = ${filters?.archived ? 1 : 0}
       AND NOT EXISTS (
         SELECT 1 FROM tasks t
          WHERE t.source_chat_session_id = sessions.id
@@ -59,10 +62,13 @@ export class AgentSessionDAO extends BaseDAO {
     return { items, has_more: hasMore, next_cursor: hasMore ? items[items.length - 1].created_at : null }
   }
 
-  /** Cabin (C2/G2): all live sessions belonging to a cabin (main + task author/doer). */
-  listByCabinId(cabinId: string): SessionRow[] {
+  /** Cabin (C2/G2): all live sessions belonging to a cabin (main + task author/doer).
+   *  design 41：默认排除归档会话（归档 = 从编队/左栏消失，历史另查）。 */
+  listByCabinId(cabinId: string, opts?: { includeArchived?: boolean }): SessionRow[] {
     return this.stmt(
-      "SELECT * FROM sessions WHERE cabin_id = ? AND is_deleted = 0 ORDER BY created_at",
+      `SELECT * FROM sessions WHERE cabin_id = ? AND is_deleted = 0
+       ${opts?.includeArchived ? "" : "AND is_archived = 0"}
+       ORDER BY created_at`,
     ).all(cabinId) as SessionRow[]
   }
 

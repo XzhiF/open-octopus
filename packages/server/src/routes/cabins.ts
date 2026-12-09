@@ -938,7 +938,9 @@ export function createCabinRoutes(
 
   router.get("/:id/jobs", (c) => {
     try {
-      return c.json({ jobs: service.listJobsView(c.req.param("id")).map(toJobDTO) })
+      // design 41：?archived=1 单独拿已归档作业（「已归档」抽屉）。
+      const archived = c.req.query("archived") === "1"
+      return c.json({ jobs: service.listJobsView(c.req.param("id"), { archived }).map(toJobDTO) })
     } catch (err) {
       const { status, message } = classifyError(err)
       return c.json({ error: message }, status as 400)

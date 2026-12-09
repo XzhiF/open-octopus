@@ -354,7 +354,7 @@ export class AgentService {
 
   async listSessions(
     org: string,
-    query?: { clone?: string; session_type?: string; limit?: number; cursor?: string },
+    query?: { clone?: string; session_type?: string; limit?: number; cursor?: string; archived?: boolean },
   ): Promise<AgentPaginatedResponse<AgentSession>> {
     return getSessionService().listSessions(org, query)
   }

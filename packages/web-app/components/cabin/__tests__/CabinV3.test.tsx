@@ -10,6 +10,9 @@ vi.mock('@/lib/cabin-api', async (importOriginal) => {
   return {
     ...actual,
     listCabinJobs: vi.fn(),
+    listCabinArchivedJobs: vi.fn(),
+    archiveCabinJob: vi.fn(),
+    unarchiveCabinEntity: vi.fn(),
     getCabinJob: vi.fn(),
     getCabinTrace: vi.fn(),
     getCabinUsage: vi.fn(),
@@ -30,7 +33,8 @@ vi.mock('@/lib/tasks-api', async (importOriginal) => {
 
 import { useCabin } from '@/hooks/use-cabin'
 import {
-  listCabinJobs, getCabinTrace, getCabinUsage, getCabinFindings,
+  listCabinJobs, listCabinArchivedJobs, archiveCabinJob, unarchiveCabinEntity,
+  getCabinTrace, getCabinUsage, getCabinFindings,
   listCabinRepos, listCabinWorktrees,
 } from '@/lib/cabin-api'
 import { listTasks, getTask, readyTask, resumeTask, triggerTask } from '@/lib/tasks-api'
@@ -105,6 +109,7 @@ beforeEach(() => {
   vi.mocked(getCabinFindings).mockResolvedValue([] as never)
   vi.mocked(getCabinTrace).mockResolvedValue([])
   vi.mocked(listCabinJobs).mockResolvedValue([])
+  vi.mocked(listCabinArchivedJobs).mockResolvedValue([])
   vi.mocked(listCabinRepos).mockResolvedValue([])
   vi.mocked(listCabinWorktrees).mockResolvedValue([])
   vi.mocked(listTasks).mockResolvedValue({ items: [] })
@@ -471,6 +476,81 @@ describe('CabinInbox · 要我处理', () => {
     expect(chip.getAttribute('data-zero')).toBe('true')
     fireEvent.click(chip)
     expect(screen.getByTestId('cabin-inbox-empty').textContent).toContain('都处理完了')
+  })
+})
+
+describe('CabinFleet · 归档闸（design 41）', () => {
+  it('行尾 ⋯ → 归档：行从编队消失、进「已归档」抽屉，可撤销', async () => {
+    mockCabin(makeView())
+    vi.mocked(listCabinJobs).mockResolvedValue([
+      job('j1', { kind: 'task', ref_id: 't1', title: '接入支付宝', status: 'done' }),
+    ] as never)
+    vi.mocked(listTasks).mockResolvedValue({ items: [task('t1')] as never })
+    vi.mocked(archiveCabinJob).mockResolvedValue(undefined as never)
+    vi.mocked(unarchiveCabinEntity).mockResolvedValue({ archived: false, already: false } as never)
+
+    render(
+      <CabinProvider cabinId="cabin-1">
+        <CabinFleet />
+      </CabinProvider>,
+    )
+    await screen.findAllByTestId(/^cabin-fleet-row-/)
+
+    // ⋯ 展开菜单 → 归档
+    fireEvent.click(screen.getByTestId('cabin-fleet-more-j1'))
+    fireEvent.click(await screen.findByTestId('cabin-fleet-archive-j1'))
+
+    await waitFor(() => expect(archiveCabinJob).toHaveBeenCalledWith('cabin-1', { kind: 'task', ref_id: 't1' }))
+    // 行消失 + 已归档 1 条
+    await waitFor(() => expect(screen.queryByTestId('cabin-fleet-row-j1')).toBeNull())
+    expect(screen.getByTestId('cabin-fleet-archived')).toBeTruthy()
+
+    // 展开抽屉 → 撤销
+    fireEvent.click(screen.getByText(/已归档/))
+    fireEvent.click(await screen.findByTestId('cabin-archived-undo-j1'))
+    await waitFor(() => expect(unarchiveCabinEntity).toHaveBeenCalledWith('cabin-1', 'task', 't1'))
+  })
+
+  it('工作流作业归档走 execution kind；委派归档走它自己的端点', async () => {
+    mockCabin(makeView())
+    vi.mocked(listCabinJobs).mockResolvedValue([
+      job('jw', { kind: 'workflow', ref_id: 'e1', title: '对账流', status: 'completed' }),
+      job('jd', { kind: 'subagent', ref_id: 'd1', title: '调研', status: 'done' }),
+    ] as never)
+    vi.mocked(archiveCabinJob).mockResolvedValue(undefined as never)
+
+    render(
+      <CabinProvider cabinId="cabin-1">
+        <CabinFleet />
+      </CabinProvider>,
+    )
+    await screen.findAllByTestId(/^cabin-fleet-row-/)
+
+    fireEvent.click(screen.getByTestId('cabin-fleet-more-jw'))
+    fireEvent.click(await screen.findByTestId('cabin-fleet-archive-jw'))
+    await waitFor(() => expect(archiveCabinJob).toHaveBeenCalledWith('cabin-1', { kind: 'workflow', ref_id: 'e1' }))
+
+    fireEvent.click(screen.getByTestId('cabin-fleet-more-jd'))
+    fireEvent.click(await screen.findByTestId('cabin-fleet-archive-jd'))
+    await waitFor(() => expect(archiveCabinJob).toHaveBeenCalledWith('cabin-1', { kind: 'subagent', ref_id: 'd1' }))
+  })
+
+  it('已归档抽屉只读列表：委派不给撤销按钮', async () => {
+    mockCabin(makeView())
+    vi.mocked(listCabinJobs).mockResolvedValue([job('j1', { title: '还在跑' })] as never)
+    vi.mocked(listCabinArchivedJobs).mockResolvedValue([
+      job('ja', { kind: 'subagent', ref_id: 'd1', title: '老调研', status: 'done' }),
+    ] as never)
+
+    render(
+      <CabinProvider cabinId="cabin-1">
+        <CabinFleet />
+      </CabinProvider>,
+    )
+    await screen.findAllByTestId(/^cabin-fleet-row-/)
+    fireEvent.click(screen.getByText(/已归档/))
+    expect(await screen.findByTestId('cabin-archived-row-ja')).toBeTruthy()
+    expect(screen.queryByTestId('cabin-archived-undo-ja')).toBeNull()
   })
 })
 

@@ -7,10 +7,16 @@
 // v6（2026-11-17）：「要我处理」（待你定 / 待验收 / 受阻）拆到编队上方的独立
 // inbox（CabinInbox），这里只放作战实体。
 // 历史舱没有 job 时回退为「运行中 / 待验收的任务」合成行。
+// design 41（2026-12-09 用户）：行尾再加一枚 ⋯ —— 归档（归档 ≠ 结束，可撤销）；
+// 底栏下方一栏「已归档 N」，点开是归档后的作业，行内可撤销归档。
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, GitBranch, LayoutGrid, ListTodo, MessageSquare } from 'lucide-react'
-import { listCabinJobs, type CabinJobView } from '@/lib/cabin-api'
+import { toast } from 'sonner'
+import { Archive, Bot, GitBranch, LayoutGrid, ListTodo, MessageSquare, MoreHorizontal, Undo2 } from 'lucide-react'
+import {
+  archiveCabinEntity, archiveCabinJob, listCabinArchivedJobs, listCabinJobs,
+  unarchiveCabinEntity, type CabinJobView,
+} from '@/lib/cabin-api'
 import { cn } from '@/lib/utils'
 import { useCabinContext } from './cabin-provider'
 import { isEndedJob, jobStatusLabel, jobTone } from './job-status'
@@ -53,6 +59,11 @@ export function CabinFleet() {
   const [jobs, setJobs] = useState<CabinJobView[]>([])
   const prevIdsRef = useRef<Set<string> | null>(null)
   const [popped, setPopped] = useState<Set<string>>(new Set())
+  // design 41：行尾 ⋯ 菜单（一次只开一个）+ 已归档抽屉。
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [archived, setArchived] = useState<CabinJobView[]>([])
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -60,6 +71,9 @@ export function CabinFleet() {
       listCabinJobs(cabinId)
         .then((list) => { if (alive) setJobs(list) })
         .catch(() => { /* keep last snapshot */ })
+      listCabinArchivedJobs(cabinId)
+        .then((list) => { if (alive) setArchived(list) })
+        .catch(() => { /* 没有已归档就是空 */ })
     }
     load()
     const timer = window.setInterval(load, 10_000)
@@ -164,6 +178,47 @@ export function CabinFleet() {
     })
   }
 
+  /** design 41：归档（归档 ≠ 结束；不删数据，可撤销）。 */
+  const doArchive = async (row: FleetRow) => {
+    setMenuFor(null)
+    if (!row.job) {
+      toast.error('这条作业没有实体 id，无法归档')
+      return
+    }
+    const job = row.job
+    setBusy(row.id)
+    try {
+      await archiveCabinJob(cabinId, { kind: job.kind, ref_id: job.ref_id })
+      setJobs((prev) => prev.filter((j) => j.id !== job.id))
+      setArchived((prev) => [job, ...prev])
+      toast.success(`已归档：${row.title}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '归档失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** 撤销归档：任务 / 工作流执行清 is_archived；委派的归档是既有语义，暂无撤销。 */
+  const doUnarchive = async (job: CabinJobView) => {
+    if (job.kind === 'subagent') {
+      toast.error('委派归档暂不支持撤销（它有自己的归档闸）')
+      return
+    }
+    if (!job.ref_id) return
+    setBusy(job.id)
+    try {
+      await unarchiveCabinEntity(cabinId, job.kind === 'workflow' ? 'execution' : 'task', job.ref_id)
+      setArchived((prev) => prev.filter((j) => j.id !== job.id))
+      setJobs((prev) => [job, ...prev])
+      toast.success(`已撤销归档：${job.title}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '撤销失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <aside className="ck-fleet" data-testid="cabin-fleet" aria-label="编队">
       <div className="ck-fleet-h">
@@ -227,11 +282,82 @@ export function CabinFleet() {
                 {statusText}{showPct ? ` · ${row.pct}%` : ''}
               </span>
               {showPct && <span className="bar"><i style={{ width: `${row.pct}%` }} /></span>}
+              <span className="ck-fmore">
+                <button
+                  type="button"
+                  className="ck-fb"
+                  data-testid={`cabin-fleet-more-${row.id}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuFor === row.id}
+                  title="更多"
+                  disabled={busy === row.id}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setMenuFor((prev) => (prev === row.id ? null : row.id))
+                  }}
+                >
+                  <MoreHorizontal className="size-[12px]" strokeWidth={2} aria-hidden="true" />
+                </button>
+                {menuFor === row.id && (
+                  <span className="ck-fmenu" role="menu" data-testid={`cabin-fleet-menu-${row.id}`}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid={`cabin-fleet-archive-${row.id}`}
+                      onClick={(event) => { event.stopPropagation(); void doArchive(row) }}
+                    >
+                      <Archive className="size-[11px]" strokeWidth={1.9} aria-hidden="true" />
+                      归档
+                    </button>
+                  </span>
+                )}
+              </span>
             </div>
           )
         })}
       </div>
-      <div className="ck-fleet-foot">点行 = 对话（弹窗）· ▦ = 详情</div>
+      {archived.length > 0 && (
+        <div className="ck-fleet-archived" data-testid="cabin-fleet-archived">
+          <button
+            type="button"
+            className="ck-farch-h"
+            aria-expanded={archivedOpen}
+            onClick={() => setArchivedOpen((v) => !v)}
+          >
+            <Archive className="size-[11px]" strokeWidth={1.9} aria-hidden="true" />
+            已归档 <b>{archived.length}</b>
+            <span className="ck-farch-caret" aria-hidden="true">{archivedOpen ? '⌃' : '⌄'}</span>
+          </button>
+          {archivedOpen && (
+            <div className="ck-farch-list">
+              {archived.map((job) => (
+                <div
+                  key={job.id}
+                  className="ck-farch-row"
+                  data-testid={`cabin-archived-row-${job.id}`}
+                  title={job.kind === 'subagent' ? '委派归档暂不支持撤销' : '已归档：不再出现在编队，数据还在'}
+                >
+                  <span className="n">{job.title}</span>
+                  <span className="s">{jobStatusLabel(job.status)}</span>
+                  {job.kind !== 'subagent' && (
+                    <button
+                      type="button"
+                      className="ck-farch-undo"
+                      data-testid={`cabin-archived-undo-${job.id}`}
+                      disabled={busy === job.id}
+                      onClick={() => void doUnarchive(job)}
+                    >
+                      <Undo2 className="size-[11px]" strokeWidth={1.9} aria-hidden="true" />
+                      撤销
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="ck-fleet-foot">点行 = 对话（弹窗）· ▦ = 详情 · ⋯ = 归档</div>
     </aside>
   )
 }
