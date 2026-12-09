@@ -130,6 +130,58 @@ body.hud-off .cockpit-frame { display: none }
 .xy-frame .xy-glow { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 30px rgba(0,0,0,.55), inset 0 -26px 36px color-mix(in srgb, var(--xy-state) 26%, transparent) }
 .xy-frame.recv { animation: xyRecv .6s ease }
 @keyframes xyRecv { 0%, 100% { transform: scale(var(--ck-char-scale)) translateY(0) } 30% { transform: scale(var(--ck-char-scale)) translateY(-4px) } 60% { transform: scale(var(--ck-char-scale)) translateY(1px) } }
+/* 状态切换瞬间：轻微提亮一下（classic-v8 原型把 1.7 降到 1.18，原来太闪） */
+.xy-frame.swap { animation: xySwap .42s ease }
+@keyframes xySwap { 0% { filter: brightness(1.18) } 100% { filter: none } }
+
+/* ══ 状态反馈层（classic-v8 原型 §状态反馈层）：每个状态一套专属叠加物 ══
+   立绘本身已含呼吸/眨眼/发丝摆动（动图自带），这一层只补「可感知的状态信号」。
+   规则：低频、低幅度；角标只在切换瞬间 pop 一次，之后静止（不持续脉动，避免晃眼）。 */
+.xy-fb { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; border-radius: 16px }
+/* 外框辉光：按状态取固定强度，不循环变化 */
+.crew-pod[data-state="alert"] .xy-frame,
+.crew-pod[data-state="worried"] .xy-frame { box-shadow: 0 0 calc(34px * var(--ck-glow)) color-mix(in srgb, var(--xy-state) 58%, transparent) }
+.crew-pod[data-state="cheer"] .xy-frame,
+.crew-pod[data-state="happy"] .xy-frame { box-shadow: 0 0 calc(30px * var(--ck-glow)) color-mix(in srgb, var(--xy-state) 50%, transparent) }
+.crew-pod[data-state="sleep"] .xy-frame { box-shadow: 0 0 calc(14px * var(--ck-glow)) color-mix(in srgb, var(--xy-state) 22%, transparent) }
+.crew-pod[data-state="sleep"] .xy-aura { opacity: .4 }
+/* 光环：统一慢速，不再按状态加速 */
+.crew-pod[data-state="working"] .xy-aura,
+.crew-pod[data-state="alert"] .xy-aura { animation-duration: 3.4s }
+/* 扫描线：统一慢速 */
+.crew-pod[data-state="working"] .xy-sweep,
+.crew-pod[data-state="thinking"] .xy-sweep,
+.crew-pod[data-state="alert"] .xy-sweep { animation-duration: 4.5s }
+.crew-pod[data-state="sleep"] .xy-sweep { animation-duration: 9s; opacity: .4 }
+/* 状态角标：working 给一层外扩辉光；sleep 压暗 */
+.crew-pod[data-state="working"] .xy-state-icon {
+  box-shadow: 0 0 calc(22px * var(--ck-glow)) color-mix(in srgb, var(--xy-state) 70%, transparent), inset 0 0 12px color-mix(in srgb, var(--xy-state) 45%, transparent)
+}
+.crew-pod[data-state="sleep"] .xy-state-icon { opacity: .7 }
+/* 打盹 Zz */
+.xy-fb-zz { position: absolute; right: 16px; top: 14px; font-size: 15px; font-weight: 800; color: #9DB8FF; font-family: var(--font-ui); animation: xyZz 4.8s ease-in-out infinite; text-shadow: 0 0 8px rgba(76,121,191,.8) }
+.xy-fb-zz:nth-child(2) { right: 26px; top: 4px; font-size: 11px; animation-delay: 1.4s }
+.xy-fb-zz:nth-child(3) { right: 8px; top: 26px; font-size: 9px; animation-delay: 2.8s }
+@keyframes xyZz { 0% { opacity: 0; transform: translate(0,6px) scale(.7) } 30% { opacity: .9 } 100% { opacity: 0; transform: translate(-10px,-22px) scale(1.15) } }
+/* 庆祝彩纸 */
+.xy-fb-conf { position: absolute; left: 0; right: 0; top: 0; height: 100%; pointer-events: none }
+.xy-fb-conf i { position: absolute; width: 5px; height: 5px; border-radius: 1px; animation: xyConf 3.2s ease-out infinite }
+@keyframes xyConf { 0% { opacity: .85; transform: translateY(0) rotate(0) } 100% { opacity: 0; transform: translateY(130px) rotate(360deg) } }
+/* 担心汗滴 */
+.xy-fb-sweat { position: absolute; right: 34px; top: 52px; width: 9px; height: 13px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: linear-gradient(180deg,#D6F1FF,#7FC4F0); box-shadow: 0 0 8px rgba(127,196,240,.7); animation: xySweat 4s ease-in infinite }
+@keyframes xySweat { 0% { opacity: 0; transform: translateY(-6px) } 20% { opacity: .9 } 100% { opacity: 0; transform: translateY(18px) } }
+/* 思考三点 */
+.xy-fb-dots { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 5px }
+.xy-fb-dots i { width: 6px; height: 6px; border-radius: 50%; background: #4FD1D9; box-shadow: 0 0 6px rgba(79,209,217,.7); animation: xyDots 2.4s ease-in-out infinite }
+.xy-fb-dots i:nth-child(2) { animation-delay: .4s }
+.xy-fb-dots i:nth-child(3) { animation-delay: .8s }
+@keyframes xyDots { 0%, 100% { opacity: .35; transform: translateY(0) } 50% { opacity: .9; transform: translateY(-3px) } }
+/* 开心 / 俏皮星芒 */
+.xy-fb-star { position: absolute; left: 14px; top: 12px; font-size: 14px; color: #FF855C; text-shadow: 0 0 8px rgba(255,133,92,.8); animation: xyStar 3.6s ease-in-out infinite }
+@keyframes xyStar { 0%, 100% { transform: scale(.9) rotate(-8deg); opacity: .75 } 50% { transform: scale(1.1) rotate(8deg); opacity: 1 } }
+/* 运行扫光条 */
+.xy-fb-run { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--xy-state) 70%, transparent), transparent); animation: xyRun 3s linear infinite }
+@keyframes xyRun { 0% { transform: translateX(-100%) } 100% { transform: translateX(100%) } }
 
 .xy-state-icon {
   position: absolute; top: -15px; left: 167px; width: 38px; height: 38px; border-radius: 50%; z-index: 5;
@@ -374,7 +426,8 @@ body.float-holo [data-testid="cabin-window"]::after {
 
 @media (prefers-reduced-motion: reduce) {
   .cockpit-bg::after, .ck-p, .xy-aura, .xy-frame img, .xy-frame .xy-sweep,
-  .xy-state-icon.pop, .xy-ripple, .xy-spark, .telemetry .sys i, .xyd-cur {
+  .xy-state-icon.pop, .xy-ripple, .xy-spark, .telemetry .sys i, .xyd-cur,
+  .xy-fb-zz, .xy-fb-conf i, .xy-fb-sweat, .xy-fb-dots i, .xy-fb-star, .xy-fb-run {
     animation: none !important;
   }
 }
