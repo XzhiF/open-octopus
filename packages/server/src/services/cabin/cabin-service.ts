@@ -833,7 +833,9 @@ export class CabinService {
     const jobs = this.cabin.listJobs(id)
     const tasks: DeriveCabinInput["tasks"] = []
     const executions: DeriveCabinInput["executions"] = []
-    const taskRows = this.infra ? this.infra.taskDAO.findByCabinId(id) : []
+    // design 41 归档闸：归档后的任务不进派生视图（attention / 句柄 / 计数都不再算它）。
+    const taskRows = (this.infra ? this.infra.taskDAO.findByCabinId(id) : [])
+      .filter((t) => !(t as { is_archived?: number }).is_archived)
     const execToTask = new Map<string, string>()
     const sessionToTask = new Map<string, string>()
     // design 25 §4.1：句柄 / 颜色由创建顺序 + id hash 派生，不落库。
@@ -858,6 +860,8 @@ export class CabinService {
           ...(handle ? { handle: handle.handle, color: handle.color } : {}),
         })
         for (const e of execs) {
+          // 归档的执行不再参与 running/queued 计数与 attention。
+          if ((e as { is_archived?: number }).is_archived) continue
           executions.push({ id: e.id, task_id: t.id, status: e.status })
           execToTask.set(e.id, t.id)
         }
@@ -1388,14 +1392,39 @@ export class CabinService {
    *  主线程正在流式 = 作者 agent 在推进（典型场景：人刚答完决策，watchdog /
    *  汐音把答案转达给作者，作者在任务线程里干活，而任务生命周期仍是 ready）。
    *  编队拿它把「待执行」换成「作者在推进」，避免看起来没人在跑。 */
-  listJobsView(cabinId: string): Array<CabinJobRow & {
+  listJobsView(cabinId: string, opts?: { archived?: boolean }): Array<CabinJobRow & {
     status: string; transport: string; project_keys: string[]; agent_running: boolean
   }> {
     const cabinRow = this.mustGet(cabinId)
     const db = this.cabin.getDb()
     const projects = readCabinConfig(cabinRow.path).repos
     const isStreaming = this.infra?.isSessionStreaming ?? isStreamActive
-    return this.cabin.listJobs(cabinId).map((j) => {
+    // design 41 归档闸：归档的作业（任务 / 工作流执行 / 委派）不再出在编队里。
+    const archived = (kind: string, refId: string | null): boolean => {
+      if (!refId) return false
+      try {
+        if (kind === "task") {
+          const r = db.prepare("SELECT is_archived FROM tasks WHERE id = ?").get(refId) as
+            { is_archived?: number } | undefined
+          return r?.is_archived === 1
+        }
+        if (kind === "workflow") {
+          const r = db.prepare("SELECT is_archived FROM executions WHERE id = ?").get(refId) as
+            { is_archived?: number } | undefined
+          return r?.is_archived === 1
+        }
+        if (kind === "subagent") {
+          // 委派用既有的 archived_at（历史字段，谓词在 cabin-archive.ts）。
+          const r = db.prepare("SELECT archived_at FROM cabin_delegations WHERE id = ?").get(refId) as
+            { archived_at?: string | null } | undefined
+          return !!r?.archived_at
+        }
+      } catch { /* 老库无字段 —— 不隐藏 */ }
+      return false
+    }
+    return this.cabin.listJobs(cabinId)
+      .filter((j) => archived(j.kind, j.ref_id ?? null) === !!opts?.archived)
+      .map((j) => {
       let status = "unknown"
       let project_keys: string[] = []
       if (j.kind === "task" && j.ref_id && this.infra) {

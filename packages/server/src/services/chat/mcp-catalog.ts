@@ -89,7 +89,6 @@ const CABIN_TOOL_NAMES = [
   "cabin_job_trace",
   "cabin_note_job",
   "cabin_resume_job",
-  "cabin_ack_attention",
 ] as const
 
 const CABIN_DOER_TOOL_NAMES = ["cabin_delegation_done"] as const
@@ -172,7 +171,6 @@ const CABIN_TOOL_DESC: Record<string, string> = {
   cabin_job_trace: "读某作业的 append-only 审计时间线。",
   cabin_note_job: "给作业留一条备注 / 范围变更（不授权），进审计时间线与作战详情「对接」；默认只留痕，notify=true 才唤醒会话。",
   cabin_resume_job: "恢复作业（草稿入列并触发 / ready 触发 / 暂停恢复）；gate 缺项原样报错。",
-  cabin_ack_attention: "把已完成回流从「要我处理」收掉（不回复执行者）；先审阅判断无需人回复再收。",
 }
 
 const CABIN_DOER_TOOL_DESC: Record<string, string> = {

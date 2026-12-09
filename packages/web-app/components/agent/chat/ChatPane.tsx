@@ -430,6 +430,7 @@ export function ChatPane({
     handoffLive,
     sendMessage, stopGenerate, handleConfirm, loadMessages,
     hasMoreMessages, loadingOlderMessages, loadOlderMessages,
+    hasNewerMessages, backToLatest, loadAround, turnTotal,
     steer, steeringRef, resumeStreaming, checkAndResume, streamingSessionId, turnStartedAt,
   } = useAgentChat(sessionId, {
     onTitleUpdate: handleTitleUpdate,
@@ -439,6 +440,14 @@ export function ChatPane({
     // silence means the socket is dead — settle instead of spinning forever.
     stallMs: 60_000,
   })
+  // 对话索引的分页取页器（≡ N 轮面板）。会话换了就换函数体 —— ChatTimeline
+  // 以 turnsKey 区分已取的页。
+  const fetchTurns = useMemo(
+    () => (sessionId
+      ? (q?: { limit?: number; cursor?: string; cursorId?: string }) => agentApi.listSessionTurns(sessionId, q)
+      : null),
+    [sessionId],
+  )
   // Composer `/` menu — the CLI's advertised set (skills included), rebuilt
   // into grouped rows. Empty until the first turn of this server process.
   // /rewind 是客户端命令（不经过 CLI），开启时固定补在最前。
@@ -1939,6 +1948,13 @@ export function ChatPane({
             hasMoreMessages={hasMoreMessages}
             loadingOlderMessages={loadingOlderMessages}
             onLoadOlder={loadOlderMessages}
+            // 对话索引：权威轮数 + 分页取页 + 锚定跳转（未载入的轮按锚拉一屏）。
+            totalTurns={turnTotal}
+            fetchTurns={fetchTurns}
+            turnsKey={sessionId}
+            onLoadAround={loadAround}
+            hasNewerMessages={hasNewerMessages}
+            onBackToLatest={backToLatest}
             // v22 #9（2026-11-23 用户）：输入框上方的「待你定」浮条整体退役 ——
             // 全舱与 classic 都不再挂；提问统一进 inbox / 会话里的提问卡。
             streaming={streaming}

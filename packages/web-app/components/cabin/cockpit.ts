@@ -141,6 +141,20 @@ export function moodPortrait(mood: MoodKey): string {
   return `/cabin/xiyin-${mood === 'boot' ? 'thinking' : mood}.png`
 }
 
+/** 舱内浮舱用的**动态**立绘（classic-v8 原型本轮新做的那套半身动图）。
+ *  与 `moodPortrait`（静态 PNG，画廊 / 调校台下载仍用它）分开两条轨：
+ *  - 动图在 `public/cabin/classic/*.webp`，1.0–1.3MB/张，共 9 张；
+ *  - `<img>` 加载失败时由 CabinCrew 兜底回落 PNG，所以这里只负责给 webp 地址。
+ *  boot 同样复用 thinking。 */
+export function moodPortraitAnim(mood: MoodKey): string {
+  return `/cabin/classic/xiyin-${mood === 'boot' ? 'thinking' : mood}.webp`
+}
+
+/** 预加载用的全部动图状态（原型 XY_MOODS）。 */
+export const XY_ANIM_MOODS: MoodKey[] = [
+  'idle', 'working', 'alert', 'happy', 'sleep', 'thinking', 'cheer', 'wink', 'worried',
+]
+
 const clamp = (v: unknown, min: number, max: number, fallback: number): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN
   if (!Number.isFinite(n)) return fallback

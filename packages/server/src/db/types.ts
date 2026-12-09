@@ -78,6 +78,8 @@ export interface ExecutionRow {
   started_at: string | null
   completed_at: string | null
   duration: number | null
+  /** design 41 归档闸（0/1）：编队里的工作流行归档后不再列出。 */
+  is_archived?: number
   created_at: string
   updated_at: string
 }
@@ -419,6 +421,8 @@ export interface TaskRow {
   version: number
   /** Soft-delete marker (discard draft/ready = soft delete, not a status). */
   deleted_at: string | null
+  /** design 41 归档闸（0/1）：完成 ≠ 归档，与 status 正交。 */
+  is_archived?: number
   created_at: string
   updated_at: string
   /** Set when status reaches terminal done/failed/aborted. */
@@ -488,6 +492,8 @@ export interface SessionRow {
   session_type: string
   is_active: number
   is_deleted: number
+  /** design 41 归档闸（0/1）：归档 ≠ 删除，也不等于「结束」。 */
+  is_archived?: number
   scope_id: string | null
   /** Which agent provider runs this session's turns: 'claude' (default) or 'pi'. */
   provider: string

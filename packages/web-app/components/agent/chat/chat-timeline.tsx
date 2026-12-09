@@ -10,10 +10,26 @@ export interface ChatTimelineItem {
   text: string
 }
 
+/** 服务端「用户轮次索引」的一页（GET /sessions/:id/turns）。
+ *  `no` 是服务端算好的稳定轮次编号，`total` 是全量 COUNT。 */
+export interface ChatTurnEntry {
+  id: string
+  no: number
+  text: string
+  created_at: string
+}
+export type ChatTurnsPage = { total: number; has_more: boolean; items: ChatTurnEntry[] }
+export type ChatTurnsFetcher = (query?: { limit?: number; cursor?: string; cursorId?: string }) => Promise<ChatTurnsPage>
+
 /** Longest dash stack before the collapsed rail windows to the latest turns. */
 const MAX_DASHES = 12
 
+/** 轮次索引一页多少条（服务端单页上限 200）。50 条 ≈ 面板里滚 4 屏，
+ *  既不会把 1 万轮一次性铺进 DOM，也不会为滑一下就打一次请求。 */
+const TURN_PAGE_SIZE = 50
+
 interface ChatTimelineProps {
+  /** 已加载窗口里的真人输入（classic 竖轨 + 服务端不可用时的兜底）。 */
   items: ChatTimelineItem[]
   activeId: string | null
   onJump: (id: string) => void
@@ -27,6 +43,13 @@ interface ChatTimelineProps {
   portalHost?: HTMLElement | null
   /** 面板的定位主机（v22 #5：编队独立窗是 .ck12-cwin，通讯台缺省 .ck12-comms）。 */
   hostSelector?: string
+  /** 服务端权威轮数（≡ N 轮）；给了就用它，不再数已加载的消息。 */
+  total?: number | null
+  /** 服务端轮次索引取页器。给了 = 列表改成分页懒加载（50 条一页，滚到底取更早）——
+   *  10000 轮的会话不会把整段历史铺进 DOM。 */
+  fetchTurns?: ChatTurnsFetcher | null
+  /** 取页的作用域键（= sessionId）；换了就丢掉已取的页。 */
+  turnsKey?: string | null
 }
 
 /** User-turn scrubber (DeepSeek style): one dash per prompt hugging the right
@@ -49,6 +72,9 @@ export function ChatTimeline({
   compact,
   portalHost,
   hostSelector = '.ck12-comms',
+  total,
+  fetchTurns,
+  turnsKey,
 }: ChatTimelineProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -60,8 +86,95 @@ export function ChatTimeline({
   const [panelGeom, setPanelGeom] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null)
   const listId = useId()
   const dashes = items.length > MAX_DASHES ? items.slice(-MAX_DASHES) : items
-  // 最新的在前：打开索引先看到刚说过的那几句；编号仍是原始轮次。
-  const entries = items.map((item, index) => ({ item, no: index + 1 })).reverse()
+
+  // ── 服务端轮次索引（compact）─────────────────────────────────
+  // 权威 `total` + 50 条一页最新在前，滚到底再要更早的一页。10000 轮的会话
+  // 也只把已看过的几十条铺进 DOM（用户口径 2026-12-08：不能一次载 1 万轮）。
+  const activeKey = turnsKey ?? 'session'
+  const [remote, setRemote] = useState<{ key: string; items: ChatTurnEntry[]; hasMore: boolean; total: number } | null>(null)
+  const [loadingTurns, setLoadingTurns] = useState(false)
+  const loadingTurnsRef = useRef(false)
+  const fetchedKeyRef = useRef<string | null>(null)
+  const fetchTurnsRef = useRef(fetchTurns)
+  fetchTurnsRef.current = fetchTurns
+
+  // 打开面板（或轮数变了 = 刚多了一轮）→ 重取第一页。
+  useEffect(() => {
+    if (!compact || !open) return
+    const fetchPage = fetchTurnsRef.current
+    if (!fetchPage) return
+    const key = `${activeKey}:${total ?? ''}`
+    if (fetchedKeyRef.current === key) return
+    fetchedKeyRef.current = key
+    let cancelled = false
+    loadingTurnsRef.current = true
+    setLoadingTurns(true)
+    fetchPage({ limit: TURN_PAGE_SIZE })
+      .then((page) => {
+        if (cancelled) return
+        setRemote({ key: activeKey, items: page.items, hasMore: page.has_more, total: page.total })
+      })
+      .catch(() => {
+        // 接口不可用（旧服务 / 路由未部署）：回退到本地已加载窗口的计数。
+        if (!cancelled) fetchedKeyRef.current = null
+      })
+      .finally(() => {
+        if (cancelled) return
+        loadingTurnsRef.current = false
+        setLoadingTurns(false)
+      })
+    return () => { cancelled = true }
+  }, [compact, open, activeKey, total])
+
+  const loadMoreTurns = useCallback(() => {
+    const fetchPage = fetchTurnsRef.current
+    if (!fetchPage || !remote || !remote.hasMore || loadingTurnsRef.current) return
+    const last = remote.items[remote.items.length - 1]
+    if (!last) return
+    loadingTurnsRef.current = true
+    setLoadingTurns(true)
+    fetchPage({ limit: TURN_PAGE_SIZE, cursor: last.created_at, cursorId: last.id })
+      .then((page) => {
+        setRemote((prev) => {
+          if (!prev || prev.key !== activeKey) return prev
+          const have = new Set(prev.items.map((it) => it.id))
+          return {
+            key: prev.key,
+            total: page.total,
+            hasMore: page.has_more,
+            items: [...prev.items, ...page.items.filter((it) => !have.has(it.id))],
+          }
+        })
+      })
+      .catch(() => { /* 网络抖动：保留 hasMore，滚一下再试 */ })
+      .finally(() => {
+        loadingTurnsRef.current = false
+        setLoadingTurns(false)
+      })
+  }, [remote, activeKey])
+
+  const remoteReady = !!remote && remote.key === activeKey
+  const displayTotal = remoteReady ? remote.total : (total ?? items.length)
+  // 列表统一成一个形状：服务端条目（带稳定 no）优先，否则用本地已加载的那几条。
+  const entries: ChatTurnEntry[] = remoteReady
+    ? remote.items
+    : items.map((item, index) => ({ id: item.id, no: index + 1, text: item.text, created_at: '' })).reverse()
+  const rangeHint = remoteReady && remote.items.length > 0
+    ? `第 ${remote.items[remote.items.length - 1].no}–${remote.items[0].no} 轮${remote.hasMore ? ' · 往下滚加载更早' : ''}`
+    : ''
+
+  // 滚到列表底 → 取更早一页（面板只有 262px 高，50 条一般会溢出）。
+  useEffect(() => {
+    if (!compact || !open || !remoteReady || !remote?.hasMore) return
+    const el = listRef.current
+    if (!el) return
+    const onScroll = () => {
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) loadMoreTurns()
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    if (el.scrollHeight <= el.clientHeight + 20) loadMoreTurns()
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [compact, open, remoteReady, remote?.hasMore, loadMoreTurns])
 
   // 最低优先级：被面板/编辑器盖住时（此时也点不到）先让它们关。
   useEscapeClose(open, () => setOpen(false), 5)
@@ -158,11 +271,11 @@ export function ChatTimeline({
               aria-haspopup="listbox"
               aria-expanded={open}
               aria-controls={open ? listId : undefined}
-              title={`对话索引 · ${items.length} 轮（点开跳转）`}
+              title={`对话索引 · ${displayTotal} 轮（点开跳转）`}
               onClick={() => setOpen((value) => !value)}
             >
               <span className="ck12-idx-glyph" aria-hidden="true">≡</span>
-              <span className="ck12-idx-count">{items.length} 轮</span>
+              <span className="ck12-idx-count">{displayTotal} 轮</span>
             </button>
           </div>,
           portalHost,
@@ -181,8 +294,8 @@ export function ChatTimeline({
             }}
           >
             <div className="ck12-idx-head">
-              <b>用户输入历史 · {items.length} 轮</b>
-              <span>↑↓ 选 · ⏎ 跳 · Esc 收</span>
+              <b>用户输入历史 · {displayTotal} 轮</b>
+              <span>{rangeHint || '↑↓ 选 · ⏎ 跳 · Esc 收'}</span>
             </div>
             <div
               ref={listRef}
@@ -194,6 +307,11 @@ export function ChatTimeline({
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown') {
                   event.preventDefault()
+                  // 已到已载末尾：先把更早的一页接上，键盘能继续往下走。
+                  const nodes = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-timeline-id]')
+                  if (nodes && nodes.length > 0 && nodes[nodes.length - 1] === document.activeElement) {
+                    loadMoreTurns()
+                  }
                   moveFocus(1)
                 } else if (event.key === 'ArrowUp') {
                   event.preventDefault()
@@ -201,21 +319,21 @@ export function ChatTimeline({
                 }
               }}
             >
-              {entries.length === 0 && (
+              {entries.length === 0 && !loadingTurns && (
                 <div className="ck12-idx-empty">还没有你的输入</div>
               )}
-              {entries.map(({ item, no }) => {
-                const active = item.id === activeId
+              {entries.map(({ id, no, text }) => {
+                const active = id === activeId
                 return (
                   <button
-                    key={item.id}
+                    key={id}
                     type="button"
                     role="option"
                     aria-selected={active}
-                    data-timeline-id={item.id}
-                    title={item.text}
+                    data-timeline-id={id}
+                    title={text}
                     onClick={() => {
-                      onJump(item.id)
+                      onJump(id)
                       close()
                       requestAnimationFrame(() => triggerRef.current?.focus())
                     }}
@@ -224,10 +342,20 @@ export function ChatTimeline({
                     <span className="ck12-idx-no" aria-hidden="true">
                       #{no}
                     </span>
-                    <span className="ck12-idx-text">{item.text}</span>
+                    <span className="ck12-idx-text">{text}</span>
                   </button>
                 )
               })}
+              {/* 分页尾巴：加载中 / 还能接着滚 / 已到最早一轮。 */}
+              {remoteReady && (
+                <div className="ck12-idx-foot" data-testid="chat-timeline-foot">
+                  {loadingTurns
+                    ? '加载中…'
+                    : remote?.hasMore
+                      ? `已载 ${entries.length} 条 · 往下滚加载更早`
+                      : '已到最早一轮'}
+                </div>
+              )}
             </div>
           </div>,
           windowHost,

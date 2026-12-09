@@ -34,9 +34,12 @@ export class AgentSessionDAO extends BaseDAO {
    *  id. */
   listSessions(filters?: {
     clone?: string; session_type?: string; limit?: number; cursor?: string
+    /** design 41：默认不列归档会话；true = 只要归档的（「已归档」抽屉）。 */
+    archived?: boolean
   }): { items: SessionRow[]; has_more: boolean; next_cursor: string | null } {
     const limit = filters?.limit ?? 20
     let sql = `SELECT * FROM sessions WHERE is_deleted = 0
+      AND is_archived = ${filters?.archived ? 1 : 0}
       AND NOT EXISTS (
         SELECT 1 FROM tasks t
          WHERE t.source_chat_session_id = sessions.id
@@ -59,10 +62,13 @@ export class AgentSessionDAO extends BaseDAO {
     return { items, has_more: hasMore, next_cursor: hasMore ? items[items.length - 1].created_at : null }
   }
 
-  /** Cabin (C2/G2): all live sessions belonging to a cabin (main + task author/doer). */
-  listByCabinId(cabinId: string): SessionRow[] {
+  /** Cabin (C2/G2): all live sessions belonging to a cabin (main + task author/doer).
+   *  design 41：默认排除归档会话（归档 = 从编队/左栏消失，历史另查）。 */
+  listByCabinId(cabinId: string, opts?: { includeArchived?: boolean }): SessionRow[] {
     return this.stmt(
-      "SELECT * FROM sessions WHERE cabin_id = ? AND is_deleted = 0 ORDER BY created_at",
+      `SELECT * FROM sessions WHERE cabin_id = ? AND is_deleted = 0
+       ${opts?.includeArchived ? "" : "AND is_archived = 0"}
+       ORDER BY created_at`,
     ).all(cabinId) as SessionRow[]
   }
 
@@ -140,14 +146,15 @@ export class AgentSessionDAO extends BaseDAO {
 
   /** Number of persisted user turns (excludes role-switch/system rows and
    *  server-originated event cards). The debug inspector uses it so `T{n}`
-   *  matches the transcript's turn number instead of a recorder-local count. */
+   *  matches the transcript's turn number instead of a recorder-local count.
+   *  2026-12-08：改用与对话索引同一套严格谓词（USER_TURN_PREDICATE）—— 之前只排除
+   *  event 卡，代述回执 / auto-continue 也计进去，调试器的 T{n} 比界面上的轮次
+   *  编号偏大。两边对齐后，「≡ N 轮 / 第 N 轮 / T{n}」指的是同一批消息。 */
   countUserTurns(sessionId: string): number {
-    const row = this.stmt(`
-      SELECT COUNT(*) AS n FROM messages
-       WHERE session_id = ? AND role = 'user'
-         AND (metadata IS NULL OR metadata NOT LIKE '%"displayType":"event"%')
-    `).get(sessionId) as { n: number }
-    return row.n
+    const row = this.stmt(
+      `SELECT COUNT(*) AS c FROM messages WHERE session_id = ? AND ${AgentSessionDAO.USER_TURN_PREDICATE}`,
+    ).get(sessionId) as { c: number } | undefined
+    return row?.c ?? 0
   }
 
   findMessagesBySession(sessionId: string, filters?: {
@@ -369,6 +376,107 @@ export class AgentSessionDAO extends BaseDAO {
       type: string; metadata: string | null;
       tool_calls: string | null; is_summary: number; is_compressed: number; created_at: string;
     }>
+  }
+
+  // ── 用户轮次索引（对话索引 ≡ N 轮）──────────────────────────────
+  //
+  // 索引里的「轮」= 真人输入，不是所有 role='user' 行。排除项：
+  //   · 任务提问镜像卡 / wake 活动卡 —— metadata.displayType = 'event'
+  //   · 汐音代述回执 —— 正文前缀 [舱派发 ·] / [舱备注 ·] / [汐音 · 代用户转达] / [汐音 · 派活]
+  //   · 人做的结构化选择 —— [决策 ·] + 「用户回答了以下问题」
+  //   · compact_plan 的代发续跑轮 —— metadata.via = 'auto-continue'（不是人打的字）
+  //   · 空白正文
+  // 规则与 web-app `lib/agent/user-turns.ts` 一一对应：改一边必须改另一边，
+  // 否则「≡ N 轮」的数和点开后的列表会各说一套。
+  private static readonly USER_TURN_PREDICATE = `(
+    role = 'user'
+    AND length(trim(content)) > 0
+    AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.displayType') END, '') <> 'event'
+    AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.via') END, '') <> 'auto-continue'
+    AND trim(content, char(9) || char(10) || char(13) || ' ') NOT LIKE '[汐音 · 代用户转达]%'
+    AND trim(content, char(9) || char(10) || char(13) || ' ') NOT LIKE '[汐音 · 派活]%'
+    AND trim(content, char(9) || char(10) || char(13) || ' ') NOT LIKE '[舱派发 ·%'
+    AND trim(content, char(9) || char(10) || char(13) || ' ') NOT LIKE '[舱备注 ·%'
+    AND NOT (
+      trim(content, char(9) || char(10) || char(13) || ' ') LIKE '[决策 ·%'
+      AND instr(content, '用户回答了以下问题') > 0
+    )
+  )`
+
+  /** 权威轮数见上方的 `countUserTurns`（同一套谓词）。 */
+
+  /** 轮次索引的一页（最新在前）。`no` 由 ROW_NUMBER 在整个过滤集合上算好 ——
+   *  编号是稳定的「第几轮」，不随加载窗口漂移。游标 = (created_at, id) 复合，
+   *  同毫秒并列的行才不会在翻页边界上被漏掉。 */
+  listUserTurns(sessionId: string, opts?: {
+    limit?: number; cursor?: string | null; cursorId?: string | null
+  }): {
+    total: number
+    has_more: boolean
+    items: Array<{ id: string; no: number; text: string; created_at: string }>
+  } {
+    const limit = Math.max(1, Math.min(opts?.limit ?? 50, 200))
+    const total = this.countUserTurns(sessionId)
+    let sql = `
+      SELECT id, no, content, created_at FROM (
+        SELECT id, content, created_at,
+               ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS no
+          FROM messages
+         WHERE session_id = ? AND ${AgentSessionDAO.USER_TURN_PREDICATE}
+      )`
+    const params: unknown[] = [sessionId]
+    if (opts?.cursor) {
+      sql += ` WHERE (created_at < ? OR (created_at = ? AND id < ?))`
+      params.push(opts.cursor, opts.cursor, opts.cursorId ?? '')
+    }
+    sql += ` ORDER BY created_at DESC, id DESC LIMIT ?`
+    params.push(limit + 1)
+    const rows = this.stmt(sql).all(...params) as Array<{
+      id: string; no: number; content: string; created_at: string
+    }>
+    const hasMore = rows.length > limit
+    const page = hasMore ? rows.slice(0, limit) : rows
+    return {
+      total,
+      has_more: hasMore,
+      items: page.map((r) => ({ id: r.id, no: r.no, text: r.content.trim(), created_at: r.created_at })),
+    }
+  }
+
+  /** 以某条消息为锚，取它前后各一段（anchor 跳转：索引里点到还没载入转录的轮，
+   *  只按这一屏取，不去连翻 1 万行）。用 rowid 而不是 created_at 切分 ——
+   *  同毫秒写入的行（user 行 + 计划卡 + assistant 行）靠时间戳分不开。
+   *  返回 `has_more` = 更早还有、`has_newer` = 更新还有（前端据此给「回最新」）。 */
+  findMessagesAround(sessionId: string, anchorId: string, before = 50, after = 50): {
+    items: MessageRow[]
+    has_more: boolean
+    has_newer: boolean
+  } | null {
+    const anchor = this.stmt(
+      'SELECT rowid AS rid FROM messages WHERE session_id = ? AND id = ?',
+    ).get(sessionId, anchorId) as { rid: number } | undefined
+    if (!anchor) return null
+    const beforeLimit = Math.max(1, Math.min(before, 200))
+    const afterLimit = Math.max(1, Math.min(after, 200))
+    // `before` = 锚之前多少行（不含锚自己）；锚行单独取，窗口总长 = before+1+after。
+    const olderRows = this.stmt(
+      'SELECT * FROM messages WHERE session_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?',
+    ).all(sessionId, anchor.rid, beforeLimit + 1) as MessageRow[]
+    const hasMore = olderRows.length > beforeLimit
+    const older = (hasMore ? olderRows.slice(0, beforeLimit) : olderRows).reverse()
+    const anchorRow = this.stmt(
+      'SELECT * FROM messages WHERE session_id = ? AND rowid = ?',
+    ).get(sessionId, anchor.rid) as MessageRow | undefined
+    const newerRows = this.stmt(
+      'SELECT * FROM messages WHERE session_id = ? AND rowid > ? ORDER BY rowid ASC LIMIT ?',
+    ).all(sessionId, anchor.rid, afterLimit + 1) as MessageRow[]
+    const hasNewer = newerRows.length > afterLimit
+    const newer = hasNewer ? newerRows.slice(0, afterLimit) : newerRows
+    return {
+      items: anchorRow ? [...older, anchorRow, ...newer] : [...older, ...newer],
+      has_more: hasMore,
+      has_newer: hasNewer,
+    }
   }
 
   updateSessionIfActive(id: string, fields: Record<string, unknown>): Database.RunResult {

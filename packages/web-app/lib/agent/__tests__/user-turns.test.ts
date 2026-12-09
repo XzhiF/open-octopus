@@ -50,4 +50,15 @@ describe('userPromptTurns', () => {
     ])
     expect(turns).toEqual([{ id: 'd1', text: '[决策] 选去重，别覆盖' }])
   })
+
+  it('compact_plan 的代发续跑轮不算：你没打过「继续下一步：S2 …」', () => {
+    // 服务端 AutoSessionDAO.USER_TURN_PREDICATE 同样排除 via='auto-continue'：
+    // 两边的「轮」必须同一个口径，否则 ≡ N 轮 和索引列表会差出几步。
+    const turns = userPromptTurns([
+      msg({ id: 'u1', content: '跑个多任务计划' }),
+      msg({ id: 'c1', content: '继续下一步：S2 改页面。只做这一步；', via: 'auto-continue' }),
+      msg({ id: 'u2', content: '停' }),
+    ])
+    expect(turns.map((t) => t.id)).toEqual(['u1', 'u2'])
+  })
 })

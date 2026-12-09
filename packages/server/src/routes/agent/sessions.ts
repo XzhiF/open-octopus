@@ -82,12 +82,15 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
       const cursor = c.req.query('cursor')
       const clone = c.req.query('clone')
       const session_type = c.req.query('session_type')
+      // design 41：默认只要未归档的；?archived=1 单独拿「已归档」列表。
+      const archived = c.req.query('archived') === '1'
 
       const result = getSessionService().listSessions({
         limit: Math.min(limit, 100),
         cursor,
         clone,
         session_type,
+        archived,
       })
 
       return c.json(result)
@@ -148,7 +151,41 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
   })
 
   /**
+   * GET /sessions/:id/turns — 对话索引（≡ N 轮）的权威数据源。
+   *
+   * `total` 是全量 COUNT（与加载窗口无关），`no` 是稳定轮次编号，一页 50 条
+   * 最新在前 —— 1 万轮的会话也只取这一页，不铺全量。谓词与前端
+   * lib/agent/user-turns.ts 对应（见 DAO 的 USER_TURN_PREDICATE）。
+   * 字面路由，注册在 `GET /sessions/:id` 之前不起冲突（路径段数不同）但放前面更稳。
+   */
+  sessions.get('/sessions/:id/turns', (c) => {
+    try {
+      const id = c.req.param('id')
+      const session = getSessionService().getSession(id)
+      if (!session) {
+        return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+      }
+      const requested = parseInt(c.req.query('limit') ?? '50', 10)
+      const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 200) : 50
+      const page = sessionDAO.listUserTurns(id, {
+        limit,
+        cursor: c.req.query('cursor') ?? null,
+        cursorId: c.req.query('cursorId') ?? null,
+      })
+      return c.json(page)
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err : new Error(String(err))
+      const code = (error as { code?: string }).code ?? 'INTERNAL_ERROR'
+      return c.json(createAgentError(code, error.message), mapErrorToStatus(code))
+    }
+  })
+
+  /**
    * GET /sessions/:id — Get session details
+   *
+   * `?anchor=<messageId>&before=&after=` 是索引跳转用的窗口模式：只取该条前后
+   * 各一段（默认 50/50），不顺着翻页去追一条很早的轮。响应带 `has_newer`，
+   * 前端据此给「回最新」。
    */
   sessions.get('/sessions/:id', async (c) => {
     try {
@@ -161,10 +198,13 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
       // Fetch paginated messages (PRD A2: cursor-paginated, 50 per page)
       const limit = Math.min(parseInt(c.req.query('limit') ?? '50', 10), 200)
       const cursor = c.req.query('cursor')
+      const anchor = c.req.query('anchor')
 
-      const msgRows = sessionDAO.findMessagesBySessionWithCursor(id, limit + 1, cursor)
-      const hasMore = msgRows.length > limit
-      const messages = (hasMore ? msgRows.slice(0, limit) : msgRows).reverse().map((r) => {
+      const toMessage = (r: {
+        id: string; session_id: string; role: string; content: string;
+        tool_calls: string | null; is_summary: number; is_compressed: number;
+        created_at: string; metadata: string | null
+      }) => {
         // Parse the tool_calls column — wrapper { thinking?, tool_calls? } for
         // turns with extras, legacy plain array otherwise. Anything that is not
         // an array is handed out as null: the transcript UI iterates this
@@ -199,7 +239,42 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
           created_at: r.created_at,
           metadata: r.metadata ?? null,
         }
-      })
+      }
+
+      // ≡ N 轮：权威总数（一次 COUNT）。任何加载窗口下都是同一个数。
+      const turnCount = sessionDAO.countUserTurns(id)
+
+      if (anchor) {
+        const before = parseInt(c.req.query('before') ?? '50', 10)
+        const after = parseInt(c.req.query('after') ?? '50', 10)
+        const win = sessionDAO.findMessagesAround(
+          id, anchor,
+          Number.isFinite(before) ? before : 50,
+          Number.isFinite(after) ? after : 50,
+        )
+        if (!win) {
+          return c.json(createAgentError('NOT_FOUND', `Message ${anchor} not found in session ${id}`), 404)
+        }
+        const items = win.items.map(toMessage)
+        return c.json({
+          ...session,
+          turn_count: turnCount,
+          context_usage: session.context_usage
+            ?? estimateContextUsageFromLedger(sessionDAO.getDb(), id),
+          messages: {
+            items,
+            total: items.length,
+            has_more: win.has_more,
+            has_newer: win.has_newer,
+            next_cursor: win.has_more ? items[0]?.created_at ?? null : null,
+            anchor_id: anchor,
+          },
+        })
+      }
+
+      const msgRows = sessionDAO.findMessagesBySessionWithCursor(id, limit + 1, cursor)
+      const hasMore = msgRows.length > limit
+      const messages = (hasMore ? msgRows.slice(0, limit) : msgRows).reverse().map(toMessage)
 
       return c.json({
         ...session,
@@ -209,10 +284,13 @@ export function createSessionRoutes(sessionDAO: AgentSessionDAO, sse?: SSEServic
         // never written back — the next turn replaces it with exact numbers.
         context_usage: session.context_usage
           ?? estimateContextUsageFromLedger(sessionDAO.getDb(), id),
+        // 权威轮数（≡ N 轮）。前端优先用它，界面数字不再随加载窗口漂浮。
+        turn_count: turnCount,
         messages: {
           items: messages,
           total: messages.length,
           has_more: hasMore,
+          has_newer: false,
           next_cursor: hasMore ? msgRows[limit - 1]?.created_at : null,
         },
       })

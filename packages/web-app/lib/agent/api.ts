@@ -330,12 +330,17 @@ export function listRunningExecutions(limit = 50) {
 }
 /** Session detail. The server spreads the session row at the top level and adds
  *  `messages` (it does NOT wrap them in `{ session, messages }`). */
-export function getSession(id: string, query?: { limit?: number; cursor?: string }) {
+export function getSession(id: string, query?: {
+  limit?: number; cursor?: string; anchor?: string; before?: number; after?: number
+}) {
   const params = new URLSearchParams()
   if (query?.limit) params.set('limit', String(query.limit))
   if (query?.cursor) params.set('cursor', query.cursor)
+  if (query?.anchor) params.set('anchor', query.anchor)
+  if (query?.before) params.set('before', String(query.before))
+  if (query?.after) params.set('after', String(query.after))
   const qs = params.toString()
-  return request<AgentSession & { messages: PaginatedResponse<AgentMessage> }>(
+  return request<AgentSession & { messages: PaginatedResponse<AgentMessage>; turn_count?: number }>(
     `/sessions/${id}${qs ? `?${qs}` : ''}`,
   ).then((raw) => ({
     ...raw,
@@ -345,6 +350,30 @@ export function getSession(id: string, query?: { limit?: number; cursor?: string
     },
   }))
 }
+/** 对话索引（≡ N 轮）的一页。`total` 是全量 COUNT（与已加载窗口无关），
+ *  `no` 是服务端算好的稳定轮次编号（#1 = 最早的真人输入）。 */
+export interface SessionTurnItem {
+  id: string
+  no: number
+  text: string
+  created_at: string
+}
+export interface SessionTurnsPage {
+  total: number
+  has_more: boolean
+  items: SessionTurnItem[]
+}
+
+/** GET /sessions/:id/turns —— 最新在前，游标 = (created_at, id) 复合。 */
+export function listSessionTurns(id: string, query?: { limit?: number; cursor?: string; cursorId?: string }) {
+  const params = new URLSearchParams()
+  if (query?.limit) params.set('limit', String(query.limit))
+  if (query?.cursor) params.set('cursor', query.cursor)
+  if (query?.cursorId) params.set('cursorId', query.cursorId)
+  const qs = params.toString()
+  return request<SessionTurnsPage>(`/sessions/${id}/turns${qs ? `?${qs}` : ''}`)
+}
+
 export function updateSession(id: string, data: { title: string }) {
   // 服务端会话路由是 PUT /sessions/:id（packages/server/src/routes/agent/sessions.ts）；
   // 这里曾写成 PATCH，Hono 无匹配路由直接 404 —— 重命名看起来「没反应」。

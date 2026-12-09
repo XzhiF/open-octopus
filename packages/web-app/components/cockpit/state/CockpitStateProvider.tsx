@@ -29,7 +29,6 @@ import {
   type CockpitLayerApi,
   type CockpitPanelKind,
   type CockpitPopWin,
-  type CockpitReceipt,
   type CockpitRef,
   type CockpitSaid,
   type CockpitSelectSource,
@@ -106,10 +105,11 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const [railOpen, setRailOpenState] = useState(false)
   const [fxState, setFxState] = useState<FxState>(INITIAL_FX)
 
-  // ── v20 线程未读 / 本地回执 ──────────────────────────────────────────
-  // v22 #5：主通讯台固定主对话，线程切换整套撤掉 —— 这里只剩未读与回执。
+  // ── v20 线程未读 ────────────────────────────────────────────────────
+  // v22 #5：主通讯台固定主对话，线程切换整套撤掉 —— 这里只剩未读。
+  // 2026-12-08 用户：本地回执（⌁ sys 行 overlay）整块摈除 —— 它常驻在输入框
+  // 上方挡视线，而转达/委派信息在转录里本来就有。不要加回来。
   const [unread, setUnread] = useState<Record<string, number>>({})
-  const [receipts, setReceipts] = useState<Record<string, CockpitReceipt[]>>({})
   const [windows, setWindows] = useState<CockpitPopWin[]>([])
   // 2026-11-30 用户：全舱同时只改名一条会话 —— 窗口开着输入框落窗头，没开落编队行。
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -126,7 +126,6 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   // v21：舱景三幕。跃迁与换色共用 fx.jump 的星流闪光，但只有 travel() 会切幕
   // —— 换色 / 回传入场不该把船开走。
   const [sceneIndex, setSceneIndex] = useState(0)
-  const receiptSeqRef = useRef(0)
   const winSeqRef = useRef(0)
 
   // ── selection / tab ────────────────────────────────────────────────
@@ -187,17 +186,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setUnread((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + n }))
   }, [])
 
-  const pushReceipt = useCallback((key: string, text: string) => {
-    const id = ++receiptSeqRef.current
-    setReceipts((prev) => ({
-      ...prev,
-      [key]: [...(prev[key] ?? []), { id, text, at: Date.now() }].slice(-40),
-    }))
-  }, [])
-
   const threads = useMemo<CockpitThreadsApi>(
-    () => ({ unread, receipts, clearUnread, bumpUnread, pushReceipt }),
-    [unread, receipts, clearUnread, bumpUnread, pushReceipt],
+    () => ({ unread, clearUnread, bumpUnread }),
+    [unread, clearUnread, bumpUnread],
   )
 
   // ── v20 弹出窗（design 29 §4）────────────────────────────────────────

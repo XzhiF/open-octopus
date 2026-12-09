@@ -121,13 +121,13 @@ describe('每间舱的立绘跟着自己的状态', () => {
     mountCabin('cabin-a')
     expect(screen.getByTestId('cabin-crew-pod').getAttribute('data-state')).toBe('working')
     expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
-      .toBe('/cabin/xiyin-working.png')
+      .toBe('/cabin/classic/xiyin-working.webp')
 
     cleanup()
     mountCabin('cabin-b')
     expect(screen.getByTestId('cabin-crew-pod').getAttribute('data-state')).toBe('alert')
     expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
-      .toBe('/cabin/xiyin-alert.png')
+      .toBe('/cabin/classic/xiyin-alert.webp')
     // 徽章 = 这间舱的 attention 数（不是别处借来的）。
     expect(screen.getByTestId('cabin-crew-pod').querySelector('.xyi-count')?.textContent).toBe('1')
   })
@@ -136,7 +136,7 @@ describe('每间舱的立绘跟着自己的状态', () => {
     mountCabin('cabin-c')
     expect(screen.getByTestId('cabin-crew-pod').getAttribute('data-state')).toBe('sleep')
     expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
-      .toBe('/cabin/xiyin-sleep.png')
+      .toBe('/cabin/classic/xiyin-sleep.webp')
   })
 })
 

@@ -58,6 +58,10 @@ const LOAD_MESSAGES_ERROR = 'Failed to load messages'
  *  的一页。1000 轮的会话不会一次性铺满 DOM。服务端单页上限 200。 */
 export const MESSAGE_PAGE_SIZE = 100
 
+/** 索引跳转的锚定窗口：目标轮前后各取这么多行。50 = 一屏多一点，跳过去就能
+ *  看到那一问一答及其上下文，也不会把锚点顶到最上面。 */
+export const ANCHOR_PAGE = 50
+
 /** 外部设备同步探针间隔（2026-12-01）：手机上起的回合可能在本端 running 采样
  *  之间就收口，靠 `last_message_at` 水位补拉；2.5s 一次，开销等同 running 轮询。 */
 const EXTERNAL_SYNC_POLL_MS = 2_500
@@ -120,10 +124,14 @@ function readServerContextUsage(res: unknown): ContextUsageData | null {
 }
 
 export interface UseAgentChatApiOverride {
-  /** Load session messages. Returns { messages: PaginatedResponse<AgentMessage> } */
-  getSession?: (id: string, query?: { limit?: number; cursor?: string }) => Promise<{
+  /** Load session messages. Returns { messages: PaginatedResponse<AgentMessage> }
+   *  `anchor`/`before`/`after` = 索引跳转的窗口模式（载入某条前后各一屏）。 */
+  getSession?: (id: string, query?: {
+    limit?: number; cursor?: string; anchor?: string; before?: number; after?: number
+  }) => Promise<{
     session: import('@/lib/agent/types').AgentSession
     messages: import('@/lib/agent/types').PaginatedResponse<import('@/lib/agent/types').AgentMessage>
+    turn_count?: number
   }>
   /** Create SSE stream for chat. Returns { reader, abort } */
   chatStream?: (id: string, message: string, opts?: {
@@ -202,6 +210,14 @@ export function useAgentChat(sessionId: string | null, options?: {
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const hasMoreMessagesRef = useRef(false)
   const loadingOlderMessagesRef = useRef(false)
+  /** 锚定窗口（对话索引跳到很早的一轮）：只载入该轮前后各一屏，
+   *  `has_newer` = 还有更新的没载 —— 此时不能拿「最新一页」去冲掉它，
+   *  也不做轮末补拉，直到用户点「回最新」或自己发一条。 */
+  const [hasNewerMessages, setHasNewerMessages] = useState(false)
+  const anchoredRef = useRef(false)
+  /** 服务端给的权威轮数（≡ N 轮）。拿不到（旧服务 / 路由未部署）时保持 null，
+   *  界面回退到「已加载窗口内的轮数」。 */
+  const [turnTotal, setTurnTotal] = useState<number | null>(null)
   // loadOlderMessages 回调里要读当前最早一条做游标，不进依赖数组。
   const messagesRef = useRef<AgentMessage[]>([])
   messagesRef.current = messages
@@ -348,6 +364,10 @@ export function useAgentChat(sessionId: string | null, options?: {
     setHasMoreMessages(false)
     loadingOlderMessagesRef.current = false
     setLoadingOlderMessages(false)
+    // 切会话：锚定窗口/权威轮数都属于上一个会话，不能带到新的。
+    anchoredRef.current = false
+    setHasNewerMessages(false)
+    setTurnTotal(null)
     setError(null)
     pendingSendRef.current = null
     lastSyncedWatermarkRef.current = ''
@@ -419,8 +439,20 @@ export function useAgentChat(sessionId: string | null, options?: {
     /** 只有快照里已经包含这条（本轮刚收尾的助手行）才替换 —— 否则保留本地
      *  实录，避免用比本地还旧的快照把刚生成的内容抹掉。 */
     expectMessageId?: string
+    /** 锚定窗口下也强制拉最新一页（「回最新」/ 自己发消息时用）。 */
+    force?: boolean
+    /** 丢弃已载入的更早历史，只保留最新一页（从锚定窗口回最新时用；
+     *  否则 mergeLatestPage 会把锚定窗口里那些更早的行留在顶部）。 */
+    reset?: boolean
   }) => {
     if (!sessionId) return
+    // 锚定窗口（索引跳到很早的一轮）不该被轮末补拉 / 外部同步拉回最新 ——
+    // 那会让用户刚跳过去的历史凭空消失。
+    if (anchoredRef.current && !opts?.force) return
+    if (opts?.force && anchoredRef.current) {
+      anchoredRef.current = false
+      setHasNewerMessages(false)
+    }
     const requestedSessionId = sessionId
     const getSessionFn = apiOverrideRef.current?.getSession ?? api.getSession
     // One silent retry: a lone rejected fetch (keep-alive RST / tailnet blip)
@@ -470,7 +502,9 @@ export function useAgentChat(sessionId: string | null, options?: {
       // 已上翻加载过的历史要留住（轮末补拉 / 切回会话都只拿最新一页）。
       // 等补发的那条乐观行也要留住（它还没落库，见 mergeLatestPage）。
       const applyLatest = (latest: AgentMessage[]) =>
-        setMessages((prev) => mergeLatestPage(prev, latest, pendingSendRef.current?.rowId))
+        opts?.reset
+          ? setMessages((prev) => (latest.length > 0 ? latest : prev))
+          : setMessages((prev) => mergeLatestPage(prev, latest, pendingSendRef.current?.rowId))
       // While tailing a server-side turn, its streaming partial belongs to the
       // live area (metadata.streaming). Rendering it as history made a switch
       // mid-turn collapse the output into a settled message with a lone
@@ -537,6 +571,9 @@ export function useAgentChat(sessionId: string | null, options?: {
       // last provider-reported usage, so a refresh / server restart / another
       // browser paints the real percentage instead of `ctx --%` until the next
       // turn. (The localStorage cache above stays as the instant-paint path.)
+      // 权威轮数（≡ N 轮）：服务端一次 COUNT，与加载窗口无关。
+      const serverTurns = (res as { turn_count?: unknown }).turn_count
+      if (typeof serverTurns === 'number') setTurnTotal(serverTurns)
       const serverUsage = readServerContextUsage(res)
       if (serverUsage) setContextUsage(serverUsage)
       // A retry or a later turn's reload succeeding means the banner is stale.
@@ -593,6 +630,44 @@ export function useAgentChat(sessionId: string | null, options?: {
       setLoadingOlderMessages(false)
     }
   }, [sessionId])
+
+  /** 对话索引跳转：以某一轮的消息为锚，只载入它前后各一屏（ANCHOR_PAGE 行）。
+   *  10000 轮的会话跳 #3 也是 1 次请求，不顺着游标往回翻 200 页。
+   *  载入后进「锚定窗口」：has_newer → UI 给「回最新」，
+   *  轮末补拉 / 外部同步在本态下不自作主张。 */
+  const loadAround = useCallback(async (messageId: string) => {
+    if (!sessionId) return
+    const requestedSessionId = sessionId
+    const getSessionFn = apiOverrideRef.current?.getSession ?? api.getSession
+    try {
+      const res = await getSessionFn(sessionId, {
+        anchor: messageId, before: ANCHOR_PAGE, after: ANCHOR_PAGE,
+      })
+      if (sessionIdRef.current !== requestedSessionId) return
+      const items = res.messages.items
+      if (items.length === 0) return
+      const page = res.messages as { has_more?: boolean; has_newer?: boolean }
+      const hasOlder = !!page.has_more
+      anchoredRef.current = true
+      hasMoreMessagesRef.current = hasOlder
+      setHasMoreMessages(hasOlder)
+      setHasNewerMessages(!!page.has_newer)
+      // 锚定窗口不做乐观行/分页合并：它就是服务端给的那一屏。
+      setMessages(items)
+      messagesRef.current = items
+      const serverTurns = (res as unknown as { turn_count?: unknown }).turn_count
+      if (typeof serverTurns === 'number') setTurnTotal(serverTurns)
+    } catch {
+      // 跳转失败：保持当前窗口，用户可再点一次。
+    }
+  }, [sessionId])
+
+  /** 从锚定窗口回最新一页（转录顶部的「回最新」）。 */
+  const backToLatest = useCallback(async () => {
+    anchoredRef.current = false
+    setHasNewerMessages(false)
+    await loadMessages({ force: true, reset: true })
+  }, [loadMessages])
 
   const stopResumePolling = useCallback(() => {
     if (resumePollRef.current) { clearInterval(resumePollRef.current); resumePollRef.current = null }
@@ -750,6 +825,9 @@ export function useAgentChat(sessionId: string | null, options?: {
     // Capture the session that owns this stream
     streamingSessionRef.current = sessionId
     steerLostRef.current = false
+    // 发新消息 = 不再看旧窗口：锚定态淡出，轮末补拉照旧拉最新一页。
+    anchoredRef.current = false
+    setHasNewerMessages(false)
 
     // Optimistic: add user message (preserve original @@syntax for display)
     const userMsg: AgentMessage = {
@@ -1333,6 +1411,14 @@ export function useAgentChat(sessionId: string | null, options?: {
     hasMoreMessages,
     loadingOlderMessages,
     loadOlderMessages,
+    /** 索引跳转：载入某条前后各一屏（锚定窗口）。 */
+    loadAround,
+    /** 锚定窗口 → 回最新一页。 */
+    backToLatest,
+    /** 锚定窗口下方还有更新的没载（UI 给「回最新」）。 */
+    hasNewerMessages,
+    /** 服务端权威轮数（≡ N 轮）；null = 接口没给（回退到已加载窗口计数）。 */
+    turnTotal,
     streaming,
     /** Session that owns the live stream (null when idle). Sidebars must use
      *  this — not the active session — to paint「运行中」. */

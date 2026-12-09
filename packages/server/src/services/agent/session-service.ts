@@ -62,13 +62,14 @@ export class SessionService {
    * List sessions globally.
    */
   listSessions(
-    query?: { clone?: string; session_type?: string; limit?: number; cursor?: string },
+    query?: { clone?: string; session_type?: string; limit?: number; cursor?: string; archived?: boolean },
   ): AgentPaginatedResponse<AgentSession> {
     const result = this.dao.listSessions({
       clone: query?.clone,
       session_type: query?.session_type,
       limit: query?.limit,
       cursor: query?.cursor,
+      archived: query?.archived,
     })
 
     return {

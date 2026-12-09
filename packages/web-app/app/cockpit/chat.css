@@ -567,6 +567,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 分页尾巴：加载中 / 已到最早一轮（索引 50 条一页懒加载，滚到底接着取）。 */
+.ck12-idx-foot {
+  padding: 6px 8px 4px;
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ck12-faint);
+}
+.ck12-idx-empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--ck12-faint);
+}
 
 @media (max-width: 900px) {
   .ck12-cmdbar { min-height: 48px; padding-left: 12px; }
@@ -770,33 +784,8 @@
 .ck12-ctab:focus-within .ck12-ctab-x { opacity: 1; }
 .ck12-ctab-x:hover { color: var(--pop-red, #ff6b81); background: rgba(255, 255, 255, 0.07); }
 
-/* ── 本地同步回执 overlay（§3.3）────────────────────────────────────── */
-.ck12-comms-receipts {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 6px;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 0 14px;
-  pointer-events: none;
-}
-.ck12-receipt {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 1px 9px;
-  border-radius: 999px;
-  background: rgba(8, 10, 16, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  color: var(--ck12-dim);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-}
+/* 2026-12-08 用户：本地同步回执 overlay（design 29 §3.3 的 ⌁ sys 行）整块摈除 ——
+   它常驻在输入框上方挡视线，而转达信息在转录里本来就有。不要加回来。 */
 
 /* ── 停靠 pill（§5）─────────────────────────────────────────────────── */
 .ck12-condock {

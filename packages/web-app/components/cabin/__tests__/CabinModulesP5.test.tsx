@@ -278,7 +278,18 @@ describe('CabinCrew（汐音浮舱）', () => {
     const pod = screen.getByTestId('cabin-crew-pod')
     expect(pod.getAttribute('data-state')).toBe('idle')
     expect(screen.getByTestId('cabin-crew-menu')).toBeTruthy()
-    expect(pod.querySelector('img')?.getAttribute('src')).toBe('/cabin/xiyin-idle.png')
+    expect(pod.querySelector('img')?.getAttribute('src')).toBe('/cabin/classic/xiyin-idle.webp')
+  })
+
+  // classic-v8：浮舱优先用动态 webp；动图加载失败（打包缺文件 / 老容器）回落静态 PNG。
+  it('动图加载失败 → 回落静态 PNG，不影响下一步切状态', () => {
+    renderCabin(<CabinCrew />, makeView())
+    const pod = screen.getByTestId('cabin-crew-pod')
+    const img = pod.querySelector('img') as HTMLImageElement
+    expect(img.getAttribute('src')).toBe('/cabin/classic/xiyin-idle.webp')
+    fireEvent.error(img)
+    expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
+      .toBe('/cabin/xiyin-idle.png')
   })
   it('点击立绘 → 互动对白显示', () => {
     renderCabin(<CabinCrew />, makeView())

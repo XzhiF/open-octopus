@@ -5,13 +5,16 @@
 // 点击互动循环台词 + 星光 + chime；新待人 attention 触发涟漪 + 提醒；助理 hub 快捷
 // 开窗。mood/prefs 来自 CockpitProvider，与调校台/画廊共享真源。
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, ClipboardList, Dices, LayoutGrid, Send, User, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { cabinAudio } from '@/lib/cabin-audio'
 import { useCabinContext } from './cabin-provider'
 import { useCockpit } from './CockpitProvider'
-import { CREW, THEMES, XY_ICON, XY_LINES, moodPortrait, type CockpitTheme, type MoodKey } from './cockpit'
+import {
+  CREW, THEMES, XY_ANIM_MOODS, XY_ICON, XY_LINES, moodPortrait, moodPortraitAnim,
+  type CockpitTheme, type MoodKey,
+} from './cockpit'
 
 interface Spark { id: number; left: number; top: number; dx: number; dy: number }
 
@@ -130,13 +133,17 @@ export function CabinCrew() {
     setTimeout(() => setRipples((r) => r.filter((x) => x.id !== base && x.id !== base + 1)), 1200)
   }, [])
 
-  // 状态徽章 pop（mood 变化时）。
+  // 状态徽章 pop（mood 变化时）。同时给外框打一次 `swap`（原型 v8：切换瞬间轻微
+  // 提亮 brightness 1.18，原来 1.7 太闪、已降下来）。
+  const [swapFlash, setSwapFlash] = useState(false)
   useEffect(() => {
     if (mood !== prevMood.current) {
       prevMood.current = mood
       setIconPop(true)
+      setSwapFlash(true)
       const t = setTimeout(() => setIconPop(false), 560)
-      return () => clearTimeout(t)
+      const t2 = setTimeout(() => setSwapFlash(false), 460)
+      return () => { clearTimeout(t); clearTimeout(t2) }
     }
   }, [mood])
 
@@ -175,6 +182,57 @@ export function CabinCrew() {
   const meta = CREW[mood] ?? CREW.idle
   const portrait = moodPortrait(mood)
 
+  // 动态立绘（classic-v8）：优先 webp 动图；加载失败回落静态 PNG。
+  // 切状态时**只改 src、不重建节点** —— 重建会让动图从头下载（原型里会闪白）。
+  const animSrc = moodPortraitAnim(mood)
+  const [animBroken, setAnimBroken] = useState(false)
+  const src = animBroken ? portrait : animSrc
+  useEffect(() => { setAnimBroken(false) }, [animSrc])
+
+  // 全量预加载：避免切状态那一刻才去下载（1MB 级动图会白一瞬）。
+  useEffect(() => {
+    for (const m of XY_ANIM_MOODS) {
+      const img = new window.Image()
+      img.src = moodPortraitAnim(m)
+    }
+  }, [])
+
+  // 状态专属叠加物（原型 stateFeedback）：低频、低幅度，不做持续脉动。
+  const feedback = useMemo(() => {
+    switch (mood) {
+      case 'sleep':
+        return <><span className="xy-fb-zz">Z</span><span className="xy-fb-zz">z</span><span className="xy-fb-zz">z</span></>
+      case 'worried':
+        return <span className="xy-fb-sweat" />
+      case 'cheer':
+        return (
+          <span className="xy-fb-conf">
+            {Array.from({ length: 14 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${6 + ((i * 37) % 88)}%`,
+                  top: `${-6 - ((i * 13) % 20)}px`,
+                  background: ['#7EE787', '#FFC857', '#FF855C', '#4FD1D9', '#D2A8FF'][i % 5],
+                  animationDelay: `${(i * 0.11).toFixed(2)}s`,
+                }}
+              />
+            ))}
+          </span>
+        )
+      case 'happy':
+        return <span className="xy-fb-star">✦</span>
+      case 'thinking':
+        return <span className="xy-fb-dots"><i /><i /><i /></span>
+      case 'working':
+        return <span className="xy-fb-run" />
+      case 'wink':
+        return <span className="xy-fb-star">✧</span>
+      default:
+        return null
+    }
+  }, [mood])
+
   const hubItem = (mod: string | null, Icon: typeof LayoutGrid, title: string, sub: string, badge?: number | string, action?: () => void) => (
     <button
       type="button"
@@ -193,14 +251,15 @@ export function CabinCrew() {
       <div className="crew-pod" data-state={mood} data-testid="cabin-crew-pod">
         <span className="xy-aura" />
         <div
-          className={`xy-frame${recvFlash ? ' recv' : ''}`}
+          className={`xy-frame${recvFlash ? ' recv' : ''}${swapFlash ? ' swap' : ''}`}
           data-action="xy-click"
           title="汐音 · 点击互动"
           onClick={interact}
           data-testid="cabin-crew-frame"
         >
-          <img src={portrait} alt="汐音" />
+          <img src={src} alt="汐音" onError={() => setAnimBroken(true)} draggable={false} />
           <span className="xy-scan" /><span className="xy-sweep" /><span className="xy-glow" />
+          {feedback && <span className="xy-fb" aria-hidden>{feedback}</span>}
           {sparks.map((s) => (
             <span
               key={s.id}

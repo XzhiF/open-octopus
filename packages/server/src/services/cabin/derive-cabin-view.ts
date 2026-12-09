@@ -282,16 +282,12 @@ export function deriveCabinView(input: DeriveCabinInput): DerivedCabinView {
         deep_link: `delegation:${d.id}`, ...subject,
       })
     } else if (d.state === "done") {
-      // 2026-11-19 用户 #9：完成回流进 inbox；汐音审一道 / 人可确认无需回复。
-      const noticeId = `done-delegation-${d.id}`
-      if (!acked.has(noticeId)) {
-        push({
-          id: noticeId, job_id: null, stage: "notice", awaiting: "person",
-          title: `${d.title} · 已完成`, ...(d.summary ? { detail: d.summary } : {}),
-          task_id: null, repo: null, wt: null,
-          deep_link: `delegation:${d.id}`, ...subject,
-        })
-      }
+      // design 41（2026-12-09 用户定稿）：done 不再产「已完成」回流。
+      // 原先这条 notice 的唯一消费者是汐音审一道的唤醒（wakeTriage），
+      // 两者都不存在后它就成了「inbox 看不见、但计入 personAttention」的幽灵项，
+      // 会让汐音说「有 N 件事挂在你这里」而 inbox 是空的。
+      // 完成回执已经落 doer 会话（announceToDoer），人在 inbox 看它自己的状态行。
+      continue
     } else if (d.state === "failed") {
       push({
         id: `delegation-failed-${d.id}`, job_id: null, stage: "blocked", awaiting: "person",

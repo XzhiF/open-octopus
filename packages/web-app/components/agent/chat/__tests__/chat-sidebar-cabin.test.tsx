@@ -81,7 +81,7 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
     expect(onCreateCabin).toHaveBeenCalled()
   })
 
-  it('作战舱段标题带「+」新建入口（空列表也能直接建）', () => {
+  it('作战舱段标题不再有「+」「←」图标按钮（建舱走顶部「开启新对话」下拉）', () => {
     const onCreateCabin = vi.fn()
     render(
       <ChatSidebar
@@ -90,8 +90,8 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
         onCreateCabin={onCreateCabin}
       />,
     )
-    fireEvent.click(screen.getByTestId('cabin-section-new'))
-    expect(onCreateCabin).toHaveBeenCalled()
+    expect(screen.queryByTestId('cabin-section-new')).toBeNull()
+    expect(screen.queryByTestId('cabin-section-exit')).toBeNull()
   })
 
   it('desktop rendering without cabin props stays two-section (no cabin entry)', async () => {

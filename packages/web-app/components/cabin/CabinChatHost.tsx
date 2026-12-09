@@ -190,6 +190,9 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
   const sidebarProps = {
     cabins,
     activeCabinId: cabinId,
+    // classic-v8（2026-12-09 用户）：左栏改父子树 —— 舱行可展开、下面挂主对话 / 会话 /
+    // 任务三组。只给兄弟壳开：桌面 ChatTab 与分屏仍是三段平铺。
+    cabinTree: true,
     // 走开（进舱）草稿还在：左栏同样显示那一行，点它回桌面新建页（I7 / plan §5.4）。
     pendingCabin: cabinMode.draft
       ? { name: cabinMode.draft.name.trim() || '未命名舱' }
@@ -218,7 +221,6 @@ export function CabinChatHost({ onSelectCabin, onCreateCabin, onExitCabin }: Cab
       else router.push(`/cabin/${id}`)
     },
     onCreateCabin: onCreateCabin ?? (() => router.push('/cabin/new')),
-    onExitCabin,
     tasks: chatTasks,
     tasksLoading: chatTasksLoading,
     activeTaskId: activeTask?.id ?? null,

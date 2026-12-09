@@ -458,6 +458,61 @@ export async function listCabinJobs(id: string, signal?: AbortSignal): Promise<C
   return body.jobs
 }
 
+/** design 41 归档闸（2026-12-09 用户口径）：归档 ≠ 结束，不删数据，可撤销。
+ *  委派（subagent 作业）走它自己的 /delegations/:id/archive，不在这里。 */
+export type CabinArchiveKind = "session" | "task" | "execution"
+
+async function archiveCall(
+  cabinId: string,
+  kind: CabinArchiveKind,
+  entityId: string,
+  undo: boolean,
+): Promise<{ archived: boolean; already: boolean }> {
+  const res = await fetch(url(`/${cabinId}/${undo ? "unarchive" : "archive"}`), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ kind, entity_id: entityId }),
+  })
+  return handleResponse<{ archived: boolean; already: boolean }>(res)
+}
+
+export function archiveCabinEntity(cabinId: string, kind: CabinArchiveKind, entityId: string) {
+  return archiveCall(cabinId, kind, entityId, false)
+}
+
+export function unarchiveCabinEntity(cabinId: string, kind: CabinArchiveKind, entityId: string) {
+  return archiveCall(cabinId, kind, entityId, true)
+}
+
+/** 编队行 → 归档。三种 job kind 各走各的端点（委派有自己的归档闸）。 */
+export async function archiveCabinJob(
+  cabinId: string,
+  job: { kind: CabinJobKind; ref_id?: string | null },
+): Promise<void> {
+  const ref = job.ref_id
+  if (!ref) throw new CabinApiError("这条作业没有实体 id，无法归档", 400)
+  if (job.kind === "subagent") {
+    const res = await fetch(url(`/${cabinId}/delegations/${ref}/archive`), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({}),
+    })
+    await handleResponse<unknown>(res)
+    return
+  }
+  await archiveCabinEntity(cabinId, job.kind === "workflow" ? "execution" : "task", ref)
+}
+
+/** 已归档作业（「已归档」抽屉）；列表接口默认不返回它们。 */
+export async function listCabinArchivedJobs(
+  cabinId: string,
+  signal?: AbortSignal,
+): Promise<CabinJobView[]> {
+  const res = await fetch(url(`/${cabinId}/jobs?archived=1`), { signal })
+  const body = await handleResponse<{ jobs: CabinJobView[] }>(res)
+  return body.jobs
+}
+
 export interface DispatchCabinJobInput {
   kind: CabinJobKind
   ref_id?: string | null

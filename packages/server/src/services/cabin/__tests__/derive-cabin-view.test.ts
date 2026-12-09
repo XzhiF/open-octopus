@@ -140,25 +140,18 @@ describe("deriveCabinView", () => {
     expect(ackedAsk.attention.some(a => a.id === "ask-a1")).toBe(false)
   })
 
-  it("done 委派 → notice（带结论摘要）；failed 仍是 blocked；acked 收项", () => {
+  it("done 委派不产任何 attention（design 41）；failed 仍是 blocked", () => {
     const v = deriveCabinView(base({
       delegations: [
         { id: "d1", title: "对比", state: "done", summary: "结论：选 B", handle: "D1" },
         { id: "d2", title: "失败", state: "failed" },
       ],
     }))
-    const done = v.attention.find(a => a.id === "done-delegation-d1")
-    expect(done?.stage).toBe("notice")
-    expect(done?.title).toContain("对比")
-    expect(done?.detail).toBe("结论：选 B")
-    expect(done?.handle).toBe("D1")
+    // 原先 done 会产一条 stage=notice 的「已完成」回流，但它只在 inbox 之外的
+    // 计数里存在（CabinInbox 不渲染 notice），删掉 wakeTriage 后就成了幽灵项。
+    // 完成回执已落 doer 自己的会话（announceToDoer）。
+    expect(v.attention.find(a => a.id === "done-delegation-d1")).toBeUndefined()
     expect(v.attention.find(a => a.id === "delegation-failed-d2")?.stage).toBe("blocked")
-
-    const acked = deriveCabinView(base({
-      delegations: [{ id: "d1", title: "对比", state: "done", summary: "结论：选 B" }],
-      acked: ["done-delegation-d1"],
-    }))
-    expect(acked.attention).toEqual([])
   })
 
   it("已归档委派：不再产任何 attention（完成回流 / 在问 / 失败都闭嘴）", () => {
@@ -205,6 +198,7 @@ describe("deriveCabinView · 用户自开会话（origin=user）", () => {
         { id: "d1", title: "汐音的", state: "done", handle: "D3" },
       ],
     }))
-    expect(v.attention.map((a) => a.id)).toEqual(["done-delegation-d1"])
+    // design 41：连「汐音的」那条 done 也不再产 notice —— 全部归零。
+    expect(v.attention.map((a) => a.id)).toEqual([])
   })
 })

@@ -62,7 +62,10 @@ describe("useAgentChat — 后台等待期注入（#8）", () => {
       injected = await result.current.interject("服务起来了吗？")
     })
     expect(injected).toBe(true)
-    expect(injectChat).toHaveBeenCalledWith(SESSION_ID, "服务起来了吗？")
+    // 第三参 = 事项投递的 meta（ef0fe393 起 injectChat 收 meta，注入才能落
+    // via/items 并把事项标 delivered）。没有来源时它明确是 undefined —— 这里
+    // 逐个参数钉住，别让它悄悄变成「不传第三参」。
+    expect(injectChat).toHaveBeenCalledWith(SESSION_ID, "服务起来了吗？", undefined)
     expect(result.current.messages.some((m) => m.content === "服务起来了吗？")).toBe(true)
     // 注入不新开回合：仍是同一条 SSE，流保持打开。
     expect(result.current.streaming).toBe(true)
@@ -106,6 +109,30 @@ describe("useAgentChat — 后台等待期注入（#8）", () => {
     await waitFor(() => expect(result.current.streaming).toBe(false))
     const assistant = result.current.messages.find((m) => m.role === "assistant")
     expect(assistant?.timeline?.map((e) => e.kind)).toEqual(["text"])
+  })
+
+  // 事项投递：带上 meta 时它必须原样透传到 injectChat（否则舱事项永远卡在 todo 不
+  // 标 delivered —— ef0fe393 的回归锁）。
+  it("事项投递的 meta 原样透传到 injectChat", async () => {
+    const { api, sse, injectChat } = makeHarness()
+    const { result } = renderHook(() => useAgentChat(SESSION_ID, { api }))
+    await new Promise((r) => setTimeout(r, 30))
+
+    act(() => { void result.current.sendMessage("起个服务") })
+    act(() => {
+      sse.emit("background_tasks", { tasks: [{ id: "bg-1", description: "dev server" }] })
+      sse.emit("turn_phase", { phase: "background-wait" })
+    })
+    await waitFor(() => expect(result.current.waitPhase).toBe("background-wait"))
+
+    await act(async () => {
+      await result.current.interject("带上这两条事项", {
+        meta: { via: "items", itemIds: ["IT-2", "IT-7"] },
+      })
+    })
+    expect(injectChat).toHaveBeenCalledWith(SESSION_ID, "带上这两条事项", {
+      via: "items", itemIds: ["IT-2", "IT-7"],
+    })
   })
 
   it("inject 失败 → 返回 false 并撤掉乐观行", async () => {

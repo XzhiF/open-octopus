@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronRight,
   Container,
   Copy,
   ListTodo,
@@ -94,12 +95,19 @@ interface ChatSidebarProps {
   onRenameCabin?: (cabin: CabinDetail, name: string) => Promise<void>
   /** 舱行「⋯」：删除。软删除 + 确认弹框；`deleteFiles` = 勾了「同时删除本地文件」。 */
   onDeleteCabin?: (cabin: CabinDetail, opts: { deleteFiles: boolean }) => Promise<void>
-  /** 桌面舱模式：退出回普通对话（舱段标题右侧的小箭头）。兄弟壳不传。 */
+  /** @deprecated 2026-12-09 用户口径：树已完整涵盖全部内容（含「舱外 · 全局」），
+   *  「返回普通对话」整套逻辑彻底删除，左栏不再有这个入口。属性保留仅为何兼容，不再渲染。 */
   onExitCabin?: () => void
+  /** 左栏改父子树（classic-v8 原型「左栏父子树」）。只给 classic 兄弟壳传；
+   *  桌面 / 分屏保持三段平铺。传了 cabins 才生效。 */
+  cabinTree?: boolean
 }
 
 const ROW =
   'group flex h-[30px] w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left text-[13px] leading-none transition-colors duration-100'
+
+/** 左栏树里四类列表（舱内会话/任务、舱外会话/任务）默认展示条数；多的收在「展开更多」里。 */
+const SIDEBAR_PREVIEW_COUNT = 5
 
 const STATUS_DOT: Record<string, string> = {
   draft: 'bg-pop-cyan',
@@ -125,13 +133,53 @@ const TASK_SHORT_LABEL: Record<string, string> = {
   aborted: '中止',
 }
 
-function SectionLabel({ label, count, action }: { label: string; count: number; action?: ReactNode }) {
-  return (
-    <div className="flex h-7 items-center px-2 pt-3">
+function SectionLabel({
+  label,
+  count,
+  action,
+  onClick,
+  expanded,
+  chevronIndent,
+}: {
+  label: string
+  count: number
+  action?: ReactNode
+  /** 传了就是可点的组头（classic-v8 左柆：「作战舱」「舱外 · 全局」整行点开/收）。 */
+  onClick?: () => void
+  expanded?: boolean
+  /** 子组标签的缩进（会话 / 任务），与舱行子缩对齐。 */
+  chevronIndent?: boolean
+}) {
+  const body = (
+    <>
+      {onClick && (
+        <ChevronRight
+          className={cn('size-3 shrink-0 text-pop-dim/60 transition-transform', expanded && 'rotate-90')}
+          strokeWidth={2}
+          aria-hidden
+        />
+      )}
       <span className="text-[11px] font-medium text-pop-dim/80">{label}</span>
       <span className="ml-1.5 text-[10.5px] tabular-nums text-pop-dim/45">{count}</span>
       {action && <span className="ml-auto">{action}</span>}
-    </div>
+    </>
+  )
+  if (!onClick) {
+    return <div className={cn('flex h-7 items-center gap-1 px-2 pt-3', chevronIndent && 'pl-4')}>{body}</div>
+  }
+  return (
+    <button
+      type="button"
+      data-section-toggle={label}
+      aria-expanded={expanded ? true : false}
+      onClick={onClick}
+      className={cn(
+        'flex h-7 w-full cursor-pointer items-center gap-1 rounded-[7px] px-2 pt-3 text-left transition-colors hover:bg-white/[0.035]',
+        chevronIndent && 'pl-4',
+      )}
+    >
+      {body}
+    </button>
   )
 }
 
@@ -312,7 +360,7 @@ export function ChatSidebar({
   onCancelDraft,
   onRenameCabin,
   onDeleteCabin,
-  onExitCabin,
+  cabinTree = false,
 }: ChatSidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
@@ -489,251 +537,10 @@ export function ChatSidebar({
     }
   }
 
-  return (
-    <div className="ui-font flex h-full min-h-0 flex-col bg-pop-idle">
-      <div className="flex h-11 shrink-0 items-center gap-1.5 px-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              data-testid="sidebar-new"
-              className="relative flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-white/[0.09] text-[12px] font-medium text-pop-ink transition-colors hover:bg-white/[0.14] active:bg-white/[0.17]"
-            >
-              <SquarePen className="size-[13px]" strokeWidth={1.8} />
-              <span className="truncate">开启新对话</span>
-              <ChevronDown
-                className="absolute right-2 size-3 text-pop-dim"
-                strokeWidth={1.8}
-                aria-hidden
-              />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={6} className="w-56">
-            <DropdownMenuItem onClick={onCreateSession} className="gap-2.5 py-2">
-              <MessageSquare className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
-              <span className="flex flex-col">
-                <span className="text-[12.5px] text-pop-ink">新建对话</span>
-                <span className="text-[10.5px] text-pop-dim">与主 Agent 对话</span>
-              </span>
-            </DropdownMenuItem>
-            {onCreateCabin && (
-              <DropdownMenuItem
-                onClick={onCreateCabin}
-                data-testid="sidebar-new-cabin"
-                className="gap-2.5 bg-pop-yellow/10 py-2 focus:bg-pop-yellow/15"
-              >
-                <Container className="size-3.5 shrink-0 text-pop-yellow" strokeWidth={1.8} />
-                <span className="flex flex-col">
-                  <span className="text-[12.5px] font-semibold text-pop-yellow">新建作战舱</span>
-                  <span className="text-[10.5px] text-pop-dim">目录级长期开发 · agent 在对话里初始化</span>
-                </span>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={onCreateTask} className="gap-2.5 py-2">
-              <ListTodo className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
-              <span className="flex flex-col">
-                <span className="text-[12.5px] text-pop-ink">新建开发任务</span>
-                <span className="text-[10.5px] text-pop-dim">从任务作者开始，AI 总结标题</span>
-              </span>
-            </DropdownMenuItem>
-            {onCreateWorkflowTask && (
-              <DropdownMenuItem onClick={onCreateWorkflowTask} className="gap-2.5 py-2">
-                <Workflow className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
-                <span className="flex flex-col">
-                  <span className="text-[12.5px] text-pop-ink">工作流开发</span>
-                  <span className="text-[10.5px] text-pop-dim">从工作流开发者开始，产出可运行的 YAML</span>
-                </span>
-              </DropdownMenuItem>
-            )}
-            {onCreateCloneTask && (
-              <DropdownMenuItem onClick={onCreateCloneTask} className="gap-2.5 py-2">
-                <UserRound className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
-                <span className="flex flex-col">
-                  <span className="text-[12.5px] text-pop-ink">新建分身任务</span>
-                  <span className="text-[10.5px] text-pop-dim">从铸分身者开始，对话产出可用的分身</span>
-                </span>
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <button
-          type="button"
-          aria-label="搜索对话"
-          title="搜索对话"
-          aria-pressed={searchOpen}
-          onClick={() => (searchOpen ? closeSearch() : onSearchOpenChange(true))}
-          className={cn(
-            'grid size-7 shrink-0 place-items-center rounded-md transition-colors',
-            searchOpen
-              ? 'bg-white/[0.08] text-pop-ink'
-              : 'text-pop-dim hover:bg-white/[0.06] hover:text-pop-ink',
-          )}
-        >
-          <Search className="size-[15px]" strokeWidth={1.8} />
-        </button>
-        {onCollapse && (
-          <button
-            type="button"
-            aria-label="收起侧栏"
-            title="收起侧栏"
-            onClick={onCollapse}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-pop-dim transition-colors hover:bg-white/[0.06] hover:text-pop-ink"
-          >
-            <PanelLeftClose className="size-[15px]" strokeWidth={1.8} />
-          </button>
-        )}
-      </div>
-
-      {searchOpen && (
-        <div className="shrink-0 px-3 pb-1.5">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-pop-dim/70"
-              strokeWidth={1.8}
-            />
-            <input
-              ref={searchInputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') closeSearch()
-              }}
-              placeholder="搜索任务与对话…"
-              aria-label="搜索任务与对话"
-              data-testid="chat-sidebar-search"
-              maxLength={120}
-              className="h-[30px] w-full rounded-[8px] border border-white/[0.08] bg-white/[0.04] pl-8 pr-7 text-[12.5px] text-pop-ink outline-none transition-colors placeholder:text-pop-dim/60 focus:border-pop-yellow/40"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="清除搜索"
-                onClick={() => {
-                  setQuery('')
-                  searchInputRef.current?.focus()
-                }}
-                className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim transition-colors hover:text-pop-ink"
-              >
-                <X className="size-3.5" strokeWidth={1.8} />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {scopeEligible && (
-        <div className="shrink-0 px-3 pb-1.5" data-testid="chat-scope-switch">
-          <div className="flex items-center gap-0.5 rounded-[8px] border border-white/[0.06] bg-white/[0.02] p-0.5">
-            {(['cabin', 'external', 'all'] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                data-scope={id}
-                data-active={scope === id ? 'true' : undefined}
-                title={id === 'cabin'
-                  ? `只看当前作战舱${cabinById.get(activeCabinId!) ? `：${cabinById.get(activeCabinId!)!.name}` : ''}`
-                  : id === 'external' ? '只看不属于任何作战舱的活动' : '全部活动（带 ⌂ 的是舱内，没有标识的是外部）'}
-                onClick={() => setScope(id)}
-                className={cn(
-                  'h-[22px] flex-1 rounded-[6px] text-[11px] transition-colors',
-                  scope === id
-                    ? 'bg-white/[0.08] text-pop-ink'
-                    : 'text-pop-dim hover:text-pop-ink',
-                )}
-              >
-                {SCOPE_LABEL[id]}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
-        <div className="px-2.5 pb-4">
-          {cabins && (
-            <div data-testid="cabin-section">
-              <SectionLabel
-                label="作战舱"
-                count={filteredCabins.length + (pendingCabinMatches ? 1 : 0)}
-                action={onCreateCabin || onExitCabin ? (
-                  <span className="flex items-center gap-0.5">
-                    {onExitCabin && (
-                      <button
-                        type="button"
-                        data-testid="cabin-section-exit"
-                        title="返回普通对话"
-                        aria-label="返回普通对话"
-                        onClick={onExitCabin}
-                        className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                      >
-                        <ArrowLeft className="size-3.5" strokeWidth={1.8} />
-                      </button>
-                    )}
-                    {onCreateCabin && (
-                      <button
-                        type="button"
-                        data-testid="cabin-section-new"
-                        title="新建作战舱"
-                        aria-label="新建作战舱"
-                        onClick={onCreateCabin}
-                        className="grid size-5 place-items-center rounded text-pop-dim transition-colors hover:bg-white/[0.08] hover:text-pop-ink"
-                      >
-                        <Plus className="size-3.5" strokeWidth={1.8} />
-                      </button>
-                    )}
-                  </span>
-                ) : undefined}
-              />
-              {filteredCabins.length === 0 && !pendingCabinMatches ? (
-                <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-                  {needle ? '未找到匹配作战舱' : '暂无作战舱'}
-                </p>
-              ) : (
-                <div className="space-y-px">
-                  {/* 新建舱草稿行（v4）：跟任务段的 pendingTask 同一个语义 ——
-                      呼吸点 + 名字 + 草稿中 + 悬停 ×（丢弃，零请求）。 */}
-                  {pendingCabin && pendingCabinMatches && (
-                    <div className="group/draftcabin relative">
-                      <button
-                        type="button"
-                        data-testid="pending-cabin-item"
-                        aria-current={activePendingCabin ? 'page' : undefined}
-                        title={`${pendingCabin.name} · 还没创建，可以先放一放`}
-                        onClick={() => onOpenDraft?.()}
-                        className={cn(
-                          ROW,
-                          'gap-2 pr-7',
-                          activePendingCabin
-                            ? 'bg-white/[0.07] text-pop-ink shadow-[inset_2px_0_0_var(--pop-cyan)]'
-                            : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
-                        )}
-                      >
-                        <span className="relative flex size-[6px] shrink-0">
-                          <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
-                          <span className="relative size-[6px] rounded-full bg-pop-cyan" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{pendingCabin.name}</span>
-                        <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
-                      </button>
-                      {onCancelDraft && (
-                        <button
-                          type="button"
-                          aria-label="丢弃草稿"
-                          title="丢弃草稿"
-                          data-testid="pending-cabin-cancel"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onCancelDraft()
-                          }}
-                          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim opacity-0 transition-all hover:bg-white/[0.08] hover:text-pop-ink group-hover/draftcabin:opacity-100"
-                        >
-                          <X className="size-3" strokeWidth={2} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {filteredCabins.map((c) => {
+  // ── 行渲染（扁平三段 / 树形父子共用同一份）───────────────────────────
+  // 2026-12-09 classic-v8：左栏改父子树后，扁平布局仍要保留给桌面，所以把三个
+  // 行渲染提成函数，两种布局各自组合，行内菜单 / 重命名态 / 分屏标记只写一次。
+const renderCabinRow = (c: CabinDetail, opts?: { expandable?: boolean; expanded?: boolean; onToggle?: () => void }) => {
                     const meta = CABIN_STATUS_META[c.status]
                     const active = activeCabinId === c.id
                     // 舱主对话运行中（2026-12-08 用户）：舱行也要像会话行那样转起来。
@@ -751,7 +558,13 @@ export function ChatSidebar({
                           data-running-cabin={running ? 'true' : undefined}
                           aria-current={active ? 'page' : undefined}
                           title={running ? `${c.name} · 主对话运行中` : `${c.name} · ${meta.label}`}
-                          onClick={() => onSelectCabin?.(c.id)}
+                          onClick={() => {
+                            // classic-v8 原型：舱行**整行**就是展开/折叠开关（.crow →
+                            // data-act=toggle-cabin），没有单独的小箭头按钮；选舱走主对话
+                            // 叶子或「⋯ → 进入该舱」。
+                            if (opts?.expandable) opts.onToggle?.()
+                            else onSelectCabin?.(c.id)
+                          }}
                           className={cn(
                             ROW,
                             'gap-2',
@@ -759,7 +572,21 @@ export function ChatSidebar({
                             active ? 'bg-white/[0.07] text-pop-ink' : 'text-pop-dim hover:bg-white/[0.04] hover:text-pop-ink',
                           )}
                         >
-                          <Container className="size-[13px] shrink-0 text-pop-yellow/80" strokeWidth={1.9} />
+                          {/* 树形展开指示（纯装饰、不可点）—— 整行才是热区，跟原型 .crow 里的
+                              <span class="chev"> 一致（原型从来没把箭头做成按钮）。 */}
+                          {opts?.expandable && (
+                            <ChevronRight
+                              className={cn('size-3 shrink-0 transition-transform duration-150', opts.expanded && 'rotate-90')}
+                              strokeWidth={2}
+                              aria-hidden
+                              style={{ color: `color-mix(in srgb, ${accentOf(c)} 55%, rgba(150,152,163,.6))` }}
+                            />
+                          )}
+                          <Container
+                            className="size-[13px] shrink-0"
+                            strokeWidth={1.9}
+                            style={opts?.expandable ? { color: accentOf(c) } : undefined}
+                          />
                           <span className={cn('size-1.5 shrink-0 rounded-full', meta.dot)} aria-hidden />
                           {running && <span className="sr-only">主对话运行中</span>}
                           <span className="min-w-0 flex-1 truncate">{c.name}</span>
@@ -789,6 +616,16 @@ export function ChatSidebar({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="bottom" sideOffset={4}>
+                              {/* 树形下舱行点击已改给折叠，选舱的入口收到这里 + 主对话叶子。 */}
+                              {onSelectCabin && !active && (
+                                <DropdownMenuItem
+                                  data-testid="cabin-row-enter"
+                                  onClick={() => onSelectCabin(c.id)}
+                                  className="gap-2"
+                                >
+                                  <Container className="size-3.5" /> 进入该舱
+                                </DropdownMenuItem>
+                              )}
                               {onRenameCabin && (
                                 <DropdownMenuItem
                                   data-testid="cabin-row-rename"
@@ -815,58 +652,9 @@ export function ChatSidebar({
                         )}
                       </div>
                     )
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-          <div data-testid="task-session-section">
-            <SectionLabel
-              label="任务"
-              count={filteredTasks.length + (pendingMatches ? 1 : 0)}
-            />
-            {tasksLoading && !pendingTask ? (
-              <div className="space-y-0.5 px-0.5">
-                <Skeleton className="h-[30px] w-full rounded-[7px]" />
-                <Skeleton className="h-[30px] w-full rounded-[7px]" />
-              </div>
-            ) : filteredTasks.length === 0 && !pendingMatches ? (
-              <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-                {needle
-                  ? '未找到匹配任务'
-                  : scopeEligible && scope === 'cabin'
-                    ? '当前舱暂无任务'
-                    : scopeEligible && scope === 'external'
-                      ? '没有舱外任务'
-                      : '暂无任务'}
-              </p>
-            ) : (
-              <div className="space-y-px">
-                {pendingTask && pendingMatches && (
-                  <button
-                    type="button"
-                    data-testid="pending-task-item"
-                    data-task-kind={pendingKind}
-                    aria-current={activePendingTask ? 'page' : undefined}
-                    title={`${TASK_KIND_LABEL[pendingKind]} · 等待第一句话`}
-                    className={cn(
-                      ROW,
-                      'gap-2',
-                      activePendingTask
-                        ? 'bg-white/[0.07] text-pop-ink'
-                        : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
-                    )}
-                  >
-                    <TaskKindIcon kind={pendingKind} />
-                    <span className="relative flex size-[6px] shrink-0">
-                      <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
-                      <span className="relative size-[6px] rounded-full bg-pop-cyan" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{pendingTask.title}</span>
-                    <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
-                  </button>
-                )}
-                {filteredTasks.map((task) => {
+                  }
+
+const renderTaskRow = (task: TaskView) => {
                   const active = activeTaskId === task.id
                   const kind = taskKindOf(task)
                   const paneMark = paneOfTask?.(task.id) ?? null
@@ -966,31 +754,9 @@ export function ChatSidebar({
                       </DropdownMenu>
                     </div>
                   )
-                })}
-              </div>
-            )}
-          </div>
+                }
 
-          <SectionLabel label="会话" count={filteredSessions.length} />
-          {sessionsLoading ? (
-            <div className="space-y-0.5 px-0.5">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-[30px] w-full rounded-[7px]" />
-              ))}
-            </div>
-          ) : filteredSessions.length === 0 ? (
-            <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-              {needle
-                ? '未找到匹配对话'
-                : scopeEligible && scope === 'cabin'
-                  ? '当前舱暂无对话'
-                  : scopeEligible && scope === 'external'
-                    ? '没有舱外对话'
-                    : '暂无对话'}
-            </p>
-          ) : (
-            <nav aria-label="会话列表" className="space-y-px">
-              {filteredSessions.map((session) => {
+const renderSessionRow = (session: AgentSession) => {
                 const active = activeSessionId === session.id
                 const running = !!runningSessionIds?.has(session.id)
                 const paneMark = paneOfSession?.(session.id) ?? null
@@ -1115,7 +881,575 @@ export function ChatSidebar({
                     </div>
                   </div>
                 )
+              }
+
+  // ── 树形布局（classic-v8 原型「左栏父子树」）────────────────────────
+  // 舱行可展开，展开后：主对话 + 会话子组 + 任务子组；最后一段是「舱外 · 全局」。
+  // 扁平三段不删：桌面 / 分屏两条路仍然用它（cabinTree 不传就是扁平）。
+  const [openCabins, setOpenCabins] = useState<Record<string, boolean>>({})
+  /** 子组展开态：会话 / 任务 各自可收（用户 2026-12-09：这些 label 也要有小手、点了就收）。 */
+  const [openSubs, setOpenSubs] = useState<Record<string, boolean>>({})
+  const subOpen = (cabinId: string, key: 'sessions' | 'tasks') => openSubs[`${cabinId}:${key}`] ?? true
+  const toggleSub = (cabinId: string, key: 'sessions' | 'tasks') =>
+    setOpenSubs((prev) => ({ ...prev, [`${cabinId}:${key}`]: !subOpen(cabinId, key) }))
+  /** 「舱外 · 全局」整组的展开态。 */
+  const [globalOpen, setGlobalOpen] = useState(true)
+  /** 长列表折叠（用户 2026-12-09）：舱内会话/任务、舱外会话/任务默认只给 5 条，
+   *  末尾一行「展开更多 · 还有 N 条」，点开看全部、再点收起。 */
+  const [expandedLists, setExpandedLists] = useState<Record<string, boolean>>({})
+  const listExpanded = (key: string) => expandedLists[key] === true
+  const toggleList = (key: string) => setExpandedLists((prev) => ({ ...prev, [key]: !prev[key] }))
+
+  const treeGroups = useMemo(() => {
+    const sessionsOf = new Map<string, AgentSession[]>()
+    const tasksOf = new Map<string, TaskView[]>()
+    const extSessions: AgentSession[] = []
+    const extTasks: TaskView[] = []
+    for (const session of visibleSessions) {
+      if (!session.cabin_id) { extSessions.push(session); continue }
+      const list = sessionsOf.get(session.cabin_id) ?? []
+      list.push(session)
+      sessionsOf.set(session.cabin_id, list)
+    }
+    for (const task of tasks) {
+      if (!task.cabin_id) { extTasks.push(task); continue }
+      const list = tasksOf.get(task.cabin_id) ?? []
+      list.push(task)
+      tasksOf.set(task.cabin_id, list)
+    }
+    return { sessionsOf, tasksOf, extSessions, extTasks }
+  }, [visibleSessions, tasks])
+
+  /** 舱色（原型 .acc-violet / .acc-cyan / … 六色）：按舱 id **稳定散列**取一个，
+   *  同一间舱永远同色，不同舱尽量岔开（之前拿 cockpit_prefs.theme 导致多间舱
+   *  同为默认 luna 时长得一模一样，用户 2026-12-09 提示）*/
+  const accentOf = (cabin: CabinDetail) => {
+    const palette = ['#A78BFA', '#4FD1D9', '#FFC857', '#FF855C', '#7EE787', '#D2A8FF']
+    // FNV-1a 32bit：先用简单 `h*31 % 100003` 散列时多间舱会挤在同一个色（实测 3 个
+    // UUID 全落到 #FF855C），换 FNV 后分布正常。
+    let hash = 2166136261
+    for (let i = 0; i < cabin.id.length; i += 1) {
+      hash ^= cabin.id.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    return palette[(hash >>> 0) % palette.length]
+  }
+
+  const treeMatch = (title: string) => !needle || title.toLowerCase().includes(needle)
+  const isCabinOpen = (id: string) => (needle ? true : (openCabins[id] ?? activeCabinId === id))
+  const toggleCabin = (id: string) =>
+    setOpenCabins((prev) => ({ ...prev, [id]: !isCabinOpen(id) }))
+
+  /** 舱主对话行：服务端 listSessions 不返回它，所以自己拼一行。
+   *  文案按 classic-v8 原型 / 用户口径叫「汐音舰长」（原型 leafRow 的 badge-main「主」）。
+   *  点它 = 进到那间舱并打开主对话（跨舱时先切舱）。 */
+  const renderMainSessionRow = (c: CabinDetail) => {
+    const id = c.main_session_id
+    if (!id) return null
+    const active = activeSessionId === id
+    const running = !!runningSessionIds?.has(id)
+    const isActiveCabin = activeCabinId === c.id
+    return (
+      <button
+        key={`main-${id}`}
+        type="button"
+        data-main-session={id}
+        data-running-session={running ? 'true' : undefined}
+        aria-current={active ? 'page' : undefined}
+        title={running ? '汐音舰长 · Agent 运行中' : '汐音舰长 · 舱主对话'}
+        onClick={() => {
+          if (!isActiveCabin) onSelectCabin?.(c.id)
+          onSelectSession(id)
+        }}
+        className={cn(
+          ROW,
+          'gap-2 pl-5',
+          active
+            ? 'bg-white/[0.07] text-pop-ink'
+            : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
+        )}
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center text-pop-yellow/70">
+          <MessageSquare className="size-[13px]" strokeWidth={1.9} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1 truncate">汐音舰长</span>
+        {/* 原型 badge-main：主 */}
+        <span className="shrink-0 rounded-[4px] border border-white/[0.10] px-1 text-[9px] leading-[14px] text-pop-dim/70">
+          主
+        </span>
+        {running && <RunningPill />}
+      </button>
+    )
+  }
+
+  /** 子组标签（会话 / 任务）：可点、有小手，点一下收起/展开这一组（用户 2026-12-09 口径）。 */
+  const treeSub = (cabinId: string, key: 'sessions' | 'tasks', label: string, count: number) => {
+    const open = subOpen(cabinId, key)
+    return (
+      <button
+        type="button"
+        data-sub-toggle={`${cabinId}:${key}`}
+        aria-expanded={open}
+        onClick={() => toggleSub(cabinId, key)}
+        className="flex h-[22px] w-full cursor-pointer items-center gap-1.5 rounded-[6px] pl-4 pr-2 text-[10.5px] text-pop-dim/55 transition-colors hover:bg-white/[0.03] hover:text-pop-dim"
+      >
+        <ChevronRight
+          className={cn('size-2.5 shrink-0 transition-transform duration-150', open && 'rotate-90')}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+        <b className="font-medium">{label}</b>
+        <span className="tabular-nums">{count}</span>
+      </button>
+    )
+  }
+
+  const renderCabinTree = () => {
+    const all = cabins ?? []
+    // 搜索：舱名命中 → 全显；否则只显有子项命中的舱。
+    const treeCabins = all.filter((c) => {
+      if (!needle) return true
+      if (c.name.toLowerCase().includes(needle)) return true
+      const sess = treeGroups.sessionsOf.get(c.id) ?? []
+      const tsks = treeGroups.tasksOf.get(c.id) ?? []
+      return sess.some((s) => treeMatch(s.title)) || tsks.some((t) => treeMatch(t.name))
+    })
+    const extSessions = treeGroups.extSessions.filter((s) => treeMatch(s.title))
+    const extTasks = treeGroups.extTasks.filter((t) => treeMatch(t.name))
+    const globalCount = extSessions.length + extTasks.length
+    /** 段头「作战舱」= 全部展开 / 全部折叠（原型 toggle-all：写每个舱的 open）。
+     *  以前用 treeAllOpen 做兜底默认值，active 舱会被 activeCabinId 拽着始终展开、
+     *  单独点过的舱也不跟——所以点段头看着「没反应」（用户 2026-12-09）。 */
+    const allCabinsOpen = treeCabins.length > 0 && treeCabins.every((c) => isCabinOpen(c.id))
+    const toggleAllCabins = () => {
+      const next = !allCabinsOpen
+      setOpenCabins((prev) => {
+        const out: Record<string, boolean> = { ...prev }
+        for (const c of treeCabins) out[c.id] = next
+        return out
+      })
+    }
+    /** 超过 5 条先给 5 条 + 末尾一行「展开更多」，点开看全部（再点收起）。 */
+    const renderPagedRows = <T,>(key: string, rows: T[], renderRow: (row: T) => ReactNode) => {
+      if (rows.length === 0) return null
+      const expanded = listExpanded(key)
+      const shown = expanded ? rows : rows.slice(0, SIDEBAR_PREVIEW_COUNT)
+      const rest = rows.length - shown.length
+      return (
+        <>
+          {shown.map(renderRow)}
+          {rows.length > SIDEBAR_PREVIEW_COUNT && (
+            <button
+              type="button"
+              data-list-more={key}
+              aria-expanded={expanded}
+              onClick={() => toggleList(key)}
+              className="flex h-[22px] w-full cursor-pointer items-center gap-1.5 rounded-[6px] pl-4 pr-2 text-[10.5px] text-pop-dim/50 transition-colors hover:bg-white/[0.03] hover:text-pop-dim"
+            >
+              <ChevronDown
+                className={cn('size-2.5 shrink-0 transition-transform duration-150', expanded && 'rotate-180')}
+                strokeWidth={2.2}
+                aria-hidden
+              />
+              <span>{expanded ? '收起' : `展开更多 · 还有 ${rest} 条`}</span>
+            </button>
+          )}
+        </>
+      )
+    }
+    return (
+      <>
+        <div data-testid="cabin-tree">
+          {/* 「作战舱」段头整行可点（原型 .grp data-act=toggle-all）：没有单独小箭头按钮，
+              鼠标移上去就是小手，点一下全部展开 / 全部折叠。
+              2026-12-09 用户：右边那两颗「+」「←」也去掉 —— 尤其 ←，一点就把左栏带成扁平三段，
+              看着全乱。建舱 / 返回普通对话的都收到上面的「开启新对话」下拉里。 */}
+          <SectionLabel
+            label="作战舱"
+            count={treeCabins.length}
+            onClick={toggleAllCabins}
+            expanded={allCabinsOpen}
+          />
+          {treeCabins.length === 0 ? (
+            <p className="px-2 py-1 text-[12px] text-pop-dim/60">
+              {needle ? '未找到匹配作战舱' : '暂无作战舱'}
+            </p>
+          ) : (
+            <div className="space-y-px">
+              {treeCabins.map((c) => {
+                const open = isCabinOpen(c.id)
+                const nameHit = treeMatch(c.name)
+                const sess = (treeGroups.sessionsOf.get(c.id) ?? [])
+                  .filter((s) => nameHit || treeMatch(s.title))
+                const tsks = (treeGroups.tasksOf.get(c.id) ?? [])
+                  .filter((t) => nameHit || treeMatch(t.name))
+                return (
+                  <div key={c.id}>
+                    {renderCabinRow(c, {
+                      expandable: true,
+                      expanded: open,
+                      onToggle: () => toggleCabin(c.id),
+                    })}
+                    {open && (
+                      <div
+                        data-cabin-kids={c.id}
+                        className="relative ml-[13px] space-y-px pl-2"
+                      >
+                        {/* 舱色引导线（原型 .cblock.open .kids::before：accent 55% → 14%） */}
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute bottom-1.5 left-0 top-0.5 w-px"
+                          style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${accentOf(c)} 55%, transparent), color-mix(in srgb, ${accentOf(c)} 14%, transparent))` }}
+                        />
+                        {renderMainSessionRow(c)}
+                        {/* 会话 / 任务：0 条就整组不出现；超过 5 条先给 5 条 + 「展开更多」。 */}
+                        {sess.length > 0 && (
+                          <>
+                            {treeSub(c.id, 'sessions', '会话', sess.length)}
+                            {subOpen(c.id, 'sessions') && renderPagedRows(`${c.id}:sessions`, sess, renderSessionRow)}
+                          </>
+                        )}
+                        {tsks.length > 0 && (
+                          <>
+                            {treeSub(c.id, 'tasks', '任务', tsks.length)}
+                            {subOpen(c.id, 'tasks') && renderPagedRows(`${c.id}:tasks`, tsks, renderTaskRow)}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
               })}
+            </div>
+          )}
+        </div>
+
+        {/* 舱外 · 全局（不属于任何舱的活动，原 scope=external 那一批）。
+            2026-12-09 用户：0 条就整组不展示。 */}
+        {globalCount > 0 && (
+          <div data-testid="cabin-tree-global">
+            <SectionLabel
+              label="舱外 · 全局"
+              count={globalCount}
+              onClick={() => setGlobalOpen((v) => !v)}
+              expanded={globalOpen}
+            />
+            {globalOpen && (<>
+              {extSessions.length > 0 && (
+                <>
+                  {treeSub('global', 'sessions', '会话', extSessions.length)}
+                  {subOpen('global', 'sessions') && renderPagedRows('global:sessions', extSessions, renderSessionRow)}
+                </>
+              )}
+              {extTasks.length > 0 && (
+                <>
+                  {treeSub('global', 'tasks', '任务', extTasks.length)}
+                  {subOpen('global', 'tasks') && renderPagedRows('global:tasks', extTasks, renderTaskRow)}
+                </>
+              )}
+            </>)}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  return (
+    <div className="ui-font flex h-full min-h-0 flex-col bg-pop-idle">
+      <div className="flex h-11 shrink-0 items-center gap-1.5 px-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="sidebar-new"
+              className="relative flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-white/[0.09] text-[12px] font-medium text-pop-ink transition-colors hover:bg-white/[0.14] active:bg-white/[0.17]"
+            >
+              <SquarePen className="size-[13px]" strokeWidth={1.8} />
+              <span className="truncate">开启新对话</span>
+              <ChevronDown
+                className="absolute right-2 size-3 text-pop-dim"
+                strokeWidth={1.8}
+                aria-hidden
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sideOffset={6} className="w-56">
+            <DropdownMenuItem onClick={onCreateSession} className="gap-2.5 py-2">
+              <MessageSquare className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
+              <span className="flex flex-col">
+                <span className="text-[12.5px] text-pop-ink">新建对话</span>
+                <span className="text-[10.5px] text-pop-dim">与主 Agent 对话</span>
+              </span>
+            </DropdownMenuItem>
+            {onCreateCabin && (
+              <DropdownMenuItem
+                onClick={onCreateCabin}
+                data-testid="sidebar-new-cabin"
+                className="gap-2.5 bg-pop-yellow/10 py-2 focus:bg-pop-yellow/15"
+              >
+                <Container className="size-3.5 shrink-0 text-pop-yellow" strokeWidth={1.8} />
+                <span className="flex flex-col">
+                  <span className="text-[12.5px] font-semibold text-pop-yellow">新建作战舱</span>
+                  <span className="text-[10.5px] text-pop-dim">目录级长期开发 · agent 在对话里初始化</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onClick={onCreateTask} className="gap-2.5 py-2">
+              <ListTodo className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
+              <span className="flex flex-col">
+                <span className="text-[12.5px] text-pop-ink">新建开发任务</span>
+                <span className="text-[10.5px] text-pop-dim">从任务作者开始，AI 总结标题</span>
+              </span>
+            </DropdownMenuItem>
+            {onCreateWorkflowTask && (
+              <DropdownMenuItem onClick={onCreateWorkflowTask} className="gap-2.5 py-2">
+                <Workflow className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
+                <span className="flex flex-col">
+                  <span className="text-[12.5px] text-pop-ink">工作流开发</span>
+                  <span className="text-[10.5px] text-pop-dim">从工作流开发者开始，产出可运行的 YAML</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            {onCreateCloneTask && (
+              <DropdownMenuItem onClick={onCreateCloneTask} className="gap-2.5 py-2">
+                <UserRound className="size-3.5 shrink-0 text-pop-dim" strokeWidth={1.8} />
+                <span className="flex flex-col">
+                  <span className="text-[12.5px] text-pop-ink">新建分身任务</span>
+                  <span className="text-[10.5px] text-pop-dim">从铸分身者开始，对话产出可用的分身</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            {/* 返回普通对话：原来挂在「作战舱」段头右侧的「←」上，一点就把左栏带成扁平三段（用户
+                2026-12-09 说「全乱了」）。用户 2026-12-09 二次口径：这套逻辑彻底删掉 —— 树已完整
+                涵盖全部内容（含「舱外 · 全局」），不需要再退回扁平视图。 */}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <button
+          type="button"
+          aria-label="搜索对话"
+          title="搜索对话"
+          aria-pressed={searchOpen}
+          onClick={() => (searchOpen ? closeSearch() : onSearchOpenChange(true))}
+          className={cn(
+            'grid size-7 shrink-0 place-items-center rounded-md transition-colors',
+            searchOpen
+              ? 'bg-white/[0.08] text-pop-ink'
+              : 'text-pop-dim hover:bg-white/[0.06] hover:text-pop-ink',
+          )}
+        >
+          <Search className="size-[15px]" strokeWidth={1.8} />
+        </button>
+        {onCollapse && (
+          <button
+            type="button"
+            aria-label="收起侧栏"
+            title="收起侧栏"
+            onClick={onCollapse}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-pop-dim transition-colors hover:bg-white/[0.06] hover:text-pop-ink"
+          >
+            <PanelLeftClose className="size-[15px]" strokeWidth={1.8} />
+          </button>
+        )}
+      </div>
+
+      {searchOpen && (
+        <div className="shrink-0 px-3 pb-1.5">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-pop-dim/70"
+              strokeWidth={1.8}
+            />
+            <input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') closeSearch()
+              }}
+              placeholder="搜索任务与对话…"
+              aria-label="搜索任务与对话"
+              data-testid="chat-sidebar-search"
+              maxLength={120}
+              className="h-[30px] w-full rounded-[8px] border border-white/[0.08] bg-white/[0.04] pl-8 pr-7 text-[12.5px] text-pop-ink outline-none transition-colors placeholder:text-pop-dim/60 focus:border-pop-yellow/40"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="清除搜索"
+                onClick={() => {
+                  setQuery('')
+                  searchInputRef.current?.focus()
+                }}
+                className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim transition-colors hover:text-pop-ink"
+              >
+                <X className="size-3.5" strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {scopeEligible && !cabinTree && (
+        <div className="shrink-0 px-3 pb-1.5" data-testid="chat-scope-switch">
+          <div className="flex items-center gap-0.5 rounded-[8px] border border-white/[0.06] bg-white/[0.02] p-0.5">
+            {(['cabin', 'external', 'all'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                data-scope={id}
+                data-active={scope === id ? 'true' : undefined}
+                title={id === 'cabin'
+                  ? `只看当前作战舱${cabinById.get(activeCabinId!) ? `：${cabinById.get(activeCabinId!)!.name}` : ''}`
+                  : id === 'external' ? '只看不属于任何作战舱的活动' : '全部活动（带 ⌂ 的是舱内，没有标识的是外部）'}
+                onClick={() => setScope(id)}
+                className={cn(
+                  'h-[22px] flex-1 rounded-[6px] text-[11px] transition-colors',
+                  scope === id
+                    ? 'bg-white/[0.08] text-pop-ink'
+                    : 'text-pop-dim hover:text-pop-ink',
+                )}
+              >
+                {SCOPE_LABEL[id]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+        <div className="px-2.5 pb-4">
+          {cabinTree && cabins ? renderCabinTree() : (<>
+          {cabins && (
+            <div data-testid="cabin-section">
+              <SectionLabel
+                label="作战舱"
+                count={filteredCabins.length + (pendingCabinMatches ? 1 : 0)}
+              />
+              {filteredCabins.length === 0 && !pendingCabinMatches ? (
+                <p className="px-2 py-1 text-[12px] text-pop-dim/60">
+                  {needle ? '未找到匹配作战舱' : '暂无作战舱'}
+                </p>
+              ) : (
+                <div className="space-y-px">
+                  {/* 新建舱草稿行（v4）：跟任务段的 pendingTask 同一个语义 ——
+                      呼吸点 + 名字 + 草稿中 + 悬停 ×（丢弃，零请求）。 */}
+                  {pendingCabin && pendingCabinMatches && (
+                    <div className="group/draftcabin relative">
+                      <button
+                        type="button"
+                        data-testid="pending-cabin-item"
+                        aria-current={activePendingCabin ? 'page' : undefined}
+                        title={`${pendingCabin.name} · 还没创建，可以先放一放`}
+                        onClick={() => onOpenDraft?.()}
+                        className={cn(
+                          ROW,
+                          'gap-2 pr-7',
+                          activePendingCabin
+                            ? 'bg-white/[0.07] text-pop-ink shadow-[inset_2px_0_0_var(--pop-cyan)]'
+                            : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
+                        )}
+                      >
+                        <span className="relative flex size-[6px] shrink-0">
+                          <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
+                          <span className="relative size-[6px] rounded-full bg-pop-cyan" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{pendingCabin.name}</span>
+                        <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
+                      </button>
+                      {onCancelDraft && (
+                        <button
+                          type="button"
+                          aria-label="丢弃草稿"
+                          title="丢弃草稿"
+                          data-testid="pending-cabin-cancel"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onCancelDraft()
+                          }}
+                          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim opacity-0 transition-all hover:bg-white/[0.08] hover:text-pop-ink group-hover/draftcabin:opacity-100"
+                        >
+                          <X className="size-3" strokeWidth={2} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {filteredCabins.map((c) => renderCabinRow(c))}
+                </div>
+              )}
+            </div>
+          )}
+          <div data-testid="task-session-section">
+            <SectionLabel
+              label="任务"
+              count={filteredTasks.length + (pendingMatches ? 1 : 0)}
+            />
+            {tasksLoading && !pendingTask ? (
+              <div className="space-y-0.5 px-0.5">
+                <Skeleton className="h-[30px] w-full rounded-[7px]" />
+                <Skeleton className="h-[30px] w-full rounded-[7px]" />
+              </div>
+            ) : filteredTasks.length === 0 && !pendingMatches ? (
+              <p className="px-2 py-1 text-[12px] text-pop-dim/60">
+                {needle
+                  ? '未找到匹配任务'
+                  : scopeEligible && scope === 'cabin'
+                    ? '当前舱暂无任务'
+                    : scopeEligible && scope === 'external'
+                      ? '没有舱外任务'
+                      : '暂无任务'}
+              </p>
+            ) : (
+              <div className="space-y-px">
+                {pendingTask && pendingMatches && (
+                  <button
+                    type="button"
+                    data-testid="pending-task-item"
+                    data-task-kind={pendingKind}
+                    aria-current={activePendingTask ? 'page' : undefined}
+                    title={`${TASK_KIND_LABEL[pendingKind]} · 等待第一句话`}
+                    className={cn(
+                      ROW,
+                      'gap-2',
+                      activePendingTask
+                        ? 'bg-white/[0.07] text-pop-ink'
+                        : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
+                    )}
+                  >
+                    <TaskKindIcon kind={pendingKind} />
+                    <span className="relative flex size-[6px] shrink-0">
+                      <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
+                      <span className="relative size-[6px] rounded-full bg-pop-cyan" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{pendingTask.title}</span>
+                    <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
+                  </button>
+                )}
+                {filteredTasks.map((task) => renderTaskRow(task))}
+              </div>
+            )}
+          </div>
+
+          <SectionLabel label="会话" count={filteredSessions.length} />
+          {sessionsLoading ? (
+            <div className="space-y-0.5 px-0.5">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} className="h-[30px] w-full rounded-[7px]" />
+              ))}
+            </div>
+          ) : filteredSessions.length === 0 ? (
+            <p className="px-2 py-1 text-[12px] text-pop-dim/60">
+              {needle
+                ? '未找到匹配对话'
+                : scopeEligible && scope === 'cabin'
+                  ? '当前舱暂无对话'
+                  : scopeEligible && scope === 'external'
+                    ? '没有舱外对话'
+                    : '暂无对话'}
+            </p>
+          ) : (
+            <nav aria-label="会话列表" className="space-y-px">
+              {filteredSessions.map((session) => renderSessionRow(session))}
             </nav>
           )}
           {outsideCount > 0 && (
@@ -1130,6 +1464,7 @@ export function ChatSidebar({
               <span>条舱外活动 · 看全部</span>
             </button>
           )}
+          </>)}
         </div>
       </ScrollArea>
 
