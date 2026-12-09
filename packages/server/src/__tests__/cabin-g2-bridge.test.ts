@@ -79,12 +79,14 @@ describe("作者提问卡（design 23 §2 · 舱主会话就地作答）", () =>
     }],
   }
 
-  it("舱任务的作者提问投到舱主会话；同 askMessageId 幂等", () => {
+  it("舱任务的作者提问投到**任务自己的线程**，舱主会话零入站；同 askMessageId 幂等", () => {
     const bridge = getChatEventBridge()
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-msg-1", questions: QUESTIONS,
     })
-    const cabinCards = cards("s-cabin") as Array<{
+    // design 41：卡落提问者会话，汐音 chat 一条都不进。
+    expect(cards("s-cabin")).toHaveLength(0)
+    const cabinCards = cards("s-task") as Array<{
       activity?: { payload?: Record<string, unknown> }
     }>
     expect(cabinCards).toHaveLength(1)
@@ -93,11 +95,11 @@ describe("作者提问卡（design 23 §2 · 舱主会话就地作答）", () =>
     expect(payload.authorSessionId).toBe("s-task")
     expect(payload.taskName).toBe("舱任务")
     expect(payload.questions).toEqual(QUESTIONS)
-    // SSE 必须发到舱主会话自己的 workspace，舱壳才收得到 session_updated；
-    // 同时广播 cabin_view 让编队/attention 立即刷新（不等 30s 轮询）。
-    expect(emit).toHaveBeenCalledWith('ws-cabin', expect.objectContaining({
+    // SSE 发到**提问者会话**自己的 workspace，同时广播 cabin_view 让
+    // 编队/attention 立即刷新（不等 30s 轮询）。
+    expect(emit).toHaveBeenCalledWith('ws-task', expect.objectContaining({
       event: 'session_updated',
-      data: expect.objectContaining({ sessionId: 's-cabin' }),
+      data: expect.objectContaining({ sessionId: 's-task' }),
     }))
     expect(emit).toHaveBeenCalledWith('cabin:c1', expect.objectContaining({ event: 'cabin_view' }))
 
@@ -105,30 +107,37 @@ describe("作者提问卡（design 23 §2 · 舱主会话就地作答）", () =>
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-msg-1", questions: QUESTIONS,
     })
-    expect(cards("s-cabin")).toHaveLength(1)
+    expect(cards("s-task")).toHaveLength(1)
+    expect(cards("s-cabin")).toHaveLength(0)
   })
 
-  it("非舱任务不投卡；作者会话缺失 main session 时静默跳过", () => {
+  it("非舱任务不投卡；汐音主会话自己问的不镜像（原生提问已够）", () => {
     const bridge = getChatEventBridge()
     // t2 没有 cabin_id → JOIN 落空。
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-msg-2", questions: QUESTIONS,
     })
-    expect(cards("s-cabin")).toHaveLength(1) // 只有上一条用例的卡
+    expect(cards("s-task")).toHaveLength(1) // 只有上一条用例的卡
+    // 汐音自己在主会话里问：不落镜像卡（design 41 硬闸）。
+    bridge.requestAuthorAskCard({
+      authorSessionId: "s-cabin", askMessageId: "ask-msg-native", questions: QUESTIONS,
+    })
+    expect(cards("s-cabin")).toHaveLength(0)
   })
 
-  it("在任务线程答题 → 主会话镜像卡写回 decision（双会话同步）", () => {
+  it("在任务线程答题 → 线程里那张卡写回 decision", () => {
     const bridge = getChatEventBridge()
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-msg-3", questions: QUESTIONS,
     })
     bridge.markAuthorAskAnswered("s-task")
-    const card = cards("s-cabin")[0] as { activity?: { decision?: { id?: string } } }
+    const card = cards("s-task")[0] as { activity?: { decision?: { id?: string } } }
     expect(card.activity?.decision?.id).toBe("answer_from_thread")
     // 幂等：重复同步不会把更早的卡翻出来再改。
     bridge.markAuthorAskAnswered("s-task")
-    const again = cards("s-cabin")[0] as { activity?: { decision?: { id?: string } } }
+    const again = cards("s-task")[0] as { activity?: { decision?: { id?: string } } }
     expect(again.activity?.decision?.id).toBe("answer_from_thread")
+    expect(cards("s-cabin")).toHaveLength(0)
   })
 
   it("编队 chat 里直接回复（via=direct）同样销账，回执文案区分来源（v22 #9）", () => {
@@ -138,7 +147,7 @@ describe("作者提问卡（design 23 §2 · 舱主会话就地作答）", () =>
     })
     bridge.markAuthorAskAnswered("s-task", { via: "direct" })
 
-    const rows = cards("s-cabin") as Array<{
+    const rows = cards("s-task") as Array<{
       activity?: { decision?: { label?: string }; payload?: Record<string, unknown> }
     }>
     const card = rows.find((r) => r.activity?.payload?.askMessageId === "ask-direct-1")
@@ -199,7 +208,7 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
         { label: "邮件", impact: "多一张投递记录表" },
       ],
     })
-    const payload = (cards("s-cabin")[0] as {
+    const payload = (cards("s-task")[0] as {
       activity?: { payload?: Record<string, unknown> }
     }).activity?.payload ?? {}
     expect(payload.decision).toBe("失败回调用什么通道重试？")
@@ -215,7 +224,7 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-env-2", questions: QUESTIONS,
     })
-    const payload = (cards("s-cabin")[0] as {
+    const payload = (cards("s-task")[0] as {
       activity?: { payload?: Record<string, unknown> }
     }).activity?.payload ?? {}
     expect("decision" in payload).toBe(false)
@@ -228,7 +237,7 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-early-1", questions: QUESTIONS,
     })
-    let payload = (cards("s-cabin")[0] as {
+    let payload = (cards("s-task")[0] as {
       activity?: { payload?: Record<string, unknown> }
     }).activity?.payload ?? {}
     expect(payload.decision).toBeUndefined()
@@ -244,7 +253,7 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
         { label: "邮件", impact: "多一张投递记录表" },
       ],
     })
-    const rows = cards("s-cabin")
+    const rows = cards("s-task")
     expect(rows).toHaveLength(1)
     payload = (rows[0] as { activity?: { payload?: Record<string, unknown> } }).activity?.payload ?? {}
     expect(payload.decision).toBe("失败回调用什么通道重试？")
@@ -254,14 +263,14 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
     ])
   })
 
-  it("任务线程兜底作答 → 主会话多一条回执（幂等键 askMessageId）", () => {
+  it("任务线程兜底作答 → 线程多一条回执（幂等键 askMessageId）", () => {
     const bridge = getChatEventBridge()
     bridge.requestAuthorAskCard({
       authorSessionId: "s-task", askMessageId: "ask-env-3", questions: QUESTIONS,
     })
     bridge.markAuthorAskAnswered("s-task")
     bridge.markAuthorAskAnswered("s-task")
-    const rows = cards("s-cabin")
+    const rows = cards("s-task")
     const receipts = rows.filter((r) => JSON.stringify(r).includes("authorAskReceipt"))
     expect(receipts).toHaveLength(1)
     const receipt = receipts[0] as {
@@ -285,7 +294,7 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
     bridge.requestAuthorAskCard({
       authorSessionId: "s-deleg", askMessageId: "ask-del-1", questions: QUESTIONS,
     })
-    const payload = (cards("s-cabin")[0] as {
+    const payload = (cards("s-deleg")[0] as {
       activity?: { payload?: Record<string, unknown> }
     }).activity?.payload ?? {}
     expect(payload.subject).toEqual({ kind: "delegation", id: "d1" })
@@ -295,30 +304,23 @@ describe("决策信封 / 句柄 / 回执（design 24 §3 + design 25 §4.1 / §5
   })
 })
 
-describe("舱任务的路由（2026-11-16 双会话修订）", () => {
-  it("舱任务卡同时落任务 chat 与舱主会话，wake 仍汇聚舱主会话", () => {
+describe("舱任务的路由（design 41 单线程：汐音 chat 零入站）", () => {
+  it("舱任务卡只落任务 chat，wake 打在线程，舱主会话零入站", () => {
     const bridge = getChatEventBridge()
     bridge.handleSse({ event: "task_status", data: { task_id: "t1", status: "awaiting_review" } })
     expect(cards("s-task")).toHaveLength(1)
-    // 2026-11-16 用户口径：舱里汐音这条对话也要能追溯到同一事件
-    // （规格 / 运行 / 验收就在卡片上内嵌展开）。
-    expect(cards("s-cabin")).toHaveLength(1)
-    // 镜像卡的 SSE 必须走舱主会话的 workspace（修复前发去了任务 workspace，
-    // 开着的主对话收不到，只能 F5）。
-    expect(emit).toHaveBeenCalledWith('ws-cabin', expect.objectContaining({
-      event: 'session_updated',
-      data: expect.objectContaining({ sessionId: 's-cabin' }),
-    }))
+    // design 41：汐音 chat 一条都不进（原先这里断言 1，是双会话镜像）。
+    expect(cards("s-cabin")).toHaveLength(0)
     expect(emit).toHaveBeenCalledWith('cabin:c1', expect.objectContaining({ event: 'cabin_view' }))
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(String(fetchMock.mock.calls[0][0])).toContain("/sessions/s-cabin/chat")
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/sessions/s-task/chat")
   })
 
-  it("暂停/继续落任务 chat，并镜像到舱主会话，且是轻量转场卡", () => {
+  it("暂停/继续只落任务 chat（不进汐音 chat），且是轻量转场卡", () => {
     const bridge = getChatEventBridge()
     bridge.notifyTaskRunState("t1", "e1", "running")
     bridge.notifyTaskRunState("t1", "e1", "paused")
-    expect(cards("s-cabin")).toHaveLength(2)
+    expect(cards("s-cabin")).toHaveLength(0)
     const rows = cards("s-task") as Array<{ activity?: { payload?: { runState?: string } } }>
     expect(rows).toHaveLength(2)
     expect(rows[0].activity?.payload?.runState).toBe("resumed")
@@ -345,76 +347,34 @@ describe("舱任务的路由（2026-11-16 双会话修订）", () => {
   })
 })
 
-// 2026-11-24 用户 #2：人在任务 chat 里直接跟执行者交互完，汐音原先完全无感。
-// 回合收尾回传一张只读卡到舱主会话（零 LLM、不唤醒）。
-describe("任务线程回复回传舱主会话", () => {
-  it("人发起的一轮：卡落主会话，带 handle / 回复摘要 / 用户原话", () => {
-    const bridge = getChatEventBridge()
-    bridge.requestThreadReplyMirror({
-      sessionId: "s-task",
-      messageId: "m-reply-1",
-      userText: "把这个接口改成分页",
-      replyText: "已改好：/api/users 支持 page/size 两个参数，默认 20 条；单测与新接口都通过。",
-    })
-    const rows = cards("s-cabin") as Array<{
-      activity?: { title?: string; payload?: { threadReply?: Record<string, unknown> } }
-    }>
-    expect(rows).toHaveLength(1)
-    const tr = rows[0].activity?.payload?.threadReply
-    expect(tr?.subject).toEqual({ kind: "task", id: "t1" })
-    expect(tr?.handle).toBe("#1")
-    expect(tr?.sessionId).toBe("s-task")
-    expect(rows[0].activity?.title).toContain("#1")
-    const row = db.prepare("SELECT content FROM messages WHERE session_id = 's-cabin'").get() as
-      { content: string }
-    expect(row.content).toContain("已改好")
-    expect(row.content).toContain("你：把这个接口改成分页")
-    // 开着的主对话立即刷新（Sse → 主会话自己的 workspace）。
-    expect(emit).toHaveBeenCalledWith('ws-cabin', expect.objectContaining({
-      event: 'session_updated',
-      data: expect.objectContaining({ sessionId: 's-cabin' }),
-    }))
+// design 41（2026-12-09 用户定稿）：任务 / 委派线程的回复**不再回传**舱主会话。
+// 原契约（2026-11-24 用户 #2）是把「人说了什么 + agent 回了什么」压成一张只读卡
+// 落进汐音 chat —— 同一事实读两遍，也是「无来由回答」的源头。现在只留在自己的会话里。
+describe("任务线程回复不再回传舱主会话（design 41）", () => {
+  it("回传入口已下线：bridge 上没有 requestThreadReplyMirror", () => {
+    const bridge = getChatEventBridge() as unknown as Record<string, unknown>
+    expect(bridge.requestThreadReplyMirror).toBeUndefined()
   })
 
-  it("同一条回复幂等：重复回传不重复落卡", () => {
-    const bridge = getChatEventBridge()
-    const input = {
-      sessionId: "s-task",
-      messageId: "m-reply-2",
-      userText: "再跑一次回归",
-      replyText: "回归已跑：42 个用例全绿，耗时 3 分 12 秒。",
+  it("刻意写入舱主会话的回传卡会被硬闸拦下", () => {
+    // 直接调 appendTaskCard 的等价路径：任何以舱主会话为目标的卡都不该落库。
+    const bridge = getChatEventBridge() as unknown as {
+      appendTaskCard: (input: Record<string, unknown>) => void
     }
-    bridge.requestThreadReplyMirror(input)
-    bridge.requestThreadReplyMirror(input)
-    expect(cards("s-cabin")).toHaveLength(1)
-  })
-
-  it("wake 回合（汐音转达 / 恢复）也回传，但系统指令不写成「你说了什么」", () => {
-    const bridge = getChatEventBridge()
-    bridge.requestThreadReplyMirror({
-      sessionId: "s-task",
-      messageId: "m-reply-wake",
-      userText: "",
-      replyText: "已按转达的选择把管理面改成 admin 令牌校验，单测通过，等你验收。",
-    })
-    const row = db.prepare("SELECT content FROM messages WHERE session_id = 's-cabin'").get() as
-      { content: string }
-    expect(row.content).toContain("↳ 已按转达的选择")
-    expect(row.content).not.toContain("你：")
-  })
-
-  it("短应答 / 主会话自身 / 无舱会话都不回传", () => {
-    insertSession("s-free")
-    const bridge = getChatEventBridge()
-    bridge.requestThreadReplyMirror({
-      sessionId: "s-task", messageId: "m-ack", userText: "收到", replyText: "好",
-    })
-    bridge.requestThreadReplyMirror({
-      sessionId: "s-cabin", messageId: "m-main", userText: "在吗", replyText: "有什么需要我处理的吗？这条回复属于主会话自己。",
-    })
-    bridge.requestThreadReplyMirror({
-      sessionId: "s-free", messageId: "m-free", userText: "聊两句", replyText: "这条回复不属于任何舱，不该进舱主会话。",
+    const fakeEvent = {
+      kind: "cabin.thread_reply", severity: "info", title: "x", message: "y",
+      workspaceId: "ws-cabin",
+    }
+    bridge.appendTaskCard({
+      sessionId: "s-cabin", workspaceId: "ws-cabin", title: "x", detail: "y",
+      event: fakeEvent, status: "ok", actions: [],
     })
     expect(cards("s-cabin")).toHaveLength(0)
+    // 同一个方法落到任务线程仍然正常工作（闸门只挡舱主会话）。
+    bridge.appendTaskCard({
+      sessionId: "s-task", workspaceId: "ws-task", title: "x", detail: "y",
+      event: fakeEvent, status: "ok", actions: [],
+    })
+    expect(cards("s-task")).toHaveLength(1)
   })
 })

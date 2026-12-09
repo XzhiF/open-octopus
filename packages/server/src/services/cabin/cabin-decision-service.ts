@@ -35,6 +35,9 @@ export class CabinDecisionError extends Error {
 
 export type DecisionStage = "decided" | "relayed" | "fallback_relayed" | "expired"
 
+/** 卡片查询范围：本舱任意会话，或舱主会话（历史镜像卡兼容，design 41 迁移期）。 */
+const askScopeWhere = "s.cabin_id = ? OR m.session_id = ?"
+
 export interface AskCardPayload {
   authorAsk?: boolean
   askMessageId?: string
@@ -103,6 +106,11 @@ export class CabinDecisionService {
 
   private db(): Database.Database { return this.deps.cabin.getDb() }
 
+  /** 舱主会话 id（拿不到就空串，查询自然只命中 cabin 范围）。 */
+  private mainSessionIdOrEmpty(cabinId: string): string {
+    try { return this.mainSession(cabinId).sessionId } catch { return "\u0000none" }
+  }
+
   private mainSession(cabinId: string): { sessionId: string; workspaceId: string | null; org: string } {
     const cabin = this.deps.cabin.findById(cabinId)
     if (!cabin) throw new CabinDecisionError(`cabin not found: ${cabinId}`, 404)
@@ -112,16 +120,18 @@ export class CabinDecisionService {
 
   // ── 读：卡片 / 账本 ──────────────────────────────────────────────
 
-  /** 在舱主会话里按 askId 找那张镜像卡（信封的落点）。 */
+  /** 按 askId 找那张卡片（信封的落点）。
+   *  design 41：卡片落在**提问者自己的会话**里，所以按舱跨会话查，不再只看主会话。 */
   findAskCard(cabinId: string, askId: string): { messageId: string; payload: AskCardPayload } | null {
-    const { sessionId } = this.mainSession(cabinId)
+    const mainId = this.mainSessionIdOrEmpty(cabinId)
     let rows: Array<{ id: string; metadata: string | null }> = []
     try {
       rows = this.db().prepare(
-        `SELECT id, metadata FROM messages
-          WHERE session_id = ? AND metadata LIKE '%"authorAsk":true%'
-          ORDER BY created_at DESC, rowid DESC LIMIT 100`,
-      ).all(sessionId) as typeof rows
+        `SELECT m.id AS id, m.metadata AS metadata FROM messages m
+           LEFT JOIN sessions s ON s.id = m.session_id
+          WHERE (${askScopeWhere}) AND m.metadata LIKE '%"authorAsk":true%'
+          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 200`,
+      ).all(cabinId, mainId) as typeof rows
     } catch {
       return null
     }
@@ -169,14 +179,15 @@ export class CabinDecisionService {
     question: string
     decision?: string
   }> {
-    const { sessionId } = this.mainSession(cabinId)
+    const mainId = this.mainSessionIdOrEmpty(cabinId)
     let rows: Array<{ id: string; metadata: string | null }> = []
     try {
       rows = this.db().prepare(
-        `SELECT id, metadata FROM messages
-          WHERE session_id = ? AND metadata LIKE '%"authorAsk":true%'
-          ORDER BY created_at ASC, rowid ASC`,
-      ).all(sessionId) as typeof rows
+        `SELECT m.id AS id, m.metadata AS metadata FROM messages m
+           LEFT JOIN sessions s ON s.id = m.session_id
+          WHERE (${askScopeWhere}) AND m.metadata LIKE '%"authorAsk":true%'
+          ORDER BY m.created_at ASC, m.rowid ASC`,
+      ).all(cabinId, mainId) as typeof rows
     } catch {
       return []
     }
@@ -343,8 +354,8 @@ export class CabinDecisionService {
     // metadata，镜像卡置灰管不到那边 —— 不写的话同一张提问会在别处还挂着。
     this.writeOriginalAskDecision(card.payload, record)
 
-    // 结构化用户消息（§7.1）：助理回合看到的第一手材料。
-    await this.injectDecisionMessage(cabinId, record)
+    // 结构化用户消息（§7.1）：直接送给**提问的那个会话**（design 41）。
+    await this.injectDecisionMessage(cabinId, record, payload.authorSessionId ?? null)
 
     this.armWatchdog(cabinId, record)
     return { record, already: false }
@@ -396,13 +407,9 @@ export class CabinDecisionService {
     this.appendDecisionEvent(cabinId, record, "decided")
     try { this.deps.service.notifyViewChanged(cabinId) } catch { /* view hook optional */ }
 
-    if (native.isMain) {
-      // 提问者就是主对话：结构化消息 + 唤醒同一套（不给自己再转发一轮）。
-      await this.injectDecisionMessage(cabinId, record)
-    } else {
-      const delivered = await this.postTurn(native.sessionId, main.org, this.decisionMessageText(record))
-      if (delivered.ok) this.appendDecisionEvent(cabinId, record, "relayed", { channel: "fallback" })
-    }
+    // 两种情形都是「答案回到提问者自己的会话」：主对话问的落主会话（用户当场作答，
+    // 属于用户发起的对话），任务线程问的就落任务线程 —— 不再经汐音转达。
+    await this.injectDecisionMessage(cabinId, record, native.sessionId)
     return { record, already: false }
   }
 
@@ -460,26 +467,23 @@ export class CabinDecisionService {
     ].join("\n")
 
     let delivered = false
-    if (target === "main") {
-      // 落库 + 唤醒（与决策消息同一条路，但**没有** decisionTicket —— 提问仍未答）。
-      const ts = now()
-      try {
-        this.db().prepare(
-          "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        ).run(
-          randomUUID(), main.sessionId, "user", content,
-          JSON.stringify({ cabinDiscuss: { askId } }), ts,
-        )
-        this.db().prepare("UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?")
-          .run(ts, ts, main.sessionId)
-        this.deps.onAppend?.(main.sessionId, main.workspaceId)
-      } catch (err) {
-        console.warn("[CabinDecision] discuss message insert failed:", err instanceof Error ? err.message : String(err))
-      }
-      delivered = (await this.postTurn(main.sessionId, main.org, content)).ok
-    } else {
-      delivered = (await this.postTurn(authorSessionId, main.org, content)).ok
+    // design 41：讨论请求也送回**提问者的会话**（不再统一灌进汐音 chat）。
+    // 有 decisionTicket 的提问与讨论请求走同一条送达路径。
+    const ts = now()
+    try {
+      this.db().prepare(
+        "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(
+        randomUUID(), authorSessionId, "user", content,
+        JSON.stringify({ cabinDiscuss: { askId } }), ts,
+      )
+      this.db().prepare("UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?")
+        .run(ts, ts, authorSessionId)
+      this.deps.onAppend?.(authorSessionId, main.workspaceId)
+    } catch (err) {
+      console.warn("[CabinDecision] discuss message insert failed:", err instanceof Error ? err.message : String(err))
     }
+    delivered = (await this.postTurn(authorSessionId, main.org, content)).ok
     try { this.deps.service.notifyViewChanged(cabinId) } catch { /* view hook optional */ }
 
     return {
@@ -686,26 +690,41 @@ export class CabinDecisionService {
     ].join("\n")
   }
 
-  private async injectDecisionMessage(cabinId: string, record: DecisionRecord): Promise<void> {
+  /** 把决策送给**提问的那个会话**。
+   *
+   *  design 41（2026-12-09 用户定稿）：不再写/唤醒舱主会话（汐音 chat）。
+   *  原先所有决策都先灌进汐音 chat 再靠它 relay，造成「chat 里出现不是你打的字」
+   *  以及一次决策烧两轮 LLM。现在 inbox 点开哪个会话、答案就回哪个会话。
+   *
+   *  targetSessionId 缺省且提问者就是主会话时（汐音自己在 chat 里问的），
+   *  仍然落主会话 —— 那是用户当场作答的一轮，属于用户发起的对话，不是入站事件。
+   */
+  private async injectDecisionMessage(
+    cabinId: string,
+    record: DecisionRecord,
+    targetSessionId?: string | null,
+  ): Promise<void> {
     const main = this.mainSession(cabinId)
+    const target = targetSessionId ?? null
+    if (!target) return
     const content = this.decisionMessageText(record)
     const ts = now()
     try {
       this.db().prepare(
         "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).run(
-        randomUUID(), main.sessionId, "user", content,
+        randomUUID(), target, "user", content,
         JSON.stringify({ decisionTicket: record }), ts,
       )
       this.db().prepare("UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?")
-        .run(ts, ts, main.sessionId)
-      this.deps.onAppend?.(main.sessionId, main.workspaceId)
+        .run(ts, ts, target)
+      this.deps.onAppend?.(target, main.workspaceId)
     } catch (err) {
       console.warn("[CabinDecision] decision message insert failed:", err instanceof Error ? err.message : String(err))
     }
-    // 唤醒汐音。ephemeral：消息已落库，这一轮只是让它「现在就看见」，
-    // 不再重复插一条。忙（409）也不丢 —— 下个回合会从转录里看到。
-    void this.postTurn(main.sessionId, main.org, content)
+    // 只叫提问的那个 agent 继续跑。ephemeral：消息已落库，这一轮只是让它
+    // 「现在就看见」，不再重复插一条。忙（409）也不丢 —— 下个回合会从转录里看到。
+    void this.postTurn(target, main.org, content)
   }
 
   /**
@@ -836,14 +855,17 @@ export class CabinDecisionService {
     return { content, delivered: false }
   }
 
+  /** 决策回执（「✓ 已答」单行）→ 回执落在**提问者的会话**里（design 41）。 */
   private appendReceipt(cabinId: string, record: DecisionRecord, relayed: "assistant" | "fallback"): void {
     const main = this.mainSession(cabinId)
+    const targetSessionId = this.askTargetSession(cabinId, record.askId)
+    if (!targetSessionId) return
     const ts = now()
     try {
       this.db().prepare(
         "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).run(
-        randomUUID(), main.sessionId, "user",
+        randomUUID(), targetSessionId, "user",
         formatReceiptLine({
           handle: record.handle, title: record.taskName,
           choice: record.choice, relayed,
@@ -874,11 +896,19 @@ export class CabinDecisionService {
         ts,
       )
       this.db().prepare("UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?")
-        .run(ts, ts, main.sessionId)
-      this.deps.onAppend?.(main.sessionId, main.workspaceId)
+        .run(ts, ts, targetSessionId)
+      this.deps.onAppend?.(targetSessionId, main.workspaceId)
     } catch (err) {
       console.warn("[CabinDecision] receipt insert failed:", err instanceof Error ? err.message : String(err))
     }
+  }
+
+  /** 这条提问属于哪个会话（回执 / 决策送达的落点）。design 41。 */
+  private askTargetSession(cabinId: string, askId: string): string | null {
+    const card = this.findAskCard(cabinId, askId)
+    if (card?.payload.authorSessionId) return card.payload.authorSessionId
+    const native = this.findNativeAsk(cabinId, askId)
+    return native?.sessionId ?? null
   }
 
   // ── watchdog：20s 未转达 → 机械转发 ─────────────────────────────
@@ -965,16 +995,17 @@ export class CabinDecisionService {
       }
     }
 
-    // 未答的镜像卡：主体已经结束，问题不再等人 —— 置灰，别留在「待你定」。
+    // 未答的卡片：主体已经结束，问题不再等人 —— 置灰，别留在「待你定」。
     let main: { sessionId: string; workspaceId: string | null }
     try { main = this.mainSession(cabinId) } catch { return }
     let expiredCards = 0
     try {
       const rows = this.db().prepare(
-        `SELECT id, metadata FROM messages
-          WHERE session_id = ? AND metadata LIKE '%"authorAsk":true%'
-          ORDER BY created_at DESC, rowid DESC LIMIT 200`,
-      ).all(main.sessionId) as Array<{ id: string; metadata: string | null }>
+        `SELECT m.id AS id, m.metadata AS metadata FROM messages m
+           LEFT JOIN sessions s ON s.id = m.session_id
+          WHERE (${askScopeWhere}) AND m.metadata LIKE '%"authorAsk":true%'
+          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 400`,
+      ).all(cabinId, this.mainSessionIdOrEmpty(cabinId)) as Array<{ id: string; metadata: string | null }>
       const update = this.db().prepare("UPDATE messages SET metadata = ? WHERE id = ?")
       for (const row of rows) {
         if (!row.metadata) continue

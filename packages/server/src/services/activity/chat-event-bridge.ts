@@ -155,7 +155,11 @@ class ChatEventBridge {
     this.delegationStateHook = hook
   }
 
-  /** G2：舱任务的人-facing 单线程 = 舱主会话（doer 回报汇聚，C4）。 */
+  /** G2：舱任务的人-facing 单线程 = 舱主会话（doer 回报汇聚，C4）。
+   *
+   *  design 41（2026-12-09 用户定稿）：**只允许读，禁止当拨递目标**。
+   *  汐音 chat 零入站 —— 任何事件卡 / 回执 / 唤醒都不能落到这里。
+   *  执行手段是 `isCabinMainSession()` 在 appendTaskCard / wake 里的硬断言。 */
   private cabinMainSession(cabinId: string): string | null {
     if (!this.db) return null
     try {
@@ -164,6 +168,18 @@ class ChatEventBridge {
       return row?.main_session_id ?? null
     } catch {
       return null
+    }
+  }
+
+  /** design 41 硬闸：这个会话是不是某个舱的汐音主会话（只读视图专用，不收拨递）。 */
+  private isCabinMainSession(sessionId: string): boolean {
+    if (!this.db) return false
+    try {
+      const row = this.db.prepare("SELECT 1 AS hit FROM cabins WHERE main_session_id = ? LIMIT 1")
+        .get(sessionId) as { hit?: number } | undefined
+      return !!row?.hit
+    } catch {
+      return false
     }
   }
 
@@ -332,14 +348,10 @@ class ChatEventBridge {
     }
     if (!row) return
 
-    // 2026-11-14 用户口径修订 G2：运行态卡属于**任务自己的 chat**（task thread），
-    // 不再汇进舱主会话 —— 否则任务 chat 看不到工作流状态，舱 chat 反而把同一次
-    // 执行重复画几遍（开始执行 / 继续运行各一张，都绑同一 execution）。
-    // 舱主会话仍保留 wake（cabin 单线程收件箱的「舰长知道」路径）+ 账本信号。
+    // 2026-11-14 用户口径修订 G2：运行态卡属于**任务自己的 chat**（task thread）。
+    // design 41（2026-12-09 用户定稿）：汐音 chat 零入站 —— 目标只认任务自己的
+    // thread；thread 缺失就不投递，**绝不回落舱主会话**。
     const cardSessionId = row.source_chat_session_id
-      ?? (row.cabin_id ? this.cabinMainSession(row.cabin_id) : null)
-    const wakeSessionId = (row.cabin_id ? this.cabinMainSession(row.cabin_id) : null)
-      ?? row.source_chat_session_id
 
     // A task thread is a MAIN session bound to the task. Legacy task-author
     // clone sessions keep the old high-signal-wake-only behavior.
@@ -428,32 +440,17 @@ class ChatEventBridge {
       this.notifySession(cardSessionId, workspaceId)
     }
 
-    // 2026-11-16（design 23 §2 续）：用户要「双会话都可追溯」——舱任务的里程碑
-    // 卡同时落**舱主会话**，人在汐音这条对话里也能直接展开规格 / 运行 / 验收；
-    // 任务线程保留自己的一份（上面）。只落卡、不额外唤醒（wake 已在下面由
-    // 同一事件负责，避免一条转场烧两次 token）。
-    if (row.cabin_id && !archiveHandled && cardSessionId) {
-      this.mirrorCardToCabinMain({
-        cabinId: row.cabin_id,
-        excludeSessionId: cardSessionId,
-        workspaceId,
-        title,
-        detail,
-        event,
-        status,
-        actions,
-        contentPrefix: "任务动态",
-      })
-    }
+    // design 41：删除「镜像进舱主会话」（原 design 23 §2 双会话可追溯）。
+    // 卡只落任务线程一份；汐音 chat 不再出现任务动态。
+    // 编队面板仍需要刷新（它是派生视图，不是消息）：只发 cabin_view，不落卡。
+    if (row.cabin_id) this.emitCabinView(row.cabin_id)
 
-    if (high && wakeSessionId && !archiveHandled) {
+    if (high && cardSessionId && !archiveHandled) {
       void this.wake(
-        { sessionId: wakeSessionId, org: row.repo_group ?? '', workspaceId },
+        { sessionId: cardSessionId, org: row.repo_group ?? '', workspaceId },
         event,
-        // The thread already has the deterministic card; the wake turn is the
-        // model seeing the same event without persisting a duplicate message.
-        // 卡在任务线程、wake 在舱主会话时也必须 ephemeral —— 否则舱 chat 又会
-        // 落一条同样的状态消息（2026-11-14 重复显示的根因之一）。
+        // 卡已经在同一个 thread 里落过；唤醒这一轮只是让模型看见事件、
+        // 不重复落一条同样的状态消息（同会话内 ephemeral，design 41 §3.2-4）。
         isThread ? { ephemeral: true } : undefined,
       )
     }
@@ -473,6 +470,15 @@ class ChatEventBridge {
     contentPrefix?: string
   }): void {
     if (!this.db) return
+    // design 41 硬闸：舱主会话（汐音 chat）零入站 —— 卡不能落进去。
+    if (this.isCabinMainSession(input.sessionId)) {
+      if (process.env.NODE_ENV !== "test") {
+        console.warn(
+          `[ChatEventBridge] blocked card → cabin main session ${input.sessionId} (design 41: 汐音 chat 零入站)`,
+        )
+      }
+      return
+    }
     const now = new Date().toISOString()
     const payload = (input.event.payload ?? {}) as Record<string, unknown>
     const activity = {
@@ -515,61 +521,6 @@ class ChatEventBridge {
     }
   }
 
-  /** 舱任务里程碑卡 → 舱主会话（双会话可追溯）。零 LLM、不唤醒。 */
-  private mirrorCardToCabinMain(input: {
-    cabinId: string
-    excludeSessionId: string
-    workspaceId: string | null
-    title: string
-    detail: string
-    event: ActivityEvent
-    status: string
-    actions: TaskCardAction[]
-    contentPrefix?: string
-  }): void {
-    const main = this.cabinMainSession(input.cabinId)
-    if (!main || main === input.excludeSessionId) return
-    this.appendTaskCard({
-      sessionId: main,
-      workspaceId: input.workspaceId,
-      title: input.title,
-      detail: input.detail,
-      event: input.event,
-      status: input.status,
-      actions: input.actions,
-      contentPrefix: input.contentPrefix,
-    })
-    this.notifySession(main, input.workspaceId)
-    this.emitCabinView(input.cabinId)
-  }
-
-  /** 引导类卡（验收 / 归档）在舱里默认落主会话；这里把同一张卡补进任务自己的
-   *  线程，保证「原会话」也能单独追溯（design 23 §2 续）。 */
-  private mirrorCardToTaskThread(input: {
-    sessionId: string | null
-    excludeSessionId: string | null
-    workspaceId: string | null
-    title: string
-    detail: string
-    event: ActivityEvent
-    status: string
-    actions: TaskCardAction[]
-    contentPrefix?: string
-  }): void {
-    if (!input.sessionId || input.sessionId === input.excludeSessionId) return
-    this.appendTaskCard({
-      sessionId: input.sessionId,
-      workspaceId: input.workspaceId,
-      title: input.title,
-      detail: input.detail,
-      event: input.event,
-      status: input.status,
-      actions: input.actions,
-      contentPrefix: input.contentPrefix,
-    })
-    this.notifySession(input.sessionId, input.workspaceId)
-  }
-
   /** 归档前的明确同意（2026-10-31 archive-consent）：末 phase 已通过但归档
    *  尚未启动。只插一张「待归档」卡、只唤醒一次，让主 Chat 问「现在归档吗？」；
    *  用户明确说「归档」后才允许 start_archive。 */
@@ -589,13 +540,6 @@ class ChatEventBridge {
       ).get(taskId) as typeof row
     } catch {
       return
-    }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    // 双会话：任务线程也补同一张卡（design 23 §2 续）。
-    const threadSessionId = row?.source_chat_session_id ?? null
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
     }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
@@ -636,12 +580,6 @@ class ChatEventBridge {
       })
       this.notifySession(row.source_chat_session_id, row.workspace_id ?? null)
       this.emitCabinView(row.cabin_id)
-      this.mirrorCardToTaskThread({
-        sessionId: threadSessionId,
-        excludeSessionId: row.source_chat_session_id,
-        workspaceId: row.workspace_id ?? null,
-        title, detail, event, status: "awaiting_archive", actions,
-      })
     }
 
     const message = [
@@ -681,13 +619,6 @@ class ChatEventBridge {
     } catch {
       return
     }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    // 双会话：任务线程也补同一张卡（design 23 §2 续）。
-    const threadSessionId = row?.source_chat_session_id ?? null
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
-    }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -725,12 +656,6 @@ class ChatEventBridge {
       })
       this.notifySession(row.source_chat_session_id, row.workspace_id ?? null)
       this.emitCabinView(row.cabin_id)
-      this.mirrorCardToTaskThread({
-        sessionId: threadSessionId,
-        excludeSessionId: row.source_chat_session_id,
-        workspaceId: row.workspace_id ?? null,
-        title, detail, event, status: "archiving", actions, contentPrefix: "归档",
-      })
     }
 
     const message = [
@@ -770,13 +695,6 @@ class ChatEventBridge {
     } catch {
       return
     }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    // 双会话：任务线程也补同一张卡（design 23 §2 续）。
-    const threadSessionId = row?.source_chat_session_id ?? null
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
-    }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -812,17 +730,6 @@ class ChatEventBridge {
       })
       this.notifySession(row.source_chat_session_id, row.workspace_id ?? null)
       this.emitCabinView(row.cabin_id)
-      this.mirrorCardToTaskThread({
-        sessionId: threadSessionId,
-        excludeSessionId: row.source_chat_session_id,
-        workspaceId: row.workspace_id ?? null,
-        title: "归档 · 总览",
-        detail: `任务：${row.name ?? taskId.slice(0, 8)} · 已完成`,
-        event,
-        status: "done",
-        actions: [{ id: "open_archive", label: "打开归档台看明细" }],
-        contentPrefix: "归档",
-      })
     }
     const message = [
       `[归档完成] 任务 ${taskId} 的全部 project 已归档成功，服务端已把任务状态写为 done。`,
@@ -920,12 +827,6 @@ class ChatEventBridge {
       } catch {
         return
       }
-      // 2026-11-14 用户口径修订 G2：工作流运行卡跟任务自己的 chat 走；只有
-      // 任务线程缺失时才回落到舱主会话（不能反过来把舱 chat 当默认落点）。
-      if (row?.cabin_id && !row.source_chat_session_id) {
-        const main = this.cabinMainSession(row.cabin_id)
-        if (main) row.source_chat_session_id = main
-      }
       if (!row?.source_chat_session_id) return
     }
     const sessionId = input.sessionId ?? row?.source_chat_session_id
@@ -1003,9 +904,9 @@ class ChatEventBridge {
     }
     if (!row) return
     // 2026-11-14 用户口径修订 G2：暂停/继续卡落任务自己的 chat（与
-    // handleTaskStatus 同口径），舱 chat 不再重复显示同一 execution 的运行摘要。
+    // handleTaskStatus 同口径）。design 41：舱主会话不再收任何任务动态，
+    // 线程缺失就不投递。
     const sessionId = row.source_chat_session_id
-      ?? (row.cabin_id ? this.cabinMainSession(row.cabin_id) : null)
     if (!sessionId) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -1060,15 +961,6 @@ class ChatEventBridge {
       actions,
     })
     this.notifySession(sessionId, workspaceId)
-    // 双会话：暂停 / 继续同样在舱主会话留一张（design 23 §2 续）。
-    if (row.cabin_id) {
-      this.mirrorCardToCabinMain({
-        cabinId: row.cabin_id,
-        excludeSessionId: sessionId,
-        workspaceId,
-        title, detail, event, status: state, actions,
-      })
-    }
   }
 
   /**
@@ -1140,11 +1032,16 @@ class ChatEventBridge {
     phase?: { index?: number; round?: number } | null
   }): void {
     if (!this.db) return
+    // design 41：卡片落在**提问者自己的会话**里，不再镜像进舱主会话（汐音 chat）。
+    // 汐音自己在主会话里问的（authorSessionId 就是主会话）走原生 AskUserQuestion，
+    // 不需要镜像卡。
+    const target = input.authorSessionId
+    if (this.isCabinMainSession(target)) return
     const subject = this.resolveAskSubject(input.authorSessionId)
-    if (!subject?.mainSessionId) return
+    if (!subject) return
     const dup = this.db.prepare(
       "SELECT id, metadata FROM messages WHERE session_id = ? AND metadata LIKE ? LIMIT 1",
-    ).get(subject.mainSessionId, `%"askMessageId":"${input.askMessageId}"%`) as
+    ).get(target, `%"askMessageId":"${input.askMessageId}"%`) as
       { id: string; metadata: string | null } | undefined
     // 2026-11-16：提问瞬间先落一张最小卡（降低延迟），回合收尾再用同一
     // askMessageId 补齐信封字段（决策 / 建议 / 选项影响）。幂等键不变。
@@ -1198,7 +1095,7 @@ class ChatEventBridge {
         "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).run(
         randomUUID(),
-        subject.mainSessionId,
+        target,
         "user",
         `[任务提问 · 待回答] ${title}\n${questionText}`,
         JSON.stringify({ displayType: "event", activity }),
@@ -1206,8 +1103,8 @@ class ChatEventBridge {
       )
       this.db.prepare(
         "UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?",
-      ).run(now, now, subject.mainSessionId)
-      this.notifySession(subject.mainSessionId, subject.workspaceId)
+      ).run(now, now, target)
+      this.notifySession(target, subject.workspaceId)
       this.emitCabinView(subject.cabinId)
     } catch (err: unknown) {
       if (process.env.NODE_ENV !== "test") {
@@ -1368,7 +1265,7 @@ class ChatEventBridge {
   ): void {
     if (!this.db) return
     const subject = this.resolveAskSubject(authorSessionId)
-    if (!subject?.mainSessionId) return
+    if (!subject) return
     // v22 #9（2026-11-23 用户）：判据不再只认决策代述那一句固定文案 ——
     // 人在编队 chat 里直接说话同样算「这条提问已经答了」；via 只影响回执文案。
     const direct = opts.via === "direct"
@@ -1378,7 +1275,7 @@ class ChatEventBridge {
         `SELECT id, metadata FROM messages
           WHERE session_id = ? AND metadata LIKE '%"authorAsk":true%'
           ORDER BY created_at DESC, rowid DESC LIMIT 20`,
-      ).all(subject.mainSessionId) as typeof cards
+      ).all(authorSessionId) as typeof cards
     } catch {
       return
     }
@@ -1402,7 +1299,7 @@ class ChatEventBridge {
           .run(JSON.stringify(meta), card.id)
       } catch { /* best effort */ }
       this.appendAskReceipt({
-        sessionId: subject.mainSessionId,
+        sessionId: authorSessionId,
         workspaceId: subject.workspaceId,
         askMessageId: String(payload.askMessageId ?? card.id),
         subject: (payload.subject as { kind: "task" | "delegation"; id: string } | undefined)
@@ -1414,92 +1311,10 @@ class ChatEventBridge {
       if (subject.subject.kind === "delegation") {
         try { this.delegationStateHook?.(subject.subject.id, "running") } catch { /* best effort */ }
       }
-      this.notifySession(subject.mainSessionId, subject.workspaceId)
+      this.notifySession(authorSessionId, subject.workspaceId)
       this.emitCabinView(subject.cabinId)
       return
     }
-  }
-
-  /** 2026-11-24 用户 #2：任务 / 委派线程里的一轮回复 → 舱主会话的只读回传卡。
-   *
-   *  汐音派出去的任务，人可能直接在任务 chat 里跟执行者交互；那条线的回复原先
-   *  只有该线程自己看得到，汐音完全无感（设计断路）。这里在回合收尾时把
-   *  「人说了什么 + agent 回了什么」压成一张 event 卡落进主会话：零 LLM、不唤醒，
-   *  下一轮她自然在转录里看到；要展开就点编队 / 详情进那条线程。
-   *
-   *  wake 回合（汐音转达 / 恢复 / 引导）的回复同样回传 —— 那正是
-   *  「汐音 → 任务 agent」这条路的回声；系统指令不作为「你说了什么」写进来。 */
-  requestThreadReplyMirror(input: {
-    sessionId: string
-    messageId: string
-    userText: string
-    replyText: string
-  }): void {
-    if (!this.db) return
-    const subject = this.resolveAskSubject(input.sessionId)
-    if (!subject?.mainSessionId || subject.mainSessionId === input.sessionId) return
-
-    const clip = (text: string, max: number) => {
-      const flat = text.replace(/\s+/g, " ").trim()
-      return flat.length > max ? `${flat.slice(0, max)}…` : flat
-    }
-    const reply = input.replyText.replace(/\s+/g, " ").trim()
-    // 纯应答（「收到 / 好」）不值得占主会话上下文；有实质内容的才回传。
-    if (reply.length < 20) return
-
-    try {
-      const dup = this.db.prepare(
-        "SELECT 1 FROM messages WHERE session_id = ? AND metadata LIKE ? LIMIT 1",
-      ).get(subject.mainSessionId, `%"threadReplyMessageId":"${input.messageId}"%`)
-      if (dup) return
-    } catch { return }
-
-    const now = new Date().toISOString()
-    const replyExcerpt = clip(input.replyText, 520)
-    const userExcerpt = clip(input.userText, 160)
-    const title = `${subject.handle} ${subject.title} · 回复`
-    try {
-      this.db.prepare(
-        "INSERT INTO messages (id, session_id, role, content, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(
-        randomUUID(),
-        subject.mainSessionId,
-        "user",
-        // 第 2 行是 TUI 事件卡显示的摘要（回复本身）；用户原话紧随其后，
-        // 只在转录里给模型看，不在卡面重复。wake 回合没有「你说了什么」。
-        `[任务回复] ${subject.handle} ${subject.title}\n↳ ${replyExcerpt}` +
-          (userExcerpt ? `\n你：${userExcerpt}` : ''),
-        JSON.stringify({
-          displayType: "event",
-          activity: {
-            kind: "cabin.thread_reply",
-            severity: "info",
-            title,
-            message: replyExcerpt,
-            workspaceId: subject.workspaceId,
-            // 不带 status：带 status + taskId 会被前端当任务状态卡接管。
-            taskId: null,
-            payload: {
-              threadReply: {
-                threadReplyMessageId: input.messageId,
-                sessionId: input.sessionId,
-                subject: subject.subject,
-                handle: subject.handle,
-                title: subject.title,
-                chars: reply.length,
-                at: now,
-              },
-            },
-          },
-        }),
-        now,
-      )
-      this.db.prepare(
-        "UPDATE sessions SET last_message_at = ?, updated_at = ? WHERE id = ?",
-      ).run(now, now, subject.mainSessionId)
-      // 开着的主对话立即刷新（零 LLM、不唤醒）。
-      this.notifySession(subject.mainSessionId, subject.workspaceId)
-    } catch { /* best effort：回传失败不影响线程本身 */ }
   }
 
   /** design 24 §5：答完留一条回执（幂等键 = askMessageId），刷新/换设备也在。 */
@@ -1720,14 +1535,6 @@ class ChatEventBridge {
     } catch {
       return
     }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    // 2026-11-16（design 23 §2 续）：主会话之外，任务自己的线程也补同一张卡，
-    // 两条线各自可追溯。先把原线程记下来再覆写。
-    const threadSessionId = row?.source_chat_session_id ?? null
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
-    }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -1780,12 +1587,6 @@ class ChatEventBridge {
     })
     this.notifySession(row.source_chat_session_id, row.workspace_id ?? null)
     // 双会话：舱里落主会话时，任务线程也留一张同样的验收卡。
-    this.mirrorCardToTaskThread({
-      sessionId: threadSessionId,
-      excludeSessionId: row.source_chat_session_id,
-      workspaceId: row.workspace_id ?? null,
-      title, detail, event, status: "awaiting_review", actions,
-    })
     const message = [
       `[验收引导] 任务 ${taskId} 本轮（P${info.phaseIndex} R${info.roundIndex}）已交付，验收方案已生成：人验收 ${info.caseCount} 条场景、机器证据 ${info.checkCount} 项。`,
       "1. 调 get_acceptance_plan：`cases` 是要人验的场景（打开 → 操作 → 看什么），`checks` 是本轮已经验证过的机器证据。",
@@ -1834,9 +1635,8 @@ class ChatEventBridge {
     } catch {
       return
     }
-    const threadSessionId = row?.source_chat_session_id ?? null
-    const mainSessionId = row?.cabin_id ? this.cabinMainSession(row.cabin_id) : null
-    const target = threadSessionId ?? mainSessionId
+    // design 41：只认任务自己的线程；线程缺失就不投递（不回落汐音）。
+    const target = row?.source_chat_session_id ?? null
     if (!target) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -1880,19 +1680,6 @@ class ChatEventBridge {
     })
     this.notifySession(target, row?.workspace_id ?? null)
     this.emitCabinView(row?.cabin_id)
-    // 舱主会话补同一张卡（只读回看），不唤醒 —— 真正动手的是任务线程。
-    if (mainSessionId && mainSessionId !== target) {
-      this.appendTaskCard({
-        sessionId: mainSessionId,
-        workspaceId: row?.workspace_id ?? null,
-        title,
-        detail,
-        event,
-        status: "awaiting_review",
-        actions,
-      })
-      this.notifySession(mainSessionId, row?.workspace_id ?? null)
-    }
 
     const message = [
       `[打回修复] 任务 ${taskId} 的 ${coord} 验收被打回。反馈如下（原文另存 fix-feedback-r${info.roundIndex}.md）：`,
@@ -1927,13 +1714,6 @@ class ChatEventBridge {
       ).get(taskId) as typeof row
     } catch {
       return
-    }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    // 双会话：原任务线程也补一张（design 23 §2 续）。
-    const threadSessionId = row?.source_chat_session_id ?? null
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
     }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
@@ -1971,12 +1751,6 @@ class ChatEventBridge {
       actions,
     })
     this.notifySession(row.source_chat_session_id, row.workspace_id ?? null)
-    this.mirrorCardToTaskThread({
-      sessionId: threadSessionId,
-      excludeSessionId: row.source_chat_session_id,
-      workspaceId: row.workspace_id ?? null,
-      title, detail, event, status: "awaiting_review", actions,
-    })
   }
 
   /** Tell an open chat to reload its transcript (no wake turn).
@@ -2036,11 +1810,6 @@ class ChatEventBridge {
     } catch {
       return
     }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
-    }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
     try {
@@ -2090,11 +1859,6 @@ class ChatEventBridge {
       ).get(taskId) as typeof row
     } catch {
       return
-    }
-    // G2：舱任务的引导卡/wake 同样汇聚舱主会话（C4 单线程）。
-    if (row?.cabin_id) {
-      const main = this.cabinMainSession(row.cabin_id)
-      if (main) row.source_chat_session_id = main
     }
     if (!row?.source_chat_session_id) return
     let session: { clone_name?: string | null } | undefined
@@ -2199,6 +1963,16 @@ class ChatEventBridge {
     opts?: { ephemeral?: boolean; message?: string },
   ): Promise<void> {
     if (process.env.OCTOPUS_CHAT_AUTO_WAKE === "0") return
+    // design 41 硬闸：任何对舱主会话的唤醒 = 在汐音 chat 上再开一轮 LLM，
+    // 正是「串了」的机制级根因。这里直接拦，防止以后再加回一条入站路径。
+    if (this.isCabinMainSession(target.sessionId)) {
+      if (process.env.NODE_ENV !== "test") {
+        console.warn(
+          `[ChatEventBridge] blocked wake → cabin main session ${target.sessionId} (design 41: 汐音 chat 零入站)`,
+        )
+      }
+      return
+    }
     // The agent may still be finishing the turn that started the workflow —
     // retry after it goes idle instead of dropping the completion event.
     if (isStreamActive(target.sessionId)) {

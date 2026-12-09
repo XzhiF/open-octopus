@@ -341,37 +341,20 @@ export class CabinDelegationService {
     const next = this.setState(id, ok ? "done" : "failed", { result_summary: summary, ended_at: now() })
     this.appendAudit(row.cabin_id, row, ok ? "done" : "failed", { summary })
     try { this.subjectEndHook?.(row.cabin_id, row.id) } catch { /* 收口失败不影响完成态 */ }
-    // design 25 §11.9：跑完在主对话留一条结论 + 产物引用（不建任务、不进验收）。
-    this.announceToMain(row, summary, ok)
-    // 2026-11-19 用户 #9：完成回流先让汐音审一道 —— 需要回复就出 AskUserQuestion，
-    // 不需要就提示一句并把「已完成」项收掉。失败仍走「受阻」，不在这里唤审。
-    if (ok) this.wakeTriage(row, summary)
+    // design 41：跑完只在 doer 自己的会话留一条结论卡（零 LLM、不唤醒）。
+    this.announceToDoer(row, summary, ok)
+    // design 41（2026-12-09 用户定稿）：**不再唤醒舱主会话做审阅**。
+    // 完成回执直接落 doer 会话（上面），人在 inbox 里点开该会话自己看。
     return next
   }
 
-  /** 完成审阅唤醒：读结论 → 判断要不要人回复 → ack（见 cabin_ack_attention 工具）。 */
-  private wakeTriage(row: CabinDelegationRow, summary: string): void {
+  /** 委派收尾 → doer 会话一条结论卡（零 LLM）。
+   *
+   *  design 41：原先写舱主会话（汐音 chat）并在那里唤醒审阅 —— 造成
+   *  「汐音 chat 里出现不是你打的字」+ 多开一轮 LLM。现在只回它自己的会话。 */
+  private announceToDoer(row: CabinDelegationRow, summary: string, ok: boolean): void {
     const cabin = this.deps.cabin.findById(row.cabin_id)
-    const main = cabin?.main_session_id
-    if (!main) return
-    const handle = this.handleOf(row.cabin_id, row.id)
-    const message = [
-      `[完成回流 · 请你先审] ${handle}「${row.title}」已完成。`,
-      `结论：${summary}`,
-      "判断要不要人回复：",
-      "- 需要 → 用 AskUserQuestion 一次一问（卡片会投到本对话与 inbox），问题里说清依据；",
-      "- 不需要 → 用一两句提示信息告诉我哪个任务完成了（不要重做、不要回复执行者），" +
-        `然后调用 cabin_ack_attention(item_id="done-delegation-${row.id}") 把这条完成项收掉。`,
-    ].join("\n")
-    try {
-      void this.deps.comm.wakeSessionPublic(main, cabin?.org ?? "", message)
-    } catch { /* 唤醒失败不影响回执与完成态 */ }
-  }
-
-  /** 委派收尾 → 舱主会话一条结论卡（零 LLM）。 */
-  private announceToMain(row: CabinDelegationRow, summary: string, ok: boolean): void {
-    const cabin = this.deps.cabin.findById(row.cabin_id)
-    const sessionId = cabin?.main_session_id
+    const sessionId = row.doer_session_id
     if (!sessionId) return
     const ts = now()
     const handle = this.handleOf(row.cabin_id, row.id)
