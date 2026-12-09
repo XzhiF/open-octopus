@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>路由视图 · v23-a · inbox-first</title>
+<style>
+  :root{
+    --bg:#100D28; --panel:#171336; --panel2:#1B1740; --edge:#2A2352;
+    --txt:#D9D4FF; --dim:#8C86B8; --faint:#5A5488;
+    --cyan:#3FE0D0; --purple:#9B8CFF; --amber:#FFB74D; --red:#FF6B81; --gray:#7C87A8;
+    --mono:ui-monospace,'Cascadia Mono','JetBrains Mono',Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0A081C;color:var(--txt);font-family:var(--mono);font-size:13px;
+    display:flex;align-items:center;justify-content:center;min-height:100vh;padding:25px 0}
+  /* ============ 窗口 1040×900 ============ */
+  .win{width:1040px;height:900px;background:var(--bg);border:1px solid var(--edge);
+    border-radius:10px;box-shadow:0 0 40px rgba(63,224,208,.08),0 0 0 1px rgba(0,0,0,.4);
+    display:flex;flex-direction:column;overflow:hidden;position:relative}
+  .win::before{content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at 20% 0%,rgba(155,140,255,.05),transparent 55%)}
+  /* header */
+  .head{height:52px;flex:0 0 52px;display:flex;align-items:center;gap:14px;padding:0 16px;
+    border-bottom:1px solid var(--edge);background:linear-gradient(180deg,#191442,#141031)}
+  .sigil{width:26px;height:26px;border:1px solid var(--cyan);border-radius:6px;display:flex;
+    align-items:center;justify-content:center;color:var(--cyan);font-size:12px;
+    box-shadow:0 0 8px rgba(63,224,208,.3);flex:0 0 26px}
+  .head .ttl{font-size:15px;letter-spacing:2px;color:#EFEAFF}
+  .head .ttl b{color:var(--cyan)}
+  .lock{font-size:10px;color:var(--dim);border:1px solid var(--edge);border-radius:4px;
+    padding:2px 7px;background:var(--panel)}
+  .qbadge{font-size:11px;color:var(--amber);border:1px solid rgba(255,183,77,.5);
+    border-radius:4px;padding:2px 8px;background:rgba(255,183,77,.08)}
+  .spacer{flex:1}
+  /* 三态开关 */
+  .tri{display:flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden;font-size:11px}
+  .tri button{background:transparent;color:var(--dim);border:0;padding:5px 10px;cursor:pointer;
+    font-family:var(--mono);font-size:11px}
+  .tri button.on{background:rgba(63,224,208,.12);color:var(--cyan)}
+  .tri button:hover:not(.on){color:var(--txt)}
+  /* ============ 决策队列 ============ */
+  .queue{flex:0 0 208px;height:208px;border-bottom:1px solid var(--edge);display:flex;
+    flex-direction:column;padding:10px 16px 0}
+  .qhead{display:flex;align-items:center;gap:10px;height:24px;margin-bottom:8px}
+  .qhead .lab{color:var(--amber);letter-spacing:2px;font-size:12px}
+  .qhead .cnt{color:var(--dim);font-size:11px}
+  .qhead .hint{margin-left:auto;color:var(--faint);font-size:10px}
+  .qrow{flex:1;display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;padding-bottom:12px}
+  .qrow::-webkit-scrollbar{height:6px}
+  .qrow::-webkit-scrollbar-thumb{background:var(--edge);border-radius:3px}
+  .qcard{flex:0 0 236px;width:236px;height:164px;background:var(--panel);border:1px solid var(--edge);
+    border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;cursor:pointer;
+    position:relative;transition:border-color .15s,box-shadow .15s}
+  .qcard:hover{border-color:var(--amber)}
+  .qcard.sel{border-color:var(--cyan);box-shadow:0 0 12px rgba(63,224,208,.15)}
+  .qcard.done{opacity:.45;cursor:default;border-style:dashed}
+  .qcard.p1{border-left:3px solid var(--red)}
+  .qcard.p2{border-left:3px solid var(--amber)}
+  .qtop{display:flex;align-items:center;gap:8px}
+  .pbadge{font-size:10px;padding:1px 6px;border-radius:3px;font-weight:bold}
+  .p1 .pbadge{background:rgba(255,107,129,.15);color:var(--red)}
+  .p2 .pbadge{background:rgba(255,183,77,.15);color:var(--amber)}
+  .qsid{font-size:10px;color:var(--cyan)}
+  .qkind{margin-left:auto;font-size:10px;color:var(--faint)}
+  .qname{font-size:12px;color:#EFEAFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .qask{font-size:11px;color:var(--dim);line-height:1.45;flex:1;overflow:hidden}
+  .qadvice{font-size:10px;color:var(--purple);background:rgba(155,140,255,.08);
+    border-left:2px solid var(--purple);padding:3px 6px;border-radius:0 3px 3px 0;
+    line-height:1.4;max-height:34px;overflow:hidden}
+  .qbtns{display:flex;gap:6px}
+  .qbtns button{flex:1;background:var(--panel2);border:1px solid var(--edge);color:var(--dim);
+    font-family:var(--mono);font-size:10px;padding:4px 0;border-radius:4px;cursor:pointer}
+  .qbtns button:hover{color:var(--cyan);border-color:var(--cyan)}
+  .qbtns button.primary{color:var(--amber);border-color:rgba(255,183,77,.5)}
+  .qempty{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;
+    gap:6px;color:var(--faint);font-size:12px}
+  /* ============ 主体 ============ */
+  .main{flex:1;display:flex;padding:12px 16px;gap:16px;min-height:0}
+  /* chat */
+  .chat{flex:0 0 600px;width:600px;display:flex;flex-direction:column;min-height:0;
+    border:1px solid var(--edge);border-radius:8px;background:var(--panel);overflow:hidden}
+  .chead{height:34px;flex:0 0 34px;display:flex;align-items:center;gap:8px;padding:0 12px;
+    border-bottom:1px solid var(--edge);font-size:11px;color:var(--dim);background:var(--panel2)}
+  .chead .dotp{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+  .tscr{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .tscr::-webkit-scrollbar{width:6px}
+  .tscr::-webkit-scrollbar-thumb{background:var(--edge);border-radius:3px}
+  .msg{max-width:86%;padding:8px 11px;border-radius:8px;line-height:1.5;font-size:12px;position:relative}
+  .msg .who{font-size:9px;letter-spacing:1px;margin-bottom:3px;opacity:.85}
+  .msg .ts{font-size:9px;color:var(--faint);position:absolute;top:8px;right:10px}
+  .msg.user{align-self:flex-end;background:#232E52;border:1px solid #33417A;border-bottom-right-radius:2px}
+  .msg.user .who{color:var(--cyan)}
+  .msg.router{align-self:flex-start;background:var(--panel2);border:1px solid var(--edge);border-bottom-left-radius:2px}
+  .msg.router .who{color:var(--purple)}
+  .msg.echo{align-self:center;background:transparent;border:1px dashed var(--edge);color:var(--dim);
+    font-size:10px;border-radius:4px;max-width:92%}
+  .msg .quote{display:block;font-size:10px;color:var(--amber);border-left:2px solid var(--amber);
+    padding:2px 6px;margin:2px 0 4px;background:rgba(255,183,77,.07);border-radius:0 3px 3px 0;cursor:pointer}
+  .msg .quote:hover{color:var(--txt)}
+  .mention{color:var(--cyan);cursor:pointer}
+  .mention:hover{text-decoration:underline}
+  /* composer */
+  .comp{flex:0 0 124px;height:124px;border-top:1px solid var(--edge);display:flex;
+    flex-direction:column;background:var(--panel2)}
+  .qbar{height:32px;flex:0 0 32px;display:none;align-items:center;gap:8px;padding:0 12px;
+    border-bottom:1px solid var(--edge);font-size:11px;color:var(--amber);background:rgba(255,183,77,.06)}
+  .qbar.show{display:flex}
+  .qbar .x{margin-left:auto;color:var(--faint);cursor:pointer;font-size:13px}
+  .qbar .x:hover{color:var(--red)}
+  .cbody{flex:1;display:flex;align-items:flex-end;padding:8px 12px;gap:8px}
+  .cbody textarea{flex:1;height:56px;background:var(--bg);border:1px solid var(--edge);
+    border-radius:6px;color:var(--txt);font-family:var(--mono);font-size:12px;padding:8px 10px;
+    resize:none;outline:none;line-height:1.5}
+  .cbody textarea:focus{border-color:var(--cyan);box-shadow:0 0 8px rgba(63,224,208,.12)}
+  .send{flex:0 0 auto;height:56px;padding:0 16px;background:rgba(63,224,208,.1);
+    border:1px solid var(--cyan);color:var(--cyan);border-radius:6px;cursor:pointer;
+    font-family:var(--mono);font-size:12px;letter-spacing:1px}
+  .send:hover{background:rgba(63,224,208,.2);box-shadow:0 0 10px rgba(63,224,208,.2)}
+  /* ============ 车道账本 ============ */
+  .lanes{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;
+    border:1px solid var(--edge);border-radius:8px;background:var(--panel);padding:10px}
+  .lanes::-webkit-scrollbar{width:6px}
+  .lanes::-webkit-scrollbar-thumb{background:var(--edge);border-radius:3px}
+  .lanes .railtitle{font-size:11px;color:var(--dim);letter-spacing:2px;padding:2px 2px 4px}
+  .lgroup{border:1px solid var(--edge);border-radius:6px;overflow:hidden;background:var(--panel2)}
+  .lgroup.blockedG{border-color:rgba(255,107,129,.45)}
+  .lgh{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    cursor:pointer;user-select:none;background:rgba(255,255,255,.02)}
+  .lgh:hover{background:rgba(255,255,255,.05)}
+  .lgh .chev{color:var(--faint);font-size:10px;transition:transform .15s}
+  .lgroup.closed .chev{transform:rotate(-90deg)}
+  .lgh .sname{font-size:11px;letter-spacing:1px}
+  .lgh .scount{margin-left:auto;font-size:10px;color:var(--dim)}
+  .lbody{display:flex;flex-direction:column;gap:4px;padding:4px}
+  .lgroup.closed .lbody{display:none}
+  .lrow{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:8px;padding:0 8px;
+    border:1px solid transparent;border-radius:5px;cursor:pointer;background:rgba(255,255,255,.015)}
+  .lrow:hover{border-color:var(--edge);background:rgba(255,255,255,.04)}
+  .lrow.sel{border-color:var(--cyan);background:rgba(63,224,208,.07)}
+  .sdot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}
+  .st-running{background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+  .st-needs_decision{background:var(--amber);box-shadow:0 0 6px var(--amber)}
+  .st-review{background:var(--purple);box-shadow:0 0 6px var(--purple)}
+  .st-blocked{background:var(--red);box-shadow:0 0 6px var(--red)}
+  .st-idle{background:var(--gray)}
+  .st-archived{background:var(--faint)}
+  .lmain{flex:1;min-width:0}
+  .lmain .l1{display:flex;gap:6px;align-items:baseline;white-space:nowrap;overflow:hidden}
+  .lmain .l1 .lid{font-size:9px;color:var(--cyan)}
+  .lmain .l1 .lname{font-size:11px;color:#E6E1FF;overflow:hidden;text-overflow:ellipsis}
+  .lmain .l1 .lrun{font-size:9px;color:var(--faint)}
+  .lmain .l2{font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .lmain .l2.selrow{color:var(--txt);white-space:normal}
+  .ltime{font-size:9px;color:var(--faint);flex:0 0 auto}
+  .unread{min-width:16px;height:16px;border-radius:8px;background:var(--amber);color:#1A1206;
+    font-size:9px;display:flex;align-items:center;justify-content:center;padding:0 4px;flex:0 0 auto}
+  .minibtns{display:none;gap:4px;position:absolute;right:8px}
+  .lrow.sel{position:relative}
+  .lrow.sel .minibtns{display:flex}
+  .minibtns button{background:var(--panel);border:1px solid var(--edge);color:var(--dim);
+    font-size:9px;font-family:var(--mono);padding:2px 6px;border-radius:3px;cursor:pointer}
+  .minibtns button:hover{color:var(--cyan);border-color:var(--cyan)}
+  /* status strip */
+  .strip{flex:0 0 28px;height:28px;border-top:1px solid var(--edge);display:flex;align-items:center;
+    gap:16px;padding:0 16px;font-size:10px;color:var(--dim);background:var(--panel2)}
+  .strip b{font-weight:normal}
+  .strip .bc{color:var(--red);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .toast{position:absolute;bottom:44px;left:50%;transform:translateX(-50%);background:#232048;
+    border:1px solid var(--cyan);color:var(--cyan);font-size:11px;padding:7px 14px;border-radius:6px;
+    opacity:0;transition:opacity .25s;pointer-events:none;z-index:9;box-shadow:0 0 14px rgba(63,224,208,.2)}
+  .toast.show{opacity:1}
+
+/* ── 修订：收件两段（需要你动手 / 过目即归档） ── */
+.qbadge.ghost{background:transparent;border:1px solid var(--line);color:var(--dim)}
+.seg{display:flex;gap:4px;margin-left:6px}
+.seg button{display:inline-flex;align-items:center;gap:5px;font-size:10px;padding:2px 8px;border-radius:4px;
+  border:1px solid transparent;background:transparent;color:var(--dim);cursor:pointer}
+.seg button.on{color:var(--txt);background:rgba(255,255,255,.06);border-color:var(--line)}
+.seg .segn{min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--amber);color:#14122b;
+  font-size:9px;font-weight:700;display:inline-grid;place-items:center}
+.seg button[data-seg="read"] .segn{background:var(--cyan)}
+.seg button.on .segn{box-shadow:0 0 8px rgba(255,193,7,.35)}
+.readall{display:none;align-items:center;font-size:10px;padding:2px 8px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--line);background:transparent;color:var(--dim)}
+.readall:hover{color:var(--cyan);border-color:var(--cyan)}
+.qkind.t-deliver,.rt2.t-deliver{color:var(--cyan);border-color:rgba(63,224,208,.5)}
+.qkind.t-receipt,.rt2.t-receipt{color:var(--dim);border-color:var(--line)}
+.qkind.t-chat,.rt2.t-chat{color:var(--purple);border-color:rgba(178,148,255,.45)}
+.qkind.t-decide{color:var(--amber);border-color:rgba(255,193,7,.5)}
+.qkind.t-review{color:var(--purple);border-color:rgba(178,148,255,.45)}
+.qkind.t-block{color:var(--red);border-color:rgba(255,92,92,.5)}
+.qkind{font-size:9px;padding:0 5px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+/* 待过目：紧凑行式卡，扫一眼就够 */
+.rcard{flex:0 0 332px;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:7px;
+  border:1px solid var(--line);background:rgba(255,255,255,.025);cursor:pointer;position:relative}
+.rcard:hover{border-color:rgba(63,224,208,.45)}
+.rcard.sel{border-color:var(--cyan);box-shadow:0 0 12px rgba(63,224,208,.18)}
+.rcard .rt2{align-self:flex-start;font-size:9px;padding:0 5px;border-radius:3px;border:1px solid currentColor}
+.rcard .rrc-id{position:absolute;right:10px;top:8px;font-size:9px;color:var(--faint);font-family:var(--mono)}
+.rcard .rrc-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rcard .rrc-body b{font-size:11px;color:var(--txt);font-weight:600}
+.rcard .rrc-ask{font-size:10px;color:var(--dim);line-height:1.45}
+.rcard .rrc-res{font-size:9.5px;color:var(--cyan);opacity:.85}
+.rcard .rrc-btns{display:flex;gap:5px;margin-top:2px}
+.rcard .rrc-btns button{font-size:9px;padding:2px 8px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--line);background:transparent;color:var(--dim)}
+.rcard .rrc-btns button:hover{color:var(--txt);border-color:var(--dim)}
+.rcard .rrc-btns button.primary{background:var(--cyan);border-color:var(--cyan);color:#0f1a1a;font-weight:600}
+/* 车道行上的类型标签 */
+.ltype{font-size:8.5px;padding:0 4px;border-radius:3px;border:1px solid currentColor;margin-left:4px;opacity:.9}
+.ltype.t-deliver{color:var(--cyan)}.ltype.t-receipt{color:var(--faint)}
+.ltype.t-chat{color:var(--purple)}.ltype.t-decide{color:var(--amber)}
+.ltype.t-review{color:var(--purple)}.ltype.t-block{color:var(--red)}
+</style>
+</head>
+<body>
+<div class="win" id="win">
+  <!-- header -->
+  <div class="head" data-block="window-header">
+    <div class="sigil">◈</div>
+    <div class="ttl">路由 <b>ROUTER</b></div>
+    <div class="lock">🔒 锁定分身 · super-agent</div>
+    <div class="qbadge" id="qbadge" title="需要你动手：授权拍板 / 交付验收 / 阻塞处置">待你处理 2</div>
+    <div class="qbadge ghost" id="qbadge2" title="不需要你动手，过目即归档：交付就绪 / 完成回执 / 随口一问">待过目 3</div>
+    <div class="spacer"></div>
+    <span style="font-size:10px;color:var(--faint)">反馈接入</span>
+    <div class="tri" data-block="feedback-mode" data-feedback-mode="echo" id="tri">
+      <button data-mode="off">关</button>
+      <button data-mode="route">路由</button>
+      <button data-mode="echo" class="on">路由+回显</button>
+    </div>
+  </div>
+
+  <!-- ① 决策队列 -->
+  <div class="queue" data-block="decision-queue" id="queue">
+    <div class="qhead">
+      <span class="lab">◫ 收件</span>
+      <div class="seg" role="tablist" aria-label="收件分段">
+        <button data-seg="do" class="on" role="tab" aria-selected="true"><span class="segn">2</span> 待你处理</button>
+        <button data-seg="read" role="tab" aria-selected="false"><span class="segn">3</span> 待过目</button>
+      </div>
+      <button class="readall" id="readAll" title="把待过目里所有回执一次归档（不需要批注）">全部过目 ✓</button>
+      <span class="cnt" id="qcnt"></span>
+    </div>
+    <div class="qrow" id="qrow"></div>
+  </div>
+
+  <!-- ② chat + ③ 车道 -->
+  <div class="main">
+    <div class="chat" data-block="router-chat">
+      <div class="chead"><span class="dotp"></span>你 ↔ 路由 · 只谈托管中的 7 条会话 <span style="margin-left:auto;color:var(--faint)" id="selhint">未选中会话</span></div>
+      <div class="tscr" id="tscr">
+        <div class="msg router"><div class="who">路由</div><span class="ts">14:02</span>
+          早报完毕：托管 7 条，2 条在跑。<b class="mention" data-sid="WF-05">WF-05</b> 阻塞在上游凭证，
+          <b class="mention" data-sid="TSK-12">TSK-12</b> 和 <b class="mention" data-sid="SES-03">SES-03</b> 需要你拍板，已排在队列。</div>
+        <div class="msg router"><div class="who">路由</div><span class="ts">14:06</span>
+          <b class="mention" data-sid="WF-05">WF-05</b> 的意见：crawl-proxy 的 token 过期，我这边没有权限刷新，建议你直接补一张只读 token，我可以代发给它重试。</div>
+        <div class="msg user"><div class="who">你</div><span class="ts">14:09</span>
+          先别代发，我看看队列里的意见再说。情报汇总那边跑到哪了？</div>
+        <div class="msg router"><div class="who">路由</div><span class="ts">14:09</span>
+          <b class="mention" data-sid="WF-07">WF-07</b> 阶段 3/5 抓取完成，进入去重，预计 8 分钟后到验收点，我会先替你做一遍格式初检再提验收。</div>
+        <div class="msg router"><div class="who">路由</div><span class="ts">14:12</span>
+          <b class="mention" data-sid="TSK-19">TSK-19</b> 调研完了：12 家竞品定价与手续费核完，8 页报告入库。<b style="color:var(--cyan)">这个不用你拍板</b>，放「待过目」就行，想看结论我随时贴。</div>
+        <div class="msg router"><div class="who">路由</div><span class="ts">14:13</span>
+          <b class="mention" data-sid="SES-21">SES-21</b> 顺口问了一句要不要顺手更新 API 文档 —— 属于闲聊类，也放「待过目」，不占你的决策位。</div>
+      </div>
+      <div class="comp" data-block="composer">
+        <div class="qbar" id="qbar" data-block="quote-bar">
+          ↩ 回复 → <b id="qbarTarget">—</b><span id="qbarAsk" style="color:var(--dim)"></span>
+          <span class="x" id="qbarX" title="清除引用">✕</span>
+        </div>
+        <div class="cbody">
+          <textarea id="input" placeholder="对路由下达指令 / 问进展 / 让它去催…（引用条出现时将定向回复该会话）"></textarea>
+          <button class="send" id="send">发送 ⇧⏎</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="lanes" data-block="lane-rail" id="lanes">
+      <div class="railtitle">▣ 会话车道 · 按状态泳道</div>
+    </div>
+  </div>
+
+  <div class="strip" data-block="status-strip" id="strip"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+// ============ v23-c · 路由窗口（修订：不是所有回报都要拍板） ============
+// 用户 2026-12-09：「不是所有都是待我拍板。有时候单纯就是管理多会话，有一些可能是调研，
+// 我让他干活，干完了，不是拍板。有一些可能是闲聊。」
+// 所以顶部收件分成两段：
+//   待你处理（needs=true：授权拍板 / 交付验收 / 阻塞处置）—— 只有这三种才拦你；
+//   待过目（needs=false：交付就绪 / 完成回执 / 随口一问）—— 过目即归档，不占你的决策位。
+// 闲聊/通知类不进「待你处理」，只在过目段与车道里留痕。
+
+const STATE_LABEL={running:'在跑',needs_decision:'等我拍板',review:'待验收',blocked:'阻塞',done:'已完成',idle:'待命',archived:'已归档'};
+const STATE_ORDER=['needs_decision','blocked','review','done','running','idle','archived'];
+
+/* 收件类型：needs=true 才需要你动手 */
+const INBOX_TYPE={
+  decide:{n:'授权拍板',needs:true,cls:'t-decide'},
+  review:{n:'交付验收',needs:true,cls:'t-review'},
+  block:{n:'阻塞处置',needs:true,cls:'t-block'},
+  deliver:{n:'交付就绪',needs:false,cls:'t-deliver'},
+  receipt:{n:'完成回执',needs:false,cls:'t-receipt'},
+  chat:{n:'随口一问',needs:false,cls:'t-chat'},
+};
+
+const SESSIONS=[
+ {id:'WF-07',name:'情报汇总工作流',kind:'工作流',runner:'runner r-2',state:'running',time:'00:12:41',last:'阶段 3/5 抓取完成，进入去重',unread:1,inbox:null},
+ {id:'SES-11',name:'续写 API 文档',kind:'会话',runner:'分身·默',state:'running',time:'00:04:12',last:'已产出大纲，等待素材注入',unread:0,inbox:null},
+
+ /* —— 需要你动手的三类 —— */
+ {id:'TSK-12',name:'重构鉴权模块',kind:'任务',runner:'分身·凯',state:'needs_decision',time:'00:41:20',last:'请求扩权写入 prod 配置',unread:1,
+  inbox:{t:'decide',p:'P1',ask:'要写 prod/auth.conf，需要你授权。',advice:'建议只授予 staging 写权限，prod 改动人工过目后再放。'}},
+ {id:'WF-05',name:'周报生成流水线',kind:'工作流',runner:'runner r-1',state:'blocked',time:'00:33:07',last:'上游 API 401，凭证过期',unread:3,
+  inbox:{t:'block',p:'P1',ask:'crawl-proxy token 过期，重试 3 次失败。',advice:'补一张只读 token，我可代发并重跑流水线。'}},
+ {id:'SES-03',name:'外联: crawl-proxy',kind:'外部',runner:'agent crawler',state:'review',time:'01:02:44',last:'交付采集报告 v2，待验收',unread:1,
+  inbox:{t:'review',p:'P2',ask:'采集报告 v2 已就绪，请验收。',advice:'路由初检：字段完整度 96%，可直接验收入库。'}},
+
+ /* —— 不需要你动手，过目即可 —— */
+ {id:'TSK-19',name:'调研 · 竞品定价',kind:'任务',runner:'分身·岚',state:'done',time:'00:18:52',last:'调研完成，报告已入库',unread:1,
+  inbox:{t:'deliver',p:null,ask:'12 家竞品定价与手续费已核完，8 页报告入库。',result:'结论 5 条 · 表格 3 张 · 无需拍板，过目就行'}},
+ {id:'SES-21',name:'答疑 · 文档同步',kind:'会话',runner:'分身·默',state:'idle',time:'空闲 3m',last:'问了一句：要不要顺手更新 API 文档',unread:1,
+  inbox:{t:'chat',p:null,ask:'要不要顺手把 API 文档也更新掉？我先不动，等你说。'}},
+
+ {id:'AGT-09',name:'分身·夜莺',kind:'分身',runner:'—',state:'idle',time:'空闲 12m',last:'空闲，可接新任务',unread:0,inbox:null},
+ {id:'TSK-08',name:'清理测试数据',kind:'任务',runner:'runner r-3',state:'archived',time:'00:22:03',last:'已归档，报告入库',unread:0,inbox:null},
+];
+
+const MODE_HINT={
+  off:'关：消息只留在本 chat，路由不代发',
+  route:'路由：引用消息由路由代送目标会话（不回显）',
+  echo:'路由+回显：代送并在转录回显一条审计行',
+};
+
+let sel=null, quoteTarget=null, mode='echo', seg='do';
+const $=id=>document.getElementById(id);
+const needsList =()=>SESSIONS.filter(s=>s.inbox&&INBOX_TYPE[s.inbox.t].needs&&!s.inbox.done);
+const readsList =()=>SESSIONS.filter(s=>s.inbox&&!INBOX_TYPE[s.inbox.t].needs&&!s.inbox.done);
+
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),2200)}
+function nowHM(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+
+/* ---- 收件队列：两段式 ---- */
+function renderQueue(){
+  const need=needsList(), read=readsList();
+  const row=$('qrow');
+  $('qbadge').textContent='待你处理 '+need.length;
+  $('qbadge2').textContent='待过目 '+read.length;
+  document.querySelectorAll('[data-seg]').forEach(b=>{
+    const on=b.dataset.seg===seg;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on));
+    const n=b.dataset.seg==='do'?need.length:read.length;
+    const dot=b.querySelector('.segn');if(dot)dot.textContent=n;
+  });
+  $('qcnt').textContent=seg==='do'
+    ? '只有授权 / 验收 / 阻塞才拦你 · 其余不占决策位'
+    : '干完了 / 有产出 / 随口一问 · 过目即归档';
+  row.innerHTML='';
+  const items=seg==='do'?need:read;
+
+  if(!items.length){
+    row.innerHTML=seg==='do'
+      ? `<div class="qempty">✓ 没有需要你拍板的事 · 路由正在盯 ${SESSIONS.filter(s=>s.state==='running').length} 条在跑<br>
+           <span style="font-size:10px">还有 ${read.length} 条待过目的回执在右边那段</span></div>`
+      : `<div class="qempty">✓ 回执都过目完了<br><span style="font-size:10px">新的完成回执会自己排到这里，不拦你的决策位</span></div>`;
+    return;
+  }
+
+  if(seg==='do'){ items.forEach(s=>row.appendChild(needCard(s))); return; }
+
+  /* 待过目：紧凑行式卡 —— 不看也能扫完，需要时再展开 */
+  const all=$('readAll');
+  if(all)all.style.display='inline-flex';
+  items.forEach(s=>row.appendChild(readCard(s)));
+}
+
+function needCard(s){
+  const q=s.inbox, T=INBOX_TYPE[q.t];
+  const c=document.createElement('div');
+  c.className=`qcard ${q.p?q.p.toLowerCase():''}${s.id===sel?' sel':''}`;
+  c.dataset.sid=s.id;c.dataset.role='queue-card';
+  c.innerHTML=`<div class="qtop"><span class="pbadge">${q.p||'P2'}</span><span class="qsid">${s.id}</span>
+    <span class="qkind ${T.cls}">${T.n}</span></div>
+    <div class="qname">${s.name}</div>
+    <div class="qask">${q.ask}</div>
+    ${q.advice?`<div class="qadvice">路由意见：${q.advice}</div>`:''}
+    <div class="qbtns">
+      <button data-act="quote">引用回复</button>
+      ${q.advice?'<button data-act="adopt" class="primary">采纳建议</button>':''}
+      <button data-act="done">处置✓</button>
+    </div>`;
+  c.addEventListener('click',e=>{
+    const act=e.target.dataset.act;
+    if(act==='done'){q.done=true;toast(s.id+' 已处置');renderAll();return}
+    if(act==='quote'||act==='adopt'){
+      selectSession(s.id,true);setQuote(s.id,act==='adopt'?q.advice:null);
+      if(act==='adopt')toast('已按路由意见填进草稿，可改完再发');return}
+    selectSession(s.id);
+  });
+  return c;
+}
+
+function readCard(s){
+  const q=s.inbox, T=INBOX_TYPE[q.t];
+  const c=document.createElement('div');
+  c.className=`rcard${s.id===sel?' sel':''}`;
+  c.dataset.sid=s.id;c.dataset.role='read-card';
+  c.innerHTML=`<span class="rt2 ${T.cls}">${T.n}</span>
+    <span class="rrc-id">${s.id}</span>
+    <span class="rrc-body"><b>${s.name}</b><span class="rrc-ask">${q.ask}</span>
+      ${q.result?`<span class="rrc-res">${q.result}</span>`:''}</span>
+    <span class="rrc-btns">
+      ${q.result?'<button data-act="peek">看结论</button>':''}
+      <button data-act="quote">引用回复</button>
+      <button data-act="read" class="primary">过目✓</button>
+    </span>`;
+  c.addEventListener('click',e=>{
+    const act=e.target.dataset.act;
+    if(act==='read'){q.done=true;toast(s.id+' 已过目 · 归档回执');renderAll();return}
+    if(act==='peek'){selectSession(s.id);pushMsg('router',`<b class="mention" data-sid="${s.id}">${s.id}</b> 的产出：${q.result||''}（完整报告在「变更 / 产物」里，要我贴全文也行）`);return}
+    if(act==='quote'){selectSession(s.id,true);setQuote(s.id,null);return}
+    selectSession(s.id);
+  });
+  return c;
+}
+
+/* ---- 车道 ---- */
+function renderLanes(){
+  const box=$('lanes');
+  box.querySelectorAll('.lgroup').forEach(g=>g.remove());
+  STATE_ORDER.forEach(st=>{
+    const items=SESSIONS.filter(s=>s.state===st);
+    if(!items.length)return;
+    const g=document.createElement('div');
+    g.className='lgroup'+(st==='blocked'?' blockedG':'');
+    g.dataset.state=st;g.dataset.role='lane-group';
+    g.innerHTML=`<div class="lgh"><span class="chev">▾</span>
+      <span class="sdot st-${st}" style="width:7px;height:7px"></span>
+      <span class="sname" style="color:${st==='blocked'?'var(--red)':st==='needs_decision'?'var(--amber)':'var(--txt)'}">${STATE_LABEL[st]}</span>
+      <span class="scount">${items.length} 条</span></div><div class="lbody"></div>`;
+    g.querySelector('.lgh').addEventListener('click',()=>g.classList.toggle('closed'));
+    const body=g.querySelector('.lbody');
+    items.forEach(s=>{
+      const T=s.inbox?INBOX_TYPE[s.inbox.t]:null;
+      const r=document.createElement('div');
+      r.className='lrow'+(s.id===sel?' sel':'');
+      r.dataset.sid=s.id;r.dataset.role='lane-row';r.dataset.state=s.state;
+      r.style.position='relative';
+      r.innerHTML=`<span class="sdot st-${s.state}"></span>
+        <div class="lmain"><div class="l1"><span class="lid">${s.id}</span>
+          <span class="lname">${s.name}</span><span class="lrun">· ${s.runner}</span>
+          ${T?`<span class="ltype ${T.cls}">${T.n}</span>`:''}</div>
+          <div class="l2${s.id===sel?' selrow':''}">${s.last}</div></div>
+        <span class="ltime">${s.time}</span>
+        ${s.unread?`<span class="unread">${s.unread}</span>`:''}
+        <div class="minibtns"><button data-act="nudge">催一下</button><button data-act="quote">引用回复</button></div>`;
+      r.addEventListener('click',e=>{
+        const act=e.target.dataset.act;
+        if(act==='nudge'){toast('已让路由去催 '+s.id);pushMsg('router',`收到，去催 <b class="mention" data-sid="${s.id}">${s.id}</b>。`);return}
+        if(act==='quote'){selectSession(s.id,true);setQuote(s.id);return}
+        selectSession(s.id);
+      });
+      body.appendChild(r);
+    });
+    box.appendChild(g);
+  });
+}
+
+/* ---- 状态条 ---- */
+function renderStrip(){
+  const c={};SESSIONS.forEach(s=>c[s.state]=(c[s.state]||0)+1);
+  $('strip').innerHTML=STATE_ORDER.map(st=>
+    `<span>${STATE_LABEL[st]} <b class="${st==='blocked'?'bc':''}" style="color:${st==='needs_decision'?'var(--amber)':st==='review'?'var(--purple)':st==='running'?'var(--cyan)':st==='blocked'?'var(--red)':'var(--dim)'}">${c[st]||0}</b></span>`
+  ).join('')
+  +`<span style="color:var(--dim)">待你 <b style="color:var(--amber)">${needsList().length}</b> · 待过目 <b style="color:var(--cyan)">${readsList().length}</b></span>`
+  +`<span style="margin-left:auto;color:var(--faint)">窄窗 <720px：收件折叠为竖排 · 车道收进 chips</span>`;
+}
+
+/* ---- 选中联动 ---- */
+function selectSession(id,focusQuote){
+  sel=id;const s=SESSIONS.find(x=>x.id===id);if(s)s.unread=0;
+  $('selhint').textContent='选中：'+id+' · '+s.name;
+  renderQueue();renderLanes();renderStrip();
+  if(focusQuote)$('input').focus();
+}
+
+/* ---- 引用条 ---- */
+function setQuote(id,advice){
+  quoteTarget=id;
+  const s=SESSIONS.find(x=>x.id===id);
+  $('qbarTarget').textContent=id+' · '+s.name;
+  $('qbarAsk').textContent=advice?'（草稿：'+advice+'）':'';
+  $('qbar').classList.add('show');
+  if(advice)$('input').value='同意路由意见：'+advice;
+}
+$('qbarX').addEventListener('click',()=>{quoteTarget=null;$('qbar').classList.remove('show')});
+
+/* ---- 收件分段 ---- */
+document.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{
+  seg=b.dataset.seg;const all=$('readAll');if(all)all.style.display=seg==='read'?'inline-flex':'none';
+  renderQueue();
+}));
+$('readAll')?.addEventListener('click',()=>{
+  const n=readsList().length;readsList().forEach(s=>{s.inbox.done=true});
+  toast(n+' 条回执已过目归档');renderAll();
+});
+
+/* ---- 三态 ---- */
+$('tri').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  mode=b.dataset.mode;
+  $('tri').dataset.feedbackMode=mode;
+  $('tri').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  toast(MODE_HINT[mode]);
+});
+
+/* ---- 发送 ---- */
+function pushMsg(role,text,extra){
+  const d=document.createElement('div');
+  d.className='msg '+role;
+  d.innerHTML=`<div class="who">${role==='user'?'你':'路由'}</div><span class="ts">${nowHM()}</span>${extra||''}${text}`;
+  $('tscr').appendChild(d);$('tscr').scrollTop=$('tscr').scrollHeight;
+  return d;
+}
+function send(){
+  const v=$('input').value.trim();if(!v)return;
+  if(quoteTarget){
+    const extra=`<span class="quote" data-sid="${quoteTarget}">↩ 定向回复 → ${quoteTarget}</span>`;
+    if(mode==='off'){
+      pushMsg('user',v+'　<span style="color:var(--faint)">（反馈接入=关：仅留在本 chat，路由不代发）</span>',extra);
+    }else{
+      pushMsg('user',v,extra);
+      pushMsg('router',`已${mode==='echo'?'代送并回显':'代送'} → <b class="mention" data-sid="${quoteTarget}">${quoteTarget}</b>：〈${v.slice(0,24)}${v.length>24?'…':''}〉`);
+      if(mode==='echo')pushMsg('echo',`⟶ 审计回显 · 已定向回复 ${quoteTarget}：${v}`);
+    }
+    quoteTarget=null;$('qbar').classList.remove('show');
+  }else{
+    pushMsg('user',v);
+    const n=needsList().length,r=readsList().length;
+    setTimeout(()=>pushMsg('router',`收到。现在待你处理 ${n} 条（授权/验收/阻塞），待过目 ${r} 条（干完了的、随口问的）；过目的不拦你，想批量清就点「全部过目」。`),450);
+  }
+  $('input').value='';
+}
+$('send').addEventListener('click',send);
+$('input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+$('tscr').addEventListener('click',e=>{
+  const m=e.target.closest('.mention,.quote');
+  if(m&&m.dataset.sid)selectSession(m.dataset.sid,true);
+});
+
+function renderAll(){renderQueue();renderLanes();renderStrip()}
+renderAll();
+selectSession('TSK-12');
+</script>
+</body>
+</html>
