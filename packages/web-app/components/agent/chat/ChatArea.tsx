@@ -30,7 +30,7 @@ import { QuestionCard } from '@/components/workspace/chat/question-card'
 import type { ChatMessage } from '@/lib/types'
 import { DangerConfirmCard } from './DangerConfirmCard'
 import { EvolutionConfirmCard } from './EvolutionConfirmCard'
-import { ChatTimeline } from './chat-timeline'
+import { ChatTimeline, type ChatTurnsFetcher } from './chat-timeline'
 import { userPromptTurns } from '@/lib/agent/user-turns'
 import { useChatSlot } from '@/components/cockpit/chat/chat-slots'
 import { AgentEmptyState } from '../shared/AgentEmptyState'
@@ -71,6 +71,18 @@ interface ChatAreaProps {
   loadingOlderMessages?: boolean
   /** 请求更早一页（useAgentChat.loadOlderMessages）。 */
   onLoadOlder?: () => void
+  /** 锚定窗口下方还有更新的没载（索引跳到很早一轮之后）。 */
+  hasNewerMessages?: boolean
+  /** 从锚定窗口回最新一页（useAgentChat.backToLatest）。 */
+  onBackToLatest?: () => void
+  /** 服务端权威轮数（≡ N 轮）；null/缺省 = 回退到已加载窗口的计数。 */
+  totalTurns?: number | null
+  /** 服务端轮次索引取页器（对话索引分页懒加载）。 */
+  fetchTurns?: ChatTurnsFetcher | null
+  /** 索引取页的作用域键（= sessionId）。 */
+  turnsKey?: string | null
+  /** 索引点到还没载入转录的一轮：按锚取它前后各一屏（useAgentChat.loadAround）。 */
+  onLoadAround?: (messageId: string) => void
   streaming: boolean
   streamContent: string
   streamThinking: string
@@ -339,6 +351,7 @@ interface QueuedComposerMessage {
 export function ChatArea({
   messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, handoffLive, turnStartedAt, pendingConfirm,
   hasMoreMessages, loadingOlderMessages, onLoadOlder,
+  hasNewerMessages, onBackToLatest, totalTurns, fetchTurns, turnsKey, onLoadAround,
   error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, moaSessionId, currentCloneName,
   reviewItems, onReviewAction,
   emptyStateTitle, emptyStateDescription, hideEmptyState,
@@ -1041,10 +1054,22 @@ export function ChatArea({
     }
   }, [userTurns])
 
-  const jumpToTurn = (id: string) => {
+  // 锚定跳转落地：loadAround 把那一屏放进 messages 后，才真正把视口滚到目标轮。
+  // 不用 requestAnimationFrame 猜时机 —— 认 messages 变化（DOM 已重绘）。
+  const pendingJumpRef = useRef<string | null>(null)
+
+  const jumpToTurn = useCallback((id: string) => {
     const container = scrollRef.current
     const node = container?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
-    if (!container || !node) return
+    // 索引点到「转录里还没载入」的一轮（10000 轮会话里的 #3）：不能默默无动作。
+    // 按锚拉那一屏（前后各 ANCHOR_PAGE 行），落地后由下方 effect 接着滚过去。
+    if (!container || !node) {
+      if (onLoadAround) {
+        pendingJumpRef.current = id
+        onLoadAround(id)
+      }
+      return
+    }
     // Jumping away from the bottom ends follow-mode; scrolling back re-arms it
     // (the scroll handler above re-sticks within 40px of the bottom).
     stickBottomRef.current = false
@@ -1057,7 +1082,20 @@ export function ChatArea({
       top: Math.max(0, Math.min(top, container.scrollHeight - container.clientHeight)),
       behavior: 'smooth',
     })
-  }
+  }, [onLoadAround])
+
+  // 锚定跳转落地：loadAround 把那一屏放进 messages 后，才真正把视口滚到目标轮。
+  // 不用 requestAnimationFrame 猜时机 —— 认 messages 变化（DOM 已重绘）。
+  useEffect(() => {
+    const id = pendingJumpRef.current
+    if (!id) return
+    const container = scrollRef.current
+    if (!container) return
+    const node = container.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+    if (!node) return
+    pendingJumpRef.current = null
+    jumpToTurn(id)
+  }, [messages, jumpToTurn])
 
   // hero 态（2026-10-27 原型 v2）：空会话把 composer 居中，像一个空白工作台；
   // 只对 tui + 显式开启的宿主生效（主对话），草稿工作台行为不变。
@@ -1443,6 +1481,21 @@ export function ChatArea({
             {error && (
               <div className="rounded-xl border-2 border-pop-bd bg-pop-pink-soft p-3 text-sm font-bold text-pop-red shadow-pop-sm">
                 {error}
+              </div>
+            )}
+
+            {/* 锚定窗口的收尾：上方是「索引跳过来的那一屏」，下方还有更新的没载。
+                sticky bottom = 滚到哪儿都贴手边，一点就回最新的那一页。 */}
+            {hasNewerMessages && onBackToLatest && (
+              <div className="sticky bottom-1 z-20 flex justify-center pt-2">
+                <button
+                  type="button"
+                  data-testid="chat-back-to-latest"
+                  onClick={() => onBackToLatest()}
+                  className="rounded-full border-2 border-pop-bd bg-pop-paper px-2.5 py-1 text-[11px] text-pop-dim shadow-pop-sm transition-colors hover:text-pop-ink"
+                >
+                  ⌄ 回最新
+                </button>
               </div>
             )}
           </div>
@@ -2054,6 +2107,10 @@ export function ChatArea({
         compact={isCockpitVariant}
         portalHost={isCockpitVariant ? cockpitIndexSlot : null}
         hostSelector={chromeHostSelector}
+        // 权威轮数 + 分页索引：面板 50 条一页懒加载，10000 轮也不一次铺开。
+        total={totalTurns ?? null}
+        fetchTurns={fetchTurns ?? null}
+        turnsKey={turnsKey ?? null}
       />
     </div>
   )

@@ -567,6 +567,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 分页尾巴：加载中 / 已到最早一轮（索引 50 条一页懒加载，滚到底接着取）。 */
+.ck12-idx-foot {
+  padding: 6px 8px 4px;
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ck12-faint);
+}
+.ck12-idx-empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--ck12-faint);
+}
 
 @media (max-width: 900px) {
   .ck12-cmdbar { min-height: 48px; padding-left: 12px; }
