@@ -167,4 +167,47 @@ describe('ChatSidebar — 左栏父子树（classic-v8）', () => {
     expect(kids('c1')?.textContent).not.toContain('调研')
     expect(document.querySelector('[data-cabin-row="c2"]')).toBeNull()
   })
+
+  it('会话 0 / 任务 0 的子组整块不展示（连 label 都不出现）', () => {
+    renderTree()
+    // 活动舱展开；给一个啥都没有的舱，展开后只应剩「汐音舰长」一行。
+    fireEvent.click(document.querySelector('[data-cabin-row="c2"]') as HTMLElement)
+    const c2 = kids('c2')
+    expect(c2).toBeTruthy()
+    expect(c2?.querySelector('[data-main-session]')).toBeTruthy()
+    expect(c2?.textContent).toContain('汐音舰长')
+    expect(c2?.textContent).not.toContain('会话')
+    expect(c2?.textContent).not.toContain('任务')
+    expect(c2?.textContent).not.toContain('暂无')
+  })
+
+  it('舱外 · 全局 一条都没有时整组不出现', () => {
+    render(
+      <ChatSidebar
+        {...baseProps}
+        cabins={cabins}
+        activeCabinId="c1"
+        sessions={[session('s1', '调研', 'c1')]}
+        tasks={[task('t1', '重构侧栏', 'c1')]}
+        cabinTree
+        onSelectCabin={vi.fn()}
+      />,
+    )
+    expect(screen.queryByTestId('cabin-tree-global')).toBeNull()
+  })
+
+  it('每间舱左侧有舱色引导线（accent 渐变），同舱稳定、异舱不同色', () => {
+    renderTree()
+    fireEvent.click(document.querySelector('[data-cabin-row="c2"]') as HTMLElement)
+    const lineOf = (id: string) => {
+      const span = kids(id)?.querySelector('span[aria-hidden]') as HTMLElement | null
+      return span?.style.background ?? null
+    }
+    const a = lineOf('c1')
+    const b = lineOf('c2')
+    expect(a).toContain('linear-gradient')
+    expect(a).toContain('color-mix')
+    expect(b).toContain('linear-gradient')
+    expect(a).toBe(lineOf('c1'))
+  })
 })

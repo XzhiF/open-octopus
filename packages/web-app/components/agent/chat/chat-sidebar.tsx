@@ -573,15 +573,17 @@ const renderCabinRow = (c: CabinDetail, opts?: { expandable?: boolean; expanded?
                               <span class="chev"> 一致（原型从来没把箭头做成按钮）。 */}
                           {opts?.expandable && (
                             <ChevronRight
-                              className={cn(
-                                'size-3 shrink-0 text-pop-dim/50 transition-transform duration-150',
-                                opts.expanded && 'rotate-90',
-                              )}
+                              className={cn('size-3 shrink-0 transition-transform duration-150', opts.expanded && 'rotate-90')}
                               strokeWidth={2}
                               aria-hidden
+                              style={{ color: `color-mix(in srgb, ${accentOf(c)} 55%, rgba(150,152,163,.6))` }}
                             />
                           )}
-                          <Container className="size-[13px] shrink-0 text-pop-yellow/80" strokeWidth={1.9} />
+                          <Container
+                            className="size-[13px] shrink-0"
+                            strokeWidth={1.9}
+                            style={opts?.expandable ? { color: accentOf(c) } : undefined}
+                          />
                           <span className={cn('size-1.5 shrink-0 rounded-full', meta.dot)} aria-hidden />
                           {running && <span className="sr-only">主对话运行中</span>}
                           <span className="min-w-0 flex-1 truncate">{c.name}</span>
@@ -911,6 +913,21 @@ const renderSessionRow = (session: AgentSession) => {
     return { sessionsOf, tasksOf, extSessions, extTasks }
   }, [visibleSessions, tasks])
 
+  /** 舱色（原型 .acc-violet / .acc-cyan / … 六色）：按舱 id **稳定散列**取一个，
+   *  同一间舱永远同色，不同舱尽量岔开（之前拿 cockpit_prefs.theme 导致多间舱
+   *  同为默认 luna 时长得一模一样，用户 2026-12-09 提示）*/
+  const accentOf = (cabin: CabinDetail) => {
+    const palette = ['#A78BFA', '#4FD1D9', '#FFC857', '#FF855C', '#7EE787', '#D2A8FF']
+    // FNV-1a 32bit：先用简单 `h*31 % 100003` 散列时多间舱会挤在同一个色（实测 3 个
+    // UUID 全落到 #FF855C），换 FNV 后分布正常。
+    let hash = 2166136261
+    for (let i = 0; i < cabin.id.length; i += 1) {
+      hash ^= cabin.id.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    return palette[(hash >>> 0) % palette.length]
+  }
+
   const treeMatch = (title: string) => !needle || title.toLowerCase().includes(needle)
   const isCabinOpen = (id: string) =>
     needle ? true : (openCabins[id] ?? (treeAllOpen || activeCabinId === id))
@@ -980,10 +997,6 @@ const renderSessionRow = (session: AgentSession) => {
       </button>
     )
   }
-
-  const treeEmpty = (text: string) => (
-    <p className="pl-5 py-0.5 text-[11px] text-pop-dim/45">{text}</p>
-  )
 
   const renderCabinTree = () => {
     const all = cabins ?? []
@@ -1060,19 +1073,28 @@ const renderSessionRow = (session: AgentSession) => {
                     {open && (
                       <div
                         data-cabin-kids={c.id}
-                        className="ml-[13px] space-y-px border-l border-white/[0.07] pl-0.5"
+                        className="relative ml-[13px] space-y-px pl-2"
                       >
+                        {/* 舱色引导线（原型 .cblock.open .kids::before：accent 55% → 14%） */}
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute bottom-1.5 left-0 top-0.5 w-px"
+                          style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${accentOf(c)} 55%, transparent), color-mix(in srgb, ${accentOf(c)} 14%, transparent))` }}
+                        />
                         {renderMainSessionRow(c)}
-                        {treeSub(c.id, 'sessions', '会话', sess.length)}
-                        {subOpen(c.id, 'sessions') &&
-                          (sess.length > 0
-                            ? sess.map((session) => renderSessionRow(session))
-                            : treeEmpty(needle ? '无匹配会话' : '暂无会话'))}
-                        {treeSub(c.id, 'tasks', '任务', tsks.length)}
-                        {subOpen(c.id, 'tasks') &&
-                          (tsks.length > 0
-                            ? tsks.map((task) => renderTaskRow(task))
-                            : treeEmpty(needle ? '无匹配任务' : '暂无任务'))}
+                        {/* 会话 / 任务：0 条就整组不出现（用户 2026-12-09）。 */}
+                        {sess.length > 0 && (
+                          <>
+                            {treeSub(c.id, 'sessions', '会话', sess.length)}
+                            {subOpen(c.id, 'sessions') && sess.map((session) => renderSessionRow(session))}
+                          </>
+                        )}
+                        {tsks.length > 0 && (
+                          <>
+                            {treeSub(c.id, 'tasks', '任务', tsks.length)}
+                            {subOpen(c.id, 'tasks') && tsks.map((task) => renderTaskRow(task))}
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1082,8 +1104,9 @@ const renderSessionRow = (session: AgentSession) => {
           )}
         </div>
 
-        {/* 舱外 · 全局（不属于任何舱的活动，原 scope=external 那一批） */}
-        {(globalCount > 0 || (!needle && scopeEligible)) && (
+        {/* 舱外 · 全局（不属于任何舱的活动，原 scope=external 那一批）。
+            2026-12-09 用户：0 条就整组不展示。 */}
+        {globalCount > 0 && (
           <div data-testid="cabin-tree-global">
             <SectionLabel
               label="舱外 · 全局"
@@ -1092,16 +1115,18 @@ const renderSessionRow = (session: AgentSession) => {
               expanded={globalOpen}
             />
             {globalOpen && (<>
-              {treeSub('global', 'sessions', '会话', extSessions.length)}
-              {subOpen('global', 'sessions') &&
-                (extSessions.length > 0
-                  ? extSessions.map((session) => renderSessionRow(session))
-                  : treeEmpty('暂无会话'))}
-              {treeSub('global', 'tasks', '任务', extTasks.length)}
-              {subOpen('global', 'tasks') &&
-                (extTasks.length > 0
-                  ? extTasks.map((task) => renderTaskRow(task))
-                  : treeEmpty('暂无任务'))}
+              {extSessions.length > 0 && (
+                <>
+                  {treeSub('global', 'sessions', '会话', extSessions.length)}
+                  {subOpen('global', 'sessions') && extSessions.map((session) => renderSessionRow(session))}
+                </>
+              )}
+              {extTasks.length > 0 && (
+                <>
+                  {treeSub('global', 'tasks', '任务', extTasks.length)}
+                  {subOpen('global', 'tasks') && extTasks.map((task) => renderTaskRow(task))}
+                </>
+              )}
             </>)}
           </div>
         )}
