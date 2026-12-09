@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Octopus · 路由 v23-f — 一条流</title>
+<style>
+:root{
+  --ink:#F5F5F2; --dim:#9698A3; --faint:#62646F;
+  --pink:#FF855C; --green:#7EE787; --cyan:#4FD1D9; --purple:#D2A8FF; --amber:#FFC857; --red:#FF5C5C;
+  --gold:#F5C542; --violet:#C9BFFF; --metal:#8D86B8;
+  --bg:#08070F;
+  --line:rgba(185,179,217,.11); --line2:rgba(185,179,217,.2);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:grid;place-items:center;color:var(--ink);font-family:var(--ui);-webkit-font-smoothing:antialiased;
+  background:
+    radial-gradient(1200px 700px at 12% -12%,rgba(79,209,217,.1),transparent 60%),
+    radial-gradient(900px 600px at 100% 110%,rgba(210,168,255,.11),transparent 58%),
+    linear-gradient(165deg,#08070F,#100D26 50%,#08070F)}
+
+/* ═══ 一个整体：窗口即一条流 ═══ */
+.win{width:1060px;height:760px;display:flex;flex-direction:column;position:relative;border-radius:14px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(18,15,42,.86),rgba(10,8,24,.92));
+  border:1px solid rgba(79,209,217,.18);
+  box-shadow:0 36px 100px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05)}
+.win::before{content:"";position:absolute;inset:0 0 auto;height:120px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(79,209,217,.06),transparent)}
+.win::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:14px;
+  box-shadow:inset 0 0 120px rgba(0,0,0,.5)}
+
+/* ─── 头：一行，不是 tab ─── */
+.hd{flex:none;display:flex;align-items:center;gap:9px;padding:12px 16px 11px;position:relative;z-index:3}
+/* 整个窗口只有一个视觉锚：路由自己的六边徽 —— 不占新块，只把头部那一个点做成活的 */
+.sigwrap{position:relative;flex:none;width:34px;height:38px;display:grid;place-items:center}
+.sigwrap::before{content:"";position:absolute;inset:-3px;border-radius:50%;
+  background:conic-gradient(from 0deg,transparent,rgba(210,168,255,.55),transparent 45%,rgba(79,209,217,.5),transparent 75%);
+  animation:spin 7s linear infinite;filter:blur(3px);opacity:.75}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sig{width:26px;height:30px;flex:none;clip-path:var(--hex);display:grid;place-items:center;font-size:11px;font-weight:800;
+  background:linear-gradient(160deg,var(--purple),var(--cyan));color:#0B0A16;position:relative;z-index:1}
+.hd b{font-size:14px;font-weight:800;letter-spacing:.01em}
+.hd .sub{font-size:9px;font-family:var(--mono);color:var(--faint);letter-spacing:.1em}
+.hd .cnt{display:flex;align-items:center;gap:10px;font-size:9px;font-family:var(--mono);color:var(--dim);margin-left:6px}
+.hd .cnt span{display:inline-flex;align-items:center;gap:3px}
+.hd .cnt i{width:4px;height:4px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;font-style:normal}
+.sp{flex:1}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:9px;font-family:var(--mono);color:var(--pink);
+  padding:3px 9px;border-radius:12px;border:1px solid rgba(255,133,92,.34);background:rgba(255,133,92,.08);cursor:pointer}
+.live:hover{background:rgba(255,133,92,.16)}
+.live .pl{width:5px;height:5px;border-radius:50%;background:var(--pink);box-shadow:0 0 8px var(--pink);animation:pl 2s infinite}
+@keyframes pl{0%,100%{opacity:1}50%{opacity:.25}}
+.tri{display:flex;border:1px solid var(--line2);border-radius:4px;overflow:hidden}
+.tri button{font-size:8.5px;font-family:var(--mono);padding:3px 7px;border:0;background:transparent;color:var(--faint);cursor:pointer}
+.tri button+button{border-left:1px solid var(--line)}
+.tri button.on{background:rgba(126,231,135,.13);color:var(--green)}
+.tri button:hover{color:var(--ink)}
+
+/* ─── 主体：信号条 + 一条流 ─── */
+.stage{flex:1;min-height:0;display:flex;position:relative;z-index:2}
+
+/* 右贴边信号条：整条流的缩略（每个事件一个刻度），点一下滚过去 */
+.sigbar{flex:none;width:26px;position:relative;border-left:1px solid var(--line);
+  background:linear-gradient(90deg,transparent,rgba(185,179,217,.03))}
+.sigbar .tk{position:absolute;left:8px;width:9px;height:2px;border-radius:1px;cursor:pointer;transition:.15s;opacity:.75}
+.sigbar .tk:hover{width:16px;left:4px;opacity:1}
+.sigbar .tk.needs{height:3px;box-shadow:0 0 8px currentColor;animation:pl 1.8s infinite}
+.sigbar .nowmark{position:absolute;left:2px;right:2px;height:1px;background:var(--cyan);opacity:.5}
+.sigbar .nowmark::after{content:"";position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--cyan)}
+
+/* 流 */
+.flow{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;padding:0 14px 8px 0;position:relative;scroll-behavior:smooth}
+.flow::-webkit-scrollbar{width:8px}
+.flow::-webkit-scrollbar-thumb{background:rgba(185,179,217,.16);border-radius:4px}
+.flow::-webkit-scrollbar-thumb:hover{background:rgba(185,179,217,.3)}
+/* 脊：唯一竖线，所有事件都挂在它上面（住在流内容里，随内容长） */
+.rail{position:absolute;left:21px;top:0;bottom:0;width:1.5px;border-radius:1px;
+  background:linear-gradient(180deg,transparent,rgba(210,168,255,.5) 6%,rgba(79,209,217,.42) 48%,rgba(255,200,87,.32) 86%,transparent)}
+/* 脊上跑的灯：在跑的会话让脊线“有东西在流”，一眼看出这是活的器官而不是静态列表 */
+.rail .lamp{position:absolute;left:-1.5px;top:100%;width:4.5px;height:30px;border-radius:3px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,var(--cyan));filter:blur(.5px);opacity:0;
+  animation:climb 8s linear infinite}
+.rail .lamp.b{background:linear-gradient(180deg,transparent,var(--purple));animation-duration:11s;animation-delay:2.6s}
+.rail .lamp.c{background:linear-gradient(180deg,transparent,var(--amber));animation-duration:14s;animation-delay:5.4s}
+@keyframes climb{0%{top:100%;opacity:0}7%{opacity:.85}90%{opacity:.65}100%{top:-3%;opacity:0}}
+.flow-inner{position:relative;padding:4px 0 0 46px}
+
+/* 时间标记 */
+.tm-mark{display:flex;align-items:center;gap:8px;margin:14px 0 4px -46px;padding-left:44px;position:relative}
+.tm-mark .lb{font-size:8px;font-family:var(--mono);letter-spacing:.14em;color:var(--faint);white-space:nowrap}
+.tm-mark .ln{flex:1;height:1px;background:linear-gradient(90deg,var(--line2),transparent)}
+.tm-mark.now .lb{color:var(--cyan)}
+.tm-mark.now .ln{background:linear-gradient(90deg,rgba(79,209,217,.6),transparent)}
+.tm-mark.now::before{content:"";position:absolute;left:29px;width:7px;height:7px;border-radius:50%;
+  background:var(--cyan);box-shadow:0 0 12px var(--cyan);top:2px}
+
+/* ── 事件块：流上的一行，可就地展开 ── */
+.ev{position:relative;margin:1px 0}
+/* 节点：贴在脊上 */
+.ev .node{position:absolute;left:-31px;top:7px;width:13px;height:15px;clip-path:var(--hex);
+  display:grid;place-items:center;font-size:6.5px;font-weight:800;color:#0B0A16;z-index:2}
+/* 待你动手的节点呼吸环：不用图标，用光把眼睛钉住 */
+.ev.needs .node::after{content:"";position:absolute;inset:-4px;clip-path:var(--hex);
+  background:var(--red);opacity:.35;animation:ring 1.8s ease-out infinite;z-index:-1}
+@keyframes ring{0%{transform:scale(.85);opacity:.5}70%{transform:scale(1.5);opacity:0}100%{opacity:0}}
+.ev .node.k-task{background:linear-gradient(160deg,var(--cyan),#2C8E96)}
+.ev .node.k-workflow{background:linear-gradient(160deg,var(--purple),#7A4FB0)}
+.ev .node.k-session{background:linear-gradient(160deg,var(--amber),#B07E22)}
+.ev .node.k-clone{background:linear-gradient(160deg,var(--green),#2E7A3C)}
+.ev .node.k-ext{background:linear-gradient(160deg,var(--pink),#A64A2E)}
+.ev.s-me .node,.ev.s-xy .node{background:linear-gradient(160deg,var(--violet),#6A5AA8)}
+
+.ev-h{display:flex;align-items:flex-start;gap:7px;padding:6px 8px 6px 9px;border-radius:6px;cursor:pointer;
+  border:1px solid transparent;transition:background .13s,border-color .13s}
+.ev-h:hover{background:rgba(255,255,255,.04);border-color:var(--line)}
+.ev.on>.ev-h{background:rgba(210,168,255,.07);border-color:rgba(210,168,255,.22);border-radius:6px 6px 0 0}
+.ev-h .id{flex:none;font-size:8px;font-family:var(--mono);color:var(--faint);padding-top:2px;min-width:44px}
+.ev-h .gm{flex:none;font-size:11px;padding-top:0.5px}
+.ev-h .bd{flex:1;min-width:0}
+.ev-h .t1{font-size:12px;line-height:1.55;color:var(--ink);word-break:break-word}
+.ev-h .t1 .hl{color:var(--ink);font-weight:600}
+.ev-h .t2{font-size:8.5px;font-family:var(--mono);color:var(--faint);margin-top:2px;display:flex;gap:6px;flex-wrap:wrap}
+.ev-h .t2 .st{font-weight:600}
+.ev-h .rt{flex:none;display:flex;align-items:center;gap:5px;padding-top:1px}
+.tag{font-size:7.5px;font-family:var(--mono);padding:1px 5px;border-radius:2px;border:1px solid currentColor;opacity:.9}
+.tag.needs{color:var(--red);background:rgba(255,92,92,.1)}
+.tag.rev{color:var(--purple);background:rgba(210,168,255,.1)}
+.tag.ok{color:var(--green);background:rgba(126,231,135,.09)}
+.tag.run{color:var(--cyan);background:rgba(79,209,217,.09)}
+.tag.blk{color:var(--red);background:rgba(255,92,92,.1)}
+.tag.new{color:var(--pink);background:rgba(255,133,92,.12)}
+.tag.idle{color:var(--dim)}
+.ev-h .chev{flex:none;font-size:8px;color:var(--faint);transition:transform .16s;padding-top:2px}
+.ev.on>.ev-h .chev{transform:rotate(90deg);color:var(--purple)}
+/* 待你动手：行左侧一道脉冲红线，把眼睛钉住 */
+.ev.needs>.ev-h{border-left:2px solid var(--red);padding-left:8px;
+  background:linear-gradient(90deg,rgba(255,92,92,.09),rgba(255,92,92,.02) 45%,transparent 72%)}
+.ev.needs>.ev-h .t1{color:#FFD9D9}
+
+/* 展开体：原地长出来的 TUI 明细 */
+.ev-b{display:none;padding:2px 10px 9px 10px;border:1px solid rgba(210,168,255,.22);border-top:0;border-radius:0 0 6px 6px;
+  background:linear-gradient(180deg,rgba(210,168,255,.05),rgba(10,8,24,.4))}
+.ev.on>.ev-b{display:block;animation:gr .18s ease}
+@keyframes gr{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.ev-b .tl{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.6;padding:2px 0;word-break:break-word}
+.ev-b .tl .tx{flex:1;min-width:0;white-space:pre-wrap}
+.ev-b .tl .tm{flex:none;font-size:8px;font-family:var(--mono);color:rgba(141,134,184,.6);padding-top:2px}
+.ev-b .tl.me .p{flex:none;color:var(--gold);font-weight:800;font-size:10.5px}
+.ev-b .tl.xy .mk{flex:none;color:rgba(255,133,92,.85);font-size:10px;padding-top:1px}
+.ev-b .tl.tool .ar{flex:none;color:var(--cyan);font-size:10px}
+.ev-b .tl.tool .nm{flex:none;color:var(--cyan);font-size:11px}
+.ev-b .tl.tool .st{flex:none;font-size:9px;font-family:var(--mono)}
+.ev-b .tl.tool .st.ok{color:var(--green)}.ev-b .tl.tool .st.err{color:var(--red)}.ev-b .tl.tool .st.del{color:var(--cyan)}
+.ev-b .tmeta{display:flex;flex-wrap:wrap;gap:0 6px;font-size:10.5px;font-family:var(--mono);color:var(--dim);padding:1px 0 3px}
+.ev-b .tmeta .who{color:var(--violet);font-weight:800;font-size:10px}
+.ev-b .tmeta .st{color:var(--green);font-weight:600}
+.ev-b .tmeta .st.bad{color:var(--red)}
+.ev-b .tmeta .dur{color:var(--pink)}
+.ev-b .tmeta .steps{color:rgba(245,245,242,.85);font-weight:600}
+.ev-b .tmeta .tools{color:var(--cyan)}
+.ev-b .tmeta .toks{color:var(--green)}
+/* 就地回复：不切页，展开体内直接回 */
+.ev-b .act{display:flex;gap:6px;margin-top:7px;padding-top:7px;border-top:1px dashed var(--line2)}
+.ev-b .act button{font-size:9px;font-family:var(--mono);padding:3.5px 9px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--line2);background:transparent;color:var(--dim)}
+.ev-b .act button:hover{color:var(--ink);border-color:var(--cyan)}
+.ev-b .act button.rep{color:var(--pink);border-color:rgba(255,133,92,.42);background:rgba(255,133,92,.07)}
+.ev-b .act button.rep:hover{background:rgba(255,133,92,.16)}
+.ev-b .act button.ib{color:var(--amber);border-color:rgba(255,200,87,.4)}
+.ev-b .act button.ib:hover{color:#0B0A16;background:var(--amber)}
+.ev-b .act .sp2{flex:1}
+
+/* 纯对话行（路由本体 / 你）：没有事件摘要，直接就是 TUI 行 */
+.talk{padding:3px 8px 3px 9px;position:relative}
+.talk.me{display:flex;gap:6px;align-items:flex-start;padding-left:9px;border-left:2px solid rgba(255,133,92,.34);margin:3px 0}
+.talk.me .p{flex:none;color:var(--gold);font-weight:800;font-size:11px;text-shadow:0 0 10px rgba(245,197,66,.35)}
+.talk.me .tx{flex:1;min-width:0;font-size:12.5px;line-height:1.62}
+.talk.xy .tmeta{display:flex;flex-wrap:wrap;gap:0 6px;font-size:11px;font-family:var(--mono);color:var(--dim);padding:1px 0}
+.talk.xy .tmeta .who{color:var(--violet);font-weight:800;font-size:10.5px;text-shadow:0 0 10px rgba(201,191,255,.4)}
+.talk.xy .tmeta .st{color:var(--green);font-weight:600}
+.talk.xy .tmeta .dur{color:var(--pink)}
+.talk.xy .tmeta .steps{color:rgba(245,245,242,.85);font-weight:600}
+.talk.xy .tmeta .tools{color:var(--cyan)}
+.talk.xy .tmeta .toks{color:var(--green)}
+.talk.xy .tmeta .sp{flex:1}
+.talk.xy .tmeta .tm2{font-size:8px;color:rgba(141,134,184,.6)}
+.talk.xy .body{display:flex;gap:6px;align-items:flex-start}
+.talk.xy .mk{flex:none;color:rgba(255,133,92,.85);font-size:10.5px;padding-top:1px}
+.talk.xy .tx{flex:1;min-width:0;font-size:12.5px;line-height:1.66;white-space:pre-wrap}
+
+/* 接管徽标：一条极细的说明，不占块 */
+.badge{display:flex;align-items:center;gap:7px;margin:12px 0 6px;font-size:8.5px;font-family:var(--mono);color:var(--faint)}
+.badge .ic{color:var(--metal)}
+.badge .ln{flex:1;height:1px;background:linear-gradient(90deg,var(--line2),transparent)}
+
+/* ─── 贴底输入：与流同宽、无缝，像终端的输入行 ─── */
+.cmp{position:absolute;left:0;right:26px;bottom:0;z-index:4;padding:26px 14px 10px 46px;
+  background:linear-gradient(180deg,rgba(10,8,24,0),rgba(9,7,20,.93) 34%,rgba(9,7,20,.99))}
+.cmp .qbar{display:none;align-items:center;gap:7px;font-size:8.5px;font-family:var(--mono);color:var(--pink);
+  padding:4px 9px;border-radius:4px 4px 0 0;border:1px solid rgba(255,133,92,.34);border-bottom:0;
+  background:rgba(255,133,92,.08);width:fit-content;max-width:100%}
+.cmp .qbar.on{display:flex}
+.cmp .qbar b{font-family:var(--ui);font-size:9px;color:var(--ink)}
+.cmp .qbar .x{margin-left:4px;cursor:pointer;color:var(--faint)}
+.cmp .qbar .x:hover{color:var(--red)}
+.cmp .row{display:flex;gap:8px;align-items:center;border:1px solid var(--line2);border-radius:7px;
+  background:rgba(6,5,16,.72);padding:9px 10px;transition:border-color .14s}
+.cmp .row:focus-within{border-color:rgba(210,168,255,.5);box-shadow:0 0 0 3px rgba(210,168,255,.07)}
+.cmp .pr{flex:none;color:var(--gold);font-family:var(--mono);font-size:13px;font-weight:800}
+.cmp textarea{flex:1;min-height:20px;max-height:88px;resize:none;border:0;background:transparent;color:var(--ink);
+  font-family:var(--ui);font-size:12.5px;line-height:1.55;outline:none}
+.cmp textarea::placeholder{color:var(--faint)}
+.cmp .send{flex:none;width:30px;height:30px;clip-path:var(--hex);border:0;cursor:pointer;
+  background:linear-gradient(160deg,var(--purple),var(--cyan));color:#0B0A16;font-size:12px;font-weight:800}
+.cmp .send:hover{filter:brightness(1.1)}
+
+/* 底部状态行 */
+.strip{flex:none;display:flex;align-items:center;gap:12px;padding:6px 16px;font-size:8.5px;font-family:var(--mono);
+  letter-spacing:.05em;color:var(--faint);border-top:1px solid var(--line);position:relative;z-index:5;
+  background:rgba(8,7,20,.92)}
+.strip b{color:var(--ink);font-weight:700}
+.strip .r2{margin-left:auto}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);font-size:9.5px;padding:6px 12px;border-radius:6px;
+  border:1px solid rgba(210,168,255,.45);background:rgba(16,13,40,.97);color:var(--purple);opacity:0;transition:.2s;
+  pointer-events:none;white-space:nowrap;z-index:9}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.flow{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="win" id="win">
+  <div class="hd" data-block="header">
+    <div class="sigwrap"><div class="sig">⬢</div></div>
+    <div><b>路由</b> <span class="sub">ROUTER · cabin-orchestrator</span></div>
+    <div class="cnt" id="cnt">
+      <span style="color:var(--cyan)"><i></i>在跑 3</span>
+      <span style="color:var(--amber)"><i></i>托管 11</span>
+      <span style="color:var(--red)"><i></i>待你 3</span>
+    </div>
+    <span class="sp"></span>    <div class="live" id="live" data-block="new-reply"><span class="pl"></span><span id="liveTx">6 个会话 9 条新</span></div>
+    <div class="tri" id="tri" data-block="feedback-mode" data-feedback-mode="off">
+      <button data-mode="off" class="on">关</button><button data-mode="router">路由</button><button data-mode="echo">回显</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="flow" id="flow">
+      <div class="flow-inner" id="flowIn"></div>
+    </div>
+    <div class="sigbar" id="sigbar" data-block="signal-bar"></div>
+
+    <div class="cmp" data-block="composer">
+      <div class="qbar" id="qbar"><span>↩ 定向</span><b id="qbT">—</b><span class="x" id="qbX">✕</span></div>
+      <div class="row">
+        <span class="pr">❯</span>
+        <textarea id="input" rows="1" placeholder="对路由说 · 或点流上某行「↩ 回它」"></textarea>
+        <button class="send" id="send" title="发送（⏎）">⏎</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="strip" id="strip"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ═════════════ v23-f ═════════════
+   用户 v23-e 反馈（2026-12-09 第七轮）：「不好，没有眼前一亮的感觉。而且上面变成了 tab，
+   没有突出整体感觉就像堆砌。」
+   —— 病根：我一直在摆三个矩形（收件条 / chat / 车道），矩形并列就是 tab 感。
+   治法：整扇窗只做一件事 —— 一条向下的流。
+     · 会话不是「列表里的行」，是流上挂在本体脊线上的节点；
+     · 摘要一句话在流上，明细在流内就地展开（不切页、不换 tab）；
+     · 待你动手的不是「队列」，是流上一道红脉冲边 + 红刻度；
+     · 导航不是列表，是右贴边的信号条（整条流的缩略图）；
+     · 输入框贴底、与流同宽、无缝 —— 像终端本身。
+   放弃的东西（故意）：右栏注册列表、顶部收件条、页面切换、双击引用。
+*/
+const ST={running:['在跑','run'],needs_decision:['待拍板','needs'],review:['待验收','rev'],
+  blocked:['阻塞','blk'],done:['已完成','ok'],idle:['待命','idle'],archived:['已归档','idle']};
+const KG={task:['任','k-task'],workflow:['流','k-workflow'],session:['会','k-session'],clone:['身','k-clone'],ext:['外','k-ext']};
+
+/* 流内容：时间正序。kind=talk 是路由本体 / 你；kind=ev 是某个会话的事件。 */
+const FLOW=[
+  {kind:'talk',w:'sess',t:'—— 路由 · 统一入口 · 我这一个会话接全编队的回执 ——'},
+  {kind:'talk',w:'me',t:'这批小活别来问我，按你判断走。',time:'14:05'},
+  {kind:'talk',w:'xy',t:'收到。要你动手的只有 3 条，我已经在流上用红线标出来了 —— 你滚到那儿就会看到，不用去翻列表。',time:'14:06',
+   meta:{st:'已完成',dur:'1.4s',steps:1,tools:'0',toks:'0.5k'}},
+  {kind:'ev',id:'WF-07',name:'情报汇总工作流',k:'workflow',st:'running',time:'14:07',nu:0,
+   sum:'阶段 3/5 抓取完成，转去重',
+   detail:[
+     {w:'tool',nm:'r-2',st:'ok',t:'阶段 3/5 抓取完成 · 1,204 条入池',time:'14:07'},
+     {w:'xy',t:'去重按上一轮口径跑，预计 8 分钟到验收点。格式我先替你把一遍，脏数据不留到验收。',time:'14:07',
+      meta:{st:'在跑',dur:'12m41s',steps:4,tools:'9',toks:'38k'}}]},
+  {kind:'ev',id:'TSK-19',name:'调研 · 竞品定价',k:'task',st:'done',time:'14:04',nu:1,
+   sum:'12 家核完 · 8 页报告入库',
+   detail:[
+     {w:'tool',nm:'分身·岚',st:'del',t:'12 家竞品定价与手续费核完 · 报告 8 页已入库',time:'14:04'},
+     {w:'xy',t:'结论 5 条，其中 2 条跟我们去年假设冲突。这份不用你拍板，要我把冲突那 2 条摘要贴出来吗？',time:'14:06',
+      meta:{st:'已完成',dur:'18m',steps:6,tools:'11',toks:'96k'}}]},
+  {kind:'ev',id:'SES-03',name:'外联 · crawl-proxy',k:'ext',st:'review',time:'13:40',nu:1,
+   sum:'采集报告 v2 就绪 · 待验收',
+   detail:[
+     {w:'tool',nm:'crawler',st:'del',t:'采集报告 v2 就绪 · 字段完整度 96%',time:'13:40'},
+     {w:'xy',t:'验收动作在 inbox（#A-5）。我这边只能替你回一句「先别结案」。',time:'13:41',
+      meta:{st:'待验收',dur:'62m44s',steps:5,tools:'8',toks:'31k'}}],
+   inbox:'#A-5'},
+  {kind:'ev',id:'TSK-12',name:'重构鉴权模块',k:'task',st:'needs_decision',time:'13:58',nu:1,needs:true,
+   sum:'请求授权写 prod/auth.conf',
+   detail:[
+     {w:'tool',nm:'分身·凯',st:'err',t:'请求授权写 prod/auth.conf · 已停在这里等你',time:'13:58'},
+     {w:'xy',t:'正式授权在 inbox（#A-3）。你在这行回我也行 —— 我照原文转给它，但这里不当拍板。',time:'13:59',
+      meta:{st:'等你',dur:'41m20s',steps:3,tools:'6',toks:'22k',bad:true}}],
+   inbox:'#A-3'},
+  {kind:'ev',id:'WF-05',name:'周报生成流水线',k:'workflow',st:'blocked',time:'13:52',nu:3,needs:true,
+   sum:'上游 401 · token 过期 · 重试 3 次',
+   detail:[
+     {w:'tool',nm:'r-1',st:'err',t:'crawl-proxy token 过期 · 重试 3 次均 401',time:'13:52'},
+     {w:'xy',t:'我这边没有权限刷新凭证。补一张只读 token 给我，我代发并重跑整条流水线。',time:'13:53',
+      meta:{st:'阻塞',dur:'33m7s',steps:3,tools:'4',toks:'12k',bad:true}}],
+   inbox:'#A-4'},
+  {kind:'ev',id:'SES-21',name:'答疑 · 文档同步',k:'session',st:'idle',time:'14:11',nu:1,
+   sum:'问：要不要顺手更新 API 文档',
+   detail:[
+     {w:'tool',nm:'分身·默',st:'ok',t:'问：要不要顺手把 API 文档也更新掉？我先不动',time:'14:11'}]},
+  {kind:'talk',w:'sess',t:'—— 更早 · 已静下来的会话 ——'},
+  {kind:'ev',id:'AGT-04',name:'分身·夜莺',k:'clone',st:'running',time:'14:08',nu:0,
+   sum:'按你给的清单跑第 2 项',
+   detail:[{w:'tool',nm:'夜莺',st:'ok',t:'清单 1/6 完成 · 正在跑第 2 项（无异常）',time:'14:08'}]},
+  {kind:'ev',id:'SES-11',name:'续写 API 文档',k:'session',st:'running',time:'14:06',nu:0,
+   sum:'大纲已出，等素材注入',
+   detail:[{w:'tool',nm:'分身·默',st:'ok',t:'大纲 14 节已出 · 等 material 模块素材注入',time:'14:06'}]},
+  {kind:'ev',id:'AGT-09',name:'分身·白鲸',k:'clone',st:'idle',time:'13:20',nu:0,
+   sum:'空闲，可接活',
+   detail:[{w:'tool',nm:'白鲸',st:'ok',t:'手上的活已交完，等你派新活',time:'13:20'}]},
+  {kind:'ev',id:'TSK-08',name:'清理测试数据',k:'task',st:'archived',time:'12:50',nu:0,
+   sum:'已归档 · 报告入库',
+   detail:[{w:'tool',nm:'r-3',st:'ok',t:'清出 1.2 万行脏数据 · 报告已归档',time:'12:50'}]},
+  {kind:'ev',id:'TSK-22',name:'压测 · 结算接口',k:'task',st:'done',time:'13:09',nu:0,
+   sum:'P99 降 38% · 报告入库',
+   detail:[{w:'tool',nm:'分身·凯',st:'del',t:'P99 从 840ms → 521ms · 报告已入库',time:'13:09'}]},
+  {kind:'talk',w:'xy',t:'顺手说一句：AG-04 夜莺在按你给的清单跑第 2 项，没动静我就不打扰它了。',time:'14:10',
+   meta:{st:'已完成',dur:'0.8s',steps:1,tools:'1',toks:'0.3k'}},
+];
+
+let quote=null, mode='off';
+const $=id=>document.getElementById(id);
+const nowHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2100)}
+
+function talkHTML(m){
+  if(m.w==='sess')return `<div class="tm-mark"><span class="lb">${esc(m.t)}</span><span class="ln"></span></div>`;
+  if(m.w==='me')return `<div class="talk me"><span class="p">❯ YOU</span><span class="tx">${esc(m.t)}</span></div>`;
+  const mt=m.meta||{};
+  return `<div class="talk xy"><div class="tmeta"><span class="who">✦ 路由</span>
+    ${mt.st?`<span class="st">${mt.st}</span>`:''}${mt.dur?`<span class="dur">${mt.dur}</span>`:''}
+    ${mt.steps?`<span class="steps">${mt.steps} 步</span>`:''}${mt.tools?`<span class="tools">${mt.tools} 工具</span>`:''}
+    ${mt.toks?`<span class="toks">${mt.toks} tok</span>`:''}<span class="sp"></span><span class="tm2">${m.time||''}</span></div>
+    <div class="body"><span class="mk">✦</span><span class="tx">${esc(m.t)}</span></div></div>`;
+}
+
+function detailHTML(m,ev){
+  if(m.w==='tool'){
+    const tag=m.st==='del'?'[交付]':m.st==='err'?'[✗]':'[✓]';
+    return `<div class="tl tool"><span class="ar">▸</span><span class="nm">${m.nm}</span><span class="tx">${esc(m.t)}</span><span class="st ${m.st}">${tag}</span><span class="tm">${m.time||''}</span></div>`;
+  }
+  if(m.w==='me')return `<div class="tl me"><span class="p">❯ YOU</span><span class="tx">${esc(m.t)}</span><span class="tm">${m.time||''}</span></div>`;
+  const mt=m.meta||{};
+  return `<div class="tmeta"><span class="who">✦ 路由</span>
+    ${mt.st?`<span class="st${mt.bad?' bad':''}">${mt.st}</span>`:''}${mt.dur?`<span class="dur">${mt.dur}</span>`:''}
+    ${mt.steps?`<span class="steps">${mt.steps} 步</span>`:''}${mt.tools?`<span class="tools">${mt.tools} 工具</span>`:''}
+    ${mt.toks?`<span class="toks">${mt.toks} tok</span>`:''}</div>
+    <div class="tl xy"><span class="mk">✦</span><span class="tx">${esc(m.t)}</span></div>`;
+}
+
+function evHTML(e,i){
+  const [sl,cls]=ST[e.st],[kg,kc]=KG[e.k];
+  return `<div class="ev${e.needs?' needs':''}" data-ev="${e.id}" data-i="${i}">
+    <span class="node ${kc}">${kg}</span>
+    <div class="ev-h" data-toggle>
+      <span class="id">${e.id}</span>
+      <span class="gm" style="color:var(--metal)">·</span>
+      <span class="bd">
+        <span class="t1"><span class="hl">${e.name}</span> —— ${esc(e.sum)}</span>
+        <span class="t2"><span class="st" style="color:var(--${cls==='needs'||cls==='blk'?'red':cls==='ok'?'green':cls==='rev'?'purple':cls==='run'?'cyan':'dim'})">${sl}</span>
+          <span>·</span><span>${e.time}</span>
+          ${e.nu?`<span>·</span><span style="color:var(--pink)">${e.nu} 条新</span>`:''}
+          ${e.inbox?`<span>·</span><span style="color:var(--amber)">${e.inbox}</span>`:''}</span>
+      </span>
+      <span class="rt">
+        <span class="tag ${cls}">${sl}</span>
+        <span class="chev">▸</span>
+      </span>
+    </div>
+    <div class="ev-b">
+      ${(e.detail||[]).map(m=>detailHTML(m,e)).join('')}
+      <div class="act">
+        <button class="rep" data-rep="${e.id}">↩ 回它</button>
+        ${e.inbox?`<button class="ib" data-ib="${e.id}">inbox ${e.inbox} ↗</button>`:''}
+        <span class="sp2"></span>
+        <button data-close>收起</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function render(){
+  const html=FLOW.map((e,i)=>e.kind==='ev'?evHTML(e,i):talkHTML(e)).join('');
+  const live=FLOW.filter(x=>x.kind==='ev'&&x.st==='running').length;
+  $('flowIn').innerHTML=`<div class="rail">${'<i class="lamp"></i>'.repeat(Math.max(1,live))}
+      <i class="lamp b"></i><i class="lamp c"></i></div>`
+    +html
+    +`<div class="tm-mark now"><span class="lb">NOW · ${nowHM()}</span><span class="ln"></span></div>`
+    +`<div class="badge"><span class="ic">⊘</span><span>已接管 8 条回执 · 主会话一条都没收到 · 拍板/验收/阻塞的正式动作在右栏 inbox</span><span class="ln"></span></div>`
+    +`<div style="height:96px"></div>`;
+  bind();
+  renderHead();
+}
+
+function bind(){
+  $('flowIn').querySelectorAll('[data-toggle]').forEach(h=>h.addEventListener('click',()=>{
+    const ev=h.parentElement; ev.classList.toggle('on');
+    if(ev.classList.contains('on'))setTimeout(()=>markSig(),0);
+  }));
+  $('flowIn').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();b.closest('.ev').classList.remove('on')}));
+  $('flowIn').querySelectorAll('[data-rep]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();
+    const id=b.dataset.rep, ev=FLOW.find(x=>x.id===id);
+    quote={id, name:ev.name};
+    $('qbar').classList.add('on');$('qbT').textContent=id+' · '+ev.name;
+    $('input').placeholder=`直接回「${ev.name}」…`;
+    $('input').focus();toast('已定向 · 发送即回给 '+id);
+  }));
+  $('flowIn').querySelectorAll('[data-ib]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();toast('已跳到右栏 inbox · 正式处置在那里做')}));
+  markSig();
+}
+
+/* 信号条：整条流的缩影 */
+function markSig(){
+  const flow=$('flow'), bar=$('sigbar'), total=flow.scrollHeight, h=bar.clientHeight;
+  bar.innerHTML='';
+  const evs=[...$('flowIn').querySelectorAll('.ev')];
+  evs.forEach(ev=>{
+    const e=FLOW.find(x=>x.id===ev.dataset.ev);
+    const y=Math.round((ev.offsetTop/total)*h);
+    const t=document.createElement('div');
+    const cls=ST[e.st][1];
+    const col={run:'var(--cyan)',needs:'var(--red)',blk:'var(--red)',rev:'var(--purple)',ok:'var(--green)',idle:'var(--dim)'}[cls]||'var(--dim)';
+    t.className='tk'+(e.needs?' needs':'');
+    t.style.top=y+'px';t.style.background=col;t.style.color=col;
+    t.title=e.id+' · '+e.name;
+    t.onclick=()=>{
+      evs.forEach(o=>o.classList.remove('on'));
+      ev.classList.add('on');ev.scrollIntoView({block:'center'});markSig();
+    };
+    bar.appendChild(t);
+  });
+  const nm=document.createElement('div');nm.className='nowmark';
+  nm.style.top=Math.round((flow.scrollTop/flow.scrollHeight)*h+2)+'px';
+  bar.appendChild(nm);
+}
+
+const countOf=()=>({
+  live:FLOW.filter(x=>x.kind==='ev'&&x.st==='running').length,
+  needs:FLOW.filter(x=>x.needs).length,
+  nu:FLOW.filter(x=>x.kind==='ev'&&x.nu>0).reduce((a,x)=>a+x.nu,0),
+  sessions:FLOW.filter(x=>x.kind==='ev').length,
+});
+function renderHead(){
+  const c=countOf();
+  $('cnt').innerHTML=`<span style="color:var(--cyan)"><i></i>在跑 ${c.live}</span>
+    <span style="color:var(--amber)"><i></i>托管 ${c.sessions}</span>
+    <span style="color:var(--red)"><i></i>待你 ${c.needs}</span>`;
+  $('liveTx').textContent=`${FLOW.filter(x=>x.kind==='ev'&&x.nu>0).length} 个会话 ${c.nu} 条新`;
+}
+function renderStrip(){
+  const {live,needs,nu,sessions}=countOf();
+  $('strip').innerHTML=`<span>托管 <b>${sessions}</b></span><span>在跑 <b>${live}</b></span>
+    <span>待你 <b style="color:var(--red)">${needs}</b></span><span>新回复 <b style="color:var(--pink)">${nu}</b></span>
+    <span class="r2">流上红边 = 要你动手 · 点任意行就地展开 · 信号条滚到该处</span>`;
+}
+
+function send(){
+  const v=$('input').value.trim();if(!v)return;
+  const t=$('input').value=''||'';
+  if(quote){
+    const ev=FLOW.find(x=>x.id===quote.id);
+    ev.detail.push({w:'me',t:v,time:nowHM()});
+    ev.detail.push({w:'tool',nm:'路由→'+quote.id,st:'ok',t:'已转达；有结果我回报到流上。',time:nowHM()});
+    toast('已定向发给 '+quote.id);
+    quote=null;$('qbar').classList.remove('on');$('input').placeholder='对路由说 · 或点流上某行「↩ 回它」';
+    render();const evEl=$('flowIn').querySelector(`.ev[data-ev="${ev.id}"]`);
+    if(evEl){evEl.classList.add('on');evEl.scrollIntoView({block:'center'})}
+  }else{
+    FLOW.push({kind:'talk',w:'me',t:v,time:nowHM()});
+    render();$('flow').scrollTop=$('flow').scrollHeight;
+    setTimeout(()=>{
+      FLOW.push({kind:'talk',w:'xy',t:`收到。${FLOW.filter(x=>x.needs).length} 条红线还挂着等你说，其余我在盯。`,time:nowHM(),
+        meta:{st:'已完成',dur:'0.9s',steps:1,tools:'0',toks:'0.4k'}});
+      render();$('flow').scrollTop=$('flow').scrollHeight;markSig();
+    },420);
+  }
+  renderStrip();
+}
+
+$('send').addEventListener('click',send);
+$('input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+$('qbX').addEventListener('click',()=>{quote=null;$('qbar').classList.remove('on');
+  $('input').placeholder='对路由说 · 或点流上某行「↩ 回它」'});
+$('flow').addEventListener('scroll',()=>{const bar=$('sigbar');const nm=bar.querySelector('.nowmark');
+  if(nm)nm.style.top=Math.round(($('flow').scrollTop/$('flow').scrollHeight)*bar.clientHeight+2)+'px'});
+
+/* 新回复：头部一枚，点它按顺序滚到下一个带 new 的事件 */
+$('live').addEventListener('click',()=>{
+  const evs=[...document.querySelectorAll('.ev')].filter(el=>{
+    const e=FLOW.find(x=>x.id===el.dataset.ev);return e.nu>0});
+  if(!evs.length){toast('没有新回复了');return}
+  window._i=(window._i||0)%evs.length;
+  const el=evs[window._i++];el.scrollIntoView({block:'center'});el.classList.add('on');
+  toast('跳到 '+el.dataset.ev+' · 看过点头部一颗就跳到下一个');
+});
+
+const HINT={off:'关：新回复只提醒，路由不代发',router:'路由：定向消息由路由代送目标会话',echo:'回显：代送并在流上补一条审计行'};
+$('tri').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  mode=b.dataset.mode;$('tri').dataset.feedbackMode=mode;
+  $('tri').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  toast(HINT[mode]);
+});
+
+render();renderStrip();
+requestAnimationFrame(()=>{const f=$('flow');f.scrollTop=f.scrollHeight;markSig();});
+window.addEventListener('resize',markSig);
+</script>
+</body>
+</html>
