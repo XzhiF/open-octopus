@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { CockpitStateProvider, useCockpitState } from '../CockpitStateProvider'
-import { COCKPIT_WIN_LIMIT, RECEIPT_TTL_MS } from '../cockpit-state'
+import { COCKPIT_WIN_LIMIT } from '../cockpit-state'
 
 function wrapper({ children }: { children: ReactNode }) {
   return <CockpitStateProvider entryCabinId="c1">{children}</CockpitStateProvider>
@@ -31,37 +31,14 @@ describe('v20 线程未读 / 回执（v22 #5：无线程切换）', () => {
     expect(api.closedTabs).toBeUndefined()
   })
 
-  it('pushReceipt 落本地回执且封顶 40 条', () => {
+  // 2026-12-08 用户：本地回执（⌁ sys 行 overlay）整块摈除 —— 它常驻在输入框
+  // 上方挡视线。这里锁住「别再回来」：threads API 不再有回执入口。
+  it('不再提供本地回执入口（pushReceipt / receipts / clearReceipts 已移除）', () => {
     const { result } = renderHook(() => useCockpitState(), { wrapper })
-    act(() => {
-      for (let i = 0; i < 45; i += 1) result.current.threads.pushReceipt('main', `r${i}`)
-    })
-    const list = result.current.threads.receipts.main
-    expect(list).toHaveLength(40)
-    expect(list[list.length - 1].text).toBe('r44')
-  })
-
-  // 2026-12-08 用户：「✓ D2按「三个全上」交代下去」一直压在输入框上不消失。
-  // 回执是一次性同步提示 —— 6s 自动过期，也可以点一下立即清掉。
-  it('回执会自动过期（6s），也能点掉', () => {
-    vi.useFakeTimers()
-    try {
-      const { result } = renderHook(() => useCockpitState(), { wrapper })
-      act(() => result.current.threads.pushReceipt('main', '✓ D2按「三个全上」交代下去'))
-      expect(result.current.threads.receipts.main).toHaveLength(1)
-
-      act(() => { vi.advanceTimersByTime(RECEIPT_TTL_MS - 1) })
-      expect(result.current.threads.receipts.main).toHaveLength(1)
-      act(() => { vi.advanceTimersByTime(1) })
-      expect(result.current.threads.receipts.main).toHaveLength(0)
-
-      // 点掉：立即清空（不等过期）；新回执不受旧定时器影响。
-      act(() => result.current.threads.pushReceipt('main', '⌁ 汐音已 relay'))
-      act(() => result.current.threads.clearReceipts('main'))
-      expect(result.current.threads.receipts.main).toHaveLength(0)
-    } finally {
-      vi.useRealTimers()
-    }
+    const api = result.current.threads as unknown as Record<string, unknown>
+    expect(api.pushReceipt).toBeUndefined()
+    expect(api.clearReceipts).toBeUndefined()
+    expect(api.receipts).toBeUndefined()
   })
 })
 
