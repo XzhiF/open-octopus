@@ -12,7 +12,7 @@
 | 2 | 默认产物契约 | `artifacts/report.md` 必写、`report.html` 按需；**不强制** `report.json` |
 | 3 | 覆盖范围 | **所有会话都支持**，包括作战舱、任务线程。模型确认是系统行为，不是自由聊天专属 |
 | 4 | 目录归属 | MoA run 目录放进**发起该会话的空间**，随空间一起清理（见 §5.1） |
-| 5 | 隔离强度 | v1 采用逻辑隔离（目录 + 工具白名单 + 路径守卫），不上进程级隔离 |
+| 5 | 隔离强度 | 逻辑隔离（目录 + 工具白名单 + 路径守卫），不上进程级隔离；**v2 起读写分治**：写只许自己目录、读放开到全机器（除同批次作答与凭据） |
 | 6 | 新增模型 | 在 `miyuanai` 网关增加 `qwen3.8-flash`、`ZHIPU/GLM-5.3-Flash`；已实测可用（见 §4.1） |
 | 7 | 两个新模型的上下文 | **都是 1M（1048576）**；`max_tokens` 仍取保守值（Qwen 64K / GLM 128K），压测后再调 |
 | 8 | 思考强度 | 两个新模型都支持到 **high**（`efforts: [low, medium, high]`）；MoA 默认 `effort: high` |
@@ -50,7 +50,7 @@
 - 不做工作流节点 / 不做 Swarm 引擎改造；`/moa` 是对话侧的一次性并行咨询。
 - 不做多轮 refine / 多轮 aggregator（引擎 MoA 才有 `rounds`）。
 - 不做跨会话的 MoA 历史浏览 UI（产物落盘、路径可点即可）。
-- 不承诺 OS 级沙箱：v1 是「目录隔离 + 工具白名单 + 路径守卫」的逻辑隔离，见 §9 风险。
+- 不承诺 OS 级沙箱：这里是「写收挑 + 读放开 + 工具白名单 + 路径守卫」的逻辑隔离，见 §13 风险。
 
 ---
 
@@ -360,7 +360,9 @@ MoA run 目录不再固定放全局 `~/.octopus/moa`，而是放进**发起会�
   `~/.octopus/agent/.octopus/moa/runs/<runId>/`，并在结果里写明 `space_fallback: true`
   与实际路径；不要静默写到别处。
 - 每个专家会话的 `cwd` = 自己的 `NN-<provider>-<model>` 目录。
-- 专家只能看到自己的目录；兄弟目录、`~/.octopus`、项目仓库、历史 run 全部不可读。
+- 专家**可以读**自己目录之外的内容（项目仓库、参考实现、文档都行），用绝对路径读；
+  **写**必须落在自己目录内。仍然不可读的只有三类：同批次其他专家目录、其它 MoA run 的产物、
+  凭据与 agent 状态目录（见 §5.2 R2）。
 - `manifest.json` 记录 `space.dir` / `space.kind` / topic / 模型 / 目录 / 状态 / 摘要 / 产物 / 用量 / 起止时间。
 
 ### 5.2 三层隔离
@@ -369,7 +371,41 @@ MoA run 目录不再固定放全局 `~/.octopus/moa`，而是放进**发起会�
 |---|---|---|
 | 会话层 | 每次 `createSession` 新建，**不 resume**；`skills: []`；`noContextFiles: true` | 不继承任何历史、技能、CLAUDE.md/AGENTS.md |
 | 工具层 | 只给 `read` / `write` / `edit` / `ls`，**不给** `bash` / `powershell` / `grep` / `find` | 消除跑命令、跨目录搜索的逃逸面 |
-| 路径层 | Pi 扩展 `createMoaIsolationGuard(root)` 挂 `pi.on('tool_call')`，对 `read`/`write`/`edit`/`ls` 的 `path` 做 `path.resolve`，不在 root 内直接 block | 即使模型知道绝对路径也读不到外面 |
+| 路径层 | Pi 扩展 `createMoaIsolationGuard(root)` 挂 `pi.on('tool_call')`：**读写分治**（R1 写收挑 / R2 读放开 / R3 shell 全禁） | 允许读外部仓库事实，但同批作答与凭据不外泄 |
+
+守卫规则（v2，2026-12-09 用户要求放开读取）：
+
+| 规则 | 内容 |
+|---|---|
+| R1 写收挑 | `write` / `edit` 等写工具的路径必须在自己 run 目录内；写外部（即便可读）一律拒 |
+| R2 读放开 | `read` / `ls` 可读机器任意位置，除了：a) 同批其他专家目录 `runs/<runId>/<别的 NN-slug>`；b) 其它 run `runs/<别的 runId>`；c) 凭据与 agent 状态（`~/.ssh` `~/.aws` `~/.gnupg` `~/.docker` `~/.claude` `~/.octopus/agent`、`.env`、`id_rsa*`、`*.pem`、`*.key`、`credentials*`、`secrets*`） |
+| R3 shell 全禁 | `bash` / `powershell` 仍然不给：有 shell 则 R1/R2 形同虚设 |
+
+守卫实现（`packages/providers/src/pi/moa/isolation-guard.ts`）：
+
+```ts
+export function createMoaIsolationGuard(root: string, options: { runsRoot?: string; home?: string } = {}) {
+  const rootAbs = path.resolve(root)
+  const runDir = path.dirname(rootAbs)          // .../runs/<runId>
+  const runsRoot = options.runsRoot ?? (basename(dirname(runDir)) === 'runs' ? dirname(runDir) : undefined)
+
+  return (pi) => pi.on('tool_call', (event) => {
+    if (BLOCKED_TOOLS.has(name)) return { block: true, reason: 'shell tools are not allowed.' }
+    const abs = resolvePath(input.path ?? input.file_path)   // 展开 ~、以自己目录为基准
+
+    if (WRITE_TOOLS.has(name)) {                             // R1
+      return relInside(rootAbs, abs) === null
+        ? { block: true, reason: `writes must stay inside your workspace (${rootAbs})` }
+        : undefined
+    }
+    return sameBatchBlockReason(abs) ?? sensitiveBlockReason(abs)  // R2
+  })
+}
+```
+
+> 同一批次的判定：路径落在 `runs/<runId>/` 下、第一段目录不属于自己 → 拒；
+> 路径落在 `runs/<别的 runId>/` → 拒；run 目录直放的清单文件（`manifest.json`）仍可读。
+> 当 root 不在 `.../runs/<runId>/<expert>` 布局下（如临时目录、单测）不启用同批隔离，避免误伤。
 
 守卫示意：
 
@@ -405,10 +441,12 @@ export function createMoaIsolationGuard(root: string): ExtensionFactory {
 给出完整、可执行的方案。
 
 硬性规则：
-1. 你的隔离工作目录是：<dir>
-   你只能读写该目录内的文件。禁止读取该目录之外的任何内容——包括父目录、
-   其他专家的目录、历史 MoA 产物、~/.octopus、项目仓库、记忆、技能。
-   read/ls 只允许相对路径或该目录内的绝对路径。
+1. 你的工作目录是：<dir>
+   写：只能写这个目录内的文件（产物一律落在 <dir>/artifacts/）。
+   读：可以读机器上其它路径（项目仓库、参考实现、文档都行，直接用绝对路径）。需要事实
+   支撑时就去读源码，不要凭印象推断；读不到就写“未读到”，不要说成已读。
+   仍然禁止读：同一批次其他专家的目录、其它 MoA run 的产物、凭据与私钥类文件。
+   不提供 shell：bash / powershell 一律不可用。
 2. 不要询问用户，不要请求澄清。需求里的不确定处按显式假设处理，
    并在产物中列出假设。
 3. 必须在 <dir>/artifacts/ 下写产物：至少 report.md。
@@ -932,7 +970,7 @@ const results = await Promise.all(experts.map((e, i) => runOne(e, i)))
 
 1. **首次 `/moa`**：不点名模型 → 出现 AskUserQuestion（预设组合 + Other）→ 用户选 3 个 → 3 个隔离目录生成 → 每个目录 `artifacts/report.md` 存在 → 回复里 3 条绝对路径齐全。
 2. **显式指定**：`/moa --models=a,b <需求>` → 不提问，直接 2 个专家；路径齐全。
-3. **隔离**：在专家会话里模拟 `read ~/.octopus/models.yaml` / `read ../02-...` → 被守卫 block，专家收到 reason；不会污染。
+3. **隔离**：在专家会话里模拟 `read ../02-.../artifacts/report.md` / `read ~/.ssh/id_rsa` → 被守卫 block；`read C:\xzf\ai\deepseek-harness\README.zh.md`（外部参考仓）→ 放行；`write C:\...\外部文件` → 被拒。
 4. **部分失败**：其中一个模型超时 → 其余完成；回复明确写「X 超时」；已写产物仍列出。
 5. **无产物**：专家只回文本不写文件 → 重试一次；仍无 → `artifact_missing` 被标出，不悄悄当成功。
 6. **停止按钮**：主对话停止 → 所有子会话 abort；无残留进程；系统行标注中断。
@@ -946,7 +984,7 @@ const results = await Promise.all(experts.map((e, i) => runOne(e, i)))
 
 ## 13. 风险与后续
 
-1. **逻辑隔离不是 OS 沙箱**：如果模型找到 Pi 工具的实现漏洞，理论上仍可能越界。v1 不给 shell、每次新建目录、路径守卫已覆盖主要逃逸面。要更强隔离，可把每个专家放进子进程/容器（引擎已有 `process-isolation.ts` 可参考）。
+1. **逻辑隔离不是 OS 沙箱**：如果模型找到 Pi 工具的实现漏洞，理论上仍可能越界。不给 shell、每次新建目录、路径守卫已覆盖主要逃逸面。要更强隔离，可把每个专家放进子进程/容器（引擎已有 `process-isolation.ts` 可参考）。**v2 起读已放开**（专家可读任意仓库路径），风险面从「读到不该读的」变成「写错地方」与「读到凭据」：前者由 R1 完全拦住，后者靠敏感路径黑名单，黑名单需要随环境维护。
 2. **产物落在用户目录里**：MoA run 目录跟随发起空间，可能出现在一个 git 仓库的 `.octopus/moa/` 下。工作区/舱的 `.octopus/` 本来就是运行时目录，通常已被忽略；如果发起目录是普通项目仓库，建议在 `.gitignore` 里加 `.octopus/moa/`。清理空间时整目录一起删，不留孤儿。
 3. **主 Agent 偷看产物**：工具只回摘要 + 路径，但主 Agent 仍有 `read`。提示层禁止；若必须硬约束，可给主 Agent 的 `read` 加一层「禁止读 moa run 目录」的 per-turn guard（`onBeforeToolCall` 已在 Claude 侧可用，Pi 侧需要类似扩展）。
 4. **成本**：5 个模型并行 = 5 份完整上下文 + 输出。v1 靠用户选择控制；后续可在 AskUserQuestion 的描述里展示粗估成本，或加 `max_budget_usd`。
