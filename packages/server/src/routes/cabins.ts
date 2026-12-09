@@ -24,6 +24,8 @@ import { CabinCommService, CabinJobNotFoundError } from "../services/cabin/cabin
 import { CabinDecisionService, CabinDecisionError } from "../services/cabin/cabin-decision-service"
 import { CabinDelegationService } from "../services/cabin/cabin-delegation-service"
 import { CabinItemService, CabinItemError } from "../services/cabin/cabin-item-service"
+import { archiveEntity, unarchiveEntity, CabinArchiveError } from "../services/cabin/cabin-archive"
+import { isStreamActive } from "../services/agent/agent-service"
 import type { CabinRow, CabinJobRow, CabinJobEventRow } from "../db/types"
 import type { SSEService } from "../services/sse"
 import { gitOps } from "../services/git-ops"
@@ -938,6 +940,53 @@ export function createCabinRoutes(
     try {
       return c.json({ jobs: service.listJobsView(c.req.param("id")).map(toJobDTO) })
     } catch (err) {
+      const { status, message } = classifyError(err)
+      return c.json({ error: message }, status as 400)
+    }
+  })
+
+  // design 41 归档闸（2026-12-09 用户口径）：会话 / 任务 / 工作流执行都能归档，
+  // 归档后从编队与派生视图里消失，数据不删。委派走既有 /delegations/:id/archive。
+  router.post("/:id/archive", async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ error: "Invalid or missing JSON body" }, 400)
+    const kind = (body as { kind?: string }).kind
+    const entityId = (body as { entity_id?: string }).entity_id
+    if (kind !== "session" && kind !== "task" && kind !== "execution") {
+      return c.json({ error: "kind 必须是 session | task | execution" }, 400)
+    }
+    if (!entityId) return c.json({ error: "缺少 entity_id" }, 400)
+    try {
+      const result = archiveEntity(
+        { db: service.getDb() as never, isStreaming: isStreamActive },
+        kind,
+        entityId,
+      )
+      // 归档后派生视图要重算（inbox / 编队 / 计数）—— 失败不影响归档本体。
+      try { service.getView(c.req.param("id")) } catch { /* 视图刷新是增强 */ }
+      return c.json(result)
+    } catch (err) {
+      if (err instanceof CabinArchiveError) return c.json({ error: err.message }, err.status as 400)
+      const { status, message } = classifyError(err)
+      return c.json({ error: message }, status as 400)
+    }
+  })
+
+  router.post("/:id/unarchive", async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ error: "Invalid or missing JSON body" }, 400)
+    const kind = (body as { kind?: string }).kind
+    const entityId = (body as { entity_id?: string }).entity_id
+    if (kind !== "session" && kind !== "task" && kind !== "execution") {
+      return c.json({ error: "kind 必须是 session | task | execution" }, 400)
+    }
+    if (!entityId) return c.json({ error: "缺少 entity_id" }, 400)
+    try {
+      const result = unarchiveEntity({ db: service.getDb() as never }, kind, entityId)
+      try { service.getView(c.req.param("id")) } catch { /* 视图刷新是增强 */ }
+      return c.json(result)
+    } catch (err) {
+      if (err instanceof CabinArchiveError) return c.json({ error: err.message }, err.status as 400)
       const { status, message } = classifyError(err)
       return c.json({ error: message }, status as 400)
     }
