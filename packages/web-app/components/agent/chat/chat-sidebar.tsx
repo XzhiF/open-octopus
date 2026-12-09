@@ -105,6 +105,9 @@ interface ChatSidebarProps {
 const ROW =
   'group flex h-[30px] w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-left text-[13px] leading-none transition-colors duration-100'
 
+/** 左栏树里四类列表（舱内会话/任务、舱外会话/任务）默认展示条数；多的收在「展开更多」里。 */
+const SIDEBAR_PREVIEW_COUNT = 5
+
 const STATUS_DOT: Record<string, string> = {
   draft: 'bg-pop-cyan',
   ready: 'bg-pop-navy',
@@ -884,7 +887,6 @@ const renderSessionRow = (session: AgentSession) => {
   // 舱行可展开，展开后：主对话 + 会话子组 + 任务子组；最后一段是「舱外 · 全局」。
   // 扁平三段不删：桌面 / 分屏两条路仍然用它（cabinTree 不传就是扁平）。
   const [openCabins, setOpenCabins] = useState<Record<string, boolean>>({})
-  const [treeAllOpen, setTreeAllOpen] = useState(false)
   /** 子组展开态：会话 / 任务 各自可收（用户 2026-12-09：这些 label 也要有小手、点了就收）。 */
   const [openSubs, setOpenSubs] = useState<Record<string, boolean>>({})
   const subOpen = (cabinId: string, key: 'sessions' | 'tasks') => openSubs[`${cabinId}:${key}`] ?? true
@@ -892,6 +894,11 @@ const renderSessionRow = (session: AgentSession) => {
     setOpenSubs((prev) => ({ ...prev, [`${cabinId}:${key}`]: !subOpen(cabinId, key) }))
   /** 「舱外 · 全局」整组的展开态。 */
   const [globalOpen, setGlobalOpen] = useState(true)
+  /** 长列表折叠（用户 2026-12-09）：舱内会话/任务、舱外会话/任务默认只给 5 条，
+   *  末尾一行「展开更多 · 还有 N 条」，点开看全部、再点收起。 */
+  const [expandedLists, setExpandedLists] = useState<Record<string, boolean>>({})
+  const listExpanded = (key: string) => expandedLists[key] === true
+  const toggleList = (key: string) => setExpandedLists((prev) => ({ ...prev, [key]: !prev[key] }))
 
   const treeGroups = useMemo(() => {
     const sessionsOf = new Map<string, AgentSession[]>()
@@ -929,8 +936,7 @@ const renderSessionRow = (session: AgentSession) => {
   }
 
   const treeMatch = (title: string) => !needle || title.toLowerCase().includes(needle)
-  const isCabinOpen = (id: string) =>
-    needle ? true : (openCabins[id] ?? (treeAllOpen || activeCabinId === id))
+  const isCabinOpen = (id: string) => (needle ? true : (openCabins[id] ?? activeCabinId === id))
   const toggleCabin = (id: string) =>
     setOpenCabins((prev) => ({ ...prev, [id]: !isCabinOpen(id) }))
 
@@ -1011,6 +1017,46 @@ const renderSessionRow = (session: AgentSession) => {
     const extSessions = treeGroups.extSessions.filter((s) => treeMatch(s.title))
     const extTasks = treeGroups.extTasks.filter((t) => treeMatch(t.name))
     const globalCount = extSessions.length + extTasks.length
+    /** 段头「作战舱」= 全部展开 / 全部折叠（原型 toggle-all：写每个舱的 open）。
+     *  以前用 treeAllOpen 做兜底默认值，active 舱会被 activeCabinId 拽着始终展开、
+     *  单独点过的舱也不跟——所以点段头看着「没反应」（用户 2026-12-09）。 */
+    const allCabinsOpen = treeCabins.length > 0 && treeCabins.every((c) => isCabinOpen(c.id))
+    const toggleAllCabins = () => {
+      const next = !allCabinsOpen
+      setOpenCabins((prev) => {
+        const out: Record<string, boolean> = { ...prev }
+        for (const c of treeCabins) out[c.id] = next
+        return out
+      })
+    }
+    /** 超过 5 条先给 5 条 + 末尾一行「展开更多」，点开看全部（再点收起）。 */
+    const renderPagedRows = <T,>(key: string, rows: T[], renderRow: (row: T) => ReactNode) => {
+      if (rows.length === 0) return null
+      const expanded = listExpanded(key)
+      const shown = expanded ? rows : rows.slice(0, SIDEBAR_PREVIEW_COUNT)
+      const rest = rows.length - shown.length
+      return (
+        <>
+          {shown.map(renderRow)}
+          {rows.length > SIDEBAR_PREVIEW_COUNT && (
+            <button
+              type="button"
+              data-list-more={key}
+              aria-expanded={expanded}
+              onClick={() => toggleList(key)}
+              className="flex h-[22px] w-full cursor-pointer items-center gap-1.5 rounded-[6px] pl-4 pr-2 text-[10.5px] text-pop-dim/50 transition-colors hover:bg-white/[0.03] hover:text-pop-dim"
+            >
+              <ChevronDown
+                className={cn('size-2.5 shrink-0 transition-transform duration-150', expanded && 'rotate-180')}
+                strokeWidth={2.2}
+                aria-hidden
+              />
+              <span>{expanded ? '收起' : `展开更多 · 还有 ${rest} 条`}</span>
+            </button>
+          )}
+        </>
+      )
+    }
     return (
       <>
         <div data-testid="cabin-tree">
@@ -1019,8 +1065,8 @@ const renderSessionRow = (session: AgentSession) => {
           <SectionLabel
             label="作战舱"
             count={treeCabins.length}
-            onClick={() => setTreeAllOpen((v) => !v)}
-            expanded={treeAllOpen}
+            onClick={toggleAllCabins}
+            expanded={allCabinsOpen}
             action={
               <span className="flex items-center gap-0.5">
                 {onCreateCabin && (
@@ -1082,17 +1128,17 @@ const renderSessionRow = (session: AgentSession) => {
                           style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${accentOf(c)} 55%, transparent), color-mix(in srgb, ${accentOf(c)} 14%, transparent))` }}
                         />
                         {renderMainSessionRow(c)}
-                        {/* 会话 / 任务：0 条就整组不出现（用户 2026-12-09）。 */}
+                        {/* 会话 / 任务：0 条就整组不出现；超过 5 条先给 5 条 + 「展开更多」。 */}
                         {sess.length > 0 && (
                           <>
                             {treeSub(c.id, 'sessions', '会话', sess.length)}
-                            {subOpen(c.id, 'sessions') && sess.map((session) => renderSessionRow(session))}
+                            {subOpen(c.id, 'sessions') && renderPagedRows(`${c.id}:sessions`, sess, renderSessionRow)}
                           </>
                         )}
                         {tsks.length > 0 && (
                           <>
                             {treeSub(c.id, 'tasks', '任务', tsks.length)}
-                            {subOpen(c.id, 'tasks') && tsks.map((task) => renderTaskRow(task))}
+                            {subOpen(c.id, 'tasks') && renderPagedRows(`${c.id}:tasks`, tsks, renderTaskRow)}
                           </>
                         )}
                       </div>
@@ -1118,13 +1164,13 @@ const renderSessionRow = (session: AgentSession) => {
               {extSessions.length > 0 && (
                 <>
                   {treeSub('global', 'sessions', '会话', extSessions.length)}
-                  {subOpen('global', 'sessions') && extSessions.map((session) => renderSessionRow(session))}
+                  {subOpen('global', 'sessions') && renderPagedRows('global:sessions', extSessions, renderSessionRow)}
                 </>
               )}
               {extTasks.length > 0 && (
                 <>
                   {treeSub('global', 'tasks', '任务', extTasks.length)}
-                  {subOpen('global', 'tasks') && extTasks.map((task) => renderTaskRow(task))}
+                  {subOpen('global', 'tasks') && renderPagedRows('global:tasks', extTasks, renderTaskRow)}
                 </>
               )}
             </>)}

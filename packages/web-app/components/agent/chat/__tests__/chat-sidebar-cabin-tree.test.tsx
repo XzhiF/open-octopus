@@ -210,4 +210,62 @@ describe('ChatSidebar — 左栏父子树（classic-v8）', () => {
     expect(b).toContain('linear-gradient')
     expect(a).toBe(lineOf('c1'))
   })
+
+  it('作战舱 段头：点一下全部折叠（连活动舱也收），再点全部展开', () => {
+    renderTree()
+    const head = () => document.querySelector('[data-section-toggle="作战舱"]') as HTMLElement
+    // 初始：活动舱 c1 自展开（默认态），c2 收着。
+    expect(kids('c1')).toBeTruthy()
+    expect(kids('c2')).toBeNull()
+
+    // 第一次点：不是全开 → 全开
+    fireEvent.click(head())
+    expect(kids('c1')).toBeTruthy()
+    expect(kids('c2')).toBeTruthy()
+
+    // 第二次点：全开 → 全折叠，**连活动舱 c1 的子项也不应再挂**
+    fireEvent.click(head())
+    expect(kids('c1')).toBeNull()
+    expect(kids('c2')).toBeNull()
+
+    // 再点：全部展开
+    fireEvent.click(head())
+    expect(kids('c1')).toBeTruthy()
+    expect(kids('c2')).toBeTruthy()
+  })
+
+  it('列表超 5 条：先给 5 条 + 「展开更多」行，点开全看、再点收起', () => {
+    const many = Array.from({ length: 8 }, (_, i) => session(`s${i}`, `会话${i}`, 'c1'))
+    renderTree({ sessions: many, activeSessionId: 's0' })
+    const pane = kids('c1') as HTMLElement
+    expect(pane).toBeTruthy()
+    const rowCount = () => pane.querySelectorAll('[data-session-id]').length
+    expect(rowCount()).toBe(5)
+    const more = pane.querySelector('[data-list-more="c1:sessions"]') as HTMLElement
+    expect(more).toBeTruthy()
+    expect(more.textContent).toContain('展开更多')
+    expect(more.textContent).toContain('3')
+
+    fireEvent.click(more)
+    expect(rowCount()).toBe(8)
+    expect((pane.querySelector('[data-list-more="c1:sessions"]') as HTMLElement).textContent).toContain('收起')
+
+    fireEvent.click(pane.querySelector('[data-list-more="c1:sessions"]') as HTMLElement)
+    expect(rowCount()).toBe(5)
+  })
+
+  it('舱外列表同样 5 条封顶，且与舱内列表各管各的', () => {
+    const ext = Array.from({ length: 7 }, (_, i) => session(`e${i}`, `外部${i}`, null))
+    renderTree({ sessions: [session('s1', '调研', 'c1'), ...ext] })
+    const g = document.querySelector('[data-testid="cabin-tree-global"]') as HTMLElement
+    expect(g).toBeTruthy()
+    expect(g.querySelectorAll('[data-session-id]').length).toBe(5)
+    const more = g.querySelector('[data-list-more="global:sessions"]') as HTMLElement
+    expect(more.textContent).toContain('还有 2 条')
+    fireEvent.click(more)
+    expect(g.querySelectorAll('[data-session-id]').length).toBe(7)
+    // 舱内的那条不受影响（仍然 1 条，无展开更多）
+    expect(kids('c1')?.querySelectorAll('[data-session-id]').length).toBe(1)
+    expect(kids('c1')?.querySelector('[data-list-more]')).toBeNull()
+  })
 })
