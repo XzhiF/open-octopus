@@ -570,23 +570,13 @@ export function createCabinToolServer(cabinId: string) {
         }
       },
     ),
-    tool(
-      "cabin_ack_attention",
-      "把一条已完成回流从「要我处理」收掉（不回复任务/会话、不唤醒执行者）。只在审阅判断『不需要人回复、已用提示信息告知』后调用；item_id 形如 done-task-<任务id> / done-delegation-<委派id>。",
-      { item_id: z.string().min(1) },
-      async (input) => {
-        const { service } = must()
-        const res = service.ackAttention(cabinId, input.item_id, "orchestrator")
-        return { content: [{ type: "text" as const, text: JSON.stringify({ item_id: input.item_id, ...res }) }] }
-      },
-    ),
   ]
 
   return createSdkMcpServer({
     name: "octopus-cabin",
     version: "1.1.0",
     instructions:
-      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。完成回流先审一道：需要人回复就 AskUserQuestion，不需要就一句提示 + cabin_ack_attention 收项（不回复执行者）。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_update_item：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改状态，投递后只是处理完、用户还没表态就先汇报，等人确认；回写正文（贴「待确认方案：」「已做：」，mode=append）不走这个限制。",
+      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_update_item：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改状态，投递后只是处理完、用户还没表态就先汇报，等人确认；回写正文（贴「待确认方案：」「已做：」，mode=append）不走这个限制。",
     tools,
     alwaysLoad: true,
   })

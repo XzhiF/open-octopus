@@ -2,7 +2,7 @@
 // 右 inbox 紧凑 chip（主 chat 加宽）/ hex 实心亮色 / 关闭按钮一律左置 /
 // chat 内容按终端 TUI 语法渲染（❯ / ✦+meta / ▸ tool [✓] / sys）/
 // 回传 banner 移到汐音头顶上方空白 / 更多横排 / 消耗·调试常驻。
-// 本机 GPU 驱动旧，截图走 --disable-gpu（ego-browser capture 在本机会超时）。
+// 本机 GPU 驱动旧，截图走 --disable-gpu。
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'url';
 import path from 'path';

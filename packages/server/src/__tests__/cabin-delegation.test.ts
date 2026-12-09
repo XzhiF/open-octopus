@@ -147,16 +147,19 @@ describe("CabinDelegationService：一份 brief + 一个 doer 会话", () => {
     expect(delegations.get(row.id)?.result_summary).not.toBe("迟到结论")
   })
 
-  it("委派完成 → 主会话回执落库并通知打开着的对话刷新", () => {
+  it("委派完成 → 回执落 doer 自己的会话（design 41：汐音 chat 零入站）", () => {
     const row = delegations.delegate(CABIN, { title: "三方案对比", intent: "对比一下", noWake: true })
     appended.length = 0
     delegations.finish(row.id, "结论：选 B", true)
-    // 修复前只写库不通知，主对话要等下一次轮询 / F5 才看得到回执。
-    expect(appended).toEqual([{ sessionId: "s-main", workspaceId: "ws-cabin" }])
-    const msg = db.prepare("SELECT content FROM messages WHERE session_id = 's-main'").get() as
-      { content: string } | undefined
+    // 原先写舱主会话（汐音 chat）并通知它刷新 —— 那是「不是你打的字」的来源之一。
+    expect(appended).toEqual([{ sessionId: row.doer_session_id, workspaceId: "ws-cabin" }])
+    const msg = db.prepare("SELECT content FROM messages WHERE session_id = ?")
+      .get(row.doer_session_id) as { content: string } | undefined
     expect(msg?.content).toContain("三方案对比")
     expect(msg?.content).toContain("结论：选 B")
+    // 舱主会话一条都不进。
+    const main = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE session_id = 's-main'").get() as { n: number }
+    expect(main.n).toBe(0)
   })
 
   it("failed / cancelled 终态不再被 ask 回调改回 running", () => {
@@ -168,19 +171,18 @@ describe("CabinDelegationService：一份 brief + 一个 doer 会话", () => {
     expect(delegations.get(row.id)?.state).toBe("cancelled")
   })
 
-  // 2026-11-19 用户 #9：完成回流先进 inbox（notice），人可确认「无需回复」收项。
-  it("done 委派进 attention notice；ack 只收项，不再写消息/唤醒", () => {
+  // design 41：done 不再产 notice（原 notice 只被汐音的审阅唤醒消费，两者一起下线）。
+  it("done 委派不进 attention（没有幽灵项）；ack 仍是幂等空操作", () => {
     const row = delegations.delegate(CABIN, { title: "完成态", intent: "i", noWake: true })
     delegations.finish(row.id, "结论：OK", true)
     const noticeId = `done-delegation-${row.id}`
-    expect(service.getView(CABIN).view.attention.find(a => a.id === noticeId)?.stage).toBe("notice")
+    // 关键：不能出现「inbox 看不见但计入 personAttention」的幽灵项。
+    expect(service.getView(CABIN).view.attention.some(a => a.id === noticeId)).toBe(false)
 
     const before = (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n
     expect(service.ackAttention(CABIN, noticeId)).toEqual({ acked: true })
-    expect(service.getView(CABIN).view.attention.some(a => a.id === noticeId)).toBe(false)
     const after = (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n
     expect(after).toBe(before)
-    // 幂等：重复收项不报错
     expect(service.ackAttention(CABIN, noticeId)).toEqual({ acked: true })
   })
 
@@ -244,7 +246,7 @@ describe("deriveCabinView：委派进入同一套 attention", () => {
     tasks: [], executions: [], incidents: [], asks: [], findings: [], jobs: [], maxWorkers: 4,
   }
 
-  it("waiting_input → answer / failed → blocked / done → notice", () => {
+  it("waiting_input → answer / failed → blocked；done 不产项（design 41）", () => {
     const view = deriveCabinView({
       ...base,
       delegations: [
@@ -254,7 +256,7 @@ describe("deriveCabinView：委派进入同一套 attention", () => {
       ],
     })
     expect(view.attention.map((a) => `${a.handle}:${a.stage}`)).toEqual([
-      "D1:answer", "D2:blocked", "D3:notice",
+      "D1:answer", "D2:blocked",
     ])
     for (const item of view.attention) {
       expect(item.subject?.kind).toBe("delegation")
