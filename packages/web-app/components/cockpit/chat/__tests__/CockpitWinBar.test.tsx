@@ -97,8 +97,10 @@ beforeEach(() => {
     chatWindow: { open: true, mini: false, docked: false, openWithFocus: mocks.openWithFocus },
     threads: {
       unread: { t3: 2 },
+      receipts: {},
       clearUnread: vi.fn(),
       bumpUnread: vi.fn(),
+      pushReceipt: vi.fn(),
     },
     layer: { register: () => () => {}, closeTop: () => false },
   }

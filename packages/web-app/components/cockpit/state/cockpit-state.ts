@@ -226,6 +226,18 @@ export interface CockpitPopWin {
   min: boolean
 }
 
+/** 本地回执（双模式同步的 sys 行）：只进 overlay，不写服务端转录。 */
+export interface CockpitReceipt {
+  id: number
+  text: string
+  at: number
+}
+
+/** 回执存活时长：一次性同步提示，看完就该走。
+ *  2026-12-08 用户：以前只 push 不删，主对话的「✓ D2按「三个全上」交代下去」
+ *  永久压在输入框上 —— 改成 6s 自动过期，同时可点整块立即清掉。 */
+export const RECEIPT_TTL_MS = 6_000
+
 /** 回传入场动画锚点：渲染侧按 Date.now()-at < 1400 命中行/卡。 */
 export interface CockpitFlash {
   key: string | null
@@ -235,9 +247,13 @@ export interface CockpitFlash {
 
 export interface CockpitThreadsApi {
   unread: Record<string, number>
+  receipts: Record<string, CockpitReceipt[]>
   /** 只消未读（v22 #5：打开 / 聚焦编队 chat 窗时用）。 */
   clearUnread(key: string): void
   bumpUnread(key: string, n?: number): void
+  pushReceipt(key: string, text: string): void
+  /** 立即清掉某条线程的全部回执（点回执块 / 过渡动画）。 */
+  clearReceipts(key: string): void
 }
 
 export interface CockpitWindowsApi {

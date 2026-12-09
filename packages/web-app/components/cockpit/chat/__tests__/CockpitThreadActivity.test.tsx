@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   fleet: { value: null as unknown },
   threadsView: { value: null as unknown },
   bumpUnread: vi.fn(),
+  pushReceipt: vi.fn(),
   clearUnread: vi.fn(),
   markArrival: vi.fn(),
   edge: vi.fn(),
@@ -32,8 +33,10 @@ vi.mock('../../state/CockpitStateProvider', () => ({
   useCockpitState: () => ({
     threads: {
       unread: {},
+      receipts: {},
       clearUnread: mocks.clearUnread,
       bumpUnread: mocks.bumpUnread,
+      pushReceipt: mocks.pushReceipt,
     },
     chatWindow: { open: true, mini: false, docked: false },
     wins: { windows: [] },
@@ -140,6 +143,7 @@ describe('CockpitThreadActivity — 委派 relay 未读', () => {
 
     // 第一份真实编队：全部是「已存在」的，没有任何一条算新派单。
     expect(mocks.bumpUnread).not.toHaveBeenCalled()
+    expect(mocks.pushReceipt).not.toHaveBeenCalled()
     expect(mocks.markArrival).not.toHaveBeenCalled()
   })
 
@@ -158,5 +162,7 @@ describe('CockpitThreadActivity — 委派 relay 未读', () => {
     expect(mocks.bumpUnread).toHaveBeenCalledTimes(1)
     expect(mocks.bumpUnread).toHaveBeenCalledWith('delegation:d2')
     expect(mocks.bumpUnread).not.toHaveBeenCalledWith('delegation:u1')
+    expect(mocks.pushReceipt).toHaveBeenCalledTimes(1)
+    expect(mocks.pushReceipt).toHaveBeenCalledWith('delegation:d2', expect.stringContaining('relay'))
   })
 })

@@ -28,6 +28,7 @@ import { deriveSessionTitle } from '@/lib/session-title'
 import { THREAD_EMO } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
+import { CockpitReceipts } from './CockpitReceipts'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { useWindowMaximize } from './use-window-maximize'
 import { setActiveWin, useActiveWin } from './active-win'
@@ -344,6 +345,7 @@ function CockpitPopWinView({
           composerVariant="cockpit"
           hideDock
         />
+        <CockpitReceipts threadKey={threadKey} />
       </div>
 
       <div

@@ -68,14 +68,13 @@ export function CockpitThreadActivity() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessions, threads, api, chatWindow, wins.windows])
 
-  // ── 决断消项 → 主对话未读 ───────────────────────────────────────────
-  // 2026-12-08 用户：以前这里还往主对话 push 一条「✓ X按「…」交代下去」
-  // 本地回执 overlay（常驻在输入框上方挡视线）。回执整块摈除，
-  // 转达本身在转录里就是一行真记录，不再重复报。
+  // ── 决断消项 → 主对话 sys 回执 ───────────────────────────────────────
   useEffect(() => {
     const onAnswered = (event: Event) => {
       const detail = (event as CustomEvent<{ handle?: string; choice?: string }>).detail
       if (!detail?.choice) return
+      const handle = detail.handle ? `${detail.handle} ` : ''
+      api.pushReceipt(MAIN_THREAD_KEY, `✓ ${handle}按「${detail.choice}」交代下去`)
       if (!isThreadVisible(MAIN_THREAD_KEY, view)) api.bumpUnread(MAIN_THREAD_KEY)
     }
     window.addEventListener('octopus:author-ask-answered', onAnswered)
@@ -106,6 +105,7 @@ export function CockpitThreadActivity() {
       if (!thread) continue
       markArrival(key)
       fx.edge('var(--ck-a)')
+      api.pushReceipt(key, '⌁ 汐音已 relay：委派进编队，doer 接手')
       if (!isThreadVisible(key, view)) api.bumpUnread(key)
       window.dispatchEvent(new CustomEvent('octopus:crew-pose', { detail: { pose: 'command', ms: 2600 } }))
     }
