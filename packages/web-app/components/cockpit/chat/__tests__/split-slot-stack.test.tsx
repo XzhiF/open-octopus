@@ -66,6 +66,20 @@ describe('useSplitSlot · 第 4 格卡片栈', () => {
     state.split.stackOpen = null
   })
 
+  it('点开卡片栈里第 2、3 张（index 4/5）也能接管第 4 格 —— 第 14 轮修的 bug', () => {
+    state.split.stackOpen = 'w4'
+    const s4 = slotOf('w4')
+    expect(s4.stackParked).toBe(false)
+    expect(s4.slotNo).toBe(4)
+    expect(s4.hidden).toBe(false)
+    // 第 5 扇还是挂着，不会跟它抢
+    expect(slotOf('w5').stackParked).toBe(true)
+    state.split.stackOpen = 'w5'
+    expect(slotOf('w5').stackParked).toBe(false)
+    expect(slotOf('w3').stackParked).toBe(true)
+    state.split.stackOpen = null
+  })
+
   it('不满 5 扇时没有卡片栈（4 扇就是 4 格）', () => {
     const before = state.split.slots
     state.split.slots = ['main', 'w1', 'w2', 'w3']

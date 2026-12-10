@@ -26,6 +26,7 @@ import { useCabinOptional } from '@/components/cabin/cabin-provider'
 import { CockpitProjectsPopover } from '../projects/CockpitProjectsPopover'
 import { CockpitRepoBinder } from '../projects/CockpitRepoBinder'
 import { HudClock } from './HudClock'
+import { CockpitSceneBar } from '../chat/CockpitSceneBar'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { CockpitGateEntry } from '../gate/CockpitGateEntry'
 import { openCockpitKnowledge } from '../face/CockpitKnowledgeWindow'
@@ -172,6 +173,10 @@ export function CockpitHud() {
       {/* pill 是绝对定位（与底部通讯停靠 pill 同一条视口中轴），
           用弹性占位把右侧三读数钉回右缘。 */}
       <span className="ck12-hud-sp" aria-hidden="true" />
+
+      {/* 2026-12-09 第 14 轮：分屏时左栏收起，SCENE 条就落在 HUD 这一行、
+          计时器右边（以前它自己占 top:45 一条，白吃 27px 高度）。 */}
+      <CockpitSceneBar />
 
       <span
         className="ck12-hudcur is-tok"

@@ -213,7 +213,7 @@ export function CockpitFleetRail() {
   const { rows, counts, arrivals, loading, error, refetch } = useCockpitFleet()
   const {
     selection, select, railOpen, setRailOpen, layer, projectFilter, setProjectFilter,
-    flash, threads: threadApi, wins, chatWindow, split, sceneOpen,
+    flash, threads: threadApi, wins, chatWindow, split,
   } = useCockpitState()
 
   const [popped, setPopped] = useState<ReadonlySet<string>>(() => new Set())
@@ -365,7 +365,7 @@ export function CockpitFleetRail() {
     <aside
       ref={railRef}
       id="ck12-fleet-rail"
-      className={`ck12-rail${railOpen ? ' is-open' : ''}${split.on ? (sceneOpen ? ' is-split-pop' : ' is-split-hidden') : ''}`}
+      className={`ck12-rail${railOpen ? ' is-open' : ''}${split.on ? ' is-split-hidden' : ''}`}
       data-testid="cockpit-fleet-rail"
       data-open={fleetOpen ? 'true' : 'false'}
       aria-label="编队"

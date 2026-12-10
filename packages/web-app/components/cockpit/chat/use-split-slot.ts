@@ -58,8 +58,10 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
     /* 第 4 格是卡片堆时：第 4 格起的所有窗都先「挂在卡片上」——
        只有被点开（stackOpen）的那一扇才真正渲染成会话。 */
     const stack = splitIsStack(split.layout, split.slots.length)
-    const stackParked = stack && index >= SPLIT_STACK_SLOT
-      && !(index === SPLIT_STACK_SLOT && split.stackOpen === winId)
+    /* 2026-12-09 第 14 轮修：以前只有 index===3 那扇解 park —— 点开卡片栈里第 2、3 张
+       （index 4/5）永远不渲染，用户看到「点了没用」。现在谁被激活谁就接管第 4 格。 */
+    const stackActive = stack && split.stackOpen === winId
+    const stackParked = stack && index >= SPLIT_STACK_SLOT && !stackActive
     // 只有一扇窗时占满坞区：坞是「开关」语义（点 WINDOWS 就进分屏），
     // 1 扇也必须有明确的可视结果，不能只画左半格、右边空着。
     const alone = split.slots.length === 1
@@ -67,7 +69,11 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
     // 版式格数不够时（3 扇窗切成 2 格版式），多出来的收进坞条 chip，
     // 不给 area（那会整块盖住别人）；切回大版式就回到自己的格。
     const fits = stackParked ? false : index < rects.length
-    const rect = reel || (alone && fits) ? frame.area : fits ? rects[index] : freeRect
+    const rect = reel || (alone && fits)
+      ? frame.area
+      : stackActive
+        ? rects[SPLIT_STACK_SLOT] ?? freeRect
+        : fits ? rects[index] : freeRect
     if (stackParked) {
       // 卡片层代绘：几何给那一格（不会真渲染），tier 按格宽高算。
       const stackRect = rects[SPLIT_STACK_SLOT] ?? freeRect
@@ -85,9 +91,10 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
     return {
       inDock: true,
       reel,
-      hidden: !reel && (!fits || !!split.full),
+      // 卡片栈里被激活的那扇用第 4 格：格号也报 4（窗头上的 ①②③④ 才对得上）
+      hidden: stackActive ? false : !reel && (!fits || !!split.full),
       stackParked: false,
-      slotNo: index + 1,
+      slotNo: stackActive ? SPLIT_STACK_SLOT + 1 : index + 1,
       rect,
       tier: splitTier(rect.w, rect.h),
       draggable: !reel && fits,
