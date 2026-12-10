@@ -57,16 +57,18 @@ describe('splitRects', () => {
     expect(left.h).toBe(BIG.h)
   })
 
-  it('2s：左右对称 —— 两格等宽（<1px 误差），不吃 rx', () => {
+  it('2s：左 2 : 右 1（第 2 个 2 格版式，不再是和 2v 一样的 1:1）', () => {
     const [a, b] = splitRects('2s', BIG)
-    expect(Math.abs(a.w - b.w)).toBeLessThanOrEqual(1)
+    const inner = BIG.w - SPLIT_GAP
+    expect(a.w).toBe(Math.round(inner * 2 / 3))
+    expect(b.w).toBe(inner - a.w)
+    // 左格明显更宽（2:1 而不是 1:1）
+    expect(a.w / b.w).toBeGreaterThan(1.9)
+    expect(a.w / b.w).toBeLessThan(2.1)
     expect(b.x - (a.x + a.w)).toBe(SPLIT_GAP)
     expect(a.h).toBe(BIG.h)
     expect(b.h).toBe(BIG.h)
-    // 拖过比例也不影响对称版式
-    const [a2, b2] = splitRects('2s', BIG, 0.8, 0.56)
-    expect(Math.abs(a2.w - b2.w)).toBeLessThanOrEqual(1)
-    // 对称版式没有可拖的主分割线
+    // 2:1 是固定比例（不参与拖格线，与对称版式同一口径）
     expect(SPLIT_LAYOUT_BY_ID['2s'].grip).toBeNull()
   })
 
@@ -112,11 +114,12 @@ describe('可用性', () => {
   })
 
   it('默认版式按格数挑，放不下就降级', () => {
+    // 默认「每格一样大」：4g 四等分 / 3c 左中右 1:1:1 / 2v 左右 1:1（用户第 8 轮）
     expect(splitDefaultLayout(4, BIG)).toBe('4g')
-    expect(splitDefaultLayout(3, BIG)).toBe('3l')
+    expect(splitDefaultLayout(3, BIG)).toBe('3c')
     expect(splitDefaultLayout(2, BIG)).toBe('2v')
-    // 矮坞开不了 4g（要 600 高）→ 退成 3l；再窄只剩 2v。
-    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('3l')
+    // 矮坞开不了 4g（要 600 高）→ 退成 3c；再窄只剩 2v。
+    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('3c')
     expect(splitDefaultLayout(4, SMALL)).toBe('2v')
   })
 

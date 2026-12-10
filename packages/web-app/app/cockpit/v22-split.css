@@ -141,7 +141,8 @@
   background: linear-gradient(160deg, var(--ck12-teal), #9ff7ee);
 }
 .ck12-sdlay-art.is-2v { grid-template-columns: 1fr 1fr; }
-.ck12-sdlay-art.is-2s { grid-template-columns: 1fr 1fr; }
+/* 2s = 左 2 : 右 1（第 8 轮改的，小图也要能看出主次） */
+.ck12-sdlay-art.is-2s { grid-template-columns: 2fr 1fr; }
 .ck12-sdlay-art.is-2h { grid-template-rows: 1fr 1fr; }
 .ck12-sdlay-art.is-3l {
   grid-template-columns: 1.4fr 1fr;
@@ -297,7 +298,9 @@
 .ck12-sgrip::after {
   content: '';
   position: absolute;
-  background: color-mix(in srgb, var(--ck12-teal) 26%, transparent);
+  /* 2026-12-09 用户第 8 轮：格与格之间**不要那条线** —— 默认完全透明（只留 6px 热区），
+     鼠标移上去 / 拖动时才亮一下，给「这里能拖」的反馈。放映时更是干干净净。 */
+  background: transparent;
   border-radius: 2px;
   transition: background 0.14s, box-shadow 0.14s;
 }

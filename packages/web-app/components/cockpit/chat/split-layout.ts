@@ -55,7 +55,9 @@ export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
     minW: 620, minH: 320, grip: 'v',
   },
   {
-    id: '2s', n: 2, label: '左右对称', hint: '两边一样宽，对照看', art: '11',
+    // 2026-12-09 用户第 8 轮：原来 2s 和 2v 都是 1:1（两个一样，看着重复），
+    // 第 2 个 2 格改成 **2:1 左右**（左宽右窄，主次分明），并支持拖格线调比例。
+    id: '2s', n: 2, label: '左 2 : 右 1', hint: '左宽右窄，主次分明', art: '211',
     minW: 620, minH: 320, grip: null,
   },
   {
@@ -144,10 +146,12 @@ export function splitRects(
     }
     // 左右对称：对半切，不吃 rx（拖格线在这种版式下没有主分割线）。
     case '2s': {
-      const left = Math.round((w - g) / 2)
+      // 2:1 左右（grip='v' 时可以拖）
+      const inner = w - g
+      const left = Math.round(inner * (2 / 3))
       return [
         { x, y, w: left, h },
-        { x: x + left + g, y, w: w - left - g, h },
+        { x: x + left + g, y, w: inner - left, h },
       ]
     }
     case '2h': {
@@ -235,11 +239,16 @@ export function splitWhy(layout: SplitLayoutId, area: SplitArea): string {
 }
 
 /** 窗数 → 首选版式（放不下就顺次降级到能用的最大格数版式）。 */
+/**
+ * 默认版式：**每一格一样大**（2026-12-09 用户第 8 轮口径）。
+ *   2 格 → 左右 1:1（2v）· 3 格 → 左中右 1:1:1（3c）· 4 格 → 田字四等分（4g）
+ * 想要主次分明（左大右小等）再点底部选择器换 3l / 3t / 2s。
+ */
 export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId {
   const order: SplitLayoutId[] = want >= 4
-    ? ['4g', '3l', '2v']
+    ? ['4g', '3c', '2v']
     : want === 3
-      ? ['3l', '2v']
+      ? ['3c', '2v']
       : ['2v']
   for (const id of order) if (splitAvail(id, area)) return id
   return '2v'
