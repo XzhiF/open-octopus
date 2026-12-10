@@ -9,6 +9,7 @@
 //   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
 //   · 这一行就是分屏入口（2026-12-09 用户第 3 轮）：点窗口 chip = 进分屏并落到那一格；
 //     版式选项也住在这里（顶部坞条已退役）；WINDOWS 按钮 = 分屏开关（点它开 / 关），
+//     按钮上只留 WINDOWS + 状态点（2026-12-09 第 5 轮：后面的「分屏」小字多余）。
 //     原来的「点 chip 收起 / 展开」仍然作废。
 //   · 旧口径（已作废）：点窗口 chip = 把它放进坞 /
 //     换到某一格，不再另放「分屏」按钮，原来的「点一下就收起/展开」作废。
@@ -440,7 +441,6 @@ export function CockpitWinBar() {
         >
           WINDOWS
           {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" data-testid="cockpit-winbar-dot" />}
-          <i className="ck12-winbar-splitswitch" aria-hidden="true">{split.on ? '⤡ 分屏中' : '⛶ 分屏'}</i>
         </button>
         <Chip item={items.main} ping={false} />
         {visible.map((item) => (

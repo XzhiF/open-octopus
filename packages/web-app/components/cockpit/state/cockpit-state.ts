@@ -274,6 +274,12 @@ export interface CockpitWindowsApi {
 
 export interface CockpitSplitState {
   on: boolean
+  /**
+   * 版式是不是用户手选的。
+   * false = 跟随窗数自动切（2 窗→2v / 3 窗→3l / 4 窗→4g），这正是 2026-12-09
+   * 第 5 轮用户要的「智能」：有几扇窗就分几格，不要死板地永远 2 格。
+   */
+  pinned: boolean
   layout: SplitLayoutId
   /** 坞内窗 id，下标 = 格号 - 1（≤ SPLIT_MAX）。 */
   slots: string[]

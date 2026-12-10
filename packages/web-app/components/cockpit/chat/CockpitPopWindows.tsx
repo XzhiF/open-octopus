@@ -323,6 +323,7 @@ function CockpitPopWinView({
         {/* 收起 = 最小化进 WINDOWS 条（与主通讯台的 ⌄ 收起同形）。 */}
         {/* 2026-11-30 用户：✕ 收起左边 = 最大化 / 还原。 */}
         {slot.inDock ? (
+          <>
           <button
             type="button"
             className="ck12-comms-act"
@@ -333,6 +334,19 @@ function CockpitPopWinView({
           >
             {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
           </button>
+          {/* 2026-12-09 第 5 轮：坞内也能出一格 —— 它进窗口条，剩下的格自动前移，
+              版式跟着窗数降级（3 格 → 2 格）。 */}
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label="移出分屏（进窗口条）"
+            title="⌄ 出坞 · 移出分屏，进底部窗口条；剩下的格自动前移"
+            data-testid={`cockpit-win-park-${win.id}`}
+            onClick={() => wins.setWindowMin(win.id, true)}
+          >
+            ⌄ 出坞
+          </button>
+          </>
         ) : (
           <button
             type="button"
@@ -746,6 +760,7 @@ function CockpitSessionWinView({
         )}
         {/* 2026-11-30 用户：⌄ 收起左边 = 最大化 / 还原。 */}
         {slot.inDock ? (
+          <>
           <button
             type="button"
             className="ck12-comms-act"
@@ -756,6 +771,19 @@ function CockpitSessionWinView({
           >
             {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
           </button>
+          {/* 2026-12-09 第 5 轮：坞内也能出一格 —— 它进窗口条，剩下的格自动前移，
+              版式跟着窗数降级（3 格 → 2 格）。 */}
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label="移出分屏（进窗口条）"
+            title="⌄ 出坞 · 移出分屏，进底部窗口条；剩下的格自动前移"
+            data-testid={`cockpit-win-park-${win.id}`}
+            onClick={() => wins.setWindowMin(win.id, true)}
+          >
+            ⌄ 出坞
+          </button>
+          </>
         ) : (
           <button
             type="button"

@@ -23,6 +23,13 @@ export const SPLIT_GAP = 6
  */
 export const SPLIT_HEAD = 0
 
+/**
+ * 主通讯台在坞里的槽位 id（2026-12-09 用户第 5 轮：主对话是最重的一扇，
+ * 分屏时它要在最核心、面积大的位置 —— 默认就是第 1 格；拖窗头可以把它换到别的格，
+ * 「拖拽 = 切换它的分屏区域」）。
+ */
+export const SPLIT_MAIN_ID = 'main'
+
 export type SplitLayoutId = '2v' | '2s' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
 
 export interface SplitLayout {

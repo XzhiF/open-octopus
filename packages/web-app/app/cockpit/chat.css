@@ -991,7 +991,8 @@
 .ck12-winbar {
   position: fixed;
   left: 12px;
-  bottom: 64px;
+  /* 2026-12-09 用户第 5 轮：立绘脚下那行名字去掉后，这一条可以往下贴了。 */
+  bottom: 14px;
   z-index: 140;
   display: flex;
   align-items: center;
@@ -1176,11 +1177,11 @@
 .ck12-condock { z-index: 140; }
 
 @media (max-width: 900px) {
-  .ck12-winbar { bottom: 58px; max-width: calc(100vw - 150px); }
+  .ck12-winbar { bottom: 12px; max-width: calc(100vw - 150px); }
   .ck12-wpop { bottom: 94px; }
 }
 @media (max-width: 560px) {
-  .ck12-winbar { left: 8px; bottom: 56px; max-width: calc(100vw - 120px); }
+  .ck12-winbar { left: 8px; bottom: 10px; max-width: calc(100vw - 120px); }
   .ck12-wbchip-name { max-width: 64px; }
   .ck12-wpop { left: 8px; bottom: 92px; }
 }

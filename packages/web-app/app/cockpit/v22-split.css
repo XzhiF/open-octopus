@@ -157,6 +157,33 @@ body.ck12-split-on .ck12-cwin:not(.is-slot) {
 }
 .ck12-sdlay-art.is-4v { grid-template-columns: repeat(4, 1fr); }
 
+/* ── 坞内的主通讯台（2026-12-09 用户：主对话占最核心那一格）─────────────
+   它和 popWin 是两套渲染，所以这些规则单独给 .ck12-comms.is-slot：
+   圆角收成格子口径、禁掉缩放与最大化、窗头拖动改为「换格位」。 */
+.ck12-comms.is-slot {
+  border-radius: 12px;
+  box-shadow:
+    0 14px 38px rgba(10, 8, 24, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.ck12-comms.is-slot .ck12-comms-head { cursor: grab; }
+.ck12-comms.is-slot .ck12-comms-resize,
+.ck12-comms.is-slot [data-testid="cockpit-comms-max"] { display: none; }
+/* 主格给一点主色描边：一眼看出这格是主对话 */
+.ck12-comms.is-slot-main {
+  border-color: color-mix(in srgb, var(--ck-a) 46%, var(--ck12-bd, rgba(255,255,255,.14)));
+}
+.ck12-comms.is-slot-main::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--ck-a), transparent 70%);
+  opacity: 0.75;
+  border-radius: 12px 12px 0 0;
+  pointer-events: none;
+}
+
 /* ── 坞内窗：格位现算，取消自由拖拽 / 缩放，缝里不越界 ───────────────── */
 .ck12-cwin.is-slot {
   border-radius: 12px;

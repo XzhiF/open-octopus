@@ -20,12 +20,16 @@
 // Esc：由 CockpitLayerStack 统一处理（priority 60 = 作业面之上、其它弹层之下）。
 // 流式中先停流（与 composer 内 Esc 同语义），再按一次才收窗。
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { nextZ } from '@/components/cabin/z-order'
 import { setChatSlot, useChatSlot } from './chat-slots'
 import { setWindowMaxed } from './max-windows'
+import { useSplitFrame } from './split-frame'
+import { SPLIT_MAIN_ID, splitRects, splitTier, type SplitTier } from './split-layout'
+import { useDockDrag } from './use-dock-drag'
+import type { SplitSlot } from './use-split-slot'
 import {
   clampCockpitRect,
   cockpitConsoleRect,
@@ -59,10 +63,38 @@ interface DragState {
 }
 
 export function CockpitChatWindow() {
-  const { chatWindow, chat, layer } = useCockpitState()
+  const { chatWindow, chat, layer, split } = useCockpitState()
   const {
     open, mini, pinned, alpha, rect, docked,
   } = chatWindow
+  const splitFrame = useSplitFrame()
+  /** 主通讯台在坞里的格位（2026-12-09 用户：主对话占最核心那一格）。 */
+  const mainIndex = split.on ? split.slots.indexOf(SPLIT_MAIN_ID) : -1
+  const inDock = mainIndex >= 0
+  const dockRects = useMemo(
+    () => (inDock ? splitRects(split.layout, splitFrame.area, split.rx, split.ry) : []),
+    [inDock, split.layout, split.rx, split.ry, splitFrame.area],
+  )
+  const dockReel = inDock && split.full === SPLIT_MAIN_ID
+  const dockHidden = inDock && !dockReel && (!!split.full || !dockRects[mainIndex])
+  const dockRect = dockReel ? splitFrame.area : dockRects[mainIndex] ?? null
+  const dockTier: SplitTier = splitTier(dockRect?.w ?? 0, dockRect?.h ?? 0)
+  const dockSlot = useMemo<SplitSlot>(() => ({
+    inDock,
+    reel: dockReel,
+    hidden: dockHidden,
+    slotNo: mainIndex + 1,
+    rect: dockRect ?? { x: 0, y: 0, w: 0, h: 0 },
+    tier: dockTier,
+    draggable: inDock && !dockReel,
+  }), [inDock, dockReel, dockHidden, mainIndex, dockRect, dockTier])
+  /** 坞内拖窗头 = 换格位（和别的窗同一套数学）。 */
+  const dockDrag = useDockDrag(SPLIT_MAIN_ID, dockSlot)
+
+  // 主通讯台收起（停靠 / mini）时自动让出那一格，坞里不留空壳。
+  useEffect(() => {
+    if ((mini || docked) && split.on && split.slots.includes(SPLIT_MAIN_ID)) split.park(SPLIT_MAIN_ID)
+  }, [mini, docked, split])
 
   const rootRef = useRef<HTMLDivElement>(null)
   /** 共享 z 栈（design 26 §5.3）：打开 / 聚焦即置顶，问答窗反而能再压回来。 */
@@ -312,29 +344,30 @@ export function CockpitChatWindow() {
   return (
     <div
       ref={rootRef}
-      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}${maxed ? ' is-max' : ''}`}
+      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}${maxed ? ' is-max' : ''}${inDock ? ' is-slot is-slot-main' : ''}${dockReel ? ' is-reel' : ''}${inDock ? ` split-h-${dockTier.head} split-v-${dockTier.body}` : ''}`}
       data-testid="cockpit-chat-window"
       data-open={open ? 'true' : 'false'}
       data-mini={mini ? 'true' : 'false'}
       data-docked={docked ? 'true' : 'false'}
       data-max={maxed ? 'true' : 'false'}
       style={{
-        zIndex: z ?? undefined,
-        left: rect?.x ?? 0,
-        top: rect?.y ?? 0,
-        width: rect?.w ?? 0,
-        height: rect?.h ?? 0,
-        display: open && !docked ? undefined : 'none',
+        zIndex: inDock ? 131 : (z ?? undefined),
+        left: (dockRect ?? rect)?.x ?? 0,
+        top: (dockRect ?? rect)?.y ?? 0,
+        width: (dockRect ?? rect)?.w ?? 0,
+        height: (dockRect ?? rect)?.h ?? 0,
+        display: open && !docked && !dockHidden ? undefined : 'none',
         // 底板透、字不透：--oa 只喂背景/边框，正文用 1 号不透明度。
         ['--oa' as string]: String(alpha),
       }}
     >
       <header
         className="ck12-comms-head"
-        onPointerDown={(event) => beginDrag(event, 'move')}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        data-dock={inDock ? 'true' : undefined}
+        onPointerDown={inDock ? dockDrag.onPointerDown : (event) => beginDrag(event, 'move')}
+        onPointerMove={inDock ? dockDrag.onPointerMove : onPointerMove}
+        onPointerUp={inDock ? dockDrag.onPointerUp : endDrag}
+        onPointerCancel={inDock ? dockDrag.onPointerCancel : endDrag}
       >
         <button
           type="button"

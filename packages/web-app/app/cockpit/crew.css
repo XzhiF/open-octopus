@@ -94,13 +94,16 @@
   background: linear-gradient(180deg, transparent 52%, rgba(4, 5, 9, 0.78) 96%);
 }
 .ck12-pod-tag { display: none; }
+/* 2026-12-09 用户第 5 轮：立绘下方那行「汐音 · 全域助理 · 待命 03/13」不再展示 ——
+   DOM 留着（情绪埋点仍可读），视觉上整行让位给底部窗口条。 */
 .ck12-pod-name {
   position: absolute;
   left: 50%;
   right: auto;
   bottom: -2px;
   transform: translateX(-50%);
-  display: inline-flex;
+  /* display 换成 none（原来 inline-flex）—— 这一行整体不再展示。 */
+  display: none !important;
   align-items: center;
   gap: 6px;
   padding: 3px 12px;
