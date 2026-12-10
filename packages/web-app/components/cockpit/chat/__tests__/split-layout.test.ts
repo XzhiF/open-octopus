@@ -22,7 +22,7 @@ import {
 
 /** 1600×1000 的坞（原型实测 1278×838；这里用近似的 1278×796 内容区）。 */
 const BIG = { x: 210, y: 114, w: 1278, h: 796 }
-/** 980×760 的坞：只够两格。 */
+/** 980×760 的坞：788×556 —— 两格 / 田字可以，三列、四列不行（2026-12-09 第 9 轮 4g 放宽到 760×420）。 */
 const SMALL = { x: 180, y: 114, w: 788, h: 556 }
 
 function overlaps(a: { x: number; y: number; w: number; h: number }, b: typeof a): boolean {
@@ -108,7 +108,8 @@ describe('可用性', () => {
 
   it('980 宽的坞：只剩 2 格', () => {
     const avail = SPLIT_LAYOUTS.filter((layout) => splitAvail(layout.id, SMALL)).map((l) => l.id)
-    expect(avail).toEqual(['2v', '2s', '2h'])
+    // 4g 门槛 760×420 后，788×556 的坞开得了田字（每格 ~390×275，正文够）
+    expect(avail).toEqual(['2v', '2s', '2h', '4g'])
     expect(splitWhy('4v', SMALL)).toContain('放不下')
     expect(splitWhy('2v', SMALL)).toContain('并排看两条')
   })
@@ -118,9 +119,12 @@ describe('可用性', () => {
     expect(splitDefaultLayout(4, BIG)).toBe('4g')
     expect(splitDefaultLayout(3, BIG)).toBe('3c')
     expect(splitDefaultLayout(2, BIG)).toBe('2v')
-    // 矮坞开不了 4g（要 600 高）→ 退成 3c；再窄只剩 2v。
-    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('3c')
-    expect(splitDefaultLayout(4, SMALL)).toBe('2v')
+    // 480 高的坞仍开得了 4g（门槛 420）；320 高才退成 3c。
+    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('4g')
+    expect(splitDefaultLayout(4, { ...BIG, h: 320 })).toBe('3c')
+    // 788×556 还开得了田字；再窄到 700 就只剩 2v。
+    expect(splitDefaultLayout(4, SMALL)).toBe('4g')
+    expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('2v')
   })
 
   it('坞上限 4 格', () => {

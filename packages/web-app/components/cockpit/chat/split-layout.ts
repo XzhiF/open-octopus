@@ -77,12 +77,14 @@ export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
     minW: 1010, minH: 320, grip: null,
   },
   {
+    // 2026-12-09 用户第 9 轮：minH 600 → 420 —— 田字每格正文仍 ≥150px，
+    // 但 1366×768 / 1440×900 这类视口点得动了（原来坞高 <600 时 4 格永远置灰）。
     id: '4g', n: 4, label: '四格田字', hint: '一眼四条', art: '1 2|3 4',
-    minW: 760, minH: 600, grip: 'both',
+    minW: 760, minH: 420, grip: 'both',
   },
   {
     id: '4v', n: 4, label: '四列', hint: '超宽屏才给', art: '1234',
-    minW: 1220, minH: 320, grip: null,
+    minW: 1100, minH: 320, grip: null,
   },
 ] as const
 
