@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   SPLIT_GAP,
+  SPLIT_LAYOUT_BY_ID,
   SPLIT_LAYOUTS,
   SPLIT_MAX,
   SPLIT_RX_MAX,
@@ -56,6 +57,19 @@ describe('splitRects', () => {
     expect(left.h).toBe(BIG.h)
   })
 
+  it('2s：左右对称 —— 两格等宽（<1px 误差），不吃 rx', () => {
+    const [a, b] = splitRects('2s', BIG)
+    expect(Math.abs(a.w - b.w)).toBeLessThanOrEqual(1)
+    expect(b.x - (a.x + a.w)).toBe(SPLIT_GAP)
+    expect(a.h).toBe(BIG.h)
+    expect(b.h).toBe(BIG.h)
+    // 拖过比例也不影响对称版式
+    const [a2, b2] = splitRects('2s', BIG, 0.8, 0.56)
+    expect(Math.abs(a2.w - b2.w)).toBeLessThanOrEqual(1)
+    // 对称版式没有可拖的主分割线
+    expect(SPLIT_LAYOUT_BY_ID['2s'].grip).toBeNull()
+  })
+
   it('4g：两行两列（田字）', () => {
     const [a, b, c, d] = splitRects('4g', BIG)
     expect(a.y).toBe(b.y)
@@ -87,12 +101,12 @@ describe('splitRects', () => {
 describe('可用性', () => {
   it('1600 宽的坞：七种全开', () => {
     const avail = SPLIT_LAYOUTS.filter((layout) => splitAvail(layout.id, BIG)).map((l) => l.id)
-    expect(avail).toEqual(['2v', '2h', '3l', '3t', '3c', '4g', '4v'])
+    expect(avail).toEqual(['2v', '2s', '2h', '3l', '3t', '3c', '4g', '4v'])
   })
 
   it('980 宽的坞：只剩 2 格', () => {
     const avail = SPLIT_LAYOUTS.filter((layout) => splitAvail(layout.id, SMALL)).map((l) => l.id)
-    expect(avail).toEqual(['2v', '2h'])
+    expect(avail).toEqual(['2v', '2s', '2h'])
     expect(splitWhy('4v', SMALL)).toContain('放不下')
     expect(splitWhy('2v', SMALL)).toContain('并排看两条')
   })

@@ -23,7 +23,7 @@ export const SPLIT_BAR_GAP = 8
 /** 坞条 + 间距 = 内容区相对坞区顶部要下移的量。 */
 export const SPLIT_HEAD = SPLIT_BAR_H + SPLIT_BAR_GAP
 
-export type SplitLayoutId = '2v' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
+export type SplitLayoutId = '2v' | '2s' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
 
 export interface SplitLayout {
   id: SplitLayoutId
@@ -46,6 +46,10 @@ export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
   {
     id: '2v', n: 2, label: '左右分屏', hint: '并排看两条', art: '11',
     minW: 620, minH: 320, grip: 'v',
+  },
+  {
+    id: '2s', n: 2, label: '左右对称', hint: '两边一样宽，对照看', art: '11',
+    minW: 620, minH: 320, grip: null,
   },
   {
     id: '2h', n: 2, label: '上下分屏', hint: '行宽留给长回答', art: '1|1',
@@ -129,6 +133,14 @@ export function splitRects(
       return [
         { x, y, w: left, h },
         { x: x + left + g, y, w: right, h },
+      ]
+    }
+    // 左右对称：对半切，不吃 rx（拖格线在这种版式下没有主分割线）。
+    case '2s': {
+      const left = Math.round((w - g) / 2)
+      return [
+        { x, y, w: left, h },
+        { x: x + left + g, y, w: w - left - g, h },
       ]
     }
     case '2h': {

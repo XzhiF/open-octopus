@@ -86,9 +86,11 @@ describe('CockpitSplitDock', () => {
     expect(container.querySelector('[data-testid="cockpit-split-dock"]')).toBeNull()
   })
 
-  it('坞开着：7 种版式 + 当前版式 + 坞外计数', () => {
+  it('坞开着：8 种版式 + 当前版式 + 坞外计数', () => {
     const { container, getByTestId } = render(<CockpitSplitDock />)
-    expect(container.querySelectorAll('.ck12-sdlay')).toHaveLength(7)
+    expect(container.querySelectorAll('.ck12-sdlay')).toHaveLength(8)
+    // 2 格有三种：主次 / 对称 / 上下
+    expect(getByTestId('cockpit-split-lay-2s')).toBeTruthy()
     expect(getByTestId('cockpit-split-cur').textContent).toContain('3 窗 · 左主右二')
     // w4 在坞外
     expect(getByTestId('cockpit-split-out').textContent).toContain('1')
