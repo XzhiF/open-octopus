@@ -170,6 +170,9 @@ function CockpitPopWinView({
   }, [])
 
   if (!thread) return null
+  /* 2026-12-09 第 11 轮：坞里 >4 扇时，第 4 格起先「挂在卡片上」—— 整扇不挂载，
+     连 ChatPane 都不建；点卡片 activate 后才真正渲染（stackParked 变 false）。 */
+  if (slot.stackParked) return null
   const unread = threadApi.unread[threadKey] ?? 0
   const ref = thread.ref
   // 2026-11-30 用户：只有「会话」（delegation）可改名 —— 任务窗的标题是任务名，
@@ -624,6 +627,9 @@ function CockpitSessionWinView({
       toast.error('会话已创建，但没登记进编队（服务端登记失败）')
     })
   }
+
+  /* 2026-12-09 第 11 轮：被第 4 格卡片堆收着的新会话窗整扇不渲染（点卡激活才挂载）。 */
+  if (slot.stackParked) return null
 
   return (
     <div

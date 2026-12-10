@@ -48,10 +48,13 @@ import {
   readSplitFrame,
   splitAvail,
   splitDefaultLayout,
+  splitCapacity,
   splitRects,
   SPLIT_MAIN_ID,
+  SPLIT_STACK_SLOT,
   type SplitLayoutId,
 } from '../chat/split-layout'
+import { refreshSplitFrame } from '../chat/split-frame'
 
 const CockpitStateContext = createContext<CockpitState | null>(null)
 
@@ -155,7 +158,11 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     // 2026-12-09 用户第 7 轮：分屏默认**等比例**（rx/ry 都是 0.5，四等分 / 左右对半），
     // 想改比例拖格线，想换版式点底部选择器。
     on: false, pinned: false, layout: '3l', slots: [], full: null, rx: 0.5, ry: 0.5,
+    stackCur: null, stackOpen: null,
   })
+  /** 分屏时顶部 SCENE 条的「展开编队」浮层（2026-12-09 第 10 轮）。 */
+  const [sceneOpen, setSceneOpenState] = useState(false)
+  const setSceneOpen = useCallback((open: boolean) => setSceneOpenState(open), [])
   /** 每扇窗最后一次被「碰」的时间：坞满时要换下最久没碰的那格。 */
   const splitTouchedRef = useRef<Map<string, number>>(new Map())
   /** 开窗回调里要知道「坞此刻开着吗」——不把 splitState 挂进 wins 的依赖。 */
@@ -190,8 +197,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
         return prev.full === winId ? { ...prev, full: null } : prev
       }
       const area = readSplitFrame().area
-      // 坞满 = 换下最久没碰的那格（SPLIT_MAX 是硬上限）。
-      const cap = SPLIT_MAX
+      // 2026-12-09 第 10 轮：4 格版式的第 4 格是「后台卡片堆」，装得下任意多扇 →
+      // 不再按 SPLIT_MAX 把第 5 扇挤出去（3 格及以下仍然一格一扇）。
+      const cap = splitCapacity(prev.layout) >= 4 ? Number.POSITIVE_INFINITY : SPLIT_MAX
       let slots = prev.slots.slice()
       if (slots.length >= cap) {
         // 换下最久没被碰的那格（刚点的这条不能一开就消失）。
@@ -236,7 +244,10 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
    * 只把分屏这一层关掉 —— 几何本来就是现算的，所以每扇窗立刻回到自己的 rect。
    */
   const splitExit = useCallback(() => {
-    setSplitState((prev) => ({ ...prev, on: false, full: null }))
+    setSplitState((prev) => ({ ...prev, on: false, full: null, stackCur: null, stackOpen: null }))
+    setSceneOpenState(false)
+    // 左栏要回来 → 坞区右移；等 React 提交完再量一次，窗下一帧就归位。
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refreshSplitFrame)
   }, [])
 
   const splitEnter = useCallback((layout?: SplitLayoutId) => {
@@ -245,14 +256,15 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       const alive = prev.slots.filter(
         (id) => id === SPLIT_MAIN_ID || windowsRef.current.some((w) => w.id === id),
       )
-      // 没指定格位时，把当前没收起的窗按顺序带进坞（最多 4 扇）。
+      // 没指定格位时，把当前没收起的窗按顺序带进坞。
+      // 2026-12-09 第 10 轮：4 格版式的第 4 格是卡片堆 → 全部进坞（不再砍到 4 扇）。
       let slots = alive.length
         ? alive
-        : windowsRef.current.filter((w) => !w.min).slice(0, SPLIT_MAX).map((w) => w.id)
+        : windowsRef.current.filter((w) => !w.min).map((w) => w.id)
       // 主通讯台永远在最核心那一格（第 1 格 = 大格）；用户拖窗头仍然能把它换走。
       const cw = chatWinRef.current
       if (cw.open && !cw.mini && !cw.docked) {
-        slots = [SPLIT_MAIN_ID, ...slots.filter((id) => id !== SPLIT_MAIN_ID)].slice(0, SPLIT_MAX)
+        slots = [SPLIT_MAIN_ID, ...slots.filter((id) => id !== SPLIT_MAIN_ID)]
       } else {
         slots = slots.filter((id) => id !== SPLIT_MAIN_ID)
       }
@@ -269,9 +281,41 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
         full: null,
         rx: prev.rx,
         ry: prev.ry,
+        stackCur: prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null,
+        stackOpen: null,
       }
     })
+    // 分屏一开，左栏立刻收起 → 坞区左边界要提前到 12：等 React 提交完再量一次。
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refreshSplitFrame)
   }, [touchSplitWin])
+
+  // ── 第 4 格卡片堆（2026-12-09 第 13 轮：手机式 pager）────────────────
+  const setStackCur = useCallback((winId: string) => {
+    setSplitState((prev) => {
+      if (!prev.slots.includes(winId)) return prev
+      return { ...prev, stackCur: winId }
+    })
+  }, [])
+  const openStackWin = useCallback((winId: string) => {
+    touchSplitWin(winId)
+    setSplitState((prev) => {
+      if (!prev.slots.includes(winId)) return prev
+      return { ...prev, stackCur: winId, stackOpen: winId }
+    })
+  }, [touchSplitWin])
+  const backToCards = useCallback(() => {
+    setSplitState((prev) => (prev.stackOpen ? { ...prev, stackOpen: null } : prev))
+  }, [])
+  const stepStack = useCallback((dir: -1 | 1) => {
+    setSplitState((prev) => {
+      const ids = prev.slots.slice(SPLIT_STACK_SLOT)
+      if (ids.length < 2) return prev
+      const cur = prev.stackCur && ids.includes(prev.stackCur) ? prev.stackCur : ids[0]
+      const i = Math.max(0, Math.min(ids.length - 1, ids.indexOf(cur) + dir))
+      if (ids[i] === cur) return prev
+      return { ...prev, stackCur: ids[i] }
+    })
+  }, [])
 
   const splitToggle = useCallback(() => {
     if (splitState.on) splitExit()
@@ -496,6 +540,10 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const split = useMemo<CockpitSplitApi>(
     () => ({
       ...splitState,
+      setStackCur,
+      openStackWin,
+      backToCards,
+      stepStack,
       enter: splitEnter,
       exit: splitExit,
       toggle: splitToggle,
@@ -703,6 +751,8 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       threads,
       wins,
       split,
+      sceneOpen,
+      setSceneOpen,
       panel,
       panelArg,
       openPanel,
@@ -735,7 +785,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       entryCabinId, selection, tab, detailSource, select, setTab, projectFilter, setProjectFilter,
       chat, reportChat, chatWindow,
       railOpen, setRailOpen,
-      threads, wins, split,
+      threads, wins, split, sceneOpen, setSceneOpen,
       panel, panelArg, openPanel, closePanel, flash, markArrival,
       inboxOpen, inboxSel, openInbox, closeInbox, selectInbox,
       activityOpen, activitySel, openActivity, closeActivity, selectActivity,

@@ -288,6 +288,13 @@ export interface CockpitSplitState {
   /** 主分割线比例（可拖）。 */
   rx: number
   ry: number
+  /**
+   * 第 4 格卡片堆里「当前居中」的那扇（2026-12-09 第 13 轮：手机式 pager）。
+   * null = 取卡片堆第一扇。
+   */
+  stackCur?: string | null
+  /** 卡片堆里「展开成完整会话」（= 激活）的那扇；null = 还停在卡片层。 */
+  stackOpen?: string | null
 }
 
 export interface CockpitSplitApi extends CockpitSplitState {
@@ -308,9 +315,22 @@ export interface CockpitSplitApi extends CockpitSplitState {
   swap(a: string, b: string): void
   /** 拖格线改比例。 */
   setRatio(axis: 'rx' | 'ry', value: number): void
+  /** 卡片堆：把某一扇滑到中间（点邻居卡 / 拖 / 箭头都走这里）。 */
+  setStackCur(winId: string): void
+  /** 卡片堆：展开成完整会话（= 激活，这时才渲染整条会话）。 */
+  openStackWin(winId: string): void
+  /** 卡片堆：收起回卡片层。 */
+  backToCards(): void
+  /** 卡片堆：左右切一格（dir = -1 / +1）。 */
+  stepStack(dir: -1 | 1): void
 }
 
 export const COCKPIT_WIN_LIMIT = 5
+
+/** 分屏时顶部 SCENE 条上那个「展开编队」浮层开着吗（2026-12-09 第 10 轮）。 */
+export interface CockpitSceneState {
+  open: boolean
+}
 
 export interface CockpitState {
   entryCabinId: string
@@ -342,6 +362,13 @@ export interface CockpitState {
 
   /** v22-split：会话分屏坞（2 / 3 / 4 格并排 · 单格放映 · 回格位）。 */
   split: CockpitSplitApi
+
+  /**
+   * 分屏时顶部 SCENE 条上「展开编队」浮层开着吗（2026-12-09 第 10 轮）。
+   * 分屏时左侧编队栏整条收起、让宽度给坞；编队列表从这个浮层进（内容与左栏同源）。
+   */
+  sceneOpen: boolean
+  setSceneOpen(open: boolean): void
 
   /** v20：模态面板（ops / ledger / ws / poses / debug），null = 无。 */
   panel: CockpitPanelKind | null

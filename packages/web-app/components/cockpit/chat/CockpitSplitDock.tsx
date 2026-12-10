@@ -12,7 +12,7 @@
 //
 // 格子顶部 = 左编队栏实测 top（readSplitFrame），两者同一条水平线。
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useSplitFrame } from './split-frame'
 import {
@@ -21,10 +21,13 @@ import {
   clampSplitRatio,
   readSplitFrame,
   splitAvail,
+  splitIsStack,
   splitRects,
   splitWhy,
 } from './split-layout'
 import { useDockDragState } from './split-drag'
+import { refreshSplitFrame } from './split-frame'
+import { CockpitSplitStack } from './CockpitSplitStack'
 
 /** 版式分组（2 / 3 / 4 格），底部一行按组排，一眼扫到该给几格。 */
 const GROUPS = [2, 3, 4] as const
@@ -99,7 +102,7 @@ export function SplitLayoutPicker() {
  * 顶部坞条退役后这里不再有任何条，只剩拖拽热区（都是 fixed，不被任何容器裁）。
  */
 export function CockpitSplitDock() {
-  const { split, layer } = useCockpitState()
+  const { split, layer, sceneOpen } = useCockpitState()
   const frame = useSplitFrame()
   const dragState = useDockDragState()
 
@@ -114,6 +117,18 @@ export function CockpitSplitDock() {
       split.exit()
     })
   }, [split, layer])
+
+  /**
+   * 2026-12-09 第 10 轮：分屏一开，左编队栏整条收起（README: 让宽度给坞）。
+   * 但 `readSplitFrame()` 量的是 DOM —— 同一帧里 class 还没提交，量到的还是
+   * 「rail 占 198px」的旧几何，格子会停在 x=386 而不是 12。
+   * 所以 DOM 提交后（layoutEffect）+ 下一帧各量一次，把坞区左边界推到位。
+   */
+  useLayoutEffect(() => {
+    refreshSplitFrame()
+    const raf = requestAnimationFrame(() => refreshSplitFrame())
+    return () => cancelAnimationFrame(raf)
+  }, [split.on, sceneOpen])
 
   // 2026-12-09 第 7 轮：坞外窗「压到坞下面」改由 React 直接算 z
   // （窗组件里 `split.on && !inDock ? 30 : z`），不再往 body 挂 class —— 全局 class 会残留。
@@ -220,6 +235,11 @@ export function CockpitSplitDock() {
           onPointerDown={startGrip(grip.axis)}
         />
       ))}
+
+      {/* 第 4 格：后台卡片堆（坞里 >4 扇时接管这一格，未展开才有） */}
+      {splitIsStack(split.layout, split.slots.length) && !split.stackOpen && (
+        <CockpitSplitStack area={area} />
+      )}
 
       {/* 拖窗头的落点高亮：松手就换到这一格。 */}
       {dropRect && (

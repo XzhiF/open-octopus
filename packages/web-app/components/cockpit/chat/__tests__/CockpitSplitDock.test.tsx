@@ -35,6 +35,8 @@ vi.mock('../split-frame', () => ({
     frame: { x: 210, y: 72, w: 1278, h: 838 },
     area: { x: 210, y: 72, w: 1278, h: 838 },
   }),
+  // 第 10 轮：分屏/SCENE 浮层切换后要重量一次坞区（让左栏让出的宽度生效）
+  refreshSplitFrame: () => ({ frame: { x: 210, y: 72, w: 1278, h: 838 }, area: { x: 210, y: 72, w: 1278, h: 838 } }),
 }))
 
 import { CockpitSplitDock, SplitLayoutPicker } from '../CockpitSplitDock'

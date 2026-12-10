@@ -242,18 +242,35 @@ export function splitWhy(layout: SplitLayoutId, area: SplitArea): string {
 
 /** 窗数 → 首选版式（放不下就顺次降级到能用的最大格数版式）。 */
 /**
- * 默认版式：**每一格一样大**（2026-12-09 用户第 8 轮口径）。
- *   2 格 → 左右 1:1（2v）· 3 格 → 左中右 1:1:1（3c）· 4 格 → 田字四等分（4g）
- * 想要主次分明（左大右小等）再点底部选择器换 3l / 3t / 2s。
+ * 默认版式：**每一格一样大**（2026-12-09 第 10 轮口径）。
+ *   2 格 → 左右 1:1（2v）· 3 格 → 左中右 1:1:1（3c）· 4 格 → **四列 1:1:1:1（4v）**
+ * 想要主次分明（左大右二 / 左 2:1 / 田字）再点底部选择器换 3l / 3t / 2s / 4g。
  */
 export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId {
   const order: SplitLayoutId[] = want >= 4
-    ? ['4g', '3c', '2v']
+    ? ['4v', '4g', '3c', '2v']
     : want === 3
       ? ['3c', '2v']
       : ['2v']
   for (const id of order) if (splitAvail(id, area)) return id
   return '2v'
+}
+
+/**
+ * 「后台卡片堆」从第几格开始（0-based）。
+ * 2026-12-09 第 11 轮用户：坞里最多 3 个正常格 + 第 4 格是手机式卡片栈，
+ * 超过 4 扇会话全进那一格，不再把窗挤到底部条。
+ */
+export const SPLIT_STACK_SLOT = 3
+
+/** 这一档是不是「3 格 + 卡片堆」形态：4 格版式且坞里超过 4 扇。 */
+export function splitIsStack(layout: SplitLayoutId, slots: number): boolean {
+  return splitCapacity(layout) >= 4 && slots > 4
+}
+
+/** 卡片堆里装的是哪些窗（第 4 格起）。 */
+export function splitStackIds(slots: string[], layout: SplitLayoutId): string[] {
+  return splitIsStack(layout, slots.length) ? slots.slice(SPLIT_STACK_SLOT) : []
 }
 
 /** 版式能容纳的格数（切版式时用来判断要不要把多出来的窗挤出坞）。 */
@@ -314,7 +331,9 @@ export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame 
   const right = rectOf('.ck12-rightrail')
   const bar = rectOf('.ck12-winbar')
 
-  const left = (rail ? rail.right : 10) + SPLIT_SIDE_GAP
+  // 2026-12-09 第 10 轮：分屏时左编队栏收起（编队改到顶部 SCENE 条），
+  // 量不到左栏就直接从左边距起 —— 整坞多出 ~198px。
+  const left = rail ? rail.right + SPLIT_SIDE_GAP : SPLIT_SIDE_GAP
   const rightEdge = right ? right.left - SPLIT_SIDE_GAP : vw - SPLIT_SIDE_GAP
   const top = rail ? Math.round(rail.top) : SPLIT_TOP
   const bottom = bar ? bar.top - SPLIT_BOTTOM_GAP : vh - 58

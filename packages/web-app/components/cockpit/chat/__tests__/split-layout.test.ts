@@ -115,16 +115,19 @@ describe('可用性', () => {
   })
 
   it('默认版式按格数挑，放不下就降级', () => {
-    // 默认「每格一样大」：4g 四等分 / 3c 左中右 1:1:1 / 2v 左右 1:1（用户第 8 轮）
-    expect(splitDefaultLayout(4, BIG)).toBe('4g')
+    // 默认「每格一样大」：4 格 = **四列 1:1:1:1（4v）** / 3c 左中右 / 2v 左右（用户第 10 轮）
+    expect(splitDefaultLayout(4, BIG)).toBe('4v')
     expect(splitDefaultLayout(3, BIG)).toBe('3c')
     expect(splitDefaultLayout(2, BIG)).toBe('2v')
-    // 480 高的坞仍开得了 4g（门槛 420）；320 高才退成 3c。
-    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('4g')
-    expect(splitDefaultLayout(4, { ...BIG, h: 320 })).toBe('3c')
-    // 788×556 还开得了田字；再窄到 700 就只剩 2v。
+    // 480 高的坞仍开得了四列；320 高才退成 3c。
+    expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('4v')
+    // 矮到 300：四列 / 田字 / 三列都开不了 → 只剩 2v
+    expect(splitDefaultLayout(4, { ...BIG, h: 300 })).toBe('2v')
+    // 788 宽开不了四列（要 1100）→ 掉到田字；再窄到 700 就只剩 2v。
     expect(splitDefaultLayout(4, SMALL)).toBe('4g')
     expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('2v')
+    // 降级链 4v → 4g → 3c → 2v：1050 宽 + 340 高 → 四列要 1100、田字要 420，落 3c
+    expect(splitDefaultLayout(4, { ...BIG, w: 1050, h: 340 })).toBe('3c')
   })
 
   it('坞上限 4 格', () => {

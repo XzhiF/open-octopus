@@ -329,3 +329,158 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
 }
 .ck12-cwin.is-slot .ck12-cwin-head { cursor: grab; }
 .ck12-cwin.is-dragging .ck12-cwin-head { cursor: grabbing; }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-09 第 10 轮：分屏让宽 + 顶部 SCENE 条 + 第 4 格后台卡片堆
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* 分屏时左侧编队栏整条收起（坞区左边界从 railw+12 提前到 12，多出 ~198px） */
+.ck12-rail.is-split-hidden { display: none; }
+/* 点 SCENE 条的 ▾：同一个左栏抬成顶部居中浮层（不是第二份列表） */
+.ck12-rail.is-split-pop {
+  position: fixed;
+  left: 50%;
+  top: 104px;
+  transform: translateX(-50%);
+  width: min(600px, 74vw);
+  max-height: min(62vh, 540px);
+  z-index: 166;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 26%, transparent);
+  background: rgba(11, 9, 30, 0.965);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.6);
+  padding: 8px;
+}
+
+/* ── SCENE 条：顶部中间，贴着格顶那条水平线 ── */
+.ck12-scenebar {
+  position: fixed;
+  left: 50%;
+  top: 45px;
+  transform: translateX(-50%);
+  z-index: 145;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 32%, transparent);
+  background: rgba(14, 11, 36, 0.86);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+  letter-spacing: 0.15em;
+  color: var(--ck12-teal);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.ck12-scenebar-m { font-size: 10px; opacity: 0.9; }
+.ck12-scenebar-t b { color: var(--ck12-ink); font-size: 10px; letter-spacing: 0.06em; margin-left: 3px; }
+.ck12-scenebar-t i { opacity: 0.35; font-style: normal; margin: 0 3px; }
+.ck12-scenebar-btn {
+  width: 18px; height: 16px; display: grid; place-items: center;
+  border: 0; border-radius: 999px; padding: 0;
+  background: color-mix(in srgb, var(--ck12-teal) 16%, transparent);
+  color: var(--ck12-teal); font-size: 9px; line-height: 1; cursor: pointer;
+  transition: 0.14s;
+}
+.ck12-scenebar-btn:hover { background: color-mix(in srgb, var(--ck12-teal) 34%, transparent); color: #fff; }
+.ck12-scenebar.is-open .ck12-scenebar-btn { transform: rotate(180deg); }
+
+/* ── 第 4 格：手机式应用切换器（pager） ── */
+.ck12-stk {
+  position: fixed;
+  z-index: 133;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 30%, transparent);
+  background: linear-gradient(180deg, rgba(20, 17, 46, 0.96), rgba(12, 10, 32, 0.96));
+  overflow: hidden;
+}
+.ck12-stk-head {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  color: var(--ck12-ink3);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ck12-stkflow {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  --cw: 220px; --step: 200px; --cur: 0; --drag: 0px;
+}
+.ck12-stkflow.is-drag .ck12-stkcard { transition: none; cursor: grabbing; }
+.ck12-stkcard {
+  position: absolute;
+  top: 6px; bottom: 8px; left: 50%;
+  width: var(--cw);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 22%, transparent);
+  background: linear-gradient(180deg, #231e50 0%, #161335 100%);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transform: translateX(calc(-50% + (var(--i) - var(--cur)) * var(--step) + var(--drag)))
+    scale(var(--sc, 1));
+  opacity: var(--op, 1);
+  transition: opacity 0.3s ease, filter 0.3s ease, box-shadow 0.2s, border-color 0.2s;
+  cursor: grab;
+  overflow: hidden;
+  will-change: transform;
+  user-select: none;
+}
+.ck12-stkcard.is-cur {
+  border-color: color-mix(in srgb, var(--ck12-teal) 50%, transparent);
+  background: linear-gradient(180deg, #272a5e 0%, #151a3a 100%);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.66), 0 0 0 1px color-mix(in srgb, var(--ck12-teal) 22%, transparent);
+}
+.ck12-stkcard-h { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; color: var(--ck12-ink); }
+.ck12-stkcard-g { font-size: 11px; }
+.ck12-stkcard-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck12-stkcard-n {
+  margin-left: auto; font-size: 8px; letter-spacing: 0.12em;
+  color: var(--ck12-ink3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-stage {
+  margin-top: 3px; font-size: 8.5px; letter-spacing: 0.1em;
+  color: var(--ck12-teal); opacity: 0.85;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-body { margin-top: 9px; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.ck12-stkcard-line { font-size: 9.5px; line-height: 1.5; color: var(--ck12-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck12-stkcard-line.is-dim { color: var(--ck12-ink3); opacity: 0.8; }
+.ck12-stkcard-freeze {
+  margin-top: auto; display: flex; align-items: center; gap: 5px;
+  font-size: 8px; letter-spacing: 0.1em; color: var(--ck12-ink3);
+  padding-top: 7px; border-top: 1px dashed rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-freeze i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.7; flex: none; }
+/* 箭头放在卡片正下方居中（不是隔着整格那么远） */
+.ck12-stkfoot { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 0 4px; }
+.ck12-stkbtn {
+  width: 30px; height: 19px; display: grid; place-items: center; padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 28%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal) 9%, transparent);
+  color: var(--ck12-teal); font-size: 9px; line-height: 1; cursor: pointer; transition: 0.14s;
+}
+.ck12-stkbtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ck12-teal) 30%, transparent); color: #fff; }
+.ck12-stkbtn:disabled { opacity: 0.3; cursor: default; }
+.ck12-stkpos {
+  font-size: 8.5px; letter-spacing: 0.12em; color: var(--ck12-ink3);
+  font-family: var(--font-mono, ui-monospace, monospace); min-width: 44px; text-align: center;
+}
+.ck12-stkpos b { color: var(--ck12-ink); font-size: 9.5px; }
+.ck12-stkdots { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 0 5px; }
+.ck12-stkdots i { width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--ck12-ink3) 40%, transparent); transition: 0.2s; }
+.ck12-stkdots i.is-on { width: 12px; border-radius: 999px; background: var(--ck12-teal); box-shadow: 0 0 7px color-mix(in srgb, var(--ck12-teal) 70%, transparent); }

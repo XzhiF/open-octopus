@@ -11,7 +11,7 @@
 import { useMemo } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
-import { splitRects, splitTier, type SplitTier } from './split-layout'
+import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
 
 export interface SplitSlot {
@@ -21,6 +21,12 @@ export interface SplitSlot {
   reel: boolean
   /** 坞内但此刻被收进坞条 chip（别的窗在放映）—— 要 display:none。 */
   hidden: boolean
+  /**
+   * 被第 4 格的「后台卡片堆」收着（2026-12-09 第 11 轮）：
+   * 这时**整扇窗不渲染**（卡片层只画定格卡，激活了才挂载 ChatPane）——
+   * 用户明确要求「后台不实时渲染内容，激活了之后再要」。
+   */
+  stackParked: boolean
   /** 格号（1 起）；不在坞为 0。 */
   slotNo: number
   /** 实际渲染几何：坞内 = 格位，坞外 = 窗自己的 rect。 */
@@ -41,6 +47,7 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
         inDock: false,
         reel: false,
         hidden: false,
+        stackParked: false,
         slotNo: 0,
         rect: freeRect,
         tier: splitTier(freeRect.w, freeRect.h),
@@ -48,18 +55,38 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
       }
     }
     const reel = split.full === winId
+    /* 第 4 格是卡片堆时：第 4 格起的所有窗都先「挂在卡片上」——
+       只有被点开（stackOpen）的那一扇才真正渲染成会话。 */
+    const stack = splitIsStack(split.layout, split.slots.length)
+    const stackParked = stack && index >= SPLIT_STACK_SLOT
+      && !(index === SPLIT_STACK_SLOT && split.stackOpen === winId)
     // 只有一扇窗时占满坞区：坞是「开关」语义（点 WINDOWS 就进分屏），
     // 1 扇也必须有明确的可视结果，不能只画左半格、右边空着。
     const alone = split.slots.length === 1
     const rects = splitRects(split.layout, frame.area, split.rx, split.ry)
     // 版式格数不够时（3 扇窗切成 2 格版式），多出来的收进坞条 chip，
     // 不给 area（那会整块盖住别人）；切回大版式就回到自己的格。
-    const fits = index < rects.length
+    const fits = stackParked ? false : index < rects.length
     const rect = reel || (alone && fits) ? frame.area : fits ? rects[index] : freeRect
+    if (stackParked) {
+      // 卡片层代绘：几何给那一格（不会真渲染），tier 按格宽高算。
+      const stackRect = rects[SPLIT_STACK_SLOT] ?? freeRect
+      return {
+        inDock: true,
+        reel: false,
+        hidden: true,
+        stackParked: true,
+        slotNo: index + 1,
+        rect: stackRect,
+        tier: splitTier(stackRect.w, stackRect.h),
+        draggable: false,
+      }
+    }
     return {
       inDock: true,
       reel,
       hidden: !reel && (!fits || !!split.full),
+      stackParked: false,
       slotNo: index + 1,
       rect,
       tier: splitTier(rect.w, rect.h),

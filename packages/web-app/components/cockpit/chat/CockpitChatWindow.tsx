@@ -82,10 +82,12 @@ export function CockpitChatWindow() {
   const dockHidden = inDock && !dockReel && (!!split.full || !dockRects[mainIndex])
   const dockRect = dockReel ? splitFrame.area : dockRects[mainIndex] ?? null
   const dockTier: SplitTier = splitTier(dockRect?.w ?? 0, dockRect?.h ?? 0)
+  /* 主通讯台固定占第 1 格（SPLIT_MAIN_ID 在 slots 首位），永远不会落在卡片堆里。 */
   const dockSlot = useMemo<SplitSlot>(() => ({
     inDock,
     reel: dockReel,
     hidden: dockHidden,
+    stackParked: false,
     slotNo: mainIndex + 1,
     rect: dockRect ?? { x: 0, y: 0, w: 0, h: 0 },
     tier: dockTier,
