@@ -353,7 +353,19 @@ function startSidecar(): void {
 
   const logDir = path.join(app.getPath('userData'), 'logs')
   fs.mkdirSync(logDir, { recursive: true })
-  sidecarLog = fs.createWriteStream(path.join(logDir, 'sidecar.log'), { flags: 'a' })
+  const logFile = path.join(logDir, 'sidecar.log')
+  // 轮转：这个文件是常开的 append 流，长期跑会涨到数百 MB（2026-12-10 实测 360MB），
+  // 写盘与后续排障都受累。超过 20MB 就把上一份留成 .1，只保一代。
+  try {
+    if (fs.statSync(logFile).size > 20 * 1024 * 1024) {
+      const prev = `${logFile}.1`
+      fs.rmSync(prev, { force: true })
+      fs.renameSync(logFile, prev)
+    }
+  } catch {
+    // 文件还不存在 / 被占用：直接接着写
+  }
+  sidecarLog = fs.createWriteStream(logFile, { flags: 'a' })
 
   sidecar = spawn(nodeBin, [entry], {
     cwd: resources,
