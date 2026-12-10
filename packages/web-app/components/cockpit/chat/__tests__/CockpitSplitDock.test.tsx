@@ -46,7 +46,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   mocks.cockpit.value = {
     split: {
       on: true,
-      layout: '3l',
+      layout: '3c',
       slots: ['w1', 'w2', 'w3'],
       full: null,
       rx: 0.58,
@@ -86,9 +86,10 @@ describe('SplitLayoutPicker（底部那一行的版式选项）', () => {
     expect(container.querySelector('[data-testid="cockpit-split-picker"]')).toBeNull()
   })
 
-  it('坞开着：8 种版式 + 「N 格」，没有顶部坞条', () => {
+  it('坞开着：4 种版式（全是左右排列）+ 「N 格」，没有顶部坞条', () => {
     const { container, getByTestId } = render(<SplitLayoutPicker />)
-    expect(container.querySelectorAll('.ck12-sdlay')).toHaveLength(8)
+    // 2026-12-09 第 18 轮：2h / 3l / 3t / 4g 下线，只剩 2v / 2s / 3c / 4v。
+    expect(container.querySelectorAll('.ck12-sdlay')).toHaveLength(4)
     expect(getByTestId('cockpit-split-lay-2s')).toBeTruthy()
     expect(getByTestId('cockpit-split-cur').textContent).toBe('3 格')
     // 坞条那套结构（标记 / 名称 / 汐音灯 / 主通讯）已经不在了。
@@ -131,10 +132,10 @@ describe('CockpitSplitDock（覆盖层：格线 + 落点）', () => {
     expect(container.querySelector('[data-testid="cockpit-split-dock"]')).toBeNull()
   })
 
-  it('3l 有两条格线（竖 + 右列横），且都不渲染坞条', () => {
+  it('3c 固定比例：一条格线都没有（上下排下线后也没有横线），且不渲染坞条', () => {
     const { container } = render(<CockpitSplitDock />)
-    expect(container.querySelector('[data-testid="cockpit-split-grip-rx"]')).toBeTruthy()
-    expect(container.querySelector('[data-testid="cockpit-split-grip-ry"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="cockpit-split-grip-rx"]')).toBeNull()
+    expect(container.querySelector('[data-testid="cockpit-split-grip-ry"]')).toBeNull()
     // 顶部坞条已退役：覆盖层里不该再出现那条 34px 的条。
     expect(container.querySelector('.ck12-sdock')).toBeNull()
   })

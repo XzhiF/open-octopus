@@ -50,10 +50,11 @@ import {
   splitDefaultLayout,
   pickSplitLayout,
   mergeSplitSlots,
+  SPLIT_STACK_SLOT,
+  splitIsStack,
   splitCapacity,
   splitRects,
   SPLIT_MAIN_ID,
-  SPLIT_STACK_SLOT,
   type SplitLayoutId,
 } from '../chat/split-layout'
 import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
@@ -159,7 +160,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const [splitState, setSplitState] = useState<CockpitSplitState>({
     // 2026-12-09 用户第 7 轮：分屏默认**等比例**（rx/ry 都是 0.5，四等分 / 左右对半），
     // 想改比例拖格线，想换版式点底部选择器。
-    on: false, pinned: false, layout: '3l', slots: [], full: null, rx: 0.5, ry: 0.5,
+    on: false, pinned: false, layout: '3c', slots: [], full: null, rx: 0.5, ry: 0.5,
     stackCur: null, stackOpen: null,
   })
   /** 分屏时顶部 SCENE 条的「展开编队」浮层（2026-12-09 第 10 轮）。 */
@@ -194,29 +195,58 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
           const last = Math.max(0, cap - 1)
           slots[idx] = slots[last]
           slots[last] = winId
-          return { ...prev, slots, full: null }
+          return { ...prev, slots, full: null, stackCur: winId, stackOpen: null }
+        }
+        // 2026-12-09 第 18 轮（用户：「点击开一个已有的会话，第 4 个被激活当前，
+        // 原来的第 4 个变成后台」）：它在后台卡片栈里 → 点它就是把它翻到第 4 格前台。
+        const stack = splitIsStack(prev.layout, prev.slots.length)
+        if (stack && idx >= SPLIT_STACK_SLOT) {
+          return { ...prev, stackCur: winId, stackOpen: winId, full: null }
         }
         return prev.full === winId ? { ...prev, full: null } : prev
       }
       const area = readSplitFrame().area
-      // 2026-12-09 第 10 轮：4 格版式的第 4 格是「后台卡片堆」，装得下任意多扇 →
-      // 不再按 SPLIT_MAX 把第 5 扇挤出去（3 格及以下仍然一格一扇）。
-      const cap = splitCapacity(prev.layout) >= 4 ? Number.POSITIVE_INFINITY : SPLIT_MAX
-      let slots = prev.slots.slice()
-      if (slots.length >= cap) {
-        // 换下最久没被碰的那格（刚点的这条不能一开就消失）。
-        let victim = slots[0]
-        let oldest = Number.POSITIVE_INFINITY
-        for (const id of slots) {
-          const at = splitTouchedRef.current.get(id) ?? 0
-          if (at < oldest) { oldest = at; victim = id }
-        }
-        slots = slots.filter((id) => id !== victim)
-      }
-      slots.push(winId)
+      const slots = [...prev.slots, winId]
       // 智能版式：用户手选过就听他的 —— 但**装不下就不听**（第 15 轮修）。
       const layout = pickSplitLayout(prev, slots.length, area)
-      return { ...prev, on: true, layout, slots, full: null }
+
+      // 2026-12-09 第 18 轮修：淘汰判定原来用的是**当前**版式的容量（`prev.layout`）。
+      // 3 格状态下开第 4 扇时 prev.layout 还是 3c（容量 3 → cap 落到 SPLIT_MAX=4），
+      // 于是「刚满 4」就先把别的窗淘汰掉一个，随后版式才升到 4v —— 结果第 4 扇进来、
+      // 另一扇凭空消失。现在按**目标版式**判断：4 格版式下第 5 扇起进卡片栈，不淘汰；
+      // 只有「版式容量确实装不下、又不是卡片栈形态」才换下最久没碰的那格。
+      let final = [...slots]
+      const stackedNow = splitIsStack(layout, final.length)
+      if (!stackedNow && splitCapacity(layout) < final.length) {
+        while (final.length > splitCapacity(layout)) {
+          let victim = final[0]
+          let oldest = Number.POSITIVE_INFINITY
+          for (const id of final) {
+            if (id === winId) continue
+            const at = splitTouchedRef.current.get(id) ?? 0
+            if (at < oldest) { oldest = at; victim = id }
+          }
+          if (victim === winId) break
+          final = final.filter((id) => id !== victim)
+        }
+      }
+      slots.length = 0
+      slots.push(...final)
+      // 2026-12-09 第 18 轮：坞里已经有 4 格（第 4 格是卡片栈）时新开一扇，
+      // 用户期望「新的顶到第 4 格当前，原来第 4 格那颗退到后台」——
+      // 不是新窗默默躺在栈里当第 2 张卡。
+      const stacked = stackedNow
+      const idx = slots.indexOf(winId)
+      const openIt = stacked && idx >= SPLIT_STACK_SLOT
+      return {
+        ...prev,
+        on: true,
+        layout,
+        slots,
+        full: null,
+        stackCur: openIt ? winId : (prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null),
+        stackOpen: openIt ? winId : prev.stackOpen,
+      }
     })
     focusSplitWin(winId)
   }, [focusSplitWin, touchSplitWin])

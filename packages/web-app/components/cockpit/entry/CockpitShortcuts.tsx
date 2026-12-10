@@ -120,8 +120,9 @@ export function CockpitShortcuts() {
           if (digit) {
             event.preventDefault()
             const d = splitRef.current
-            // 1 / 2 / 3 / 4 = 2 格 / 3 格 / 4 格田字 / 4 格四列（放不下自动降级）。
-            const want = digit === '1' ? '2v' : digit === '2' ? '3l' : digit === '3' ? '4g' : '4v'
+            // 1 / 2 / 3 / 4 = 2 格 / 3 格 / 4 格（2026-12-09 第 18 轮：上下排下线后
+            // 3 = 四列（原来田字），4 也是四列 —— 格子数仍是 2/3/4，只是排列固定为左右）。
+            const want = digit === '1' ? '2v' : digit === '2' ? '3c' : '4v'
             if (!d.on) d.enter(want)
             else d.setLayout(want)
             return

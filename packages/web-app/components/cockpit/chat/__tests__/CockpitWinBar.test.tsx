@@ -101,7 +101,7 @@ beforeEach(() => {
     chatWindow: { open: true, mini: false, docked: false, openWithFocus: mocks.openWithFocus },
     split: {
       on: false,
-      layout: '3l',
+      layout: '3c',
       slots: [] as string[],
       full: null,
       rx: 0.58,
@@ -208,7 +208,7 @@ describe('CockpitWinBar', () => {
     split.slots = ['w3', 'w1']
     const first = render(<CockpitWinBar />)
     expect(first.getByTestId('cockpit-split-picker')).toBeTruthy()
-    expect(first.container.querySelectorAll('.ck12-sdlay').length).toBe(8)
+    expect(first.container.querySelectorAll('.ck12-sdlay').length).toBe(4)
     expect(first.getByTestId('cockpit-split-exit')).toBeTruthy()
     first.unmount()
     // 坞没开时这一行里就没有版式选项

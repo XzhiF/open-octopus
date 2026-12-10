@@ -30,7 +30,10 @@ export const SPLIT_HEAD = 0
  */
 export const SPLIT_MAIN_ID = 'main'
 
-export type SplitLayoutId = '2v' | '2s' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
+// 2026-12-09 用户第 18 轮：「现在都是左右排列了，基本可以撤掉那些上下排的分屏组合了。」
+// 于是 2h（上下）/ 3l（左主右二，右侧上下分）/ 3t（上主下二）/ 4g（田字）全部下线，
+// 只剩纯竖向切分的四种。想再来上下排的版式就加回 SplitLayoutId + splitRects 分支。
+export type SplitLayoutId = '2v' | '2s' | '3c' | '4v'
 
 export interface SplitLayout {
   id: SplitLayoutId
@@ -61,28 +64,12 @@ export const SPLIT_LAYOUTS: readonly SplitLayout[] = [
     minW: 620, minH: 320, grip: null,
   },
   {
-    id: '2h', n: 2, label: '上下分屏', hint: '行宽留给长回答', art: '1|1',
-    minW: 400, minH: 400, grip: 'h',
-  },
-  {
-    id: '3l', n: 3, label: '左主右二', hint: '主会话给宽', art: '1|1 2|1 2',
-    minW: 840, minH: 440, grip: 'both',
-  },
-  {
-    id: '3t', n: 3, label: '上主下二', hint: '上面看全', art: '1 1|2 3',
-    minW: 840, minH: 440, grip: 'h',
-  },
-  {
+    // 3 格只剩这一种（原来是 3l / 3t / 3c 三选）。
     id: '3c', n: 3, label: '三列', hint: '竖条速览', art: '123',
     minW: 1010, minH: 320, grip: null,
   },
   {
-    // 2026-12-09 用户第 9 轮：minH 600 → 420 —— 田字每格正文仍 ≥150px，
-    // 但 1366×768 / 1440×900 这类视口点得动了（原来坞高 <600 时 4 格永远置灰）。
-    id: '4g', n: 4, label: '四格田字', hint: '一眼四条', art: '1 2|3 4',
-    minW: 760, minH: 420, grip: 'both',
-  },
-  {
+    // 4 格只剩这一种（原来是 4g 田字 + 4v 四列）。小屏也用它 —— 宁可列窄，不要上下排。
     id: '4v', n: 4, label: '四列', hint: '超宽屏才给', art: '1234',
     minW: 1100, minH: 320, grip: null,
   },
@@ -156,53 +143,12 @@ export function splitRects(
         { x: x + left + g, y, w: inner - left, h },
       ]
     }
-    case '2h': {
-      const top = hSplit()
-      const bottom = h - top - g
-      return [
-        { x, y, w, h: top },
-        { x, y: y + top + g, w, h: bottom },
-      ]
-    }
-    case '3l': {
-      const left = vSplit()
-      const right = w - left - g
-      const top = hSplit()
-      const bottom = h - top - g
-      return [
-        { x, y, w: left, h },
-        { x: x + left + g, y, w: right, h: top },
-        { x: x + left + g, y: y + top + g, w: right, h: bottom },
-      ]
-    }
-    case '3t': {
-      const top = hSplit()
-      const bottom = h - top - g
-      const half = Math.round((w - g) / 2)
-      return [
-        { x, y, w, h: top },
-        { x, y: y + top + g, w: half, h: bottom },
-        { x: x + half + g, y: y + top + g, w: w - half - g, h: bottom },
-      ]
-    }
     case '3c': {
       const each = Math.round((w - g * 2) / 3)
       return [
         { x, y, w: each, h },
         { x: x + each + g, y, w: each, h },
         { x: x + each * 2 + g * 2, y, w: w - each * 2 - g * 2, h },
-      ]
-    }
-    case '4g': {
-      const left = vSplit()
-      const right = w - left - g
-      const top = hSplit()
-      const bottom = h - top - g
-      return [
-        { x, y, w: left, h: top },
-        { x: x + left + g, y, w: right, h: top },
-        { x, y: y + top + g, w: left, h: bottom },
-        { x: x + left + g, y: y + top + g, w: right, h: bottom },
       ]
     }
     case '4v': {
@@ -252,12 +198,13 @@ export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId
   // 现在 4 扇以上**只在这两个 4 格版式里挑**，实在量不出来就硬上 4g（门槛最低 760×420）：
   // 宁可格子窄一点，也绝不把窗甩到底部条。
   const order: SplitLayoutId[] = want >= 4
-    ? ['4v', '4g']
+    ? ['4v']
     : want === 3
-      ? ['3c', '2v']
+      ? ['3c']
       : ['2v']
   for (const id of order) if (splitAvail(id, area)) return id
-  if (want >= 4) return '4g'
+  // 量不出来也硬上（第 15 轮的原则：宁可格子窄，绝不把窗甩到底部条）。
+  if (want >= 4) return '4v'
   if (want === 3) return '3c'
   return '2v'
 }

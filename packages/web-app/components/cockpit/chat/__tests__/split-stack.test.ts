@@ -18,7 +18,7 @@ describe('splitIsStack', () => {
   it('4 格版式 + 超过 4 扇 → 第 4 格变卡片堆', () => {
     expect(splitIsStack('4v', 4)).toBe(false)
     expect(splitIsStack('4v', 5)).toBe(true)
-    expect(splitIsStack('4g', 6)).toBe(true)
+    expect(splitIsStack('4v', 6)).toBe(true)
   })
 
   it('3 格版式永远不是卡片堆（一格一扇，多的进底部条）', () => {

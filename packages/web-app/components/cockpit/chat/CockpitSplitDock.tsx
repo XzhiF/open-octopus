@@ -154,8 +154,9 @@ export function CockpitSplitDock() {
     })
   }
   if (cur && (cur.grip === 'h' || cur.grip === 'both')) {
-    // 左主右二：横线只在右列（左格是一整条）。
-    const rightStart = split.layout === '3l' ? area.x + Math.round(area.w * split.rx) + 3 : area.x
+    // 2026-12-09 第 18 轮：上下排的版式（2h / 3l / 3t / 4g）全部下线，剩下的四种
+    // 都是纯竖切 —— 这条横格线现在没人用得上，留着只是防御（有版式重新带 grip:'h' 时生效）。
+    const rightStart = area.x
     grips.push({
       axis: 'ry',
       x: rightStart,

@@ -88,6 +88,7 @@ export function CockpitChatWindow() {
     reel: dockReel,
     hidden: dockHidden,
     stackParked: false,
+    stackActive: false,
     slotNo: mainIndex + 1,
     rect: dockRect ?? { x: 0, y: 0, w: 0, h: 0 },
     tier: dockTier,

@@ -403,7 +403,9 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
   top: calc(100% + 10px);
   left: 0;
   z-index: 168;
-  width: 384px;
+  /* 2026-12-09 第 18 轮用户：「宽度没给够，上下来了三行，超过范围框」——
+     左栏本体是给 198px 窄栏设计的，搬进面板要更宽才排得开（行内不再换行）。 */
+  width: 460px;
   max-height: min(66vh, 560px);
   display: flex; flex-direction: column;
   border-radius: 12px;
@@ -429,6 +431,28 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
 }
 .ck12-rail.is-in-pop .ck12-raillist { max-height: none; flex: 1 1 auto; min-height: 0; }
 .ck12-rail.is-in-pop .ck12-rail-h { padding-top: 2px; }
+/* 行内元素一律单行：标题/身份/阶段各自省略，不许把行撑成三行溢出面框 */
+.ck12-rail.is-in-pop .ck12-flrow { flex-wrap: nowrap; min-height: 0; }
+.ck12-rail.is-in-pop .ck12-flrow > * { flex-shrink: 0; }
+.ck12-rail.is-in-pop .ck12-fl-title,
+.ck12-rail.is-in-pop .ck12-flsub,
+.ck12-rail.is-in-pop .ck12-flsub-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 标题行 / 副行自己也不许折行（窄栏里靠 flex-wrap 分摊，宽面板里一排就够） */
+.ck12-rail.is-in-pop .ck12-fltop,
+.ck12-rail.is-in-pop .ck12-flbody { flex-wrap: nowrap; min-width: 0; }
+.ck12-rail.is-in-pop .ck12-flspin { flex: none; }
+
+/* 第 18 轮：从后台卡片栈被顶到第 4 格的窗，进来时带一小下（用户要求「有一点动画效果」） */
+@keyframes ck12-stk-win-in {
+  from { opacity: 0; transform: scale(0.965) translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+.ck12-cwin.is-stack-active { animation: ck12-stk-win-in 240ms cubic-bezier(0.22, 0.86, 0.26, 1); }
 
 /* ── 第 4 格：手机式应用切换器（pager） ── */
 .ck12-stk {

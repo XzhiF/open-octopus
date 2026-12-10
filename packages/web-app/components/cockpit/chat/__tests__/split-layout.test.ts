@@ -24,7 +24,7 @@ import {
 
 /** 1600×1000 的坞（原型实测 1278×838；这里用近似的 1278×796 内容区）。 */
 const BIG = { x: 210, y: 114, w: 1278, h: 796 }
-/** 980×760 的坞：788×556 —— 两格 / 田字可以，三列、四列不行（2026-12-09 第 9 轮 4g 放宽到 760×420）。 */
+/** 980×760 的坞：788×556 —— 只有两格放得下（三列要 1010、四列要 1100）。 */
 const SMALL = { x: 180, y: 114, w: 788, h: 556 }
 
 function overlaps(a: { x: number; y: number; w: number; h: number }, b: typeof a): boolean {
@@ -74,13 +74,19 @@ describe('splitRects', () => {
     expect(SPLIT_LAYOUT_BY_ID['2s'].grip).toBeNull()
   })
 
-  it('4g：两行两列（田字）', () => {
-    const [a, b, c, d] = splitRects('4g', BIG)
-    expect(a.y).toBe(b.y)
-    expect(a.x).toBe(c.x)
-    expect(c.y).toBeGreaterThan(a.y)
-    expect(b.x).toBeGreaterThan(a.x)
-    expect(d.y).toBe(c.y)
+  it('版式全是左右排列（2026-12-09 第 18 轮：上下排已下线）', () => {
+    // 2h / 3l / 3t / 4g 撤掉后，剩下四种都必须「同一行、纯竖切」：
+    // 每个 rect 的 y 一律等于坞顶、h 一律等于坞高（不再有上下叠加的格子）。
+    for (const layout of SPLIT_LAYOUTS) {
+      const rects = splitRects(layout.id, BIG)
+      for (const rect of rects) {
+        expect(rect.y).toBe(BIG.y)
+        expect(rect.h).toBe(BIG.h)
+      }
+      expect(layout.grip).not.toBe('h')
+      expect(layout.grip).not.toBe('both')
+    }
+    expect(SPLIT_LAYOUTS.map((l) => l.id)).toEqual(['2v', '2s', '3c', '4v'])
   })
 
   it('3c / 4v：等分', () => {
@@ -103,15 +109,14 @@ describe('splitRects', () => {
 })
 
 describe('可用性', () => {
-  it('1600 宽的坞：七种全开', () => {
+  it('1600 宽的坞：四种全开', () => {
     const avail = SPLIT_LAYOUTS.filter((layout) => splitAvail(layout.id, BIG)).map((l) => l.id)
-    expect(avail).toEqual(['2v', '2s', '2h', '3l', '3t', '3c', '4g', '4v'])
+    expect(avail).toEqual(['2v', '2s', '3c', '4v'])
   })
 
   it('980 宽的坞：只剩 2 格', () => {
     const avail = SPLIT_LAYOUTS.filter((layout) => splitAvail(layout.id, SMALL)).map((l) => l.id)
-    // 4g 门槛 760×420 后，788×556 的坞开得了田字（每格 ~390×275，正文够）
-    expect(avail).toEqual(['2v', '2s', '2h', '4g'])
+    expect(avail).toEqual(['2v', '2s'])
     expect(splitWhy('4v', SMALL)).toContain('放不下')
     expect(splitWhy('2v', SMALL)).toContain('并排看两条')
   })
@@ -124,15 +129,15 @@ describe('可用性', () => {
     // 480 高的坞仍开得了四列。
     expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('4v')
     // 2026-12-09 第 15 轮（用户：「5 个的时候总有一个落到底部」）：
-    // 4 扇以上**只降级到 4g，绝不掉到 3c / 2v** —— 格子比窗少就会把窗甩到坞条。
-    expect(splitDefaultLayout(4, SMALL)).toBe('4g')
-    expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('4g')
-    expect(splitDefaultLayout(4, { ...BIG, h: 300 })).toBe('4g')
-    // 连 4g 门槛都不满足也硬上 4g（宁可窄，不让窗落底）。
-    expect(splitDefaultLayout(4, { ...BIG, w: 1050, h: 340 })).toBe('4g')
+    // 4 扇以上**不许掉到 3c / 2v** —— 格子比窗少就会把窗甩到坞条。
+    // 第 18 轮撤掉田字后 4 格只剩 4v，量不出来也硬上（宁可列窄，不让窗落底）。
+    expect(splitDefaultLayout(4, SMALL)).toBe('4v')
+    expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('4v')
+    expect(splitDefaultLayout(4, { ...BIG, h: 300 })).toBe('4v')
+    expect(splitDefaultLayout(4, { ...BIG, w: 1050, h: 340 })).toBe('4v')
     // 5、6 扇都按 4 格算（第 5 扇起进第 4 格的卡片栈）。
     expect(splitDefaultLayout(5, BIG)).toBe('4v')
-    expect(splitDefaultLayout(6, { ...SMALL, w: 700 })).toBe('4g')
+    expect(splitDefaultLayout(6, { ...SMALL, w: 700 })).toBe('4v')
   })
 
   it('退坞期间新开的窗，再进坞要补进格位（第 16 轮的 bug）', () => {
@@ -154,9 +159,9 @@ describe('可用性', () => {
     expect(pickSplitLayout(pinned2v, 2, BIG)).toBe('2v')   // 2 扇：听用户的
     expect(pickSplitLayout(pinned2v, 3, BIG)).toBe('3c')   // 3 扇：2v 装不下 → 升
     expect(pickSplitLayout(pinned2v, 5, BIG)).toBe('4v')   // 5 扇：4 格 + 卡片栈
-    // 手选 4g 且够用 → 保持（用户偏好优先）
-    expect(pickSplitLayout({ pinned: true, layout: '4g' }, 4, BIG)).toBe('4g')
-    expect(pickSplitLayout({ pinned: true, layout: '4g' }, 6, { ...BIG, w: 800 })).toBe('4g')
+    // 手选 4v 且够用 → 保持（用户偏好优先）
+    expect(pickSplitLayout({ pinned: true, layout: '4v' }, 4, BIG)).toBe('4v')
+    expect(pickSplitLayout({ pinned: true, layout: '4v' }, 6, { ...BIG, w: 800 })).toBe('4v')
     // 没 pinned：按扇数挑
     expect(pickSplitLayout({ pinned: false, layout: '2v' }, 3, BIG)).toBe('3c')
     expect(pickSplitLayout({ pinned: false, layout: '3c' }, 6, BIG)).toBe('4v')
@@ -164,8 +169,8 @@ describe('可用性', () => {
 
   it('坞上限 4 格', () => {
     expect(SPLIT_MAX).toBe(4)
-    expect(splitCapacity('4g')).toBe(4)
-    expect(splitCapacity('3l')).toBe(3)
+    expect(splitCapacity('4v')).toBe(4)
+    expect(splitCapacity('3c')).toBe(3)
   })
 })
 
