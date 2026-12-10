@@ -20,6 +20,9 @@ export interface AssembleOptions {
   scheduled_task?: boolean
   include_skills?: string[]
   session_context?: Record<string, unknown>
+  /** Provider runtime this prompt targets. Tool vocabulary differs (Claude's
+   *  `Read` vs pi's `read`), so the platform protocol is branched, not neutralized. */
+  provider?: 'claude' | 'pi'
 }
 
 // ── Constants ──────────────────────────────────────────────────
@@ -197,7 +200,7 @@ export class SystemPromptAssembler {
     const segments: PromptSegment[] = []
 
     // Segment 1: Core identity (priority 0 — never dropped)
-    segments.push(this.buildCoreSegment())
+    segments.push(this.buildCoreSegment(options.provider))
 
     // Segment 2: Persona (priority 1)
     segments.push(this.buildPersonaSegment())
@@ -249,11 +252,30 @@ export class SystemPromptAssembler {
     }
   }
 
-  private buildCoreSegment(): PromptSegment {
+  private buildCoreSegment(provider: 'claude' | 'pi' = 'claude'): PromptSegment {
     // Platform protocol only. The IDENTITY lives in the persona segment (and,
     // mid-session, in role cards) — keeping it out of here is what lets the
     // main-agent preset switch (P3-2) stay coherent: no second copy of
     // "你是 Octopus Agent…" contradicting a switched persona.
+    const skillLoading = provider === 'pi'
+      ? `## 技能加载机制
+系统预加载了技能摘要列表；pi 运行时会在 system prompt 的 <skills> 段给出每个技能的 SKILL.md 绝对路径（<location>）。
+当你需要使用某个技能时：
+1. 从「可用技能」列表中找到匹配的技能名称
+2. 使用 \`read\` 工具读取该技能 <location> 里的 SKILL.md 绝对路径（不要自行拼路径）
+3. 按照 SKILL.md 中的指令执行任务
+
+示例：需要使用 octo-scheduler 技能时，先 \`read\` <skills> 段里 octo-scheduler 的 <location>。`
+      : `## 技能加载机制
+系统预加载了技能摘要列表。当你需要使用某个技能时：
+1. 从「可用技能」列表中找到匹配的技能名称
+2. 使用 \`Read\` 工具读取完整 SKILL.md 文件：
+   - 内置技能：\`packages/core-pack/skills/{技能名}/SKILL.md\`
+   - 本地进化技能：\`~/.octopus/agent/skills/{技能名}/SKILL.md\`（优先级更高）
+3. 按照 SKILL.md 中的指令执行任务
+
+示例：需要使用 octo-scheduler 技能时，先 \`Read\` 文件 \`packages/core-pack/skills/octo-scheduler/SKILL.md\``
+
     const content = `# Octopus 平台协议
 
 （你的身份由人格（persona）与角色卡定义；以下是平台层面的固定规则。）
@@ -263,15 +285,7 @@ export class SystemPromptAssembler {
 - 系统状态：\`GET /api/actuator/system\`（CPU、内存、事件循环）
 - 调度健康：\`GET /api/actuator/scheduler\`（调度引擎状态）
 
-## 技能加载机制
-系统预加载了技能摘要列表。当你需要使用某个技能时：
-1. 从「可用技能」列表中找到匹配的技能名称
-2. 使用 \`Read\` 工具读取完整 SKILL.md 文件：
-   - 内置技能：\`packages/core-pack/skills/{技能名}/SKILL.md\`
-   - 本地进化技能：\`~/.octopus/{org}/agent/skills/{技能名}/SKILL.md\`（优先级更高）
-3. 按照 SKILL.md 中的指令执行任务
-
-示例：需要使用 octo-scheduler 技能时，先 \`Read\` 文件 \`packages/core-pack/skills/octo-scheduler/SKILL.md\`
+${skillLoading}
 
 ## 安全原则
 - 危险操作（rm -rf、force push 等）必须拦截并请求用户确认
@@ -406,8 +420,21 @@ export class SystemPromptAssembler {
       } catch { /* skip */ }
     }
 
-    // Add org context
-    parts.push(`## 组织信息\n- 组织: ${this.org}`)
+    // Add org context only when a real org is bound. Sessions are org-free
+    // since 2026-10-28; an empty header would otherwise emit "组织: " noise.
+    if (this.org) {
+      parts.push(`## 组织信息\n- 组织: ${this.org}`)
+    }
+
+    if (parts.length === 0) {
+      return {
+        name: 'context',
+        content: '',
+        tokenEstimate: 0,
+        priority: 4,
+        source: 'context',
+      }
+    }
 
     const content = `# 上下文\n\n${parts.join('\n\n')}`
     return {

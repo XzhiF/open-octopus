@@ -68,6 +68,7 @@ function makeDetail(turn: number): TurnDebugDetail {
   const summary = makeTurn(turn)
   return {
     ...summary,
+    provider: "claude",
     user_message: `原始消息 T${turn}`,
     provider_message: turn === 9 ? `原始消息 T${turn}\n\n<system-reminder>\n角色卡\n</system-reminder>` : `原始消息 T${turn}`,
     system_prompt: "你是主 Agent。\n\n记忆快照",
@@ -198,6 +199,26 @@ describe("DebugInspectorWindow — 多轮调试", () => {
     fireEvent.click(screen.getByRole("tab", { name: "SDK" }))
     expect(await screen.findByText("claude_code")).toBeTruthy()
     expect(await screen.findByText("2.1.250")).toBeTruthy()
+  })
+
+  it("pi 会话在 Prompt 页展示 pi 实际 system prompt", async () => {
+    getSessionDebugTurn.mockImplementation(async (_sid: string, turn: number) => {
+      const detail = makeDetail(turn)
+      return {
+        ...detail,
+        provider: "pi" as const,
+        system_init: {
+          ...detail.system_init!,
+          systemPrompt: "You are running on the Octopus platform.\n\n<skills>octo-ui-review</skills>",
+        },
+      }
+    })
+    render(<DebugInspectorWindow sessionId="s-1" />)
+    await waitFor(() => expect(getSessionDebugTurn).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole("tab", { name: "Prompt" }))
+    expect(await screen.findByText(/You are running on the Octopus platform/)).toBeTruthy()
+    expect(screen.getByText(/pi 不走 Claude Code preset/)).toBeTruthy()
   })
 
   it("身份页签展示岗位包 diff（切换轮）", async () => {

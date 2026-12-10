@@ -31,7 +31,7 @@ import type { ChatMessage } from '@/lib/types'
 import { DangerConfirmCard } from './DangerConfirmCard'
 import { EvolutionConfirmCard } from './EvolutionConfirmCard'
 import { ChatTimeline, type ChatTurnsFetcher } from './chat-timeline'
-import { userPromptTurns } from '@/lib/agent/user-turns'
+import { userPromptTurns, threadAnchorTurns } from '@/lib/agent/user-turns'
 import { useChatSlot } from '@/components/cockpit/chat/chat-slots'
 import { AgentEmptyState } from '../shared/AgentEmptyState'
 import { ReviewCard } from '../knowledge/cards/ReviewCard'
@@ -224,6 +224,9 @@ interface ChatAreaProps {
   composerSeed?: string
   /** 右列有工作区作业坞（lg+）：用户输入历史让开该列，避免重叠。 */
   timelineClearDock?: boolean
+  /** 舱对话浮窗：线程由汐音转达/事件卡驱动时没有真人输入轮次，
+   *  历史索引退回 user 行锚点（主对话与桌面不传）。 */
+  timelineThreadFallback?: boolean
   /** 分屏：每栏较窄，转录给贴边作业坞留出右内边距（否则正文会钻到坞下面）。 */
   dockGutter?: boolean
   /** 全域座舱（S5）：非空时用 createPortal 把 **composer 原样**渲染进这个容器
@@ -363,6 +366,7 @@ export function ChatArea({
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
   messageExtras, transcriptTail, composerSeed, timelineClearDock, dockGutter,
+  timelineThreadFallback,
   composerSlot, composerVariant = 'full', onQueueDepthChange, composerBridgeRef,
   composerHidden, composerHiddenHint, composerEnableLabel, onEnableComposer,
   assistantLabel, inlineChrome, indexSlot, attachSlot, chromeHostSelector,
@@ -1017,7 +1021,13 @@ export function ChatArea({
   // 折叠态 = 每轮一条短横；悬停展开截断的提示词列表；点击滚动到该轮。
   // 只收真人输入：任务提问/状态事件卡（role=user + displayType=event）与
   // 汐音代你转达的回执不是「我打的字」，点它们只会跳到一张卡（2026-11-17 用户）。
-  const userTurns = useMemo(() => userPromptTurns(messages), [messages])
+  // 舱对话浮窗是例外：线程本身由汐音转达/事件卡驱动时（没有真人输入轮），
+  // 退回 user 行锚点 —— 否则整条历史在浮窗里消失（2026-12-10 用户）。
+  const userTurns = useMemo(() => {
+    const prompts = userPromptTurns(messages)
+    if (timelineThreadFallback && prompts.length <= 1) return threadAnchorTurns(messages)
+    return prompts
+  }, [messages, timelineThreadFallback])
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   useEffect(() => {
     const el = scrollRef.current

@@ -234,6 +234,12 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
       resumeSessionId = usableResumeId(getAgentDir(), existing.provider_session_id)
       if (existing.provider_session_id && !resumeSessionId) {
         sessionDAO.clearProviderSession(sessionId)
+        // Transcript gone → the next turn is cold; rebuild the frozen prompt.
+        try {
+          if (typeof sessionDAO.getDb === 'function') {
+            new SessionCacheContextDAO(sessionDAO.getDb()).invalidatePromptSnapshot(sessionId)
+          }
+        } catch { /* delivery bookkeeping */ }
       }
     }
 
@@ -380,6 +386,8 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
             case 'conversation_reset':
               // `/clear` semantics A: drop the provider pointer only; DB history stays.
               sessionDAO.clearProviderSession(sessionId!)
+              // Transcript gone → the next turn is cold; rebuild the frozen prompt.
+              cacheCtx?.invalidatePromptSnapshot(sessionId!)
               break
             case 'result':
               generated = true
@@ -428,6 +436,7 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
               // instead of failing forever. Only before any output.
               if (resumeSessionId && !fullContent && isResumeFailureMessage(chunk.message)) {
                 sessionDAO.clearProviderSession(sessionId!)
+                cacheCtx?.invalidatePromptSnapshot(sessionId!)
               }
               // 已停止：客户端断开，别再写尾帧。
               if (!aborted) {

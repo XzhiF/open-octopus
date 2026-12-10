@@ -417,6 +417,13 @@ export interface SystemInitData {
   slashCommands: string[]
   capabilities?: string[]
   betas?: string[]
+  /**
+   * Pi only: the full system prompt the provider will send this turn
+   * (Octopus identity + host append + pi's own <skills>/<cwd> sections).
+   * Claude never reports its preset text. Used by the dock debug inspector —
+   * hosts may ignore it.
+   */
+  systemPrompt?: string
 }
 
 export interface IAgentProvider {

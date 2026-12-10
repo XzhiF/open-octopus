@@ -627,9 +627,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         cacheCtx.setActiveExpert(id, desired, 'clone')
       }
     }
+    const sessionProvider = session.provider === 'pi' ? 'pi' as const : 'claude' as const
     const systemPrompt = body.system_prompt ?? cacheCtx.getOrCreatePromptSnapshot(
       id,
-      () => assembler.assemble({ clone_name: session.clone_name ?? undefined }),
+      () => assembler.assemble({
+        clone_name: session.clone_name ?? undefined,
+        provider: sessionProvider,
+      }),
     ).systemPrompt
 
     // Identity switch (role card) and @ delegation (one-turn subagent consult)
@@ -1052,10 +1056,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             ? (typeof body.model === 'string' && body.model ? body.model : undefined)
             : resolveChatModel(body.model, requestedContext)
           // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
+          // 提示词快照也一并丢弃 —— 旧引擎的 prompt（工具口径按 provider 分支）
+          // 不能带进新引擎，且此时缓存本来就是冷的。
           try {
             const handoffCache = new SessionCacheContextDAO(sessionDao.getDb())
             handoffCache.resetRoleDelivery(id)
             handoffCache.resetPlaybook(id)
+            handoffCache.invalidatePromptSnapshot(id)
           } catch { /* 投递账本重置失败不挡本轮 */ }
           // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
           // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
@@ -1107,8 +1114,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           sessionDao.clearProviderSession(id)
           // The provider transcript is gone → the active role card must be replayed,
           // and so must the task playbook (the summary carrier no longer exists).
+          // The prompt snapshot goes too: rebuilding is free on a cold transcript.
           cacheCtx.resetRoleDelivery(id)
           cacheCtx.resetPlaybook(id)
+          cacheCtx.invalidatePromptSnapshot(id)
         }
         // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
         // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
@@ -1157,6 +1166,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               systemPrompt,
               systemPromptHash: hashPrompt(systemPrompt),
               sdkOptions: {
+                provider: sessionProvider,
                 systemPrompt: { type: 'preset', preset: 'claude_code', appendChars: systemPrompt.length },
                 model: model ?? null,
                 effort: effort ?? null,
@@ -1365,6 +1375,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           try {
             cacheCtx.resetRoleDelivery(id)
             cacheCtx.resetPlaybook(id)
+            // Compaction / `/clear` rewrote or dropped the provider transcript:
+            // the cache is cold, so rebuild the prompt from current memory.
+            cacheCtx.invalidatePromptSnapshot(id)
           } catch {
             // delivery bookkeeping — never mask the turn outcome
           }
@@ -1559,6 +1572,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         const cacheCtx = new SessionCacheContextDAO(sessionDao.getDb())
         cacheCtx.resetRoleDelivery(id)
         cacheCtx.resetPlaybook(id)
+        // The forked transcript is a different prefix — refresh the prompt too.
+        cacheCtx.invalidatePromptSnapshot(id)
       } catch { /* 投递账本重置失败不影响回溯本身 */ }
       return c.json({ success: true, session_id: id, ...result })
     } catch (err) {
@@ -2223,6 +2238,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         if (resumeSessionId && noOutput && (err === RESUME_FAILED || isResumeFailure(errMsg))) {
           console.warn('[agent-chat] resume failed, retrying without resume:', errMsg)
           sessionDao.clearProviderSession(sessionId)
+          // Transcript gone → next turn is cold; rebuild the prompt from files.
+          try {
+            new SessionCacheContextDAO(sessionDao.getDb()).invalidatePromptSnapshot(sessionId)
+          } catch { /* delivery bookkeeping */ }
           await consume(undefined)
         } else {
           throw err

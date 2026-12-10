@@ -588,10 +588,13 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
     if (storedProviderSessionId && !providerSessionId) {
       sessionDAO.clearProviderSession(sessionId)
       cacheCtx.resetRoleDelivery(sessionId)
+      // Transcript gone → next turn is cold; rebuild the frozen clone profile.
+      cacheCtx.invalidatePromptSnapshot(sessionId)
     }
     // Frozen clone profile: persona + memory snapshot, captured on first use.
     // Transient notices/resources no longer live here (they ride the user
-    // message), so resumed turns keep an identical cached prefix.
+    // message), so resumed turns keep an identical cached prefix. It rebuilds
+    // only at cache-cold boundaries (compaction / `/clear` / dead transcript).
     const stableSystemPrompt = cacheCtx.getOrCreatePromptSnapshot(
       sessionId,
       () => (typeof runtime.assembleContext === 'function' ? runtime.assembleContext() : ''),
@@ -946,8 +949,12 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
             appendRoleSwitchEvent(sessionDAO.getDb(), sessionId, roleSwitchEventPayload(roleState, roleCard))
           }
           // Compaction rewrote the transcript: the card may no longer be in it,
-          // so the next turn re-sends the current role card once.
-          if (contextInvalidated) cacheCtx.resetRoleDelivery(sessionId)
+          // so the next turn re-sends the current role card once. The prompt
+          // snapshot is rebuilt too (cache is already cold).
+          if (contextInvalidated) {
+            cacheCtx.resetRoleDelivery(sessionId)
+            cacheCtx.invalidatePromptSnapshot(sessionId)
+          }
 
           // Auto-generate title on first message (title still placeholder).
           // Runs even when a task is bound to the session: the session title

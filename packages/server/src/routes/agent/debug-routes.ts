@@ -247,9 +247,11 @@ export function createDebugRoutes(deps: DebugRouteDeps): Hono {
     const systemPromptFrozen = !!snapshot && !!systemPromptHash && snapshot.promptHash === systemPromptHash
 
     const previousRow = getTurnDao().findPrevious(sessionId, row.turn_index)
+    const provider = sessionDAO.findById(sessionId)?.provider === "pi" ? "pi" : "claude"
 
     return {
       ...summary,
+      provider,
       usage,
       user_message: userMessage,
       provider_message: row.provider_message,

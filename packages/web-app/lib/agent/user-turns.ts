@@ -37,3 +37,16 @@ export function userPromptTurns(messages: readonly AgentMessage[]): UserTurnItem
     .filter(isUserPromptTurn)
     .map((message) => ({ id: message.id, text: message.content.trim() }))
 }
+
+/** 任务线程的兜底索引：线程由汐音转达 / 舱事件驱动时没有「你亲手打的字」，
+ *  但 user 行（事件卡、代述）仍是可跳转的锚点。只给舱对话浮窗用 ——
+ *  主对话索引仍走 userPromptTurns（2026-11-17 的口径不变）。 */
+export function threadAnchorTurns(messages: readonly AgentMessage[]): UserTurnItem[] {
+  return messages
+    .filter((message) =>
+      message.role === 'user' &&
+      !message.roleSwitch &&
+      message.via !== 'auto-continue' &&
+      message.content.trim().length > 0)
+    .map((message) => ({ id: message.id, text: message.content.trim() }))
+}

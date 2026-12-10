@@ -388,7 +388,7 @@ async function main() {
     return
   }
 
-  console.log(`\n[prod] ✓ UI/API: http://${localIP}:${SERVER_PORT} (PID: ${health.pid})`)
+  console.log(`\n[prod] ✓ UI/API: http://localhost:${SERVER_PORT}   (LAN: http://${localIP}:${SERVER_PORT}，远端需设备令牌) (PID: ${health.pid})`)
   console.log(`[prod] ✓ db:     ${DB_PATH}`)
   console.log(`\n[prod] Running from ${path.join(repoRoot, "packages")} — no stable copy, nothing written to ~/.octopus/prod.`)
   console.log(`[prod] If server crashes, it will auto-restart (up to ${MAX_RESTARTS} times).`)

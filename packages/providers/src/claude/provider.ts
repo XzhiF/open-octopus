@@ -5,6 +5,7 @@ import type { ModelUsage, TokenUsage, TokenUsageDelta } from '@octopus/shared'
 import { mergeModelUsages } from '@octopus/shared'
 import { LLMCallTracker } from '../llm-call-tracker'
 import {
+  DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS,
   DEFAULT_FIRST_EVENT_TIMEOUT_MS,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   IdleTimeoutError,
@@ -248,11 +249,6 @@ interface SDKResultErrorLike {
  *  Kept below the server's STOP_SETTLE_MS (3000ms) so the stop endpoint never
  *  times out waiting for the drain. */
 const INTERRUPT_DRAIN_MS = 2_000
-
-/** 等 `run_in_background` 任务的看门狗预算。普通流的 300s 静默预算会把
- *  Maven / docker 构建误判成死流；后台任务在跑时改用这个（默认 60 分钟，
- *  仍留一个上限，避免 CLI 真挂死时会话永远不回来）。 */
-const DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS = 60 * 60_000
 
 function buildResultErrorChunk(
   rm: SDKResultErrorLike,

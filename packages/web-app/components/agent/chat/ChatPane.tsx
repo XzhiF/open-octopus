@@ -198,6 +198,8 @@ export interface ChatPaneProps {
   workspaceIdOverride?: string | null
   /** 独立窗自己的「对话索引」槽（窗头 ≡ N 轮）；给定时替代通讯台槽。 */
   indexSlot?: HTMLElement | null
+  /** 舱对话浮窗：没有真人输入轮次时，历史索引退回 user 行锚点。 */
+  timelineThreadFallback?: boolean
   /** 独立窗自己的「星核」挂载槽（窗头左上角，与主通讯台同位）；给定时
    *  星核按钮 portal 进窗头，而不是留在输入行 ⏎ 左边。 */
   attachSlot?: HTMLElement | null
@@ -291,6 +293,7 @@ export function ChatPane({
   chromeInline,
   workspaceIdOverride,
   indexSlot,
+  timelineThreadFallback,
   attachSlot,
   chromeHostSelector,
   rewindEnabled = false,
@@ -2076,6 +2079,7 @@ export function ChatPane({
             messageExtras={extras}
             transcriptTail={tail}
             timelineClearDock={!!explorerWorkspaceId}
+            timelineThreadFallback={timelineThreadFallback}
             dockGutter={split}
             composerSlot={composerSlot}
             composerVariant={composerVariant}

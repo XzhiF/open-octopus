@@ -262,6 +262,7 @@ export function CabinTalkBody({ shared }: { shared: ChatPaneShared }) {
           chromeInline
           workspaceIdOverride={taskWorkspaceId}
           hideDock
+          timelineThreadFallback
         />
       ) : resolved ? (
         <div className="grid flex-1 place-items-center p-6 text-center text-[11.5px] leading-relaxed text-pop-dim" data-testid="cabin-talk-no-session">
