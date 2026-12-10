@@ -48,13 +48,14 @@ import {
   readSplitFrame,
   splitAvail,
   splitDefaultLayout,
+  pickSplitLayout,
   splitCapacity,
   splitRects,
   SPLIT_MAIN_ID,
   SPLIT_STACK_SLOT,
   type SplitLayoutId,
 } from '../chat/split-layout'
-import { refreshSplitFrame } from '../chat/split-frame'
+import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
 
 const CockpitStateContext = createContext<CockpitState | null>(null)
 
@@ -212,10 +213,8 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
         slots = slots.filter((id) => id !== victim)
       }
       slots.push(winId)
-      // 智能版式：用户手选过就听他的（放不下才降级），否则窗数决定格数。
-      const layout = prev.pinned && splitAvail(prev.layout, area)
-        ? prev.layout
-        : splitDefaultLayout(Math.min(SPLIT_MAX, slots.length), area)
+      // 智能版式：用户手选过就听他的 —— 但**装不下就不听**（第 15 轮修）。
+      const layout = pickSplitLayout(prev, slots.length, area)
       return { ...prev, on: true, layout, slots, full: null }
     })
     focusSplitWin(winId)
@@ -226,9 +225,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setSplitState((prev) => {
       if (!prev.slots.includes(winId)) return prev
       const slots = prev.slots.filter((id) => id !== winId)
-      const layout = prev.pinned
-        ? prev.layout
-        : splitDefaultLayout(Math.max(1, slots.length), readSplitFrame().area)
+      const layout = pickSplitLayout(prev, slots.length, readSplitFrame().area)
       return {
         ...prev,
         slots,
@@ -271,8 +268,11 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       for (const id of slots) touchSplitWin(id)
       // 有参 = 用户点了某个版式；无参 = 点 WINDOWS 开关：
       // 手选过的版式优先（还原「之前那个布局」），否则按窗数智能挑。
-      const asked = layout ?? (prev.pinned ? prev.layout : splitDefaultLayout(slots.length, area))
-      const next = splitAvail(asked, area) ? asked : splitDefaultLayout(slots.length, area)
+      // 2026-12-09 第 15 轮：手选版式只在容量够时保留（2 格 pinned + 3 扇 → 必须升到 3c，
+      // 否则第 3 扇被甩到坞条）。带参进入（用户点了某个版式）才无条件听他的。
+      const next = layout
+        ? (splitAvail(layout, area) ? layout : splitDefaultLayout(slots.length, area))
+        : pickSplitLayout(prev, slots.length, area)
       return {
         on: true,
         pinned: layout ? true : prev.pinned,
@@ -341,6 +341,23 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     }))
     return usable
   }, [])
+
+  /**
+   * 坞区面积变了（左栏收起 / 视口 resize / WINDOWS 条增高）就重挑一次版式。
+   *
+   * 2026-12-09 第 15 轮（用户：「打开 2 个窗口…再打开 1 个，还是按 2 个去分屏」）：
+   * 版式是在**那一刻**用 `readSplitFrame()` 量的面积算出来的 —— 刚进分屏时左栏
+   * 还没收起，面积窄，3c / 4v 判为放不下，于是降级成 2v；等左栏真收起了，没人再算。
+   * 这里订阅面积，变了就按当前扇数重挑（手选版式装得下就不动）。
+   */
+  const splitFrame = useSplitFrame()
+  useEffect(() => {
+    setSplitState((prev) => {
+      if (!prev.on) return prev
+      const next = pickSplitLayout(prev, prev.slots.length, splitFrame.area)
+      return next === prev.layout ? prev : { ...prev, layout: next }
+    })
+  }, [splitFrame])
 
   const splitSetFull = useCallback((winId: string | null) => {
     if (winId) touchSplitWin(winId)

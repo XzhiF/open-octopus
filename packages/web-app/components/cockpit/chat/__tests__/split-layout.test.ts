@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest'
 import {
+  pickSplitLayout,
   SPLIT_GAP,
   SPLIT_LAYOUT_BY_ID,
   SPLIT_LAYOUTS,
@@ -119,15 +120,32 @@ describe('可用性', () => {
     expect(splitDefaultLayout(4, BIG)).toBe('4v')
     expect(splitDefaultLayout(3, BIG)).toBe('3c')
     expect(splitDefaultLayout(2, BIG)).toBe('2v')
-    // 480 高的坞仍开得了四列；320 高才退成 3c。
+    // 480 高的坞仍开得了四列。
     expect(splitDefaultLayout(4, { ...BIG, h: 480 })).toBe('4v')
-    // 矮到 300：四列 / 田字 / 三列都开不了 → 只剩 2v
-    expect(splitDefaultLayout(4, { ...BIG, h: 300 })).toBe('2v')
-    // 788 宽开不了四列（要 1100）→ 掉到田字；再窄到 700 就只剩 2v。
+    // 2026-12-09 第 15 轮（用户：「5 个的时候总有一个落到底部」）：
+    // 4 扇以上**只降级到 4g，绝不掉到 3c / 2v** —— 格子比窗少就会把窗甩到坞条。
     expect(splitDefaultLayout(4, SMALL)).toBe('4g')
-    expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('2v')
-    // 降级链 4v → 4g → 3c → 2v：1050 宽 + 340 高 → 四列要 1100、田字要 420，落 3c
-    expect(splitDefaultLayout(4, { ...BIG, w: 1050, h: 340 })).toBe('3c')
+    expect(splitDefaultLayout(4, { ...SMALL, w: 700 })).toBe('4g')
+    expect(splitDefaultLayout(4, { ...BIG, h: 300 })).toBe('4g')
+    // 连 4g 门槛都不满足也硬上 4g（宁可窄，不让窗落底）。
+    expect(splitDefaultLayout(4, { ...BIG, w: 1050, h: 340 })).toBe('4g')
+    // 5、6 扇都按 4 格算（第 5 扇起进第 4 格的卡片栈）。
+    expect(splitDefaultLayout(5, BIG)).toBe('4v')
+    expect(splitDefaultLayout(6, { ...SMALL, w: 700 })).toBe('4g')
+  })
+
+  it('手选版式只在装得下时生效（换更多扇数会自动升格）', () => {
+    // 用户在第 15 轮前点过「2v」→ pinned；再开第 3 扇时不能还按 2 格排。
+    const pinned2v = { pinned: true, layout: '2v' as const }
+    expect(pickSplitLayout(pinned2v, 2, BIG)).toBe('2v')   // 2 扇：听用户的
+    expect(pickSplitLayout(pinned2v, 3, BIG)).toBe('3c')   // 3 扇：2v 装不下 → 升
+    expect(pickSplitLayout(pinned2v, 5, BIG)).toBe('4v')   // 5 扇：4 格 + 卡片栈
+    // 手选 4g 且够用 → 保持（用户偏好优先）
+    expect(pickSplitLayout({ pinned: true, layout: '4g' }, 4, BIG)).toBe('4g')
+    expect(pickSplitLayout({ pinned: true, layout: '4g' }, 6, { ...BIG, w: 800 })).toBe('4g')
+    // 没 pinned：按扇数挑
+    expect(pickSplitLayout({ pinned: false, layout: '2v' }, 3, BIG)).toBe('3c')
+    expect(pickSplitLayout({ pinned: false, layout: '3c' }, 6, BIG)).toBe('4v')
   })
 
   it('坞上限 4 格', () => {

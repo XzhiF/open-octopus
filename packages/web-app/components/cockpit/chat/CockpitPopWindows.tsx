@@ -267,6 +267,19 @@ function CockpitPopWinView({
             {SLOT_MARK[slot.slotNo]}
           </i>
         )}
+        {/* 2026-12-09 第 15 轮用户：「激活了一个之后，没有选项能回去那个后台」——
+            从卡片栈点开的那一扇，窗头给一个明确回程。 */}
+        {slot.stackActive && (
+          <button
+            type="button"
+            className="ck12-cwin-back"
+            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            data-testid={`cockpit-win-back-${win.id}`}
+            onClick={() => split.backToCards()}
+          >
+            ⤺ 后台
+          </button>
+        )}
         {unread > 0 && <i className="ck12-cwin-unread">{unread > 9 ? '9+' : unread}</i>}
         <span className="ck12-cwin-emo" aria-hidden="true">{THREAD_EMO[thread.state]}</span>
         {/* v22 #5：在跟谁说话 —— 线程身份（执行者 / 作者 / 委派执行者）。 */}
@@ -704,6 +717,19 @@ function CockpitSessionWinView({
           >
             {SLOT_MARK[slot.slotNo]}
           </i>
+        )}
+        {/* 2026-12-09 第 15 轮用户：「激活了一个之后，没有选项能回去那个后台」——
+            从卡片栈点开的那一扇，窗头给一个明确回程。 */}
+        {slot.stackActive && (
+          <button
+            type="button"
+            className="ck12-cwin-back"
+            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            data-testid={`cockpit-win-back-${win.id}`}
+            onClick={() => split.backToCards()}
+          >
+            ⤺ 后台
+          </button>
         )}
         <span className="ck12-cwin-emo" aria-hidden="true">{isDraft ? '✚' : '💬'}</span>
         {slot.rect.w >= 740 && (

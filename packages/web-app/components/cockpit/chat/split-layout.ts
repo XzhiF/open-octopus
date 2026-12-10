@@ -247,13 +247,39 @@ export function splitWhy(layout: SplitLayoutId, area: SplitArea): string {
  * 想要主次分明（左大右二 / 左 2:1 / 田字）再点底部选择器换 3l / 3t / 2s / 4g。
  */
 export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId {
+  // 2026-12-09 第 15 轮修（用户：「5 个的时候总有一个落到底部」）：
+  // 以前 want>=4 会一路降级到 3c / 2v —— 格子比窗少，多出来的窗就被挤到坞条上。
+  // 现在 4 扇以上**只在这两个 4 格版式里挑**，实在量不出来就硬上 4g（门槛最低 760×420）：
+  // 宁可格子窄一点，也绝不把窗甩到底部条。
   const order: SplitLayoutId[] = want >= 4
-    ? ['4v', '4g', '3c', '2v']
+    ? ['4v', '4g']
     : want === 3
       ? ['3c', '2v']
       : ['2v']
   for (const id of order) if (splitAvail(id, area)) return id
+  if (want >= 4) return '4g'
+  if (want === 3) return '3c'
   return '2v'
+}
+
+/**
+ * 该用哪个版式（2026-12-09 第 15 轮）：**手选过的版式只在装得下时才生效**。
+ *
+ * 用户点过版式组后 `pinned = true`，此后版本一直是它 —— 于是「2 格分屏下再开一扇」
+ * 会继续按 2 格排，第 3 扇被甩到坞条；开满 5 扇也只是 2 格 + 一堆落底的窗。
+ * 这里把「容量」写进判定：pinned 的版式容量必须 ≥ 需要的格数，否则按窗数重挑。
+ */
+export function pickSplitLayout(
+  prev: { pinned: boolean; layout: SplitLayoutId },
+  need: number,
+  area: SplitArea,
+): SplitLayoutId {
+  // 4 格是上限：第 5 扇起进第 4 格的卡片栈，不再加格。
+  const want = Math.min(Math.max(need, 1), 4)
+  const keep = prev.pinned
+    && splitAvail(prev.layout, area)
+    && splitCapacity(prev.layout) >= want
+  return keep ? prev.layout : splitDefaultLayout(want, area)
 }
 
 /**

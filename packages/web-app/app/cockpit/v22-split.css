@@ -217,6 +217,22 @@
   background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 14%, transparent);
 }
 
+/* 卡片栈点开的那一扇：窗头给「⤺ 后台」，点回卡片栈（第 15 轮） */
+.ck12-cwin-back {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px; letter-spacing: 0.08em;
+  padding: 2px 7px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 46%, transparent);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 16%, transparent);
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 90%, #fff);
+  cursor: pointer; transition: 0.14s;
+}
+.ck12-cwin-back:hover {
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 34%, transparent);
+  color: #fff;
+}
+
 /* 放映格：吃满坞，边框更亮（其余格收进坞条 chip） */
 .ck12-cwin.is-reel {
   border-radius: 12px;

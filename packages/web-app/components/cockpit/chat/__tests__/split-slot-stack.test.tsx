@@ -66,6 +66,16 @@ describe('useSplitSlot · 第 4 格卡片栈', () => {
     state.split.stackOpen = null
   })
 
+  it('被激活的那扇报 stackActive（窗头据此给「⤺ 后台」）', () => {
+    state.split.stackOpen = 'w5'
+    expect(slotOf('w5').stackActive).toBe(true)
+    expect(slotOf('w5').stackParked).toBe(false)
+    expect(slotOf('w4').stackActive).toBe(false)
+    expect(slotOf('w1').stackActive).toBe(false)
+    state.split.stackOpen = null
+    expect(slotOf('w5').stackActive).toBe(false)
+  })
+
   it('点开卡片栈里第 2、3 张（index 4/5）也能接管第 4 格 —— 第 14 轮修的 bug', () => {
     state.split.stackOpen = 'w4'
     const s4 = slotOf('w4')

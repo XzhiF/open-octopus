@@ -27,6 +27,11 @@ export interface SplitSlot {
    * 用户明确要求「后台不实时渲染内容，激活了之后再要」。
    */
   stackParked: boolean
+  /**
+   * 它是「从卡片栈里被点开、正占着第 4 格」的那一扇（2026-12-09 第 15 轮）。
+   * 窗头据此给一个「⤺ 后台」按钮 —— 用户：「激活了一个之后，没有选项能回去那个后台」。
+   */
+  stackActive: boolean
   /** 格号（1 起）；不在坞为 0。 */
   slotNo: number
   /** 实际渲染几何：坞内 = 格位，坞外 = 窗自己的 rect。 */
@@ -48,6 +53,7 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
         reel: false,
         hidden: false,
         stackParked: false,
+        stackActive: false,
         slotNo: 0,
         rect: freeRect,
         tier: splitTier(freeRect.w, freeRect.h),
@@ -82,6 +88,7 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
         reel: false,
         hidden: true,
         stackParked: true,
+        stackActive: false,
         slotNo: index + 1,
         rect: stackRect,
         tier: splitTier(stackRect.w, stackRect.h),
@@ -94,6 +101,7 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
       // 卡片栈里被激活的那扇用第 4 格：格号也报 4（窗头上的 ①②③④ 才对得上）
       hidden: stackActive ? false : !reel && (!fits || !!split.full),
       stackParked: false,
+      stackActive,
       slotNo: stackActive ? SPLIT_STACK_SLOT + 1 : index + 1,
       rect,
       tier: splitTier(rect.w, rect.h),
