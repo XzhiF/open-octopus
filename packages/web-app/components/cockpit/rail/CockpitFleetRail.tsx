@@ -209,7 +209,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
-export function CockpitFleetRail() {
+/**
+ * `pop`：分屏时这条栏不在左边，改成从 HUD 的「⬡ 编队 N ▾」下拉里展开
+ * （2026-12-09 第 17 轮用户：「这个下拉…应该就是非分屏模式时左边的这个展示下来」）。
+ * 同一个组件、同一份 state，只是换了个挂载点 —— 不复制列表。
+ */
+export function CockpitFleetRail({ pop = false }: { pop?: boolean } = {}) {
   const { rows, counts, arrivals, loading, error, refetch } = useCockpitFleet()
   const {
     selection, select, railOpen, setRailOpen, layer, projectFilter, setProjectFilter,
@@ -364,22 +369,24 @@ export function CockpitFleetRail() {
   return (
     <aside
       ref={railRef}
-      id="ck12-fleet-rail"
-      className={`ck12-rail${railOpen ? ' is-open' : ''}${split.on ? ' is-split-hidden' : ''}`}
+      id={pop ? undefined : 'ck12-fleet-rail'}
+      className={`ck12-rail${railOpen ? ' is-open' : ''}${split.on && !pop ? ' is-split-hidden' : ''}${pop ? ' is-in-pop' : ''}`}
       data-testid="cockpit-fleet-rail"
       data-open={fleetOpen ? 'true' : 'false'}
       aria-label="编队"
     >
       <div className="ck12-rail-h">
-        <button
-          type="button"
-          className="ck12-rail-close"
-          aria-label="收起编队"
-          title="收起编队"
-          onClick={() => setRailOpen(false)}
-        >
-          <X className="size-3" aria-hidden="true" />
-        </button>
+        {!pop && (
+          <button
+            type="button"
+            className="ck12-rail-close"
+            aria-label="收起编队"
+            title="收起编队"
+            onClick={() => setRailOpen(false)}
+          >
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        )}
         <span className="ck12-fr-mark" aria-hidden="true">⬡</span>
         <span className="ck12-rail-h-label">
           <span>编队</span>

@@ -366,7 +366,10 @@ export interface SplitFrame {
 export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame {
   const vw = viewport?.w ?? (typeof window === 'undefined' ? 1440 : window.innerWidth)
   const vh = viewport?.h ?? (typeof window === 'undefined' ? 900 : window.innerHeight)
-  const rail = rectOf('.ck12-rail')
+  // 2026-12-09 第 17 轮：分屏时左栏根本不挂在左边 —— 它被搬进「⬡ 编队 N ▾」下拉面板里
+  // （`.ck12-rail.is-in-pop`，浮在 HUD 正中）。它**不是**让位的那条左栏，量进来会把
+  // 坞区左边界算成面板的 x（~913），整坞塌掉。这里只认左边那条。
+  const rail = rectOf('.ck12-rail:not(.is-in-pop)')
   const right = rectOf('.ck12-rightrail')
   const bar = rectOf('.ck12-winbar')
 

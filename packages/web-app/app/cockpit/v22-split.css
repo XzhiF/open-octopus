@@ -352,77 +352,83 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
 
 /* 分屏时左侧编队栏整条收起（坞区左边界从 railw+12 提前到 12，多出 ~198px） */
 .ck12-rail.is-split-hidden { display: none; }
-/* ── SCENE 条（第 14 轮：挪进 HUD 那一行，贴计时器右边，不再占单独一条高度）── */
-.ck12-scnbar { position: relative; flex: none; display: inline-flex; align-items: center; height: 20px; }
+/* ── 「⬡ 编队 N ▾」（第 17 轮：SCENE·星环 pill **右侧外面**，不并进 pill）── */
+/* 外层只负责把 pill 钉在视口中轴；pill 自己恢复普通流，按钮贴它右缘 */
+.ck12-hud-center {
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.ck12-hud-center > * { pointer-events: auto; }
+.ck12-hud-center .ck12-sceneread {
+  position: relative;
+  left: auto;
+  top: auto;
+  transform: none;
+}
+.ck12-scnbar {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+}
 .ck12-scnbar-btn {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 5px;
   height: 20px; padding: 0 8px;
-  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ck12-teal) 30%, transparent);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 30%, transparent);
   background: color-mix(in srgb, var(--ck12-teal) 8%, transparent);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px; letter-spacing: 0.12em; color: var(--ck12-teal);
+  font-size: 8.5px; letter-spacing: 0.12em;
+  color: var(--ck12-teal);
   cursor: pointer; transition: 0.14s;
 }
 .ck12-scnbar-btn:hover { background: color-mix(in srgb, var(--ck12-teal) 22%, transparent); color: #fff; }
 .ck12-scnbar-btn.is-open { background: color-mix(in srgb, var(--ck12-teal) 26%, transparent); color: #fff; }
 .ck12-scnbar-m { font-size: 10px; opacity: 0.9; }
-.ck12-scnbar-t b { color: var(--ck12-ink); font-size: 9.5px; margin-left: 2px; }
-.ck12-scnbar-c { font-style: normal; opacity: 0.75; letter-spacing: 0.1em; }
-.ck12-scnbar-c b { color: var(--ck12-ink); }
+.ck12-scnbar-t b { color: var(--ck12-ink); font-size: 9.5px; }
 .ck12-scnbar-v { font-size: 8px; opacity: 0.8; }
 .ck12-scnbar-btn.is-open .ck12-scnbar-v { transform: rotate(180deg); }
 
-/* 下拉：就从它自己下面展开 —— 不动左栏、不动坞区几何（用户第 14 轮要求） */
+/* 下拉：就从它自己下面展开 —— 里面跑的是**左栏那个 CockpitFleetRail 本体**（.is-in-pop） */
 .ck12-scnbar-pop {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 10px);
   left: 0;
   z-index: 168;
-  width: 320px;
-  max-height: min(58vh, 460px);
+  width: 384px;
+  max-height: min(66vh, 560px);
   display: flex; flex-direction: column;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--ck12-teal) 26%, transparent);
   background: rgba(12, 10, 32, 0.97);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
-  padding: 6px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
 }
-.ck12-scnbar-pop-h {
-  flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: 2px 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 8.5px; letter-spacing: 0.12em; color: var(--ck12-ink3);
+/* 面板里的 rail：宽度交给面板、高度自适应、内滚；去掉左栏那套边距 */
+.ck12-rail.is-in-pop {
+  position: static;
+  width: 100%;
+  height: auto;
+  max-height: min(66vh, 560px);
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 6px 4px;
 }
-.ck12-scnbar-pop-h b { color: var(--ck12-ink); }
-.ck12-scnbar-new {
-  border: 1px solid color-mix(in srgb, var(--ck12-teal) 34%, transparent);
-  background: color-mix(in srgb, var(--ck12-teal) 10%, transparent);
-  color: var(--ck12-teal); border-radius: 999px; padding: 2px 8px;
-  font-size: 8.5px; letter-spacing: 0.1em; cursor: pointer; transition: 0.14s;
-}
-.ck12-scnbar-new:hover { background: color-mix(in srgb, var(--ck12-teal) 30%, transparent); color: #fff; }
-.ck12-scnbar-list { flex: 1; min-height: 0; overflow: auto; padding-top: 4px; display: flex; flex-direction: column; gap: 1px; }
-.ck12-scnbar-row {
-  display: flex; align-items: center; gap: 7px;
-  padding: 5px 7px; border-radius: 8px; cursor: pointer;
-  font-size: 10px; color: var(--ck12-ink2);
-  border-left: 2px solid transparent;
-}
-.ck12-scnbar-row.is-hover { background: rgba(255, 255, 255, 0.06); color: var(--ck12-ink); }
-.ck12-scnbar-row.is-blocked { border-left-color: var(--pop-red, #ff5a5a); }
-.ck12-scnbar-row.is-run { border-left-color: var(--ck12-teal); }
-.ck12-scnbar-row.is-wait { border-left-color: var(--pop-amber, #ffb020); }
-.ck12-scnbar-g { font-size: 10px; flex: none; }
-.ck12-scnbar-row-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-.ck12-scnbar-row-i {
-  margin-left: auto; flex: none; font-size: 8px; letter-spacing: 0.08em;
-  color: var(--ck12-ink3); opacity: 0.8;
-}
-.ck12-scnbar-un {
-  flex: none; font-style: normal; font-size: 8px; padding: 0 5px; border-radius: 999px;
-  background: var(--pop-red, #ff5a5a); color: #fff; font-weight: 800;
-}
-.ck12-scnbar-empty { padding: 12px 8px; font-size: 9px; color: var(--ck12-ink3); text-align: center; }
+.ck12-rail.is-in-pop .ck12-raillist { max-height: none; flex: 1 1 auto; min-height: 0; }
+.ck12-rail.is-in-pop .ck12-rail-h { padding-top: 2px; }
 
 /* ── 第 4 格：手机式应用切换器（pager） ── */
 .ck12-stk {

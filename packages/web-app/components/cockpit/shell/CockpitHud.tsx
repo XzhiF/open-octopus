@@ -154,29 +154,31 @@ export function CockpitHud() {
         onBind={() => setBindOpen(true)}
       />
 
-      <div className="ck12-sceneread" role="group" aria-label="舱景与当前时间">
-        <span className="ck12-sr-k" aria-hidden="true">SCENE</span>
-        <button
-          type="button"
-          className="ck12-sr-scene"
-          onClick={() => travel()}
-          title={`当前 ${scene.name} · 点击跃迁到下一幕`}
-          data-testid="cockpit-scene-pill"
-        >
-          <span className="ck12-sr-dot" aria-hidden="true" />
-          <b>{scene.name}</b>
-        </button>
-        <span className="ck12-sr-sep" aria-hidden="true" />
-        <HudClock />
+      {/* 2026-12-09 第 17 轮：SCENE·星环 pill 保持自己居中，分屏时的「⬡ 编队 N ▾」
+          挂在它**右外侧**（不进 pill 里面 —— 用户：「不是合在一起，是在右边多一个」）。
+          外层只负责把 pill 钉在视口中轴，按钮用 relative 贴它的右缘。 */}
+      <div className="ck12-hud-center">
+        <div className="ck12-sceneread" role="group" aria-label="舱景与当前时间">
+          <span className="ck12-sr-k" aria-hidden="true">SCENE</span>
+          <button
+            type="button"
+            className="ck12-sr-scene"
+            onClick={() => travel()}
+            title={`当前 ${scene.name} · 点击跃迁到下一幕`}
+            data-testid="cockpit-scene-pill"
+          >
+            <span className="ck12-sr-dot" aria-hidden="true" />
+            <b>{scene.name}</b>
+          </button>
+          <span className="ck12-sr-sep" aria-hidden="true" />
+          <HudClock />
+        </div>
+        <CockpitSceneBar />
       </div>
 
       {/* pill 是绝对定位（与底部通讯停靠 pill 同一条视口中轴），
           用弹性占位把右侧三读数钉回右缘。 */}
       <span className="ck12-hud-sp" aria-hidden="true" />
-
-      {/* 2026-12-09 第 14 轮：分屏时左栏收起，SCENE 条就落在 HUD 这一行、
-          计时器右边（以前它自己占 top:45 一条，白吃 27px 高度）。 */}
-      <CockpitSceneBar />
 
       <span
         className="ck12-hudcur is-tok"
