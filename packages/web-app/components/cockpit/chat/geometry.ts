@@ -162,7 +162,9 @@ export function cascadeFromConsole(
   const vh = Math.max(1, Math.round(viewport.height))
   const w = clamp(Math.round(consoleRect?.w ?? Math.min(560, vw - 24)), 300, Math.max(300, vw - 16))
   const h = clamp(Math.round(consoleRect?.h ?? Math.min(520, vh - 140)), 260, Math.max(260, vh - 70))
-  const shift = index * 18
+  // 2026-12-09 第 7 轮：首扇也错开（原来 index*18，第一扇 shift=0 与主通讯台
+  // 完全重合 —— 用户点「对话」后看不出开了窗，误以为「还在下层」）。
+  const shift = (index + 1) * 24
   const x = clamp(Math.round((consoleRect?.x ?? 120) + shift), 8, Math.max(8, vw - w - 8))
   const y = clamp(Math.round((consoleRect?.y ?? 66) + shift), 54, Math.max(54, vh - h - 8))
   return { x, y, w, h }

@@ -152,7 +152,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   // 格位是算出来的（splitRects），**绝不写回 win.rect** —— 退出分屏就是关掉
   // 这层算法，每扇窗自然回到自己原来的浮窗位置。
   const [splitState, setSplitState] = useState<CockpitSplitState>({
-    on: false, pinned: false, layout: '3l', slots: [], full: null, rx: 0.58, ry: 0.56,
+    // 2026-12-09 用户第 7 轮：分屏默认**等比例**（rx/ry 都是 0.5，四等分 / 左右对半），
+    // 想改比例拖格线，想换版式点底部选择器。
+    on: false, pinned: false, layout: '3l', slots: [], full: null, rx: 0.5, ry: 0.5,
   })
   /** 每扇窗最后一次被「碰」的时间：坞满时要换下最久没碰的那格。 */
   const splitTouchedRef = useRef<Map<string, number>>(new Map())

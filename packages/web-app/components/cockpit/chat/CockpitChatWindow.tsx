@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useCockpitState } from '../state/CockpitStateProvider'
-import { nextWinZ } from '@/components/cabin/z-order'
+import { useFocusLayer } from '@/components/cabin/focus-stack-provider'
 import { setChatSlot, useChatSlot } from './chat-slots'
 import { setWindowMaxed } from './max-windows'
 import { useSplitFrame } from './split-frame'
@@ -62,6 +62,9 @@ interface DragState {
   rect: CockpitRect
 }
 
+/** 主通讯台在焦点栈里的固定 id（坞内不参与，由分屏格层接管）。 */
+const COMMS_FOCUS_ID = 'comms'
+
 export function CockpitChatWindow() {
   const { chatWindow, chat, layer, split } = useCockpitState()
   const {
@@ -97,9 +100,9 @@ export function CockpitChatWindow() {
   }, [mini, docked, split])
 
   const rootRef = useRef<HTMLDivElement>(null)
-  /** 共享 z 栈（design 26 §5.3）：打开 / 聚焦即置顶，问答窗反而能再压回来。 */
-  const [z, setZ] = useState<number>(() => nextWinZ())
-  const bumpZ = useCallback(() => setZ(nextWinZ()), [])
+  /** 焦点栈（focus-stack.ts）：位置即层级，点它 = 移到栈顶，谁最后点谁在最上。 */
+  const { z, raise: raiseConsoleLayer } = useFocusLayer(inDock ? null : COMMS_FOCUS_ID)
+  const bumpZ = raiseConsoleLayer
   /** 点主通讯台 = 它压在最上；独立窗的焦点环随之熄灭（v22 · 2026-11-27）。 */
   const raiseConsole = useCallback(() => {
     bumpZ()
@@ -351,7 +354,7 @@ export function CockpitChatWindow() {
       data-docked={docked ? 'true' : 'false'}
       data-max={maxed ? 'true' : 'false'}
       style={{
-        zIndex: inDock ? 131 : z,
+        zIndex: inDock ? 131 : (split.on ? 30 : z),
         left: (dockRect ?? rect)?.x ?? 0,
         top: (dockRect ?? rect)?.y ?? 0,
         width: (dockRect ?? rect)?.w ?? 0,

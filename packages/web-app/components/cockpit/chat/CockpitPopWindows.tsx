@@ -20,7 +20,7 @@ import { registerCabinUserSession } from '@/lib/cabin-api'
 import { useCabinContext } from '@/components/cabin/cabin-provider'
 import { useCabinChatWiring } from '@/components/cabin/use-cabin-chat-wiring'
 import { useCockpitFleet } from '../fleet/CockpitFleetProvider'
-import { nextWinZ } from '@/components/cabin/z-order'
+import { useFocusLayer } from '@/components/cabin/focus-stack-provider'
 import { moveCockpitRect, resizeCockpitRect, type Viewport } from './geometry'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { defaultTabForRef, type CockpitChatApi, type CockpitPopWin, type CockpitRect } from '../state/cockpit-state'
@@ -80,8 +80,9 @@ function CockpitPopWinView({
   const threadKey = win.threadKey ?? ''
   const thread = byKey.get(threadKey)
 
-  const [z, setZ] = useState(() => nextWinZ())
-  const bumpZ = useCallback(() => setZ(nextWinZ()), [])
+  /** 焦点栈（focus-stack.ts）：z 由栈位置派生，挂载即入栈顶，点它 = 移到栈顶。 */
+  const { z, raise: raiseLayer } = useFocusLayer(win.id)
+  const bumpZ = raiseLayer
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
   /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
@@ -200,8 +201,9 @@ function CockpitPopWinView({
       data-slot={slot.inDock ? slot.slotNo : undefined}
       data-reel={slot.reel ? 'true' : undefined}
       style={{
-        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上），坞外走共享 z 栈。
-        zIndex: slot.inDock ? 130 + slot.slotNo : z,
+        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上）；
+        // 坞外：分屏中压到 30（不盖住格子），退出分屏走焦点栈（谁最后点谁最上）。
+        zIndex: slot.inDock ? 130 + slot.slotNo : (split.on ? 30 : z),
         left: slot.rect.x,
         top: slot.rect.y,
         width: slot.rect.w,
@@ -444,8 +446,9 @@ function CockpitSessionWinView({
   // 服务端委派 id（详情面的 ref）；登记回来后填，窗重开时也可从编队行反查。
   const [delegationId, setDelegationId] = useState<string | null>(null)
   const [identityLabel, setIdentityLabel] = useState<string | null>(null)
-  const [z, setZ] = useState(() => nextWinZ())
-  const bumpZ = useCallback(() => setZ(nextWinZ()), [])
+  /** 焦点栈（focus-stack.ts）：z 由栈位置派生，挂载即入栈顶，点它 = 移到栈顶。 */
+  const { z, raise: raiseLayer } = useFocusLayer(win.id)
+  const bumpZ = raiseLayer
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
   /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
@@ -637,8 +640,9 @@ function CockpitSessionWinView({
       data-slot={slot.inDock ? slot.slotNo : undefined}
       data-reel={slot.reel ? 'true' : undefined}
       style={{
-        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上），坞外走共享 z 栈。
-        zIndex: slot.inDock ? 130 + slot.slotNo : z,
+        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上）；
+        // 坞外：分屏中压到 30（不盖住格子），退出分屏走焦点栈（谁最后点谁最上）。
+        zIndex: slot.inDock ? 130 + slot.slotNo : (split.on ? 30 : z),
         left: slot.rect.x,
         top: slot.rect.y,
         width: slot.rect.w,

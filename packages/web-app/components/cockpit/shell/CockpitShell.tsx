@@ -12,6 +12,7 @@ import { useRouter } from '@/lib/app-navigation'
 import type { CabinDetail } from '@/lib/cabin-api'
 import { CabinProvider, useCabinContext } from '@/components/cabin/cabin-provider'
 import { CockpitProvider } from '@/components/cabin/CockpitProvider'
+import { FocusStackProvider } from '@/components/cabin/focus-stack-provider'
 import { CockpitStateProvider, useCockpitState } from '../state/CockpitStateProvider'
 import { CockpitLayerStack } from '../state/CockpitLayerStack'
 import { CockpitUrlSync } from '../entry/use-cockpit-url-sync'
@@ -104,15 +105,18 @@ function CockpitGate() {
         />
       ) : (
         <CockpitProvider>
-          <CockpitStateProvider entryCabinId={cabin.id}>
-            <CockpitLayerStack>
-              <CockpitFleetProvider>
-                <CockpitUrlSync />
-                <CockpitShortcuts />
-                <CockpitSurface cabin={cabin} />
-              </CockpitFleetProvider>
-            </CockpitLayerStack>
-          </CockpitStateProvider>
+          {/* 焦点栈：舱内所有浮窗「谁最后点击谁在最上」的唯一真相源（focus-stack.ts）。 */}
+          <FocusStackProvider>
+            <CockpitStateProvider entryCabinId={cabin.id}>
+              <CockpitLayerStack>
+                <CockpitFleetProvider>
+                  <CockpitUrlSync />
+                  <CockpitShortcuts />
+                  <CockpitSurface cabin={cabin} />
+                </CockpitFleetProvider>
+              </CockpitLayerStack>
+            </CockpitStateProvider>
+          </FocusStackProvider>
         </CockpitProvider>
       )}
       <CockpitBootLayer gateOpen={!loading} gateFailed={failed} />

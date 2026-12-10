@@ -115,12 +115,8 @@ export function CockpitSplitDock() {
     })
   }, [split, layer])
 
-  // 坞开着时把坞外自由窗压到坞下面（CSS 一条 .ck12-split-on 规则）。
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    document.body.classList.add('ck12-split-on')
-    return () => document.body.classList.remove('ck12-split-on')
-  }, [])
+  // 2026-12-09 第 7 轮：坞外窗「压到坞下面」改由 React 直接算 z
+  // （窗组件里 `split.on && !inDock ? 30 : z`），不再往 body 挂 class —— 全局 class 会残留。
 
   const area = frame.area
   const cur = SPLIT_LAYOUT_BY_ID[split.layout]

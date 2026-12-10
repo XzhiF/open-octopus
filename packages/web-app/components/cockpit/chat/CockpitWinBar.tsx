@@ -400,7 +400,9 @@ export function CockpitWinBar() {
     posRef.current = next
   })
 
-  if (!wins.windows.length && !gates.length) return null
+  // 2026-12-09 用户第 7 轮：分屏时独立窗可能全被关掉（坞里只剩主通讯台）——
+  // 这时条子也必须留着，否则 WINDOWS 按钮没了，退不出分屏。
+  if (!wins.windows.length && !gates.length && !split.on) return null
 
   // 正在看的窗必须留在条上：不够位时顶掉第 2 扇。
   let visible = sortedOthers.slice(0, OTHERS_ON_BAR)

@@ -108,33 +108,38 @@ describe('cascadeFromConsole — v22 #5 编队 chat 窗默认几何', () => {
   const consoleRect = { x: 502, y: 66, w: 797, h: 580 }
   const viewport = { width: 1440, height: 900 }
 
-  it('首扇 = 主通讯台同尺寸同位（直接盖在上面）', () => {
-    expect(cascadeFromConsole(consoleRect, 0, viewport)).toEqual(consoleRect)
+  it('首扇也错开 24px（不再与主通讯台完全重合，能一眼看出开了新窗）', () => {
+    expect(cascadeFromConsole(consoleRect, 0, viewport)).toEqual({
+      x: 502 + 24,
+      y: 66 + 24,
+      w: 797,
+      h: 580,
+    })
   })
 
-  it('多扇逐扇错开 18px，最后一扇仍夹回视口留白', () => {
+  it('多扇逐扇错开 24px，最后一扇仍夹回视口留白', () => {
     expect(cascadeFromConsole(consoleRect, 2, viewport)).toEqual({
-      x: 502 + 36,
-      y: 66 + 36,
+      x: 502 + 72,
+      y: 66 + 72,
       w: 797,
       h: 580,
     })
     // 第 9 扇 x 会越界：夹回 视口 − 窗宽 − 8。
     expect(cascadeFromConsole(consoleRect, 8, viewport)).toEqual({
       x: 1440 - 797 - 8,
-      y: 66 + 144,
+      y: 66 + 216,
       w: 797,
       h: 580,
     })
   })
 
   it('量不到通讯台（收起 / 停靠 / 最小化）按 560×520 兜底', () => {
-    expect(cascadeFromConsole(null, 0, viewport)).toEqual({ x: 120, y: 66, w: 560, h: 520 })
+    expect(cascadeFromConsole(null, 0, viewport)).toEqual({ x: 144, y: 90, w: 560, h: 520 })
   })
 
   it('宽高夹进 [300×260, 视口−留白]（小视口不撑出屏幕）', () => {
     expect(cascadeFromConsole({ x: 0, y: 0, w: 320, h: 47 }, 0, { width: 800, height: 600 }))
-      .toEqual({ x: 8, y: 54, w: 320, h: 260 })
+      .toEqual({ x: 24, y: 54, w: 320, h: 260 })
   })
 })
 
