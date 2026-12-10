@@ -173,7 +173,6 @@ export function CockpitWinBar() {
   const { byId: gateCabins, runningBySession } = useGateCabins()
   const activeWin = useActiveWin()
 
-  const [collapsed, setCollapsed] = useState(false)
   const [pop, setPop] = useState(false)
   const [pings, setPings] = useState<ReadonlySet<string>>(() => new Set())
   /** 本轮跑完时没在看 → ✔（聚焦即清）；与未读两条来源合一。 */
@@ -415,24 +414,25 @@ export function CockpitWinBar() {
     <>
       <div
         ref={barRef}
-        className={`ck12-winbar${collapsed ? ' is-collapsed' : ''}${hidden.length > 0 && !collapsed ? ' is-dense' : ''}`}
+        className={`ck12-winbar${hidden.length > 0 ? ' is-dense' : ''}${split.on ? ' is-split-on' : ''}`}
         data-testid="cockpit-winbar"
         role="toolbar"
         aria-label="WINDOWS 切换条"
       >
+        {/* WINDOWS 就是分屏开关（2026-12-09 用户）：点一下进分屏，再点一下退出。 */}
         <button
           type="button"
           className="ck12-winbar-label"
-          aria-expanded={!collapsed}
-          title={collapsed ? '展开 WINDOWS 条' : '收起 WINDOWS 条'}
-          onClick={() => { setCollapsed((prev) => !prev); setPop(false) }}
+          data-testid="cockpit-winbar-toggle"
+          aria-pressed={split.on}
+          title={split.on ? '退出分屏，回到浮窗' : '开启分屏（把窗并排铺进坞）'}
+          onClick={() => { setPop(false); split.toggle() }}
         >
           WINDOWS
-          {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" />}
+          {dot && !split.on && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" />}
+          <i className="ck12-winbar-splitswitch" aria-hidden="true">{split.on ? '⤡ 分屏中' : '⛶ 分屏'}</i>
         </button>
-        {!collapsed && (
-          <>
-            <Chip item={items.main} ping={false} />
+        <Chip item={items.main} ping={false} />
             {visible.map((item) => (
               <Chip
                 key={item.id}
@@ -453,8 +453,6 @@ export function CockpitWinBar() {
                 ＋<b>{hidden.length}</b>
               </button>
             )}
-          </>
-        )}
       </div>
       {pop && (
         <div className="ck12-wpop" data-testid="cockpit-winbar-pop" role="dialog" aria-label="全部会话">

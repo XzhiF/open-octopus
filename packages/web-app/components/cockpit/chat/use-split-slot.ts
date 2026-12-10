@@ -48,16 +48,22 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
       }
     }
     const reel = split.full === winId
+    // 只有一扇窗时占满坞区：坞是「开关」语义（点 WINDOWS 就进分屏），
+    // 1 扇也必须有明确的可视结果，不能只画左半格、右边空着。
+    const alone = split.slots.length === 1
     const rects = splitRects(split.layout, frame.area, split.rx, split.ry)
-    const rect = reel ? frame.area : rects[index] ?? frame.area
+    // 版式格数不够时（3 扇窗切成 2 格版式），多出来的收进坞条 chip，
+    // 不给 area（那会整块盖住别人）；切回大版式就回到自己的格。
+    const fits = index < rects.length
+    const rect = reel || (alone && fits) ? frame.area : fits ? rects[index] : freeRect
     return {
       inDock: true,
       reel,
-      hidden: !!split.full && !reel,
+      hidden: !reel && (!fits || !!split.full),
       slotNo: index + 1,
       rect,
       tier: splitTier(rect.w, rect.h),
-      draggable: !reel,
+      draggable: !reel && fits,
     }
   }, [split, frame, winId, freeRect])
 }

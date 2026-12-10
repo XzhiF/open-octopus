@@ -49,6 +49,7 @@ import {
   splitAvail,
   splitCapacity,
   splitDefaultLayout,
+  splitRects,
   type SplitLayoutId,
 } from '../chat/split-layout'
 
@@ -171,6 +172,16 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => prev.map((w) => (w.id === winId ? { ...w, min: false } : w)))
     setSplitState((prev) => {
       if (prev.slots.includes(winId)) {
+        const idx = prev.slots.indexOf(winId)
+        const cap = splitRects(prev.layout, readSplitFrame().area).length
+        if (idx >= cap) {
+          // 它被版式挤到坞条里了：和最后一格换位，让用户点得到。
+          const slots = prev.slots.slice()
+          const last = Math.max(0, cap - 1)
+          slots[idx] = slots[last]
+          slots[last] = winId
+          return { ...prev, slots, full: null }
+        }
         return prev.full === winId ? { ...prev, full: null } : prev
       }
       const area = readSplitFrame().area
@@ -196,7 +207,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     focusSplitWin(winId)
   }, [focusSplitWin, touchSplitWin])
 
-  /** 出一格：后面的格补位前移；只剩一扇时坞自动关（一格分屏没意义）。 */
+  /** 出一格：后面的格补位前移；坞本身不自动关（开关权归用户点 WINDOWS）。 */
   const splitPark = useCallback((winId: string) => {
     setSplitState((prev) => {
       if (!prev.slots.includes(winId)) return prev
@@ -205,7 +216,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
         ...prev,
         slots,
         full: prev.full === winId ? null : prev.full,
-        on: slots.length > 1 ? prev.on : false,
+        on: slots.length > 0 ? prev.on : false,
       }
     })
   }, [])
@@ -244,16 +255,13 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       : SPLIT_LAYOUTS
         .filter((l) => splitAvail(l.id, area))
         .sort((a, b) => Math.abs(a.n - wantN) - Math.abs(b.n - wantN) || b.n - a.n)[0]?.id ?? '2v'
-    setSplitState((prev) => {
-      const cap = Math.min(SPLIT_MAX, splitCapacity(usable))
-      const slots = prev.slots.slice(0, cap)
-      return {
-        ...prev,
-        layout: usable,
-        slots,
-        full: prev.full && slots.includes(prev.full) ? prev.full : null,
-      }
-    })
+    // 不踢窗出坞：版式格数不够时，多出来的窗收进坞条 chip（hidden），
+    // 切回大版式就原地回来 —— 否则从 3 格切到 2 格再切回 3 格，第 3 扇就没了。
+    setSplitState((prev) => ({
+      ...prev,
+      layout: usable,
+      full: prev.full && prev.slots.includes(prev.full) ? prev.full : null,
+    }))
     return usable
   }, [])
 
