@@ -352,15 +352,21 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
 
 /* 分屏时左侧编队栏整条收起（坞区左边界从 railw+12 提前到 12，多出 ~198px） */
 .ck12-rail.is-split-hidden { display: none; }
-/* ── 「⬡ 编队 N ▾」（第 17 轮：SCENE·星环 pill **右侧外面**，不并进 pill）── */
-/* 外层只负责把 pill 钉在视口中轴；pill 自己恢复普通流，按钮贴它右缘 */
+/* ── 「⬡ 编队 N ▾」（第 17 轮：SCENE·星环 pill 右侧，不进 pill 里面）──
+   2026-12-09 第 19 轮：原来是「pill 绝对定位 + 按钮 absolute 挂 100% 右缘」——
+   一旦 pill 的定位被别的规则抢了（position 不是 relative），按钮就落到 x≈8 跟 pill 重叠、
+   文字被挤成竖排。改成**纯 flex 流**：外层居中，pill 和按钮都是普通 flex 项、间距 8px，
+   谁也别想 absolute 逃出去。 */
 .ck12-hud-center {
   position: absolute;
   left: 50%;
   top: 11px;
   transform: translateX(-50%);
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
+  gap: 8px;
   pointer-events: none;
 }
 .ck12-hud-center > * { pointer-events: auto; }
@@ -369,15 +375,16 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
   left: auto;
   top: auto;
   transform: none;
+  flex: 0 0 auto;
 }
 .ck12-scnbar {
-  position: absolute;
-  left: calc(100% + 8px);
-  top: 50%;
-  transform: translateY(-50%);
+  position: relative;
+  flex: 0 0 auto;
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   height: 20px;
+  white-space: nowrap;
 }
 .ck12-scnbar-btn {
   display: inline-flex; align-items: center; gap: 5px;
