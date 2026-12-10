@@ -17,11 +17,11 @@ export const SPLIT_MAX = 4
 /** 格与格的缝（px）。 */
 export const SPLIT_GAP = 6
 /** 坞条高度（版式选择 / 当前格 chip / 退出）。 */
-export const SPLIT_BAR_H = 34
-/** 坞条与内容之间的间距。 */
-export const SPLIT_BAR_GAP = 8
-/** 坞条 + 间距 = 内容区相对坞区顶部要下移的量。 */
-export const SPLIT_HEAD = SPLIT_BAR_H + SPLIT_BAR_GAP
+/**
+ * 2026-12-09 用户第 3 轮：顶部那条坞条退役 —— 版式选项搬到底部 WINDOWS 条那一行，
+ * 格子直接从坞区顶部开始，与左侧编队栏同一条水平线。所以这里不再有任何下移量。
+ */
+export const SPLIT_HEAD = 0
 
 export type SplitLayoutId = '2v' | '2s' | '2h' | '3l' | '3t' | '3c' | '4g' | '4v'
 
@@ -278,16 +278,15 @@ function rectOf(selector: string): DOMRect | null {
 }
 
 export interface SplitFrame {
-  /** 整个可用矩形（坞条 + 内容）。 */
+  /** 整个可用矩形（= area：顶部不再有坞条占位）。 */
   frame: SplitArea
-  /** 坞条矩形。 */
-  bar: SplitArea
-  /** 内容区（已扣掉坞条）。 */
+  /** 内容区。与 frame 同值，保留字段让调用方语义清晰。 */
   area: SplitArea
 }
 
 /**
- * 量一次坞：左让编队、右让右栏、下让 WINDOWS 条，顶部给坞条留 42px。
+ * 量一次坞：左让编队、右让右栏、下让 WINDOWS 条。
+ * 顶部**取左编队栏的实测 top**（生产约 72），所以格子顶与左栏永远同一条水平线。
  * 每次渲染都要重算 —— 左栏会收成抽屉、右栏会因断点变窄。
  */
 export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame {
@@ -299,7 +298,7 @@ export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame 
 
   const left = (rail ? rail.right : 10) + SPLIT_SIDE_GAP
   const rightEdge = right ? right.left - SPLIT_SIDE_GAP : vw - SPLIT_SIDE_GAP
-  const top = SPLIT_TOP
+  const top = rail ? Math.round(rail.top) : SPLIT_TOP
   const bottom = bar ? bar.top - SPLIT_BOTTOM_GAP : vh - 58
 
   const frame: SplitArea = {
@@ -308,14 +307,5 @@ export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame 
     w: Math.max(320, Math.round(rightEdge - left)),
     h: Math.max(240, Math.round(bottom - top)),
   }
-  return {
-    frame,
-    bar: { x: frame.x, y: frame.y, w: frame.w, h: SPLIT_BAR_H },
-    area: {
-      x: frame.x,
-      y: frame.y + SPLIT_HEAD,
-      w: frame.w,
-      h: Math.max(200, frame.h - SPLIT_HEAD),
-    },
-  }
+  return { frame, area: frame }
 }

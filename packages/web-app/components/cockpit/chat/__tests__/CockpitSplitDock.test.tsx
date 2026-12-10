@@ -1,10 +1,10 @@
-// v22-split：坞条（CockpitSplitDock）行为回归。
+// v22-split：分屏的两块行为回归（2026-12-09 第 3 轮口径）。
 //
-// 断言：
-//   1. 坞没开不渲染；坞开着渲染 7 种版式 + 坞条按钮；
-//   2. 放不下的版式置灰，title 写清「要多少 / 现在多少」；
-//   3. 点版式调 setLayout；点 chip = 放映该格；退出按钮 = exit；
-//   4. Esc（layer 70）先退放映、再退坞。
+// 顶部坞条已退役，所以断言拆成两块：
+//   · SplitLayoutPicker —— 版式选项（住在底部窗口条那一行）：N 格 / 8 版式 / 置灰原因 /
+//     点版式 setLayout / 放映时「回分屏」/ 退出 exit；
+//   · CockpitSplitDock —— 只剩覆盖层：格线 + 落点，以及 Esc（layer 70）两级退出。
+// 另外钉住：格子顶 = 坞区顶（不再为坞条让 42px，与左编队栏同一水平线）。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
@@ -33,12 +33,11 @@ vi.mock('../../fleet/project-accent', () => ({
 vi.mock('../split-frame', () => ({
   useSplitFrame: () => ({
     frame: { x: 210, y: 72, w: 1278, h: 838 },
-    bar: { x: 210, y: 72, w: 1278, h: 34 },
-    area: { x: 210, y: 114, w: 1278, h: 796 },
+    area: { x: 210, y: 72, w: 1278, h: 838 },
   }),
 }))
 
-import { CockpitSplitDock } from '../CockpitSplitDock'
+import { CockpitSplitDock, SplitLayoutPicker } from '../CockpitSplitDock'
 
 function setup(overrides: Record<string, unknown> = {}) {
   mocks.layerCalls.length = 0
@@ -60,7 +59,6 @@ function setup(overrides: Record<string, unknown> = {}) {
         { id: 'w1', threadKey: null, sessionId: 's1', title: '收银台对接', rect: { x: 0, y: 0, w: 400, h: 400 }, min: false },
         { id: 'w2', threadKey: null, sessionId: 's2', title: 'M2 · 限流阈值', rect: { x: 0, y: 0, w: 400, h: 400 }, min: false },
         { id: 'w3', threadKey: null, sessionId: 's3', title: 'M1 · 退款链路', rect: { x: 0, y: 0, w: 400, h: 400 }, min: false },
-        { id: 'w4', threadKey: null, sessionId: 's4', title: '坞外那扇', rect: { x: 0, y: 0, w: 400, h: 400 }, min: false },
       ],
     },
     chatWindow: { openWithFocus: mocks.openWithFocus },
@@ -79,64 +77,84 @@ beforeEach(() => {
   setup()
 })
 
-describe('CockpitSplitDock', () => {
-  it('坞没开 → 什么都不渲染', () => {
+describe('SplitLayoutPicker（底部那一行的版式选项）', () => {
+  it('坞没开 → 不渲染（这一行只留窗口 chip）', () => {
     setup({ on: false, slots: [] })
-    const { container } = render(<CockpitSplitDock />)
-    expect(container.querySelector('[data-testid="cockpit-split-dock"]')).toBeNull()
+    const { container } = render(<SplitLayoutPicker />)
+    expect(container.querySelector('[data-testid="cockpit-split-picker"]')).toBeNull()
   })
 
-  it('坞开着：8 种版式 + 当前版式 + 坞外计数', () => {
-    const { container, getByTestId } = render(<CockpitSplitDock />)
+  it('坞开着：8 种版式 + 「N 格」，没有顶部坞条', () => {
+    const { container, getByTestId } = render(<SplitLayoutPicker />)
     expect(container.querySelectorAll('.ck12-sdlay')).toHaveLength(8)
-    // 2 格有三种：主次 / 对称 / 上下
     expect(getByTestId('cockpit-split-lay-2s')).toBeTruthy()
-    expect(getByTestId('cockpit-split-cur').textContent).toContain('3 窗 · 左主右二')
-    // w4 在坞外
-    expect(getByTestId('cockpit-split-out').textContent).toContain('1')
-    // 格位 chip 三枚
-    expect(container.querySelectorAll('.ck12-sdchip')).toHaveLength(3)
+    expect(getByTestId('cockpit-split-cur').textContent).toBe('3 格')
+    // 坞条那套结构（标记 / 名称 / 汐音灯 / 主通讯）已经不在了。
+    expect(container.querySelector('.ck12-sdock')).toBeNull()
+    expect(container.querySelector('[data-testid="cockpit-split-main"]')).toBeNull()
   })
 
-  it('坞窄时放不下的版式置灰，并说明要多少', () => {
-    // 980×760 的坞：只够 2 格——但 mock 的 frame 是定值，改为断言桌面坞全开。
-    const { getByTestId } = render(<CockpitSplitDock />)
-    const lay4v = getByTestId('cockpit-split-lay-4v') as HTMLButtonElement
-    expect(lay4v.disabled).toBe(false)
-    // 1278 宽 → 4v 要 1220，够；3c 要 1010，够。
-    expect(lay4v.title).toContain('四列')
-  })
-
-  it('点版式调 setLayout；点 chip 调 setFull；退出调 exit', () => {
-    const { getByTestId } = render(<CockpitSplitDock />)
+  it('点版式 = setLayout；退出 = exit', () => {
+    const { getByTestId } = render(<SplitLayoutPicker />)
     fireEvent.click(getByTestId('cockpit-split-lay-2v'))
     expect(mocks.setLayout).toHaveBeenCalledWith('2v')
-
-    fireEvent.click(getByTestId('cockpit-split-chip-w2'))
-    expect(mocks.setFull).toHaveBeenCalledWith('w2')
-
     fireEvent.click(getByTestId('cockpit-split-exit'))
     expect(mocks.exit).toHaveBeenCalledTimes(1)
   })
 
-  it('回主通讯 = 先退坞再开通讯台', () => {
-    const { getByTestId } = render(<CockpitSplitDock />)
-    fireEvent.click(getByTestId('cockpit-split-main'))
-    expect(mocks.exit).toHaveBeenCalledTimes(1)
-    expect(mocks.openWithFocus).toHaveBeenCalledTimes(1)
+  it('放映中才出现「回分屏」，点了 = setFull(null)', () => {
+    const first = render(<SplitLayoutPicker />)
+    expect(first.queryByTestId('cockpit-split-restore')).toBeNull()
+    first.unmount()
+    setup({ full: 'w2' })
+    const { getByTestId } = render(<SplitLayoutPicker />)
+    fireEvent.click(getByTestId('cockpit-split-restore'))
+    expect(mocks.setFull).toHaveBeenCalledWith(null)
+  })
+
+  it('放不下的版式置灰，title 写清「要多少」', () => {
+    const { getByTestId } = render(<SplitLayoutPicker />)
+    // mock 坞 1278 宽：4v 要 1220 → 可用；这里只钉口径（title 带场景 + 原因位）。
+    const lay = getByTestId('cockpit-split-lay-4v') as HTMLButtonElement
+    expect(lay.disabled).toBe(false)
+    expect(lay.title).toContain('四列')
+  })
+})
+
+describe('CockpitSplitDock（覆盖层：格线 + 落点）', () => {
+  it('坞没开 → 什么都不渲染', () => {
+    setup({ on: false, slots: [] })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-grip-rx"]')).toBeNull()
+    expect(container.querySelector('[data-testid="cockpit-split-dock"]')).toBeNull()
+  })
+
+  it('3l 有两条格线（竖 + 右列横），且都不渲染坞条', () => {
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-grip-rx"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="cockpit-split-grip-ry"]')).toBeTruthy()
+    // 顶部坞条已退役：覆盖层里不该再出现那条 34px 的条。
+    expect(container.querySelector('.ck12-sdock')).toBeNull()
+  })
+
+  it('2s（左右对称）没有可拖的主分割线', () => {
+    setup({ layout: '2s' })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-grip-rx"]')).toBeNull()
+    expect(container.querySelector('[data-testid="cockpit-split-grip-ry"]')).toBeNull()
   })
 
   it('Esc（priority 70）：先退放映，再退坞', () => {
     setup({ full: 'w1' })
-    render(<CockpitSplitDock />)
+    const first = render(<CockpitSplitDock />)
     const esc = mocks.layerCalls.find((call) => call.id === 'cockpit-split-esc')
     expect(esc).toBeTruthy()
     expect(esc!.priority).toBe(70)
     esc!.close()
     expect(mocks.setFull).toHaveBeenCalledWith(null)
     expect(mocks.exit).not.toHaveBeenCalled()
+    first.unmount()
 
-    // 没在放映时 Esc = 退坞。
     mocks.layerCalls.length = 0
     setup({ full: null })
     render(<CockpitSplitDock />)

@@ -7,7 +7,9 @@
 //   · 条上最多 3 个（主通讯 + 优先级最高的 2 扇），其余折进 ＋N；正在看的窗
 //     必须留在条上（不够位时顶掉第 2 扇）。
 //   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
-//   · WINDOWS 就是分屏坞的入口（2026-12-09 用户）：点窗口 chip = 把它放进坞 /
+//   · 这一行就是分屏入口（2026-12-09 用户第 3 轮）：点窗口 chip = 进分屏并落到那一格；
+//     版式选项也住在这里（顶部坞条已退役）；不再有 WINDOWS 文字与「收起 / 展开」。
+//   · 旧口径（已作废）：点窗口 chip = 把它放进坞 /
 //     换到某一格，不再另放「分屏」按钮，原来的「点一下就收起/展开」作废。
 //     主通讯 chip 仍是开合通讯台（它不进坞，坞条上有「✦ 主通讯」回位）。
 //
@@ -24,6 +26,7 @@ import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
 import { SPLIT_SLOT_MARK } from './split-layout'
+import { SplitLayoutPicker } from './CockpitSplitDock'
 
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 /** 浮层压过 inbox / activity（120），低于设置类面板。 */
@@ -232,7 +235,10 @@ export function CockpitWinBar() {
           watching,
           active: watching,
           finished: finished.has(win.id),
-          open: () => split.place(win.id),
+          open: () => {
+            if (!split.on) split.enter()
+            split.place(win.id)
+          },
         })
         continue
       }
@@ -258,6 +264,7 @@ export function CockpitWinBar() {
         finished: finished.has(win.id),
         open: () => {
           api.clearUnread(threadKey)
+          if (!split.on) split.enter()
           split.place(win.id)
         },
       })
@@ -417,42 +424,33 @@ export function CockpitWinBar() {
         className={`ck12-winbar${hidden.length > 0 ? ' is-dense' : ''}${split.on ? ' is-split-on' : ''}`}
         data-testid="cockpit-winbar"
         role="toolbar"
-        aria-label="WINDOWS 切换条"
+        aria-label="窗口条 · 点窗口进分屏"
       >
-        {/* WINDOWS 就是分屏开关（2026-12-09 用户）：点一下进分屏，再点一下退出。 */}
-        <button
-          type="button"
-          className="ck12-winbar-label"
-          data-testid="cockpit-winbar-toggle"
-          aria-pressed={split.on}
-          title={split.on ? '退出分屏，回到浮窗' : '开启分屏（把窗并排铺进坞）'}
-          onClick={() => { setPop(false); split.toggle() }}
-        >
-          WINDOWS
-          {dot && !split.on && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" />}
-          <i className="ck12-winbar-splitswitch" aria-hidden="true">{split.on ? '⤡ 分屏中' : '⛶ 分屏'}</i>
-        </button>
+        {/* 2026-12-09 用户：WINDOWS 这个文字不要了 —— 这一行只留窗口 chip 与分屏选项。
+            点 chip 就是进分屏 / 定位到那一格（原「收起 / 展开」已作废）。 */}
+        {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" data-testid="cockpit-winbar-dot" />}
         <Chip item={items.main} ping={false} />
-            {visible.map((item) => (
-              <Chip
-                key={item.id}
-                item={item}
-                ping={pings.has(item.id)}
-                slotNo={split.slots.indexOf(item.id) + 1}
-              />
-            ))}
-            {hidden.length > 0 && (
-              <button
-                type="button"
-                className="ck12-wbmore"
-                data-winbar-more
-                data-testid="cockpit-winbar-more"
-                title={`还有 ${hidden.length} 扇 · 按状态排序`}
-                onClick={() => setPop((prev) => !prev)}
-              >
-                ＋<b>{hidden.length}</b>
-              </button>
-            )}
+        {visible.map((item) => (
+          <Chip
+            key={item.id}
+            item={item}
+            ping={pings.has(item.id)}
+            slotNo={split.slots.indexOf(item.id) + 1}
+          />
+        ))}
+        <SplitLayoutPicker />
+        {hidden.length > 0 && (
+          <button
+            type="button"
+            className="ck12-wbmore"
+            data-winbar-more
+            data-testid="cockpit-winbar-more"
+            title={`还有 ${hidden.length} 扇 · 按状态排序`}
+            onClick={() => setPop((prev) => !prev)}
+          >
+            ＋<b>{hidden.length}</b>
+          </button>
+        )}
       </div>
       {pop && (
         <div className="ck12-wpop" data-testid="cockpit-winbar-pop" role="dialog" aria-label="全部会话">

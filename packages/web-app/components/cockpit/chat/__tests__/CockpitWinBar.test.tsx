@@ -3,9 +3,8 @@
 // 断言四条：
 //   1. 条上最多 3 个（主通讯 + 2 扇），其余折进 ＋N；
 //   2. 未读 → ✔ 待看，流式会话 → 转字 + 秒表；
-//   3. WINDOWS 条**就是分屏开关**：点「WINDOWS」字 = 进分屏 / 再点退出；
-//      点窗口 chip = 把它放进坞并定位到那一格（2026-12-09 用户口径，
-//      原来的「点一下就收起/展开」作废，条也不再折叠）；
+//   3. 2026-12-09 第 3 轮：WINDOWS 这个文字不要了 —— 这条只剩窗口 chip 与分屏选项；
+//      点窗口 chip = 进分屏并落到那一格（原「收起 / 展开」作废，条也不再折叠）；
 //   4. ＋N 浮层按状态排序（受阻 → 待看 → 运行中 → 已看过）。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -173,25 +172,26 @@ describe('CockpitWinBar', () => {
     expect(mocks.place).toHaveBeenCalledWith(chip.getAttribute('data-winchip'))
     // 老语义作废：点 chip 不再动 min。
     expect(mocks.setWindowMin).not.toHaveBeenCalled()
-    // chip 一直在条上（条不再有折叠态）。
+    // chip 一直在条上（条不再有折叠态），也不再出现 WINDOWS 字样那条 label。
     expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
-    expect(getByTestId('cockpit-winbar-toggle')).toBeTruthy()
+    expect(container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeNull()
+    expect(container.textContent).not.toContain('WINDOWS')
   })
 
-  it('点 WINDOWS 字 = 分屏开关（开 / 关），不是折叠条', () => {
-    const { getByTestId, container, unmount } = render(<CockpitWinBar />)
-    fireEvent.click(getByTestId('cockpit-winbar-toggle'))
-    expect(mocks.splitToggle).toHaveBeenCalledTimes(1)
-    // 条不折叠：chip 一个不少。
-    expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
-
-    // 分屏开着时开关点亮（aria-pressed + is-split-on）。
-    unmount()
+  it('分屏开着：版式选项就住在这条窗口条里（顶部坞条已退役）', () => {
     const split = (mocks.cockpit.value as { split: Record<string, unknown> }).split
     split.on = true
+    split.slots = ['w3', 'w1']
+    const first = render(<CockpitWinBar />)
+    expect(first.getByTestId('cockpit-split-picker')).toBeTruthy()
+    expect(first.container.querySelectorAll('.ck12-sdlay').length).toBe(8)
+    expect(first.getByTestId('cockpit-split-exit')).toBeTruthy()
+    first.unmount()
+    // 坞没开时这一行里就没有版式选项
+    split.on = false
+    split.slots = []
     const again = render(<CockpitWinBar />)
-    expect(again.getByTestId('cockpit-winbar-toggle').getAttribute('aria-pressed')).toBe('true')
-    expect(again.container.querySelector('.ck12-winbar.is-split-on')).not.toBeNull()
+    expect(again.queryByTestId('cockpit-split-picker')).toBeNull()
   })
 
   it('坞内 chip 带格号；坞开着点主通讯先退坞', () => {
