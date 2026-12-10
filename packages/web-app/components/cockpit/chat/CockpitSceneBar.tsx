@@ -64,9 +64,12 @@ export function CockpitSceneBar() {
           role="dialog"
           aria-label="编队"
           data-testid="cockpit-scene-pop"
-          // 面板里是左栏本体：点会话行 / 新会话 / 列表任何地方都会动坞区，点完就收起，
-          // 别让 384px 的面板一直挂在 HUD 上挡住格线。
-          onClickCapture={(event) => {
+          // 面板里是左栏本体：点会话行 / 新会话 / 列表任何地方都会动坞区，点完就收起。
+          // 2026-12-09 第 19 轮修：原来是 **onClickCapture** —— 捕获阶段先 setSceneOpen(false)
+          // 把面板整个卸载掉，行自己的 onClick（开窗 / 看详情）就再也不会执行，
+          // 用户看到的正是「点了一点反应没有」。改成冒泡阶段的 onClick：行的处理器先跑，
+          // 面板随后收起。
+          onClick={(event) => {
             const hit = event.target as HTMLElement
             if (hit.closest('[data-testid^="cockpit-rail-chat-"], [data-testid="cockpit-fleet-new"], .ck12-raillist')) {
               setSceneOpen(false)
