@@ -8,7 +8,8 @@
 //     必须留在条上（不够位时顶掉第 2 扇）。
 //   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
 //   · 这一行就是分屏入口（2026-12-09 用户第 3 轮）：点窗口 chip = 进分屏并落到那一格；
-//     版式选项也住在这里（顶部坞条已退役）；不再有 WINDOWS 文字与「收起 / 展开」。
+//     版式选项也住在这里（顶部坞条已退役）；WINDOWS 按钮 = 分屏开关（点它开 / 关），
+//     原来的「点 chip 收起 / 展开」仍然作废。
 //   · 旧口径（已作废）：点窗口 chip = 把它放进坞 /
 //     换到某一格，不再另放「分屏」按钮，原来的「点一下就收起/展开」作废。
 //     主通讯 chip 仍是开合通讯台（它不进坞，坞条上有「✦ 主通讯」回位）。
@@ -426,9 +427,21 @@ export function CockpitWinBar() {
         role="toolbar"
         aria-label="窗口条 · 点窗口进分屏"
       >
-        {/* 2026-12-09 用户：WINDOWS 这个文字不要了 —— 这一行只留窗口 chip 与分屏选项。
-            点 chip 就是进分屏 / 定位到那一格（原「收起 / 展开」已作废）。 */}
-        {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" data-testid="cockpit-winbar-dot" />}
+        {/* WINDOWS 按钮 = 分屏开关（2026-12-09 用户第 4 轮：恢复这个按钮，点它切换）。
+            开：把所有会话窗一次铺进坞；再点：退出，每扇窗回原来的浮窗位置。
+            版式选项就在这一行右边（SplitLayoutPicker）。 */}
+        <button
+          type="button"
+          className="ck12-winbar-label"
+          data-testid="cockpit-winbar-toggle"
+          aria-pressed={split.on}
+          title={split.on ? '退出分屏 · 每扇窗回到浮窗位置（⌥S）' : '开启分屏 · 把会话窗并排铺进坞（⌥S）'}
+          onClick={() => { setPop(false); split.toggle() }}
+        >
+          WINDOWS
+          {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" data-testid="cockpit-winbar-dot" />}
+          <i className="ck12-winbar-splitswitch" aria-hidden="true">{split.on ? '⤡ 分屏中' : '⛶ 分屏'}</i>
+        </button>
         <Chip item={items.main} ping={false} />
         {visible.map((item) => (
           <Chip

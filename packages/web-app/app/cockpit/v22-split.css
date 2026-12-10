@@ -14,6 +14,37 @@ body.ck12-split-on .ck12-cwin:not(.is-slot) {
   z-index: 30 !important;
 }
 
+/* ── WINDOWS 按钮 = 分屏开关（2026-12-09 用户第 4 轮：恢复它，点它切换）──── */
+.ck12-winbar-splitswitch {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 170, 255, 0.24);
+  background: rgba(90, 170, 255, 0.1);
+  color: rgba(150, 205, 255, 0.78);
+  font-size: 9.5px;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ck12-winbar-label:hover .ck12-winbar-splitswitch {
+  border-color: rgba(90, 170, 255, 0.42);
+  color: rgba(190, 225, 255, 0.95);
+}
+/* 分屏开着：开关点亮 */
+.ck12-winbar.is-split-on {
+  border-color: rgba(0, 220, 255, 0.34);
+}
+.ck12-winbar.is-split-on .ck12-winbar-splitswitch {
+  border-color: rgba(0, 220, 255, 0.5);
+  background: rgba(0, 220, 255, 0.16);
+  color: #9ff0ff;
+  box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
+}
+.ck12-winbar.is-split-on .ck12-winbar-label {
+  color: var(--ck12-ink, #e8f4ff);
+}
+
 /* ── 版式选项：住在底部窗口条那一行（2026-12-09 用户：选项放下面一行）──────
    顶部坞条整条退役 —— 格子顶从坞区顶部开始，与左编队栏同一条水平线。 */
 .ck12-wbsplit {

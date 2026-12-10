@@ -174,8 +174,18 @@ describe('CockpitWinBar', () => {
     expect(mocks.setWindowMin).not.toHaveBeenCalled()
     // chip 一直在条上（条不再有折叠态），也不再出现 WINDOWS 字样那条 label。
     expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
-    expect(container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeNull()
-    expect(container.textContent).not.toContain('WINDOWS')
+    expect(container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeTruthy()
+  })
+
+  it('点 WINDOWS 按钮 = 切换分屏（开 / 关），条不折叠', () => {
+    const { container, getByTestId } = render(<CockpitWinBar />)
+    const btn = getByTestId('cockpit-winbar-toggle')
+    expect(btn.textContent).toContain('WINDOWS')
+    expect(btn.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(btn)
+    expect(mocks.splitToggle).toHaveBeenCalledTimes(1)
+    // 条不折叠：chip 一个不少
+    expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
   })
 
   it('分屏开着：版式选项就住在这条窗口条里（顶部坞条已退役）', () => {
