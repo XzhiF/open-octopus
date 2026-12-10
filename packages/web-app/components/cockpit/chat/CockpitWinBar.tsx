@@ -237,9 +237,11 @@ export function CockpitWinBar() {
           watching,
           active: watching,
           finished: finished.has(win.id),
+          // 2026-12-09 用户第 6 轮：点 chip 只把窗放出来（分屏开着才定位到它的格），
+          // 不再顺手把分屏打开 —— 用户已经退出分屏，点一下又跳回去是不对的。
           open: () => {
-            if (!split.on) split.enter()
-            split.place(win.id)
+            if (split.on) split.place(win.id)
+            else wins.setWindowMin(win.id, false)
           },
         })
         continue
@@ -266,8 +268,8 @@ export function CockpitWinBar() {
         finished: finished.has(win.id),
         open: () => {
           api.clearUnread(threadKey)
-          if (!split.on) split.enter()
-          split.place(win.id)
+          if (split.on) split.place(win.id)
+          else wins.setWindowMin(win.id, false)
         },
       })
     }

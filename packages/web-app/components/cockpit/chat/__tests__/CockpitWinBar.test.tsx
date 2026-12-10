@@ -163,18 +163,32 @@ describe('CockpitWinBar', () => {
     expect(runningRow?.querySelector('.ck12-wbchip-spin')?.textContent).toBeTruthy()
   })
 
-  it('点窗口 chip = 放进分屏坞（不再收起 / 展开，条也不折叠）', () => {
-    const { container, getByTestId } = render(<CockpitWinBar />)
-    // 条上不一定放得下 w1（按状态排序只留 2 扇）—— 点条上第一个窗口 chip 即可。
-    const chip = [...container.querySelectorAll('[data-winchip]')]
+  it('点窗口 chip：分屏开着 = 定位到它的格；分屏关着 = 只把窗放回来（不自动跳分屏）', () => {
+    // ① 分屏关着（默认）：chip 只负责还原那扇窗，绝不顺手把分屏打开（2026-12-09 用户）。
+    const off = render(<CockpitWinBar />)
+    const chip = [...off.container.querySelectorAll('[data-winchip]')]
       .find((el) => el.getAttribute('data-winchip') !== 'main')!
     fireEvent.click(chip)
-    expect(mocks.place).toHaveBeenCalledWith(chip.getAttribute('data-winchip'))
-    // 老语义作废：点 chip 不再动 min。
-    expect(mocks.setWindowMin).not.toHaveBeenCalled()
-    // chip 一直在条上（条不再有折叠态），也不再出现 WINDOWS 字样那条 label。
-    expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
-    expect(container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeTruthy()
+    expect(mocks.setWindowMin).toHaveBeenCalledWith(chip.getAttribute('data-winchip'), false)
+    expect(mocks.place).not.toHaveBeenCalled()
+    off.unmount()
+    mocks.setWindowMin.mockClear()
+    mocks.place.mockClear()
+
+    // ② 分屏开着：点 chip = 把它定位到那一格。
+    const split = (mocks.cockpit.value as { split: Record<string, unknown> }).split
+    split.on = true
+    split.slots = ['w1']
+    const on = render(<CockpitWinBar />)
+    const chip2 = [...on.container.querySelectorAll('[data-winchip]')]
+      .find((el) => el.getAttribute('data-winchip') !== 'main')!
+    fireEvent.click(chip2)
+    expect(mocks.place).toHaveBeenCalledWith(chip2.getAttribute('data-winchip'))
+    // chip 一直在条上（条不再有折叠态），也不出现 WINDOWS 字样那条 label。
+    expect(on.container.querySelectorAll('[data-winchip]')).toHaveLength(3)
+    expect(on.container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeTruthy()
+    split.on = false
+    split.slots = []
   })
 
   it('点 WINDOWS 按钮 = 切换分屏（开 / 关），条不折叠', () => {

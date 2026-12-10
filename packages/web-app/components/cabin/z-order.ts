@@ -6,6 +6,25 @@
 
 let z = 100
 
+/**
+ * 窗层号段（主通讯台 / 独立窗 / 坞内格）：110–155，环形递增。
+ *
+ * 2026-12-09 用户定的原则：**谁最后点击开在最上层**。
+ * 但「上层」只在同一层里成立 —— 窗层必须永远低于面板层
+ * （右栏 160 / 浮面板 159–160 / 作战详情 200–203 / HUD 210），否则计数器一旦被
+ * nextZAbove(202) 抬到 203+，主 chat 一抬层就永久压住所有固定面板
+ * （点「消耗」面板出不来、点编队对话窗顶不上去）。两个号段分开，各自遵守自己的顺序。
+ */
+export const WIN_Z_MIN = 110
+export const WIN_Z_MAX = 155
+let winZ = WIN_Z_MIN
+
+/** 窗层取号：环形递增，绝不越出 [WIN_Z_MIN, WIN_Z_MAX]。 */
+export function nextWinZ(): number {
+  winZ = winZ >= WIN_Z_MAX ? WIN_Z_MIN : winZ + 1
+  return winZ
+}
+
 export function nextZ(): number {
   z += 1
   return z
