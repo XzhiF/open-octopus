@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   pickSplitLayout,
+  mergeSplitSlots,
   SPLIT_GAP,
   SPLIT_LAYOUT_BY_ID,
   SPLIT_LAYOUTS,
@@ -132,6 +133,19 @@ describe('可用性', () => {
     // 5、6 扇都按 4 格算（第 5 扇起进第 4 格的卡片栈）。
     expect(splitDefaultLayout(5, BIG)).toBe('4v')
     expect(splitDefaultLayout(6, { ...SMALL, w: 700 })).toBe('4g')
+  })
+
+  it('退坞期间新开的窗，再进坞要补进格位（第 16 轮的 bug）', () => {
+    // 用户路径：3 扇 → 分屏（快照 = 3）→ 关分屏 → 编队再开 1 扇 → 再分屏
+    const alive = ['main', 'w1', 'w2']
+    expect(mergeSplitSlots(alive, ['main', 'w1', 'w2', 'w3'])).toEqual(['main', 'w1', 'w2', 'w3'])
+    expect(mergeSplitSlots(alive, ['main', 'w1', 'w2', 'w3', 'w4', 'w5']))
+      .toEqual(['main', 'w1', 'w2', 'w3', 'w4', 'w5'])
+    // 旧顺序优先（用户摆过的格位不重排）；关掉的窗不在 open 里 → 不复活
+    expect(mergeSplitSlots(['main', 'w2', 'w1'], ['main', 'w1', 'w3'])).toEqual(['main', 'w2', 'w1', 'w3'])
+    // 没有快照时全靠当前窗
+    expect(mergeSplitSlots([], ['main', 'w1'])).toEqual(['main', 'w1'])
+    expect(mergeSplitSlots(['main'], ['main'])).toEqual(['main'])
   })
 
   it('手选版式只在装得下时生效（换更多扇数会自动升格）', () => {

@@ -49,6 +49,7 @@ import {
   splitAvail,
   splitDefaultLayout,
   pickSplitLayout,
+  mergeSplitSlots,
   splitCapacity,
   splitRects,
   SPLIT_MAIN_ID,
@@ -255,9 +256,14 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       )
       // 没指定格位时，把当前没收起的窗按顺序带进坞。
       // 2026-12-09 第 10 轮：4 格版式的第 4 格是卡片堆 → 全部进坞（不再砍到 4 扇）。
-      let slots = alive.length
-        ? alive
-        : windowsRef.current.filter((w) => !w.min).map((w) => w.id)
+      //
+      // 2026-12-09 第 16 轮修（用户：「一开始我 3 个，分屏之后关闭分屏，再从编队里
+      // 打开一个，再分屏还是 3 个」）：退坞时故意**保留 slots 顺序**（再点 WINDOWS
+      // 要还原之前那个布局），但那时 slots 是上一次的快照 —— 退坞期间新开的窗不在
+      // 里面，再进分屏就只按旧快照排，新开的第 4、5 扇根本进不了坞。
+      // 现在：旧顺序当基序，**把「活着但不在快照里」的窗按窗口序补到末尾**。
+      const open = windowsRef.current.filter((w) => !w.min).map((w) => w.id)
+      let slots = mergeSplitSlots(alive, open)
       // 主通讯台永远在最核心那一格（第 1 格 = 大格）；用户拖窗头仍然能把它换走。
       const cw = chatWinRef.current
       if (cw.open && !cw.mini && !cw.docked) {

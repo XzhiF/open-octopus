@@ -263,6 +263,19 @@ export function splitDefaultLayout(want: number, area: SplitArea): SplitLayoutId
 }
 
 /**
+ * 进坞时的格位清单（2026-12-09 第 16 轮）。
+ *
+ * 退坞故意保留上一次的 slots 顺序（再点 WINDOWS 要还原那个布局），但退坞期间
+ * 新开的窗不在快照里 —— 用户：「3 个 → 分屏 → 关掉分屏 → 编队再开一个 → 再分屏还是 3 个」。
+ * 规则：旧顺序当基序，把「活着但不在快照里」的窗按窗口序补到末尾。
+ * 已关掉的窗由调用方先滤掉（alive）。
+ */
+export function mergeSplitSlots(alive: string[], openIds: readonly string[]): string[] {
+  const seen = new Set(alive)
+  return [...alive, ...openIds.filter((id) => !seen.has(id))]
+}
+
+/**
  * 该用哪个版式（2026-12-09 第 15 轮）：**手选过的版式只在装得下时才生效**。
  *
  * 用户点过版式组后 `pinned = true`，此后版本一直是它 —— 于是「2 格分屏下再开一扇」
