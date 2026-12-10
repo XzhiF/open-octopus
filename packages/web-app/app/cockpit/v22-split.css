@@ -352,34 +352,36 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
 
 /* 分屏时左侧编队栏整条收起（坞区左边界从 railw+12 提前到 12，多出 ~198px） */
 .ck12-rail.is-split-hidden { display: none; }
-/* ── 「⬡ 编队 N ▾」（第 17 轮：SCENE·星环 pill 右侧，不进 pill 里面）──
-   2026-12-09 第 19 轮：原来是「pill 绝对定位 + 按钮 absolute 挂 100% 右缘」——
-   一旦 pill 的定位被别的规则抢了（position 不是 relative），按钮就落到 x≈8 跟 pill 重叠、
-   文字被挤成竖排。改成**纯 flex 流**：外层居中，pill 和按钮都是普通 flex 项、间距 8px，
-   谁也别想 absolute 逃出去。 */
+/* ── 「⬡ 编队 N ▾」（第 17 轮起：SCENE·星环 pill 右侧，不进 pill 里面）──
+   2026-12-09 第 21 轮（用户：「分屏跟不分屏 SCENE 的位置会动，跟左边项目绑定重合」）：
+   `.ck12-hud-center` 不再是「flex 行整体居中」—— 那样分屏时多一个按钮就把 pill 往左推。
+   现在它是**零宽锚点**（left:50%, width:0）钉死在视口中轴，pill 自己
+   `left:0 + translateX(-50%)` 居中（分屏/不分屏同一位置），按钮用 JS 量出的
+   `--ck12-pillhw`（半个 pill 宽）贴到 pill 右缘外 8px。 */
 .ck12-hud-center {
   position: absolute;
   left: 50%;
   top: 11px;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
+  width: 0;
+  height: 32px;
   pointer-events: none;
 }
-.ck12-hud-center > * { pointer-events: auto; }
+.ck12-hud-center > * {
+  pointer-events: auto;
+}
 .ck12-hud-center .ck12-sceneread {
-  position: relative;
-  left: auto;
-  top: auto;
-  transform: none;
-  flex: 0 0 auto;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateX(-50%);
+  flex: none;
 }
 .ck12-scnbar {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  /* --ck12-pillhw 由 CockpitHud 用 ResizeObserver 写进来（半个 pill 宽） */
+  left: calc(var(--ck12-pillhw, 106px) + 8px);
+  transform: translateY(-50%);
   display: inline-flex;
   flex-direction: row;
   align-items: center;

@@ -70,6 +70,29 @@ export function CockpitHud() {
     wasStreaming.current = streaming
   }, [streaming, refetchProjects])
 
+  /**
+   * 2026-12-09 第 21 轮（用户：「SCENE pill 在分屏跟不分屏他的位置会动，跟左边项目绑定重合」）：
+   * 之前是一个 flex 行整体居中 —— 分屏时多出「⬡ 编队 N ▾」，整体居中会把 pill 往左推
+   * 约 27px，于是和舱籍 chip 挤到一起。现在 `.ck12-hud-center` 只是**零宽锚点**钉在中轴，
+   * pill 自己 `left:0 + translateX(-50%)` 居中（位置与分屏无关），按钮靠这里量出的
+   * 半个 pill 宽贴在它右外侧。
+   */
+  const pillRef = useRef<HTMLDivElement | null>(null)
+  const centerRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const pill = pillRef.current
+    const center = centerRef.current
+    if (!pill || !center) return
+    const apply = () => {
+      center.style.setProperty('--ck12-pillhw', `${Math.round(pill.offsetWidth / 2)}px`)
+    }
+    apply()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(apply)
+    ro.observe(pill)
+    return () => ro.disconnect()
+  }, [])
+
   // ── 读数（真源，缺值 → 未就绪）────────────────────────────────────────
   // 2026-11-23 用户 #12：右上两枚读数 = **本舱累计**（主对话 + 任务 + 工作流 +
   // 子代理），与右栏「消耗」同一账本（GET /api/cabins/:id/usage 的 grand）。
@@ -157,8 +180,13 @@ export function CockpitHud() {
       {/* 2026-12-09 第 17 轮：SCENE·星环 pill 保持自己居中，分屏时的「⬡ 编队 N ▾」
           挂在它**右外侧**（不进 pill 里面 —— 用户：「不是合在一起，是在右边多一个」）。
           外层只负责把 pill 钉在视口中轴，按钮用 relative 贴它的右缘。 */}
-      <div className="ck12-hud-center">
-        <div className="ck12-sceneread" role="group" aria-label="舱景与当前时间">
+      <div className="ck12-hud-center" ref={centerRef}>
+        <div
+          className="ck12-sceneread"
+          role="group"
+          aria-label="舱景与当前时间"
+          ref={pillRef}
+        >
           <span className="ck12-sr-k" aria-hidden="true">SCENE</span>
           <button
             type="button"
