@@ -2,7 +2,7 @@ import {
   app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, session, shell, Tray,
   type NativeImage,
 } from 'electron'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -328,6 +328,66 @@ async function requestQuit(): Promise<void> {
   app.quit()
 }
 
+/**
+ * macOS：GUI 启动（Finder / Dock / 登录项 / `open`）继承的是登录会话环境，
+ * 不是用户终端里的环境。provider key（models.yaml 里 custom_providers 的
+ * `env_key`，如 MIYUANAI_API_KEY）通常只 export 在 `~/.zshrc`，于是打包版
+ * sidecar 注册不了自定义 provider，表现为 model_not_found（「not found in
+ * registry」）。这里向登录 shell 问一次环境，只合并白名单变量，等价于用户
+ * 以前从终端启动 app 的行为。
+ *
+ * Windows 不需要：GUI 进程本来就从用户环境（注册表）继承这些变量。
+ * 想临时关掉：OCTOPUS_SHELL_ENV=0。
+ */
+const SHELL_ENV_MARKER = '__OCTOPUS_SHELL_ENV_BEGIN__'
+
+/** 只放行会影响模型调用的变量——不要把整个 shell 环境倒进 sidecar。 */
+function isAllowedShellEnvKey(key: string): boolean {
+  if (key === 'PATH') return true
+  if (/^(HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|all_proxy|no_proxy)$/.test(key)) return true
+  // 凭据 / 网关：ANTHROPIC_API_KEY、OPENAI_API_KEY、MIYUANAI_API_KEY、LOCAL_API_KEY…
+  if (/^[A-Z][A-Z0-9_]*_(API_KEY|API_TOKEN|AUTH_TOKEN|BASE_URL|ENDPOINT)$/.test(key)) return true
+  // pi 的运行开关（如 PI_OFFLINE=1，跳过 pi.dev 启动探测）
+  if (/^PI_[A-Z0-9_]+$/.test(key)) return true
+  return false
+}
+
+function resolveShellEnv(): Record<string, string> {
+  if (process.platform !== 'darwin') return {}
+  if (process.env.OCTOPUS_SHELL_ENV === '0') return {}
+
+  try {
+    const out = execFileSync(
+      '/bin/zsh',
+      ['-lic', `printf '${SHELL_ENV_MARKER}\\0'; env -0`],
+      {
+        encoding: 'buffer',
+        timeout: 5_000,
+        maxBuffer: 4 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    )
+    const text = out.toString('utf8')
+    // .zshrc 可能先打印自己的东西，用 marker 定位 env 输出的起点。
+    const begin = text.indexOf(SHELL_ENV_MARKER)
+    if (begin < 0) return {}
+
+    const merged: Record<string, string> = {}
+    for (const entry of text.slice(begin + SHELL_ENV_MARKER.length).split('\0')) {
+      const eq = entry.indexOf('=')
+      if (eq <= 0) continue
+      const key = entry.slice(0, eq)
+      if (!isAllowedShellEnvKey(key)) continue
+      merged[key] = entry.slice(eq + 1)
+    }
+    return merged
+  } catch (err) {
+    // shell 缺失 / 超时 / .zshrc 报错：退回当前进程环境，不阻塞启动。
+    console.warn('[desktop] resolve login shell env failed:', err instanceof Error ? err.message : err)
+    return {}
+  }
+}
+
 function startSidecar(): void {
   if (isDev) return
 
@@ -367,10 +427,21 @@ function startSidecar(): void {
   }
   sidecarLog = fs.createWriteStream(logFile, { flags: 'a' })
 
+  // macOS GUI 启动不继承终端环境：补一次登录 shell 的 key / PATH。
+  // 只记录变量名，不落值（sidecar.log 是明文文件）。
+  const shellEnv = resolveShellEnv()
+  const shellEnvNames = Object.keys(shellEnv)
+  if (shellEnvNames.length > 0) {
+    sidecarLog.write(
+      `[desktop] merged ${shellEnvNames.length} vars from login shell: ${shellEnvNames.join(', ')}\n`,
+    )
+  }
+
   sidecar = spawn(nodeBin, [entry], {
     cwd: resources,
     env: {
       ...process.env,
+      ...shellEnv,
       PORT: String(DESKTOP_PORT),
       OCTOPUS_HOST: '127.0.0.1',
       OCTOPUS_DB_PATH: dbPath,
