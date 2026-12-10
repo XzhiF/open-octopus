@@ -429,7 +429,7 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
   position: static;
   width: 100%;
   height: auto;
-  max-height: min(66vh, 560px);
+  max-height: none;
   flex: 1 1 auto;
   min-height: 0;
   border: 0;
@@ -438,10 +438,23 @@ body.ck12-sgripping { cursor: col-resize; user-select: none; }
   box-shadow: none;
   padding: 6px 6px 4px;
 }
-.ck12-rail.is-in-pop .ck12-raillist { max-height: none; flex: 1 1 auto; min-height: 0; }
+.ck12-rail.is-in-pop .ck12-raillist {
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 2026-12-09 第 22 轮（用户：点「更多」后没滚动条、行全挤在一起）：
+     列表必须自己滚。以前只写了 flex:1 1 auto，行又带 min-height:0 → 12 行被
+     flex-shrink 压进固定高度，看着就是「全挤在一起」。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+}
 .ck12-rail.is-in-pop .ck12-rail-h { padding-top: 2px; }
 /* 行内元素一律单行：标题/身份/阶段各自省略，不许把行撑成三行溢出面框 */
-.ck12-rail.is-in-pop .ck12-flrow { flex-wrap: nowrap; min-height: 0; }
+.ck12-rail.is-in-pop .ck12-flrow {
+  flex-wrap: nowrap;
+  /* 关键：行**不许被压缩**（否则列表再长也是一堆被压扁的条），滚动交给 .ck12-raillist */
+  flex: 0 0 auto;
+}
 .ck12-rail.is-in-pop .ck12-flrow > * { flex-shrink: 0; }
 .ck12-rail.is-in-pop .ck12-fl-title,
 .ck12-rail.is-in-pop .ck12-flsub,
