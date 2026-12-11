@@ -25,6 +25,7 @@ import {
   CLIPS,
   POSE_META,
   poseClip,
+  type Clip,
   type PoseKey,
 } from './pose-model'
 import { clipMediaUrl } from './clip-blob'
@@ -37,16 +38,22 @@ interface SpriteProps {
   reduce: boolean
   /** 门禁期的 boot 立绘（CockpitBootLayer）：照常播显影，但不参与交接通知。 */
   boot?: boolean
+  /**
+   * v25：这一位船员的 13 支动作表（`CREW_CLIPS[crew].clips`）。
+   * 不传就是汐音那套（默认保持旧调用点的行为不变）。
+   */
+  clips?: readonly Clip[]
 }
 
 type Slot = 'a' | 'b'
 const flip = (slot: Slot): Slot => (slot === 'a' ? 'b' : 'a')
 
-export function CockpitPoseSprite({ pose, clip, reduce, boot = false }: SpriteProps) {
-  const index = Number.isInteger(clip) && (clip as number) >= 0 && (clip as number) < CLIPS.length
+export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: SpriteProps) {
+  const list = clips ?? CLIPS
+  const index = Number.isInteger(clip) && (clip as number) >= 0 && (clip as number) < list.length
     ? (clip as number)
     : poseClip(pose)
-  const item = CLIPS[index]
+  const item = list[index] ?? list[0]!
   const src = item.src
 
   const aRef = useRef<HTMLVideoElement>(null)

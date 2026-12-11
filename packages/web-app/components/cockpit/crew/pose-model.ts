@@ -22,6 +22,8 @@
 // 静态 import 只把 URL 进 bundle；webm 字节只在 <video src> 真正用到时才下载。
 
 import type { MoodKey } from '@/components/cabin/cockpit'
+import { QINGNING_CLIPS, ZIYUAN_CLIPS } from './crew-clips'
+import type { CrewId } from './crew-roster'
 
 import clip01 from '../../../../../docs/cabin-design/assets/v22/01-wink.webm'
 import clip02 from '../../../../../docs/cabin-design/assets/v22/02-thinking.webm'
@@ -54,6 +56,9 @@ import thumb13 from '../../../../../docs/cabin-design/assets/v22/thumbs/13-worki
 export type PoseKey =
   | 'idle' | 'working' | 'thinking' | 'alert' | 'smile' | 'concerned'
   | 'cheer' | 'wink' | 'sleep' | 'ready' | 'command' | 'typing'
+  // v25：青柠/紫苑的动作集多这两支（汐音 13 支里没有）。它们**不进 POSE_ORDER**
+  // —— 那是汐音的图鉴目录；这里只把语义补齐，免得给它们硬套一个不对的 pose。
+  | 'bow' | 'wave'
 
 /** 12 个语义姿态（图鉴/映射仍以姿态为单位；13 支视频是表现层）。 */
 export const POSE_ORDER: readonly PoseKey[] = [
@@ -90,6 +95,8 @@ export const POSE_META: Record<PoseKey, PoseMeta> = {
   ready: { cn: '待令', en: 'READY', desc: '舰桥接管 · 报到', line: '汐音报到，舰桥接管完毕，全舱正常。', fps: 8, fx: 'shine' },
   command: { cn: '指挥', en: 'CMD', desc: '派单 relay · 出击', line: '收到，派进编队，出击！', fps: 12, fx: 'beam' },
   typing: { cn: '键入', en: 'TYPE', desc: '全息键盘 · 编译', line: '我在编译产物，键声就是进度。', fps: 16, fx: 'keys' },
+  bow: { cn: '致意', en: 'BOW', desc: '收尾行礼 · 退场', line: '这一程收工，随时叫我。', fps: 10, fx: 'shine' },
+  wave: { cn: '招手', en: 'WAVE', desc: '接单回应 · 我来', line: '来了来了，这单我接。', fps: 12, fx: 'sparkle' },
 }
 
 /** mood → pose：开机不再敬礼，待命起步（design 31 §3.5）。 */
@@ -120,6 +127,8 @@ export const POSE_MOOD: Record<PoseKey, MoodKey> = {
   ready: 'boot',
   command: 'working',
   typing: 'working',
+  bow: 'boot',
+  wave: 'happy',
 }
 
 /** 动作姿态期间 mood 不覆盖 pose（design 29 §9.1）；结束回落 mood pose。 */
@@ -170,6 +179,9 @@ export const POSE_CLIP: Record<PoseKey, number> = {
   working: 12,
   cheer: 8,
   sleep: 6,
+  // v25：汐音 13 支里没有鞠躬/招手 → 回落到待命片段（青柠紫苑有自己的表）
+  bow: 6,
+  wave: 6,
 }
 
 /** 姿态 → 片段下标（越界/未知一律回闲置）。 */
@@ -204,6 +216,8 @@ export const POSE_CLIP_VARIANTS: Record<PoseKey, readonly number[]> = {
   working: [12],
   cheer: [8],
   sleep: [6],
+  bow: [6],
+  wave: [6],
 }
 
 export function clipVariants(pose: PoseKey): readonly number[] {
@@ -322,4 +336,81 @@ export function nextFromBag(
   const pick = bag.order[bag.index] ?? candidates[0] ?? poseClip('idle')
   bag.index += 1
   return pick
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v25（2026-12-11 用户定案 A）· 多船员动作表
+   ═══════════════════════════════════════════════════════════════════════
+   汐音那套常量（CLIPS / POSE_CLIP / AMBIENT_CLIPS …）是**资产真源**，手写、经 13 支
+   实测校准过，一律不动。这里给三张表套同一个接口，调用方只写 `CREW_CLIPS[crew]`。
+   青柠/紫苑是同一槽序的 13 支（见 crew-clips.ts），所以轮播下标语义天然通用。 */
+
+export interface CrewClipTable {
+  clips: readonly Clip[]
+  /** 姿态 → 首选片段下标（同 pose 取最早一支；缺则回落待命）。 */
+  poseClip(pose: PoseKey): number
+  /** 同一姿态的全部片段（变体交替用）；没有任何一支时回落到首选。 */
+  variantsOf(pose: PoseKey): readonly number[]
+  /** 进舱第一拍播的片段。 */
+  entry: number
+  /** 回复中轮换候选。 */
+  chat: readonly number[]
+  /** 待命自走候选。 */
+  ambient: readonly number[]
+  /** 等待（有待办）时穿插的小动作位（不含 alert 主拍）。 */
+  waitingOthers: readonly number[]
+  /** 作业时穿插的小动作位（不含 working 主拍）。 */
+  workingOthers: readonly number[]
+}
+
+/**
+ * 从「同槽序 13 支」生成一张表 —— 汐音那套手写常量之外的船员走这里。
+ * 规则与汐音表对齐：同 pose 取最早一支做首选；缺片段的姿态回落待命。
+ */
+export function tableFromClips(clips: readonly Clip[]): CrewClipTable {
+  const first = new Map<PoseKey, number>()
+  const all = new Map<PoseKey, number[]>()
+  clips.forEach((clip, i) => {
+    if (!first.has(clip.pose)) first.set(clip.pose, i)
+    const list = all.get(clip.pose)
+    if (list) list.push(i)
+    else all.set(clip.pose, [i])
+  })
+  const idle = first.get('idle') ?? 0
+  const pick = (pose: PoseKey): number => first.get(pose) ?? idle
+  const every = clips.map((_, i) => i)
+  const chat = (['thinking', 'typing', 'working'] as const)
+    .map(pick)
+    .filter((i, at, arr) => arr.indexOf(i) === at)
+  return {
+    clips,
+    poseClip: pick,
+    variantsOf: (pose) => {
+      const list = all.get(pose)
+      return list && list.length ? list : [pick(pose)]
+    },
+    entry: pick('wink'),
+    chat: chat.length ? chat : [idle],
+    ambient: every,
+    waitingOthers: every.filter((i) => clips[i]!.pose !== 'alert'),
+    workingOthers: every.filter((i) => clips[i]!.pose !== 'working'),
+  }
+}
+
+/** 汐音：直接包一层，语义与上面的手写常量逐项一致（不重新计算，避免漂移）。 */
+const XIYIN_TABLE: CrewClipTable = {
+  clips: CLIPS,
+  poseClip,
+  variantsOf: clipVariants,
+  entry: ENTRY_CLIP,
+  chat: CHAT_CLIPS,
+  ambient: AMBIENT_CLIPS,
+  waitingOthers: WAITING_OTHERS,
+  workingOthers: WORKING_OTHERS,
+}
+
+export const CREW_CLIPS: Record<CrewId, CrewClipTable> = {
+  xiyin: XIYIN_TABLE,
+  qingning: tableFromClips(QINGNING_CLIPS),
+  ziyuan: tableFromClips(ZIYUAN_CLIPS),
 }

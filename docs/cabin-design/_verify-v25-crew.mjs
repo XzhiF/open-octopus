@@ -59,10 +59,51 @@ for (const [w, h] of [[1600, 950], [1366, 768]]) {
   const a = await readTiles()
   ok(a.tiles.length === 0, '不分屏：没有瓦片角色（左舷仍是单独那一位）', `${a.tiles.length} 位`)
 
-  // 开窗 + 分屏
-  const btns = await page.locator('[data-testid^="cockpit-rail-chat-"]').all()
-  for (const btn of btns) { await btn.click({ force: true }); await page.waitForTimeout(600) }
-  await page.waitForTimeout(900)
+  // ── 不分屏换人（A 方案另一半）：激活哪扇窗，左舷就是谁 ──
+  const crewNow = () => page.evaluate(() => {
+    const box = document.querySelector('.ck12-crew')
+    const vids = [...document.querySelectorAll('.ck12-crew video')].filter((v) => v.readyState > 0)
+    const front = vids.filter((v) => Number(getComputedStyle(v).opacity) > 0.5)
+    return { crew: box?.dataset.crew ?? null, w: (front[0] ?? vids[0])?.videoWidth ?? null }
+  })
+  const poke = (i) => page.evaluate((idx) => {
+    const el = document.querySelectorAll('.ck12-cwin')[idx]
+    el?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    return !!el
+  }, i)
+
+  // 首屏视频可能还在抓包：等到真有一支 readyState>0 再读（否则 videoWidth 是 0/null）
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('.ck12-crew video')].some((v) => v.readyState > 0),
+    undefined, { timeout: 15000 },
+  ).catch(() => {})
+  const c0 = await crewNow()
+  ok(c0.crew === 'xiyin' && c0.w === 768, '不分屏初始：左舷是汐音（768 素材）', `${c0.crew}/${c0.w}`)
+
+  // 开两扇后焦点落在最新一扇 = 位 2 → 紫苑
+  const chatBtns = await page.locator('[data-testid^="cockpit-rail-chat-"]').all()
+  for (const btn of chatBtns) { await btn.click({ force: true }); await page.waitForTimeout(1100) }
+  await page.waitForTimeout(2200)
+  const c1 = await crewNow()
+  ok(c1.crew === 'ziyuan' && c1.w === 640, '焦点在第 2 扇 → 左舷换紫苑（640 素材）', `${c1.crew}/${c1.w}`)
+
+  await poke(0)
+  await page.waitForTimeout(2600)
+  const c2 = await crewNow()
+  ok(c2.crew === 'qingning' && c2.w === 640, '点第 1 扇 → 左舷换青柠', `${c2.crew}/${c2.w}`)
+
+  await poke(1)
+  await page.waitForTimeout(2600)
+  const c3 = await crewNow()
+  ok(c3.crew === 'ziyuan', '点第 2 扇 → 回紫苑', `${c3.crew}/${c3.w}`)
+
+  await page.evaluate(() => document.querySelector('.ck12-comms')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+  await page.waitForTimeout(2600)
+  const c4 = await crewNow()
+  ok(c4.crew === 'xiyin' && c4.w === 768, '点主通讯台 → 回汐音（素材也换回来）', `${c4.crew}/${c4.w}`)
+  if (w === 1600) await page.screenshot({ path: OUT + w + '-swap.png' })
+
+  // 进分屏（窗已经开好了）
   await page.click('[data-testid="cockpit-winbar-toggle"]')
   await page.waitForTimeout(2200)
   const s = await readTiles()
