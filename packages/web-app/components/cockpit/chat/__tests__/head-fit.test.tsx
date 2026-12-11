@@ -28,11 +28,14 @@ function Harness({ width }: { width: number }) {
         onLoad={undefined}
       >
         <span data-fit-id="attach" data-fit-priority={FIT_PRIORITY.attach} data-fit-ghost="1" data-fit-label="星核" data-fit-glyph="✚">✚</span>
-        <span data-fit-id="telemetry" data-fit-priority={FIT_PRIORITY.telemetry} data-fit-ghost="1" data-fit-label="遥测">▤</span>
+        <span data-fit-id="token" data-fit-priority={FIT_PRIORITY.token} data-fit-ghost="1" data-fit-label="用量">∑</span>
         <span data-fit-id="identity" data-fit-priority={FIT_PRIORITY.identity} data-fit-label="对话身份">执行者</span>
         <button data-fit-id="rename" data-fit-priority={FIT_PRIORITY.rename} data-fit-label="改名">✎ 改名</button>
         <button data-fit-id="detail" data-fit-priority={FIT_PRIORITY.detail} data-fit-label="详情">▦ 详情</button>
         <button data-fit-id="reel" data-fit-priority={FIT_PRIORITY.reel} data-fit-label="放映">⛶ 放映</button>
+        {/* 遥测拆三块：模型与 CTX 优先级最大（最后才收）—— 用户要求窄窗也看得见 */}
+        <span data-fit-id="ctx" data-fit-priority={FIT_PRIORITY.ctx} data-fit-ghost="1" data-fit-label="上下文">◔</span>
+        <span data-fit-id="model" data-fit-priority={FIT_PRIORITY.model} data-fit-ghost="1" data-fit-label="模型">▤</span>
         {/* 标题：没有 data-fit-id —— 它永远不会被收 */}
         <span data-testid="title">一个很长的会话标题</span>
       </div>
@@ -72,9 +75,11 @@ describe('head-fit · 实测收纳', () => {
     await waitFor(() => expect(screen.getByTestId('hidden').textContent).not.toBe(''))
 
     const hidden = (screen.getByTestId('hidden').textContent ?? '').split(',').filter(Boolean)
-    // 先收 attach(1) → telemetry(2) → identity(5) → rename(9)：留下的两项是 detail + reel
-    expect(hidden).toEqual(['attach', 'telemetry', 'identity', 'rename'])
-    expect(hidden).not.toContain('reel')
+    // 8 项按优先级从低到高收：attach(1) token(2) identity(5) rename(9) detail(10) reel(12)，
+    // 最后留下的两项必须是 ctx(14) + model(15) —— 窄窗也得看得见模型与上下文占用。
+    expect(hidden).toEqual(['attach', 'token', 'identity', 'rename', 'detail', 'reel'])
+    expect(hidden).not.toContain('ctx')
+    expect(hidden).not.toContain('model')
     // 标题没有 data-fit-id，永远不在收纳名单里
     expect(hidden).not.toContain('title')
   })
@@ -117,7 +122,7 @@ describe('head-fit · ⋯ 菜单是窗头的投影', () => {
     const head = screen.getByTestId('head')
     const ids = (screen.getByTestId('hidden').textContent ?? '').split(',').filter(Boolean)
     const entries = readFitEntries(head, ids)
-    expect(entries.map((entry) => entry.id)).toEqual(['attach', 'telemetry', 'identity', 'rename'])
+    expect(entries.map((entry) => entry.id)).toEqual(['attach', 'token', 'identity', 'rename', 'detail', 'reel'])
     expect(entries.find((entry) => entry.id === 'rename')?.label).toBe('改名')
   })
 
@@ -147,7 +152,10 @@ describe('head-fit · ⋯ 菜单是窗头的投影', () => {
         'data-fit-glyph': '✎',
         'data-fit-hint': '重命名这条会话',
       })
-    expect(fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', { ghost: true })['data-fit-ghost']).toBe('1')
+    expect(fitAttrs('model', FIT_PRIORITY.model, '模型', { ghost: true })['data-fit-ghost']).toBe('1')
+    // 模型 / CTX 是最后才收的两项（优先级最大）
+    expect(FIT_PRIORITY.model).toBeGreaterThan(FIT_PRIORITY.reel)
+    expect(FIT_PRIORITY.ctx).toBeGreaterThan(FIT_PRIORITY.reel)
   })
 
   it('fireEvent 点 ⋯ 之后，菜单里能看见被收起的动作', async () => {
@@ -156,5 +164,19 @@ describe('head-fit · ⋯ 菜单是窗头的投影', () => {
     stubLayout(120)
     await waitFor(() => expect(screen.getByTestId('hidden').textContent).not.toBe(''))
     fireEvent.click(screen.getByTestId('title'))
+  })
+
+  it('窄窗打 data-head-tight（<430 → 1，<350 → 2，宽窗摘掉）', async () => {
+    render(<Harness width={900} />)
+    const head = screen.getByTestId('head')
+
+    stubLayout(400)
+    await waitFor(() => expect(head.dataset.headTight).toBe('1'))
+
+    stubLayout(320)
+    await waitFor(() => expect(head.dataset.headTight).toBe('2'))
+
+    stubLayout(900)
+    await waitFor(() => expect(head.dataset.headTight).toBeUndefined())
   })
 })

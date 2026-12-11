@@ -27,7 +27,7 @@ import { defaultTabForRef, type CockpitChatApi, type CockpitPopWin, type Cockpit
 import { deriveSessionTitle } from '@/lib/session-title'
 import { THREAD_EMO, THREAD_STATE_LABEL } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
-import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
+import { CockpitConsoleTelemetry, TELEMETRY_FIT } from './CockpitConsoleTelemetry'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { useWindowMaximize } from './use-window-maximize'
 import { useSplitSlot } from './use-split-slot'
@@ -253,9 +253,7 @@ function CockpitPopWinView({
           chat={telemetry}
           hostSelector=".ck12-cwin"
           scope={`win-${win.id}`}
-          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
-            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
-          })}
+          fit={TELEMETRY_FIT}
         />
         {/* ≡ N 轮：ChatTimeline（compact）portal 进这个槽，点开可跳本窗的某一轮。 */}
         <span
@@ -745,9 +743,7 @@ function CockpitSessionWinView({
             chat={telemetry}
             hostSelector=".ck12-cwin"
             scope={`win-${win.id}`}
-            fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
-              glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
-            })}
+            fit={TELEMETRY_FIT}
           />
         )}
         {sessionId && (

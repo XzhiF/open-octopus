@@ -72,7 +72,10 @@
   flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
+  /* 宽度钉死一小段：量宽度时不会因「计数位数 / 显隐」变化而反复横跳。 */
+  min-width: 38px;
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
@@ -199,4 +202,53 @@
 }
 .ck12-cwin.is-slot .ck12-cwin-head {
   gap: 6px;
+}
+
+/* ── 6. 最窄档（[data-head-tight]）：遥测芯片压成「模型名 + %」────────
+   2026-12-11 用户第二轮：「主会话 chat 省略得有点多，在最小宽度模式，
+   至少能看模型与 ctx 看能不能装下」。
+   宽度不够时 head-fit.ts 先打这个属性，把两块信息压到最小，
+   能不收就不收（实在放不下才按优先级进 ⋯）。无 CSS 参与测量魔术数。 */
+[data-head-tight] .ck12-telem .ck12-tc > i {
+  display: none; /* 丢掉 MODEL / CTX / TOKEN 那行小字抬头 */
+}
+[data-head-tight] .ck12-telem .ck12-tc {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* 条目间距也收一轮：窄格里 12 个间隙 × 2px = 24px，往往就是「CTX 能留下」与「被收走」的差。 */
+[data-head-tight].ck12-comms-head,
+[data-head-tight].ck12-cwin-head,
+[data-head-tight].ck12-gwin-head,
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight] {
+  gap: 4px;
+}
+/* 模型名截断：`claude · Opus 4.5 · high` → `claude · Op…` */
+[data-head-tight] .ck12-telem .ck12-tc.is-model > b {
+  display: block;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* CTX 只留百分比：`80.1K / 1M · 8.0%` → `8.0%`（进度条留着） */
+[data-head-tight] .ck12-telem .ck12-tc.is-ctx .ck12-ctx-tok {
+  display: none;
+}
+[data-head-tight] .ck12-telem .ck12-tc.is-ctx {
+  padding-bottom: 3px;
+}
+
+/* 极窄档（≈ 3/4 列格宽 ~350px 以下）：再不收就真放不下了 —— 只挤间距，不动信息。
+   实测：328px 时 tier1 里「模型名 + %」差 3px 被收走，这一档把间距和内边距再压一点，
+   模型名截到 ~12 字符、CTX 仍留百分比。 */
+[data-head-tight='2'] .ck12-telem {
+  gap: 0;
+}
+[data-head-tight='2'] .ck12-telem .ck12-tc {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+[data-head-tight='2'] .ck12-telem .ck12-tc.is-model > b {
+  max-width: 74px;
 }

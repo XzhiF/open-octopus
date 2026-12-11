@@ -25,7 +25,7 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitChatApi, CockpitRect } from '../state/cockpit-state'
 import { cockpitMaxRect, moveCockpitRect, resizeCockpitRect, type Viewport } from '../chat/geometry'
 import { setWindowMaxed } from '../chat/max-windows'
-import { CockpitConsoleTelemetry } from '../chat/CockpitConsoleTelemetry'
+import { CockpitConsoleTelemetry, TELEMETRY_FIT } from '../chat/CockpitConsoleTelemetry'
 import { setActiveWin, useActiveWin } from '../chat/active-win'
 import { useSplitSlot } from '../chat/use-split-slot'
 import { useDockDrag } from '../chat/use-dock-drag'
@@ -354,9 +354,7 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
           hostSelector=".ck12-gwin"
           scope={`gate-${gate.id}`}
           cabinId={cabin.id}
-          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
-            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
-          })}
+          fit={TELEMETRY_FIT}
         />
         <span
           ref={setIndexSlot}

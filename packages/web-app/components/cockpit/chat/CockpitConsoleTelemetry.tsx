@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { FIT_PRIORITY, fitAttrs } from './head-fit'
 import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
 import { AutoCompactControl } from '@/components/agent/chat/auto-compact-control'
 import { SessionCostLedger } from '@/components/agent/chat/session-cost-ledger'
@@ -38,6 +39,24 @@ import type { CockpitChatApi } from '../state/cockpit-state'
 const TELEMETRY_LAYER_PRIORITY = 65
 
 type DropKind = 'model' | 'ctx' | 'tok'
+
+/**
+ * 三枚芯片的「可收」声明 —— 四套窗头（主通讯台 / 线程窗 / 新会话窗 / 隧道窗）
+ * 共用这一份，窗头侧只写 `fit={TELEMETRY_FIT}`。
+ * 拆分理由：旧版把 MODEL/CTX/TOKEN 当一个整体收（要么全在要么全走），
+ * 窄窗里连模型名与上下文占用都看不见；现在 TOKEN 先走，模型与 CTX 留到最后。
+ */
+export const TELEMETRY_FIT = {
+  model: fitAttrs('model', FIT_PRIORITY.model, '模型', {
+    glyph: '▤', hint: '模型 / 思考强度 / 压缩点', ghost: true,
+  }),
+  ctx: fitAttrs('ctx', FIT_PRIORITY.ctx, '上下文', {
+    glyph: '◔', hint: '占用构成与压缩', ghost: true,
+  }),
+  token: fitAttrs('token', FIT_PRIORITY.token, '用量', {
+    glyph: '∑', hint: '本次会话 token / 费用', ghost: true,
+  }),
+} as const
 
 const MODELS = [
   { id: 'pro-max', desc: '最强 · 复杂重构与 Spec 共建', tag: '' },
@@ -87,10 +106,12 @@ export function CockpitConsoleTelemetry({
   /** 本舱按主体 / 账本的舱 id；时空隧道窗传目标舱（缺省 = 入口舱）。 */
   cabinId?: string | null
   /**
-   * v23-headfit：挂到芯片根节点的 data-fit-* 属性（窗头溢出收纳用）。
-   * 不额外包一层 span —— 幽灵收纳态要作用在芯片本身上才能保住浮层锚点。
+   * v23-headfit：三枚芯片**各自独立**收进 ⋯（2026-12-11 用户第二轮：
+   * 「主会话 chat 省略得有点多，在最小宽度模式，至少能看模型与 ctx」）。
+   * 拆开后 TOKEN 先收、CTX/MODEL 最后收，窄窗里还能留下「模型名 + %」。
+   * 属性要挂在**芯片本身**上 —— 幽灵收纳态要靠它保住浮层锚点。
    */
-  fit?: Record<string, string | number>
+  fit?: Partial<Record<'model' | 'ctx' | 'token', Record<string, string | number>>>
 } = {}) {
   const { chat: stateChat, entryCabinId, openPanel, layer } = useCockpitState()
   const chat = chatFromProp !== undefined ? chatFromProp : stateChat
@@ -217,15 +238,18 @@ export function CockpitConsoleTelemetry({
   const hostEl = telemRef.current?.closest<HTMLElement>(hostSelector) ?? null
 
   return (
-    <span className="ck12-telem" ref={telemRef} {...(fit ?? {})}>
+    <span className="ck12-telem" ref={telemRef}>
       <button
         ref={(node) => { chipRefs.current.model = node }}
         type="button"
-        className="ck12-tc ck12-tcc"
+        className="ck12-tc ck12-tcc is-model"
         aria-expanded={open === 'model'}
         title="模型设置 · 模型 / 思考强度 / 自动压缩点 / 模型窗口"
         data-testid={tid('model')}
         onClick={() => toggle('model')}
+        {...(fit?.model ?? {})}
+        /* 菜单行直接告诉你现在是哪个模型（收进 ⋯ 也不用再点开看）。 */
+        data-fit-hint={modelLabel}
       >
         <i>MODEL</i>
         <b>{modelLabel}</b>
@@ -250,6 +274,8 @@ export function CockpitConsoleTelemetry({
           : '上下文占用 · 未就绪 · 点击看构成与压缩'}
         data-testid={tid('ctx')}
         onClick={() => toggle('ctx')}
+        {...(fit?.ctx ?? {})}
+        data-fit-hint={ctx && ctxPct != null ? `${ctxTokensLabel} · ${ctxPct.toFixed(1)}%` : '未就绪'}
       >
         <i>CTX</i>
         {ctx && ctxPct != null ? (
@@ -280,6 +306,8 @@ export function CockpitConsoleTelemetry({
         title="本次会话 token / 费用 · 点击看明细（只读）"
         data-testid={tid('token')}
         onClick={() => toggle('tok')}
+        {...(fit?.token ?? {})}
+        data-fit-hint={`${tokenLabel} · ${sessionCostLabel}`}
       >
         <i>TOKEN</i>
         <b>{tokenLabel} · {sessionCostLabel}</b>

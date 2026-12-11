@@ -41,7 +41,7 @@ import {
   type Viewport,
 } from './geometry'
 import type { CockpitRect } from '../state/cockpit-state'
-import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
+import { CockpitConsoleTelemetry, TELEMETRY_FIT } from './CockpitConsoleTelemetry'
 import { CockpitItemsQueue } from '../items/CockpitItemsQueue'
 import { setActiveWin } from './active-win'
 import { FIT_PRIORITY, fitAttrs, useHeadFit } from './head-fit'
@@ -398,12 +398,8 @@ export function CockpitChatWindow() {
           data-testid="cockpit-attach-slot"
           {...fitAttrs('attach', FIT_PRIORITY.attach, '星核', { glyph: '✚', hint: '技能 / 分身 / MCP', ghost: true })}
         />
-        {/* 遥测：MODEL / CTX / TOKEN —— 都以芯片为中心向下展开、夹在台内。 */}
-        <CockpitConsoleTelemetry
-          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
-            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
-          })}
-        />
+        {/* 遥测：MODEL / CTX / TOKEN —— 三枚各自可收（TOKEN 先走，模型与 CTX 留到最后）。 */}
+        <CockpitConsoleTelemetry fit={TELEMETRY_FIT} />
 
         {/* 对话索引（≡ N 轮）：用户输入历史，点开在头部下方弹编号列表。 */}
         <span

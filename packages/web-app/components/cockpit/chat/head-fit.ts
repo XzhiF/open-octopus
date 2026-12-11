@@ -32,14 +32,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
  * 收纳优先级（数字小 = 先收）。
  *
  * 口径：**先收「信息」，最后才收「动作」** —— 用户抱怨的就是动作按钮被吞。
- * 星核 / 遥测 / 轮次索引这类「信息 + 浮层」最先收（浮层还能从 ⋯ 里打开）；
+ * 星核 / 轮次索引这类「信息 + 浮层」最先收（浮层还能从 ⋯ 里打开）；
  * 放映 / 落地这类「在这扇窗里只有这一条路」的动作留到最晚。
+ *
+ * 2026-12-11（用户第二轮）：**模型 / CTX 压到最晚才收** ——
+ * 「主会话 chat 省略得有点多，在最小宽度模式，至少能看模型与 ctx」。
+ * 所以遥测从「一块」拆成三块独立收：TOKEN 用量最先收（数字能从 ⋯ 里看），
+ * CTX 和 MODEL 排到 14 / 15，只有连标题都要挤没了才会进 ⋯。
  */
 export const FIT_PRIORITY = {
   /** 星核（技能 / 分身 / MCP）。 */
   attach: 1,
-  /** 遥测芯片（MODEL / CTX / TOKEN）。 */
-  telemetry: 2,
+  /** TOKEN 用量（本次会话 token / 费用）。 */
+  token: 2,
   /** ≡ N 轮 对话索引。 */
   index: 3,
   /** 时空隧道的 STATUS 状态签。 */
@@ -62,10 +67,19 @@ export const FIT_PRIORITY = {
   reel: 12,
   /** ⌁ 隧道标记（隧道窗的身份，最后才收）。 */
   glyph: 13,
+  /** 上下文占用 —— 用户要求窄窗也要看得见，倒数第二才收。 */
+  ctx: 14,
+  /** 模型名 —— 最后一个才收（最窄时留下一截模型名 + CTX%）。 */
+  model: 15,
 } as const
 
 export type FitId = string
 const EMPTY: readonly FitId[] = []
+
+/** 低于这个宽度就进「最窄档」：遥测芯片压成紧凑形态（模型名截断 + 只留 CTX%）。 */
+export const TIGHT_WIDTH = 430
+/** 再往下（≈ 3/4 列格宽）进「极窄档」：芯片间距 / 内边距再收一轮，模型名截得更短。 */
+export const NARROW_WIDTH = 350
 
 /**
  * 把一个窗头条目声明成「可收」。
@@ -121,17 +135,45 @@ export function useHeadFit(): HeadFitApi {
   const measure = useCallback(() => {
     const head = headRef.current
     if (!head || !head.clientWidth) return
+
+    // 最窄档（2026-12-11 用户）：宽度不够时先把遥测芯片压成「模型名 + CTX%」
+    // 两小截（CSS 见 v23-headfit.css 的 [data-head-tight]），再开始逐项收 ——
+    // 用户要的是「最小宽度也至少能看模型与 ctx」，压得下就别收走。
+    // clientWidth 只跟窗宽有关，压字不会改它，所以不会和 ResizeObserver 打转。
+    const width = head.clientWidth
+    if (width < NARROW_WIDTH) head.dataset.headTight = '2'
+    else if (width < TIGHT_WIDTH) head.dataset.headTight = '1'
+    else delete head.dataset.headTight
+
     const items = Array.from(head.querySelectorAll<HTMLElement>('[data-fit-id]'))
       .sort((a, b) => priorityOf(a) - priorityOf(b))
     for (const el of items) el.classList.remove('is-fit-off', 'is-fit-ghost')
 
+    // ⋯ 按钮本身也占宽度：它是 React 按 hidden 状态渲染的，量的时候先把「它会占位」算进去，
+    // 否则会出现「收了 3 项 → ⋯ 出现 → 又溢出 → 再收 1 项 → ⋯ 又缩小」的反复横跳。
+    // 实测顺序：先按「没有 ⋯」的量收（零项就不必占位），再带上 ⋯ 复核一次。
+    const moreBtn = head.querySelector<HTMLElement>('[data-fit-more]')
+    if (moreBtn) moreBtn.hidden = true
+
     const overflows = () => head.scrollWidth > head.clientWidth + 1
     const off: FitId[] = []
-    for (const el of items) {
-      if (!overflows()) break
+    const collect = (el: HTMLElement) => {
       // 自带浮层的宿主：隐形钉在右上角（保留锚点），其余直接让出宽度。
       el.classList.add(el.dataset.fitGhost === '1' ? 'is-fit-ghost' : 'is-fit-off')
       if (el.dataset.fitId) off.push(el.dataset.fitId)
+    }
+    for (const el of items) {
+      if (!overflows()) break
+      collect(el)
+    }
+    // 复核：⋯ 一旦出现就要占位，再把它的宽度一起量。
+    if (off.length && moreBtn) {
+      moreBtn.hidden = false
+      for (const el of items) {
+        if (!overflows()) break
+        if (el.classList.contains('is-fit-off') || el.classList.contains('is-fit-ghost')) continue
+        collect(el)
+      }
     }
 
     // 菜单按窗头里的原始顺序排（DOM 顺序 = 宽窗头里的顺序，肌肉记忆不丢）。

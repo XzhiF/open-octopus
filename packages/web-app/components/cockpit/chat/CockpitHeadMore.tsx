@@ -109,6 +109,8 @@ export function CockpitHeadMore({ hidden, headRef, scope, title }: CockpitHeadMo
         type="button"
         className={`ck12-fitmore${open ? ' is-open' : ''}`}
         data-testid={`cockpit-head-more-${scope}`}
+        // 量宽度时 head-fit 会把它强行展开（它是条上真实占位），量完再由 React 收回去。
+        data-fit-more="1"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={hidden.length ? `还有 ${hidden.length} 项` : '更多'}
