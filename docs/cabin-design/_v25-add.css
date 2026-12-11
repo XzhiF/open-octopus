@@ -1,0 +1,162 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v25 · 追加样式 —— 生产口径分屏（4 版式 / 卡片堆 / 编队进 SCENE）+ 新模型
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{--ckbar:34px;--alpha:.58}
+
+/* ── 顶栏 ─────────────────────────────────────────────────────────── */
+.ckbar{position:absolute;left:10px;top:54px;height:30px;z-index:52;display:flex;align-items:center;gap:8px;
+  width:max-content;max-width:calc(100vw - 20px)}
+.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:330px;margin-left:6px}
+.ckchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;cursor:pointer;
+  background:var(--glass2,rgba(20,16,44,.72));backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;transition:.15s;flex:none}
+.ckchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
+.ckchip.on{border-color:var(--teal);color:var(--teal);background:rgba(46,230,214,.14);box-shadow:0 0 14px rgba(46,230,214,.2)}
+.ckchip .dot{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);flex:none}
+.ckchip .chev{font-size:8px;color:var(--metal2)}
+.ckchip .cnt{min-width:16px;height:15px;padding:0 5px;border-radius:999px;display:grid;place-items:center;
+  font:800 9px/1 var(--font-mono);background:rgba(255,59,92,.22);color:#FF93A6}
+.ckchip.work .cnt{background:rgba(123,77,255,.28);color:#C7B2FF}
+.ckbar .inboxchip{position:static!important;display:flex!important;align-items:center;gap:7px;height:30px;
+  width:auto!important;min-width:0;padding:0 12px;border-radius:9px;transform:none;box-shadow:none;
+  background:var(--glass2,rgba(20,16,44,.72));backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;flex:none}
+.ckbar .inboxchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
+
+/* 右栏退役 → 让出 100px 给坞 */
+.rightrail{display:none!important}
+/* 让位一条 bar */
+.fleetrail{top:calc(72px + var(--ckbar))}
+.console{top:calc(66px + var(--ckbar));right:10px}
+
+/* ── 作业坞浮层 ───────────────────────────────────────────────────── */
+.workpop{position:absolute;z-index:72;min-width:276px;padding:10px;border-radius:14px;
+  background:linear-gradient(180deg,rgba(20,16,48,.985),rgba(9,7,24,.99));border:1px solid rgba(185,179,217,.32);
+  box-shadow:0 26px 70px rgba(4,3,12,.72)}
+.workpop::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:14px 14px 0 0;
+  background:linear-gradient(90deg,var(--teal),var(--sky),var(--violet),var(--pink));opacity:.85}
+.workpop[hidden]{display:none}
+.workpop .wp-h{display:flex;align-items:center;gap:8px;margin:2px 2px 9px;font:800 9px/1 var(--font-mono);letter-spacing:.14em;color:var(--metal2)}
+.workpop .wp-h b{color:var(--teal)}
+.workpop .wp-h span{margin-left:auto}
+.workpop .rmenu{display:flex;flex-wrap:wrap;gap:6px;max-width:264px}
+.workpop .rmenu .rhex{width:50px;height:56px}
+.workpop .rmenu .rhex.big{width:56px;height:62px}
+.workpop .rmenu .rhex .ri{font-size:13px}
+.workpop .rmenu .rhex .rl{font-size:8px}
+.workpop .wp-ab{margin-top:11px;padding-top:9px;border-top:1px solid rgba(185,179,217,.16);display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.workpop .wp-ab .ckchip{height:26px;font-size:10px;padding:0 10px}
+.workpop .wp-ab .lb{font:400 9px/1 var(--font-mono);letter-spacing:.12em;color:var(--metal2)}
+.workpop input[type=range]{width:70px;accent-color:var(--teal)}
+
+/* ══ SCENE 条（分屏时编队搬到这里，HUD 中间） ══════════════════════ */
+.scenebar{position:absolute;left:50%;transform:translateX(-50%);top:45px;z-index:24;
+  display:flex;align-items:center;gap:7px;height:22px;padding:0 4px 0 10px;border-radius:999px;
+  border:1px solid rgba(46,230,214,.32);background:rgba(14,11,36,.86);backdrop-filter:blur(8px);
+  font-family:var(--font-mono);font-size:8.5px;letter-spacing:.15em;color:var(--teal);
+  box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.scenebar[hidden]{display:none}
+.scenebar .sb-m{font-size:9px}
+.scenebar .sb-t b{color:#fff}
+.scenebar .sb-b{width:16px;height:16px;border-radius:50%;cursor:pointer;border:0;
+  background:rgba(46,230,214,.16);color:var(--teal);font:700 8px/1 var(--font-mono);padding:0}
+.scenebar .sb-b:hover{background:rgba(46,230,214,.3);color:#fff}
+.scenebar.open .sb-b{background:var(--teal);color:#04121a}
+.scenepop{position:absolute;left:50%;transform:translateX(-50%);top:73px;z-index:26;
+  width:min(600px,74vw);max-height:min(62vh,540px);overflow:auto;padding:8px;border-radius:14px;
+  border:1px solid rgba(46,230,214,.26);background:rgba(11,9,30,.965);backdrop-filter:blur(12px);
+  box-shadow:0 20px 54px rgba(0,0,0,.6)}
+.scenepop[hidden]{display:none}
+#app.split .scenepop .fleetrail{display:flex!important;position:static;width:auto;max-height:none;
+  background:none;border:0;box-shadow:none;padding:0;opacity:1;transform:none}
+.scenepop .fleetrail::before,.scenepop .fleetrail::after{display:none}
+
+/* ══ 分屏瓦片 ══════════════════════════════════════════════════════ */
+/* 分屏时编队收起（SCENE 条接管）；立绘让位 */
+#app.split .fleetrail{display:none}
+#app.split .character{display:none}
+
+/* 版式选择器（住在 WINDOWS 条那一行） */
+.sd-wrap{display:flex;align-items:center;gap:6px;flex:none;margin-left:4px;padding-left:8px;
+  border-left:1px solid rgba(185,179,217,.26)}
+.sd-n{font:800 8.5px/1 var(--font-mono);letter-spacing:.08em;color:var(--teal);white-space:nowrap}
+.sd-g{display:flex;align-items:center;gap:3px}
+.sd-g i{font:800 8px/1 var(--font-mono);color:var(--metal2);font-style:normal;width:8px;text-align:center}
+.sd-lay{flex:none;height:20px;padding:0 7px;border-radius:5px;cursor:pointer;
+  background:rgba(255,255,255,.06);border:1px solid rgba(185,179,217,.24);color:var(--ink2);
+  font:700 9px/1 var(--font-ui);white-space:nowrap;transition:.14s}
+.sd-lay:hover:not(.off){color:#fff;border-color:var(--teal)}
+.sd-lay.on{color:var(--teal);border-color:rgba(46,230,214,.62);background:rgba(46,230,214,.15)}
+.sd-lay.off{opacity:.34;cursor:not-allowed;text-decoration:line-through}
+.sd-lay.sd-exit{color:#FF93A6;border-color:rgba(255,93,120,.4)}
+.sd-lay.sd-exit:hover{color:#fff;background:rgba(255,93,120,.2);border-color:#FF5D78}
+.sd-sep{width:1px;height:16px;background:rgba(185,179,217,.26);flex:none}
+/* WINDOWS 标签 = 分屏开关 */
+#winBar .wl{cursor:pointer;border-radius:6px;padding:2px 5px}
+#winBar .wl:hover{color:#fff;background:rgba(255,255,255,.08)}
+#winBar .wl.on{color:var(--teal);background:rgba(46,230,214,.16)}
+
+/* ══ 第 4 格：后台卡片堆（生产 CockpitSplitStack 的手机式 pager） ══ */
+.stackcell{position:absolute;z-index:23;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;
+  background:linear-gradient(180deg,rgba(14,11,34,.94),rgba(8,6,20,.96));
+  border:1px solid rgba(185,179,217,.22);box-shadow:0 16px 44px rgba(4,3,12,.5)}
+.stackcell .stk-h{flex:none;padding:7px 10px 6px;font:700 8.5px/1.4 var(--font-mono);letter-spacing:.06em;
+  color:var(--metal2);border-bottom:1px solid rgba(185,179,217,.14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stackcell .stk-flow{position:relative;flex:1;min-height:0;display:flex;align-items:center;
+  pointer-events:auto;touch-action:pan-y;cursor:grab;overflow:hidden}
+.stackcell .stk-flow.is-drag{cursor:grabbing}
+.stk-card{position:absolute;left:50%;top:50%;width:var(--cw);flex:none;pointer-events:auto;
+  transform:translate(calc(-50% + (var(--i) - var(--cur)) * var(--step) + var(--drag,0px)),-50%) scale(var(--sc));
+  opacity:var(--op);transition:transform .38s cubic-bezier(.22,.86,.26,1),opacity .3s;
+  border-radius:11px;padding:9px 10px;background:linear-gradient(180deg,rgba(30,24,62,.96),rgba(14,11,32,.98));
+  border:1px solid rgba(185,179,217,.26);box-shadow:0 14px 34px rgba(4,3,12,.55)}
+.stackcell .stk-flow.is-drag .stk-card{transition:none}
+.stk-card.is-cur{border-color:rgba(46,230,214,.5);box-shadow:0 16px 40px rgba(4,3,12,.6),0 0 26px rgba(46,230,214,.18)}
+.stk-card .sc-h{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.stk-card .sc-g{font-size:10px;color:var(--teal)}
+.stk-card .sc-t{flex:1;min-width:0;font:700 10.5px/1.3 var(--font-ui);color:#EDEBFA;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stk-card .sc-n{flex:none;font:800 8px/1 var(--font-mono);color:var(--metal2)}
+.stk-card .sc-st{font:600 9px/1.4 var(--font-mono);color:var(--sky);margin-bottom:4px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stk-card .sc-l{font:400 9px/1.5 var(--font-mono);color:var(--ink2)}
+.stk-card .sc-l.dim{color:var(--metal2)}
+.stk-card .sc-freeze{margin-top:6px;padding-top:5px;border-top:1px dashed rgba(185,179,217,.2);
+  font:400 8px/1.4 var(--font-mono);color:var(--metal2);display:flex;align-items:center;gap:4px}
+.stk-card .sc-freeze i{width:4px;height:4px;border-radius:50%;background:var(--metal2);flex:none}
+.stackcell .stk-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 8px 2px}
+.stk-btn{width:20px;height:18px;border-radius:5px;cursor:pointer;pointer-events:auto;
+  background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.26);color:var(--ink2);
+  font:700 9px/1 var(--font-mono)}
+.stk-btn:hover:not(:disabled){color:#fff;border-color:var(--teal)}
+.stk-btn:disabled{opacity:.3;cursor:default}
+.stk-pos{font:700 9px/1 var(--font-mono);color:var(--metal2)}
+.stk-pos b{color:var(--teal)}
+.stackcell .stk-dots{flex:none;display:flex;justify-content:center;gap:4px;padding:4px 0 7px}
+.stackcell .stk-dots i{width:4px;height:4px;border-radius:50%;background:rgba(185,179,217,.35)}
+.stackcell .stk-dots i.on{background:var(--teal);box-shadow:0 0 6px var(--teal)}
+
+/* ══ 瓦片里的角色（新模型） ═════════════════════════════════════════ */
+.wactor{position:absolute;top:42px;right:5px;z-index:6;pointer-events:none;
+  height:clamp(140px,var(--actorh,34%),300px);aspect-ratio:2/3;width:auto;opacity:var(--alpha,.58);
+  filter:drop-shadow(0 10px 26px rgba(0,0,0,.5));
+  -webkit-mask-image:linear-gradient(180deg,#000 0 64%,rgba(0,0,0,.5) 86%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0 64%,rgba(0,0,0,.5) 86%,transparent 100%)}
+.wactor video,.wactor img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+.wactor img{display:none}
+.wactor.novid video{display:none}
+.wactor.novid img{display:block}
+.wactor .wt{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);white-space:nowrap;
+  padding:1px 7px;border-radius:999px;background:rgba(10,8,24,.72);border:1px solid rgba(185,179,217,.24);
+  font:700 8.5px/1.5 var(--font-mono);letter-spacing:.08em}
+#app.split .cwin .cwl,#app.split .console .con-log{padding-right:12px}
+
+/* 立绘静帧兜底 */
+.character .sti{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;opacity:0;transition:.2s;pointer-events:none}
+.character.still .sti{opacity:1}
+/* 瓦片窗头逐级收纳 */
+[data-narrow="1"] .telem .tc.tok,[data-narrow="1"] .cwid{display:none!important}
+[data-narrow="2"] .con-av,[data-narrow="2"] #conMax,[data-narrow="2"] #conMin,
+[data-narrow="2"] .cwbtn,[data-narrow="2"] .telem,[data-narrow="2"] .cwadd{display:none!important}
+[data-narrow="3"] .telem .tc:first-child,[data-narrow="3"] .cwidx,[data-narrow="3"] .te{display:none!important}

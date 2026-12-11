@@ -1,8 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   v23 · 新模型：三位船员（青柠 / 紫苑 / 汐音）接入
+   v23 · 新模型：三位船员（青柠 / 紫苑 / 汐音）+ 顶栏两按钮
+   底座 = cockpit-v22-split.html（分屏坞照抄它，不重写）
    ───────────────────────────────────────────────────────────────────────────
    · 不分屏 → 左舷只有一位在场，激活哪扇窗就是谁（exit → enter → 该窗动作）
-   · 分屏   → 每格右上角一位半透明角色；第 4 格不上角色（最多 3 人同舱）
+   · 分屏   → 每格右上角一位半透明角色；第 4 格起不上角色（最多 3 人同舱）
    ═══════════════════════════════════════════════════════════════════════════ */
 var CREW_META={
   xiyin:{name:'汐音',color:'#2EE6D6',still:'./crew/motion/thumbs/xiyin-enter.png'},
@@ -29,14 +30,19 @@ var CREW_ENTER={xiyin:'./crew/motion/xiyin-enter.webm',qingning:'./crew/motion/q
 var CREW_EXIT={xiyin:'./crew/motion/xiyin-exit.webm',qingning:'./crew/motion/qingning-exit.webm',ziyuan:'./crew/motion/ziyuan-exit.webm'};
 
 function crewMeta(c){return CREW_META[c]||CREW_META.xiyin;}
+function crewOnSplit(){return !!(state.split&&state.split.on);}
 function crewPoseSrc(crew,pose){
-  if(crew==='xiyin'){var i=CLIPS.findIndex(function(x){return x.pose===pose;});return i>=0?CLIPS[i].src:CLIPS[0].src;}
+  if(crew==='xiyin'){
+    var k=CLIPS.findIndex(function(x){return x.pose===pose;});
+    return k>=0?CLIPS[k].src:CLIPS[0].src;
+  }
   var p=CREW_POSES[crew]||CREW_POSES.qingning;
   return p[pose]||p.idle;
 }
+/* 谁盯这条作业：agent 前缀分流（ledger/risk → 青柠，gateway/edge → 紫苑） */
 function crewOfJob(jid){
-  if(!jid||jid==='main'||String(jid).indexOf('new-')===0)return 'xiyin';
-  var j=(typeof jobOf==='function')?jobOf(jid):null;
+  if(!jid||jid==='main'||jid==='comms'||String(jid).indexOf('new-')===0)return 'xiyin';
+  var j=jobOf(jid);
   var a=String((j&&j.agent)||'');
   if(/^(ledger|risk)/.test(a))return 'qingning';
   if(/^(gateway|edge)/.test(a))return 'ziyuan';
@@ -46,7 +52,7 @@ function poseForJob(j){
   if(!j)return 'idle';
   if(j.status==='blocked')return 'alert';
   if(j.status==='wait')return 'concerned';
-  if(j.status==='run')return 'working';
+  if(j.status==='run'||j.status==='running')return 'working';
   if(j.status==='done'||j.status==='arch')return 'smile';
   return 'idle';
 }
@@ -54,21 +60,21 @@ function poseForJob(j){
 /* ── 不分屏：左舷单人轮换 ─────────────────────────────────────── */
 var crewTok=0;
 function activeCrew(){
-  if(state.splitX&&state.splitX.on)return 'xiyin';
-  var g=state.gates.find(function(x){return x.id===state.gateFocus&&!x.min;});
+  if(crewOnSplit())return 'xiyin';
+  var g=(state.gates||[]).find(function(x){return x.id===state.gateFocus&&!x.min;});
   if(g)return 'ziyuan';
   var tops=state.wins.filter(function(x){return !x.min;});
   if(tops.length){tops.sort(function(a,b){return b.z-a.z;});return crewOfJob(tops[0].job);}
   return 'xiyin';
 }
 function syncCrew(){
-  if(state.splitX&&state.splitX.on)return;
+  if(crewOnSplit())return;
   var want=activeCrew();
   if(want===state.crew)return;
   crewSwap(want);
 }
 function crewSwap(next){
-  if((state.splitX&&state.splitX.on)||!CREW_META[next]||state.crewSwapping)return;
+  if(crewOnSplit()||!CREW_META[next]||state.crewSwapping)return;
   if(state.crew===next)return;
   var tok=++crewTok,prev=state.crew,v=$('#charVid'),ch=$('#character');
   state.crewSwapping=true;
@@ -82,44 +88,19 @@ function crewSwap(next){
     v.src=CREW_ENTER[next]||CREW_ENTER.xiyin;v.style.opacity=0;
     try{v.load();}catch(e){}
     var p2=v.play();if(p2&&p2.catch)p2.catch(function(){});
-    var sp=$('#xySpeechTag');if(sp)sp.textContent=crewMeta(next).name;
+    var tg=$('#xySpeechTag');if(tg)tg.textContent=crewMeta(next).name;
     setTimeout(function(){
       if(tok!==crewTok)return;
       state.crewSwapping=false;
-      var k=clipIndexForPose(state.pose);playClip(k>=0?k:0,{fx:false});
+      var i=CLIPS.findIndex(function(x){return x.pose===state.pose;});
+      playClip(i>=0?i:0,{fx:false});
     },1250);
   },620);
 }
 
-/* ── 分屏：每个瓦片右上角一位（第 4 格不上） ───────────────────── */
-function tileElById(id){
-  return id==='main'?$('#console'):document.querySelector('[data-win="'+id+'"]');
-}
-function paintCrewTiles(){
-  $$('[data-wactor]').forEach(function(x){x.remove();});
-  $$('[data-noactor]').forEach(function(x){x.remove();});
-  var s=state.splitX;
-  if(!s||!s.on)return;
-  var solo=s.full;
-  var slots=s.slots||[];
-  var stack=splitStackIds(slots,s.layout);
-  slots.forEach(function(id,i){
-    if(solo&&solo!==id)return;
-    if(stack.length&&i>=SPLIT_STACK_SLOT)return;      /* 卡片堆那一格不上角色 */
-    var el=tileElById(id);
-    if(!el||el.style.display==='none')return;
-    var w=(id==='main')?null:winById(id);
-    var crew=(id==='main')?'xiyin':crewOfJob(w&&w.job);
-    var meta=crewMeta(crew);
-    var pose=(id==='main')?state.pose:(w?poseForJob(jobOf(w.job)):'idle');
-    var src=state.actorLive?crewPoseSrc(crew,pose):null;
-    el.insertAdjacentHTML('beforeend',
-      '<div class="wactor'+(src?'':' novid')+'" data-wactor>'
-      +(src?'<video src="'+src+'" muted playsinline loop autoplay></video>':'')
-      +'<img src="'+meta.still+'" alt="">'
-      +'<span class="wt" style="color:'+meta.color+'">'+meta.name+'</span></div>');
-    fitTileHead(el);
-  });
+/* ── 分屏：瓦片右上角一位（第 4 格起不上） ─────────────────────── */
+function crewTileEl(id){
+  return id==='comms'?$('#console'):document.querySelector('[data-win="'+id+'"]');
 }
 function fitTileHead(el){
   var head=el.querySelector('.con-h,.cwh');
@@ -129,21 +110,43 @@ function fitTileHead(el){
     if(head.scrollWidth<=head.clientWidth+1)break;
   }
 }
-function clearTileFit(){
-  $$('[data-narrow]').forEach(function(x){x.removeAttribute('data-narrow');});
+function clearTileFit(){$$('[data-narrow]').forEach(function(x){x.removeAttribute('data-narrow');});}
+function paintCrewTiles(){
+  $$('[data-wactor]').forEach(function(x){x.remove();});
+  $$('[data-noactor]').forEach(function(x){x.remove();});
+  var S=state.split;
+  if(!S||!S.on)return;
+  var slots=S.slots||[];
+  slots.forEach(function(id,i){
+    if(S.full&&S.full!==id)return;             /* 放映时只看那一格 */
+    if(i>=3)return;                            /* 第 4 格起：卡片堆 / 特别格，不上角色 */
+    var el=crewTileEl(id);
+    if(!el||el.style.display==='none')return;
+    var w=(id==='comms')?null:splitWin(id);
+    var crew=(id==='comms')?'xiyin':crewOfJob(w&&w.job);
+    var meta=crewMeta(crew);
+    var pose=(id==='comms')?state.pose:(w?poseForJob(jobOf(w.job)):'idle');
+    var src=state.actorLive?crewPoseSrc(crew,pose):null;
+    el.insertAdjacentHTML('beforeend',
+      '<div class="wactor'+(src?'':' novid')+'" data-wactor>'
+      +(src?'<video src="'+src+'" muted playsinline loop autoplay></video>':'')
+      +'<img src="'+meta.still+'" alt="">'
+      +'<span class="wt" style="color:'+meta.color+'">'+meta.name+'</span></div>');
+    fitTileHead(el);
+  });
 }
 
 /* ── 顶栏状态 ─────────────────────────────────────────────────── */
 function renderCkBar(){
-  var s=state.splitX||{};
-  var nb=state.wins.length+state.gates.length;
-  var el=$('#ckWorkN');if(el)el.textContent=String(nb);
+  var on=crewOnSplit();
+  var nb=state.wins.length+((state.gates||[]).length);
+  var n=$('#ckWorkN');if(n)n.textContent=String(nb);
   var h=$('#ckHint');
-  if(h)h.textContent=s.on
-    ?('分屏 '+(s.slots||[]).length+' 格 · 在场 '+Math.min((s.slots||[]).length,3)+' 人')
+  if(h)h.textContent=on
+    ?('分屏 '+((state.split.slots||[]).length)+' 格 · 在场 '+Math.min((state.split.slots||[]).length,3)+' 人')
     :'不分屏 · 一个角色，激活哪扇窗就是谁';
   var b=$('#ckSplit');
-  if(b)b.textContent=s.on?'⤢ 退出分屏':'⤡ 进分屏';
+  if(b)b.textContent=on?'⤢ 退出分屏':'⤡ 进分屏';
 }
 
 /* ── 初始化 ───────────────────────────────────────────────────── */
@@ -186,13 +189,12 @@ function initCk23(){
   /* 4. 顶栏事件 */
   $('#ckFleet').onclick=function(e){
     e.stopPropagation();
-    if(state.splitX&&state.splitX.on){
-      var btn=$('#ckFleetBtn');
-      if(btn){btn.click();return;}
+    if(crewOnSplit()){
+      var sb=$('#sceneBtn');if(sb){sb.click();return;}
     }
     var fr=$('#fleetrail');
     if(fr){fr.style.boxShadow='0 0 0 2px rgba(46,230,214,.55)';setTimeout(function(){fr.style.boxShadow='';},900);}
-    toast('编队就在左侧（分屏时会搬到 SCENE 那一行）');
+    toast('编队就在左侧（分屏时会搬到 HUD 中间那条 SCENE 里）');
   };
   $('#ckWork').onclick=function(e){
     e.stopPropagation();
@@ -225,7 +227,65 @@ function initCk23(){
     document.documentElement.style.setProperty('--alpha',(Number(e.target.value)/100).toFixed(2));
   };
 
-  /* 5. playClip 按当前船员解析素材（汐音走原函数） */
+  /* 5. 每次分屏重绘后把角色补回去（renderSplitDock / renderWins 是原型的中枢） */
+  var _renderSplitDock=renderSplitDock;
+  window.renderSplitDock=function(){
+    _renderSplitDock.apply(null,arguments);
+    paintCrewTiles();renderCkBar();
+    if(!crewOnSplit())clearTileFit();
+    syncCrew();
+  };
+  var _renderWins=renderWins;
+  window.renderWins=function(){
+    _renderWins.apply(null,arguments);
+    paintCrewTiles();syncCrew();renderCkBar();
+  };
+  var _splitExit=splitExit;
+  window.splitExit=function(){
+    _splitExit.apply(null,arguments);
+    /* 分屏期间开的窗，初始 rect 会被格宽污染（例如 390 宽）→ 退出时恢复成浮窗尺寸 */
+    var dirty=false;
+    state.wins.forEach(function(w){
+      if(!w.__fromSplit)return;
+      w.__fromSplit=false;
+      if(w.w&&w.w<560){
+        w.w=Math.min(965,innerWidth-80);
+        w.h=Math.min(794,innerHeight-130);
+        w.x=Math.max(10,Math.min(w.x,innerWidth-w.w-20));
+        w.y=Math.max(90,Math.min(w.y,innerHeight-w.h-60));
+        dirty=true;
+      }
+    });
+    if(dirty)renderWins();
+    clearTileFit();paintCrewTiles();renderCkBar();syncCrew();
+  };
+  var _splitEnter=splitEnter;
+  window.splitEnter=function(){
+    _splitEnter.apply(null,arguments);
+    paintCrewTiles();renderCkBar();
+  };
+  /* 分屏时开的窗打标记，退出分屏时恢复浮窗尺寸 */
+  var _openWin=openWin;
+  window.openWin=function(jid){
+    var n0=state.wins.length;
+    _openWin(jid);
+    if(!crewOnSplit())return;
+    if(state.wins.length>n0){var w=state.wins[state.wins.length-1];if(w)w.__fromSplit=true;}
+  };
+
+  var _focusWin=focusWin;
+  window.focusWin=function(id){_focusWin(id);syncCrew();paintCrewTiles();};
+  var _setConMin=setConMin;
+  window.setConMin=function(v){
+    if(crewOnSplit()&&v){toast('分屏时主通讯台不能收起');return;}
+    _setConMin(v);syncCrew();renderCkBar();
+  };
+  var _closeWin=closeWin;
+  window.closeWin=function(id){_closeWin(id);syncCrew();renderCkBar();paintCrewTiles();};
+  var _minWin=minWin;
+  window.minWin=function(id){_minWin(id);syncCrew();renderCkBar();paintCrewTiles();};
+
+  /* 6. playClip 按当前船员解析素材（汐音走原函数） */
   var _playClip=playClip;
   window.playClip=function(i,opt){
     if((state.crew||'xiyin')==='xiyin'||state.crewSwapping)return _playClip(i,opt);
@@ -242,10 +302,10 @@ function initCk23(){
     if(opt&&opt.fx)poseFX(c.pose);
   };
 
-  /* 6. 点通讯台 = 回主对话 */
-  $('#console').addEventListener('pointerdown',function(){syncCrew();},true);
+  /* 7. 点通讯台 = 回主对话 */
+  var con=$('#console');
+  if(con)con.addEventListener('pointerdown',function(){syncCrew();},true);
 
-  renderCkBar();
-  syncCrew();
-  console.log('[v23] crew ready');
+  renderCkBar();syncCrew();paintCrewTiles();
+  console.log('[v23] crew + split(原型) 就绪');
 }

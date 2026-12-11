@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Octopus · 指挥舱 v23 — 纯视频立绘 · 13 段动作顺序轮播 · 左编队 · 右紧凑待办 · TUI 皮肤</title>
+<title>Octopus · 指挥舱 v23 — v22-split 分屏坞 + 三位船员 · 13 段动作顺序轮播 · 左编队 · 右紧凑待办 · TUI 皮肤</title>
 <style>
 :root{
   --sun:#FF8A3D; --pink:#FF5C8A; --violet:#7B4DFF; --sky:#35C7F0; --teal:#2EE6D6;
@@ -1817,7 +1817,7 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 #conDock .un{min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--dot);color:#fff;font-size:9px;font-weight:800;display:grid;place-items:center}
 #conDock.ping{animation:tping .9s ease}
 .has-wins #conDock{left:auto;right:12px;transform:none;bottom:52px}
-#winLayer{position:absolute;inset:0;z-index:30;pointer-events:none}
+#winLayer{position:absolute;inset:0;z-index:auto;pointer-events:none}
 /* 2026-11-27 用户：独立 chat 窗统一到主通讯台的窗壳语言 —— 同底色 / 同 var(--wrad) 圆角 / 同 2px 渐变顶线 / 同投影。
    区别只在配色：每扇窗用自己的项目色 --waccent 描边（主对话不变，仍是青绿）。 */
 .cwin{position:absolute;pointer-events:auto;display:flex;flex-direction:column;min-height:0;
@@ -1923,6 +1923,121 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 .cwgr{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--waccent,var(--teal)) 50%);opacity:.5}
 #winBar{position:absolute;left:10px;bottom:10px;z-index:55;display:flex;gap:6px;align-items:center;padding:5px 8px;border-radius:12px;opacity:var(--winop,1);background:var(--glass2);backdrop-filter:blur(12px);border:1px solid rgba(185,179,217,.3);max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:thin}
 #winBar .wl{flex:none;font-size:8px;letter-spacing:.14em;color:var(--metal2);font-weight:800;margin-right:2px}
+/* 2026-12-09 第 9 轮：WINDOWS 与生产 .ck12-winbar-label 同一视觉 —— 纯文字小标签，
+   无边框无底色，右边一个状态点（受阻/待看/运行中），开分屏时文字点亮。 */
+#winBar .wbtoggle{flex:none;display:inline-flex;align-items:center;gap:5px;padding:2px 3px;
+  font-family:var(--font-mono);font-size:8.5px;font-weight:800;letter-spacing:.14em;
+  color:var(--metal2);background:none;border:0;cursor:pointer;transition:color .14s}
+#winBar .wbtoggle:hover{color:var(--ink)}
+#winBar .wbtoggle.on{color:var(--teal)}
+
+/* ══ 2026-12-09 第 10 轮：分屏让宽 ══════════════════════════════════════════
+   分屏时左侧编队栏整条收起，坞从 x=12 起（多出 ~198px）；编队换成顶部中间
+   一条 SCENE 条，点 ▾ 向下展开与左栏同一份列表（同一套行 DOM，事件复用）。 */
+#app.split-on .fleetrail{display:none}
+.scenebar{position:absolute;left:50%;top:45px;transform:translateX(-50%);z-index:24;
+  display:flex;align-items:center;gap:7px;height:22px;padding:0 4px 0 10px;border-radius:999px;
+  border:1px solid rgba(46,230,214,.32);background:rgba(14,11,36,.86);backdrop-filter:blur(8px);
+  font-family:var(--font-mono);font-size:8.5px;letter-spacing:.15em;color:var(--teal);
+  box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.scenebar[hidden]{display:none}
+.scenebar b{color:var(--ink);font-size:10px;letter-spacing:.06em;margin-left:3px}
+.scenebar i{opacity:.35;font-style:normal;margin:0 2px}
+.sb-m{font-size:10px;opacity:.9}
+.sb-b{width:18px;height:16px;display:grid;place-items:center;border:0;border-radius:999px;padding:0;
+  background:rgba(46,230,214,.16);color:var(--teal);font-size:9px;line-height:1;cursor:pointer;transition:.14s}
+.sb-b:hover{background:rgba(46,230,214,.34);color:#fff}
+.scenebar.open .sb-b{transform:rotate(180deg)}
+.scenepop{position:absolute;left:50%;top:73px;transform:translateX(-50%);z-index:26;
+  width:min(600px,74vw);max-height:min(62vh,540px);overflow:auto;padding:8px;border-radius:14px;
+  border:1px solid rgba(46,230,214,.26);background:rgba(11,9,30,.965);backdrop-filter:blur(12px);
+  box-shadow:0 20px 54px rgba(0,0,0,.6)}
+.scenepop[hidden]{display:none}
+/* 面板里的左栏 = 静态排布（去掉绝对定位 / 限高） */
+#app.split-on .scenepop .fleetrail{display:flex;position:static;width:auto;max-height:none;
+  background:none;border:0;box-shadow:none;padding:0}
+.scenepop .fleetrail::before,.scenepop .fleetrail::after{display:none}
+
+/* ══ 第 4 格 = 后台卡片堆（手机最近任务那种左右卡） ════════════════════════ */
+.cwin.stk{overflow:hidden;display:flex;flex-direction:column}
+.cwin.stk .stkhead{padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.07);
+  font-size:8.5px;letter-spacing:.14em;color:var(--metal2);font-weight:800}
+/* ══ 第 4 格：手机式应用切换器（2026-12-09 第 13 轮）══════════════════════
+   用户：太 low、格子空了一块、箭头太远、没有「滑到中间」的感觉。改成真正的 pager：
+     · 卡片等宽居中，左右邻居各露出一点（不叠压、不留白）
+     · 位置全由 (--i - --cur) × --step + --drag 算出来 —— 切卡就是一条 transform 过渡，
+       视觉上就是「往旁边滑一格」
+     · 拖动时 --drag 跟手（关过渡），松手按位移吸附到最近一格
+     · 点中间的卡才展开；点邻居卡 = 把它滑到中间 */
+.stkflow{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:pan-y;
+  --cw:220px;--step:200px;--cur:0;--drag:0px}
+.stkflow.drag .stkcard{transition:none;cursor:grabbing}
+.stkcard{position:absolute;top:6px;bottom:8px;left:50%;width:var(--cw);
+  display:flex;flex-direction:column;padding:10px 12px;
+  border-radius:16px;border:1px solid rgba(185,179,217,.2);
+  background:linear-gradient(180deg,#231e50 0%,#161335 100%);
+  box-shadow:0 14px 32px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.07);
+  transform:translateX(calc(-50% + (var(--i) - var(--cur)) * var(--step) + var(--drag)))
+            scale(var(--sc,1));
+  transition:opacity .3s ease,filter .3s ease,box-shadow .2s,border-color .2s;
+  opacity:var(--op,1);cursor:grab;overflow:hidden;will-change:transform;user-select:none}
+.stkcard.is-cur{border-color:rgba(46,230,214,.5);
+  background:linear-gradient(180deg,#272a5e 0%,#151a3a 100%);
+  box-shadow:0 20px 46px rgba(0,0,0,.66),0 0 0 1px rgba(46,230,214,.22),inset 0 1px 0 rgba(255,255,255,.09)}
+.stkcard .sc-h{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;color:var(--ink)}
+.stkcard .sc-h .te{font-size:11px}
+.stkcard .sc-h .sc-n{margin-left:auto;font-size:8px;color:var(--metal2);letter-spacing:.12em;
+  font-family:var(--font-mono)}
+.stkcard .sc-t{margin-top:3px;font-size:8.5px;letter-spacing:.1em;color:var(--teal);opacity:.85;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono)}
+/* 定格正文：几行历史输出（不是实时流） */
+.sc-msg{margin-top:9px;flex:1;min-height:0;display:flex;flex-direction:column;gap:5px;overflow:hidden}
+.sc-l{font-size:9.5px;line-height:1.5;color:var(--ink2);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.sc-l.you{color:var(--metal2);opacity:.9}
+.sc-freeze{margin-top:auto;display:flex;align-items:center;gap:5px;font-size:8px;letter-spacing:.1em;
+  color:var(--metal2);opacity:.9;padding-top:7px;border-top:1px dashed rgba(255,255,255,.09);
+  font-family:var(--font-mono)}
+.sc-freeze i{width:5px;height:5px;border-radius:50%;background:var(--metal2);opacity:.7;flex:none}
+.stkcard .sc-un{position:absolute;right:9px;bottom:9px;font-size:8px;padding:1px 6px;border-radius:999px;
+  background:var(--pop-red);color:#fff;font-weight:800;box-shadow:0 0 10px rgba(255,80,80,.5)}
+/* PC 操作：箭头放在卡片下方正中，不再隔着一整格那么远 */
+.stkfoot{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 0 4px}
+.stkfoot button{width:30px;height:19px;display:grid;place-items:center;padding:0;border-radius:999px;
+  border:1px solid rgba(46,230,214,.28);background:rgba(46,230,214,.09);color:var(--teal);
+  font-size:9px;line-height:1;cursor:pointer;transition:.14s}
+.stkfoot button:hover:not(:disabled){background:rgba(46,230,214,.3);color:#fff}
+.stkfoot button:disabled{opacity:.3;cursor:default}
+.stkfoot .sf-i{font-size:8.5px;letter-spacing:.12em;color:var(--metal2);
+  font-family:var(--font-mono);min-width:88px;text-align:center}
+.stkfoot .sf-i b{color:var(--ink);font-size:9.5px}
+.stkdots{display:flex;align-items:center;gap:4px}
+.stkdots i{width:4px;height:4px;border-radius:50%;background:rgba(185,179,217,.3);transition:.2s}
+.stkdots i.on{background:var(--teal);box-shadow:0 0 7px rgba(46,230,214,.7);width:12px;border-radius:999px}
+  background:var(--pop-red);color:#fff;font-weight:800}
+.stk-open{flex:1;min-height:0;display:flex;flex-direction:column}
+.stk-back{display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.08);
+  background:rgba(46,230,214,.07);flex:none}
+.stk-back button{border:1px solid rgba(46,230,214,.35);background:rgba(46,230,214,.12);color:var(--teal);
+  font-size:8.5px;font-weight:800;letter-spacing:.1em;border-radius:999px;padding:2px 8px;cursor:pointer}
+.stk-back button:hover{background:rgba(46,230,214,.3);color:#fff}
+.stk-back .sbo-t{font-size:9px;color:var(--metal2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#winBar .wbdot{width:5px;height:5px;border-radius:50%;flex:none}
+#winBar .wbdot.is-blocked{background:var(--pop-red);box-shadow:0 0 7px var(--pop-red)}
+#winBar .wbdot.is-done{background:var(--pop-amber);box-shadow:0 0 7px var(--pop-amber)}
+#winBar .wbdot.is-run{background:var(--sky);box-shadow:0 0 7px var(--sky)}
+/* 2026-12-09：分屏选项住在底部这一行（顶部不再有坞条）。
+   格子顶部与左侧编队栏同为 y=72，视觉上是一条水平线。 */
+#winBar .wbsplit{flex:none;display:flex;align-items:center;gap:5px;margin-left:4px;padding-left:8px;border-left:1px solid rgba(185,179,217,.26)}
+#winBar .wbsplit-h{flex:none;font-size:8.5px;font-family:var(--font-mono);font-weight:800;color:#9ff7ee;padding:1px 6px;border-radius:999px;border:1px solid rgba(46,230,214,.42);background:rgba(46,230,214,.1);white-space:nowrap}
+#winBar .wbsplit .sdg{flex:none;display:flex;align-items:center;gap:3px}
+#winBar .wbsplit .sdg>i{font-style:normal;font-size:7.5px;font-family:var(--font-mono);font-weight:800;color:var(--metal2)}
+#winBar .wbsplit .sdlay{width:22px;height:17px;padding:1.5px;gap:1px}
+#winBar .wbsplit .wbchip{height:22px}
+/* 2026-12-09：格子顶已经顶到 y=72，顶部提示条会压住窗头（拖窗头 / 点按钮都点不到）。
+   分屏时把它挪到坞区下方的底部条上方，给窗头让开一条干净的水平线。 */
+#app.split-on .banner{top:auto;bottom:52px;left:50%;transform:translateX(-50%)}
+#app.split-on .banner:not(.show){transform:translateX(-50%) translateY(10px)}
 /* 2026-11-30 用户：条上显示会话标题（不再显示委派 handle / 缩写）；宽度给到能读，超出才省略。 */
 .wbchip{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);background:rgba(255,255,255,.07);border:1px solid rgba(185,179,217,.22);color:var(--ink2);font-size:9.5px;font-weight:700;font-family:var(--font-ui);max-width:200px}
 .wbchip .tt2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2408,6 +2523,122 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 @media (max-width:900px){
   #rActivity{display:none}
 }
+/* ═══ v22-split：会话分屏坞（2026-12-09 用户）════════════════════════════════════
+   多开会话不再「新窗叠旧窗」：进坞后每扇会话窗占一个格位，2 / 3 / 4 格七种版式，
+   格线可拖、格位可换、单格可全屏并一键回格位。坞只吃作战面（保左编队、保右栏），
+   立绘让位（同「最大化通讯台」口径），退出分屏每扇窗按原 free 几何复位。 */
+#splitDock{position:absolute;z-index:60;display:flex;align-items:center;gap:7px;height:34px;padding:0 9px;border-radius:10px;
+  background:linear-gradient(90deg,rgba(16,13,40,.94),rgba(16,13,40,.74));backdrop-filter:blur(14px) saturate(1.15);
+  border:1px solid rgba(185,179,217,.26);box-shadow:0 12px 34px rgba(4,3,12,.55),inset 0 1px 0 rgba(255,255,255,.05);
+  font-family:var(--font-ui);white-space:nowrap;overflow:hidden}
+#splitDock[hidden]{display:none}
+#splitDock::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,var(--teal),var(--sky),var(--violet));opacity:.75;box-shadow:0 0 14px rgba(46,230,214,.5)}
+#splitDock .sd-mark{flex:none;display:flex;align-items:baseline;gap:6px;font-size:7.5px;letter-spacing:.2em;color:var(--metal2);font-weight:800}
+#splitDock .sd-mark b{font-size:10.5px;letter-spacing:.02em;color:#fff;font-weight:800}
+#splitDock .sd-cur{flex:none;font-size:9.5px;color:#9ff7ee;font-weight:800;padding:1px 7px;border-radius:999px;border:1px solid rgba(46,230,214,.4);background:rgba(46,230,214,.1)}
+#splitDock .sd-sep{flex:none;width:1px;height:18px;background:rgba(185,179,217,.2)}
+#splitDock .sp{flex:1;min-width:4px}
+#splitDock .sdg{flex:none;display:flex;align-items:center;gap:4px}
+#splitDock .sdg>i{font-style:normal;font-size:8px;font-family:var(--font-mono);font-weight:800;color:var(--metal2);margin-right:1px}
+/* 版式预览：用真的小网格画出来，一眼知道 3 格是「左主右二」还是「上主下二」 */
+.sdlay{flex:none;width:26px;height:20px;display:grid;gap:1.5px;padding:2px;border:1px solid rgba(185,179,217,.3);border-radius:4px;background:rgba(255,255,255,.035);transition:.14s}
+.sdlay i{display:block;background:rgba(185,179,217,.34);border-radius:1px;transition:.14s}
+.sdlay:hover{border-color:var(--teal);background:rgba(46,230,214,.08)}
+.sdlay:hover i{background:rgba(46,230,214,.5)}
+.sdlay.on{border-color:var(--teal);background:rgba(46,230,214,.14);box-shadow:0 0 12px rgba(46,230,214,.3)}
+.sdlay.on i{background:linear-gradient(160deg,var(--teal),#9ff7ee);box-shadow:0 0 6px rgba(46,230,214,.45)}
+.sdlay[disabled]{opacity:.24;cursor:not-allowed}
+.sdlay.l2v{grid-template-columns:1fr 1fr}
+.sdlay.l2h{grid-template-rows:1fr 1fr}
+.sdlay.l3l{grid-template-columns:1.55fr 1fr;grid-template-rows:1fr 1fr}
+.sdlay.l3l i:nth-child(1){grid-row:span 2}
+.sdlay.l3t{grid-template-columns:1fr 1fr;grid-template-rows:1.2fr 1fr}
+.sdlay.l3t i:nth-child(1){grid-column:span 2}
+.sdlay.l3c{grid-template-columns:1fr 1fr 1fr}
+.sdlay.l4g{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.sdlay.l4v{grid-template-columns:repeat(4,1fr)}
+.sdreel{flex:none;display:flex;align-items:center;gap:4px;max-width:38%;overflow-x:auto;scrollbar-width:none}
+.sdreel::-webkit-scrollbar{display:none}
+.sdchip{flex:none;display:flex;align-items:center;gap:5px;height:22px;max-width:150px;padding:0 7px;border-radius:6px;border:1px solid rgba(185,179,217,.22);background:rgba(255,255,255,.05);color:var(--ink2);font-size:9.5px;font-weight:700}
+.sdchip .d{flex:none;width:6px;height:6px;border-radius:50%;box-shadow:0 0 6px currentColor}
+.sdchip .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sdchip:hover{color:#fff;border-color:var(--waccent,var(--teal))}
+.sdchip.on{color:#fff;border-color:var(--waccent,var(--teal));background:color-mix(in srgb,var(--waccent,var(--teal)) 18%,transparent)}
+.sdchip .un{min-width:13px;height:13px;padding:0 3px;border-radius:999px;background:var(--dot);color:#fff;font-size:8px;font-weight:800;display:grid;place-items:center}
+#splitDock .sdpark{flex:none;font-size:8.5px;font-family:var(--font-mono);color:var(--metal2);border:1px dashed rgba(185,179,217,.28);border-radius:999px;padding:1px 7px}
+.sdbtn{flex:none;height:22px;padding:0 9px;display:inline-flex;align-items:center;gap:4px;clip-path:var(--btncut-sm);border:1px solid rgba(185,179,217,.26);background:rgba(255,255,255,.06);color:var(--ink2);font-family:var(--font-ui);font-size:9.5px;font-weight:700;transition:.14s}
+.sdbtn:hover{color:#fff;border-color:var(--teal);background:rgba(46,230,214,.14)}
+.sdbtn.main{color:#9ff7ee;border-color:rgba(46,230,214,.45)}
+.sdbtn[data-sd-exit]{color:#ffc9d6;border-color:rgba(255,92,138,.4)}
+.sdbtn[data-sd-exit]:hover{color:#fff;border-color:var(--pink);background:rgba(255,92,138,.2)}
+
+/* 分屏格本身：沿用 .cwin 壳（同底色 / 同圆角 / 同顶线），这里只收紧内边距与窗头 */
+.cwin.sp{border-radius:12px}
+.cwin.sp.spfoc{border-color:var(--waccent,var(--teal));box-shadow:0 18px 48px rgba(16,13,40,.6),0 0 30px color-mix(in srgb,var(--waccent,var(--teal)) 34%,transparent),inset 0 1px 0 rgba(255,255,255,.08)}
+.cwin.sp.unread{animation:spun 1.9s ease-in-out infinite}
+@keyframes spun{0%,100%{border-color:color-mix(in srgb,var(--waccent,var(--teal)) 70%,rgba(10,8,24,.9))}50%{border-color:color-mix(in srgb,var(--waccent,var(--teal)) 100%,#fff 12%)}}
+.cwin.sp.swapdrag{opacity:.72;outline:2px dashed color-mix(in srgb,var(--waccent,var(--teal)) 80%,transparent);outline-offset:-4px}
+.cwin.sp.swapdrop{outline:2px dashed #9ff7ee;outline-offset:-4px;box-shadow:0 0 26px rgba(46,230,214,.45)}
+.cwh.sp{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px 5px;border-bottom:1px solid color-mix(in srgb,var(--waccent,var(--teal)) 55%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--waccent,var(--teal)) 30%,rgba(16,13,40,.5)),color-mix(in srgb,var(--waccent,var(--teal)) 10%,transparent));cursor:grab;user-select:none}
+.cwh.sp:active{cursor:grabbing}
+.cwh.sp .cwnum{flex:none;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:4px;border:1px solid color-mix(in srgb,var(--waccent,var(--teal)) 55%,transparent);background:color-mix(in srgb,var(--waccent,var(--teal)) 16%,transparent);color:#fff;font:900 8.5px var(--font-mono)}
+.cwh.sp .sptitle{flex:0 1 auto;min-width:0;max-width:46%;font-size:11.5px;font-weight:800;font-family:var(--font-ui);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cwh.sp .spst{flex:none;font-size:8.5px;font-weight:800;font-family:var(--font-mono);color:color-mix(in srgb,var(--waccent,var(--teal)) 62%,#fff);padding:0 5px;border-radius:999px;border:1px solid color-mix(in srgb,var(--waccent,var(--teal)) 32%,transparent)}
+.cwh.sp .te{flex:none;font-size:10px}
+.cwh.sp .sp{flex:1;min-width:2px}
+.cwh.sp .spchip{flex:none;font-size:8.5px;font-family:var(--font-mono);font-weight:700;color:var(--gold);border-left:1px solid rgba(185,179,217,.22);padding-left:7px;white-space:nowrap}
+.cwh.sp .spun{flex:none;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--dot);color:#fff;font:900 8.5px var(--font-mono);display:grid;place-items:center}
+.cwh.sp button{flex:none;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;border:1px solid rgba(185,179,217,.24);background:rgba(255,255,255,.07);color:var(--ink2);font-size:10px;transition:.14s}
+.cwh.sp button:hover{color:#fff;border-color:var(--waccent,var(--teal));background:color-mix(in srgb,var(--waccent,var(--teal)) 18%,transparent)}
+.cwh.sp .cwbtn.wide{width:auto;padding:0 8px;font-size:9px;font-weight:700;font-family:var(--font-ui)}
+.cwh.sp button[data-wclose]:hover{background:var(--red);border-color:var(--red);color:#fff}
+.cwh.sp button[data-wfull]{color:#9ff7ee;border-color:rgba(46,230,214,.4)}
+.cwh.sp button[data-wunfull]{color:var(--gold);border-color:rgba(255,138,61,.45);background:rgba(255,138,61,.12)}
+.cwin.sp .cwl{padding:9px 11px;gap:6px;min-height:24px}
+/* 矮格降级：格高 <420 收起「当前行」块（与最后一条消息重复），<340 再压选项与输入 */
+.cwin.sp.tight .cwc,.cwin.sp.micro .cwc{display:none}
+.cwin.sp.tight .cwl{padding:8px 11px}
+.cwin.sp.micro .spst,.cwin.sp.micro .cwnum{display:none}
+.cwin.sp.micro .cwch{padding:2px 10px 6px}
+.cwin.sp.micro .vchoice{padding:3px 7px;font-size:10px}
+.cwin.sp.micro .cwi{padding:5px 8px 6px}
+.cwin.sp.micro .cwi textarea{min-height:30px;font-size:11px;padding:5px 8px}
+.cwin.sp.micro .cwi .pr{line-height:30px}
+.cwin.sp .cwc{padding:6px 11px 8px}
+.cwin.sp .cwc .line{font-size:11.5px;line-height:1.6;min-height:30px}
+.cwin.sp .cwch{padding:2px 11px 7px}
+.cwin.sp .cwi{padding:6px 10px 8px;gap:7px}
+.cwin.sp .cwi textarea{font-size:11.5px;min-height:32px;max-height:84px;padding:6px 9px}
+.cwin.sp .cwi .pr{line-height:32px;font-size:12px}
+.cwin.sp .cwi .send{width:32px;height:30px;font-size:12px}
+.cwin.sp .vchoice{padding:4px 8px}
+/* 单格放映：格子里只剩一条会话，给它一点「在场」的呼吸 */
+.cwin.sp.reel{border-radius:14px}
+.cwin.sp.reel .cwl{padding:14px 20px}
+.cwin.sp.reel .cwc .line{font-size:13px}
+
+/* 格线：8px 热区，拖了才亮 */
+#splitGutters{position:absolute;inset:0;z-index:62;pointer-events:none}
+.sgut{position:absolute;pointer-events:auto;display:grid;place-items:center}
+/* 2026-12-09 第 8 轮：格与格之间不要那条线 —— 默认完全透明，鼠标移上去 / 拖动才亮 */
+.sgut::after{content:"";border-radius:3px;background:transparent;transition:.15s}
+.sgut.v::after{width:2px;height:100%}
+.sgut.h::after{height:2px;width:100%}
+.sgut:hover::after,.sgut.drag::after{background:var(--teal);box-shadow:0 0 12px rgba(46,230,214,.75)}
+.sgut.v{cursor:col-resize}
+.sgut.h{cursor:row-resize}
+
+/* 立绘让位：分屏坞吃满作战面（与「最大化通讯台」同一口径），退出即回原位 */
+.character.splitaway{opacity:0;transform:translateY(18px) scale(.96);pointer-events:none;transition:opacity .32s ease,transform .32s ease}
+.character{transition:opacity .32s ease,transform .32s ease}
+@media (prefers-reduced-motion:reduce){.cwin.sp.unread{animation:none}}
+
+/* 立绘让位期间，汐音仍在场：坞条上留一枚小灯，点它回主通讯台 */
+.sdpres{flex:none;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid rgba(46,230,214,.32);background:rgba(46,230,214,.08);color:#9ff7ee;font-size:9px;font-weight:800;font-family:var(--font-ui)}
+.sdpres i{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);animation:sdpresPulse 2.4s ease-in-out infinite}
+.sdpres:hover{color:#fff;border-color:var(--teal);background:rgba(46,230,214,.18)}
+@keyframes sdpresPulse{0%,100%{opacity:.55}50%{opacity:1}}
+
 
 /* ═════ v23 additions ═════ */
 /* ═══════════════════════════════════════════════════════════════════════
@@ -2416,9 +2647,12 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 :root{--ckbar:34px;--alpha:.58}
 
 /* ── 顶栏：[编队][要我处理][作业坞] ───────────────────────────────── */
-.ckbar{position:absolute;left:10px;right:10px;top:54px;height:30px;z-index:52;display:flex;align-items:center;gap:8px}
-.ckbar .cksp{flex:1}
-.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44%}
+/* 顶栏只占左侧一块 —— 中间那条 SCENE 编队条（top:45 / z:24）不能被它压住 */
+.ckbar{position:absolute;left:10px;top:54px;height:30px;z-index:52;display:flex;align-items:center;gap:8px;
+  width:max-content;max-width:calc(100vw - 20px)}
+.ckbar .cksp{flex:0 0 6px}
+.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:340px;margin-left:4px}
 .ckchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;cursor:pointer;
   background:var(--glass2,rgba(20,16,44,.72));backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
   color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;transition:.15s;flex:none}
@@ -2602,7 +2836,8 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
       <div class="xsp-who"><i aria-hidden="true"></i>汐音 · 助理<span class="xsp-tag" id="xySpeechTag">待命</span></div>
       <div class="xsp-tx" id="xySpeechTx"></div>
     </div>
-    <span class="ptag"><i></i><span id="poseTag">汐音 · 待命</span></span>
+    <!-- 2026-12-09 用户：立绘脚下这行名字提示不要（生产 .ck12-pod-name 已 display:none） -->
+    <span class="ptag" hidden><i></i><span id="poseTag">汐音 · 待命</span></span>
   </div>
 
   <header class="hud">
@@ -2623,15 +2858,15 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
     <button class="cur note" id="curNotes" title="便签 · 快速记事（本地自动保存）" aria-expanded="false" aria-haspopup="dialog"><span class="ci">✎</span><b>便签</b><i class="nbadge" id="noteBadge" hidden>0</i></button>
   </header>
 
-    <div class="ckbar" id="ckbar">
-    <button class="ckchip fleet" id="ckFleet" title="编队 · 分屏时会搬到 SCENE 那一行"><span class="dot"></span>编队 FLEET <span class="chev">▾</span></button>
+  <div class="ckbar" id="ckbar">
+    <button class="ckchip fleet" id="ckFleet" title="编队 · 分屏时搬到 SCENE 条（HUD 中间）"><span class="dot"></span>编队 FLEET <span class="chev">▾</span></button>
     <button class="ckchip" id="ckWant">要我处理</button>
     <button class="ckchip work" id="ckWork" title="作业坞 · 独立窗 / 主菜单 / 分屏">作业坞 <span class="cnt" id="ckWorkN">0</span></button>
     <span class="cksp"></span>
     <span class="ckhint" id="ckHint">不分屏 · 一个角色，激活哪扇窗就是谁</span>
   </div>
 
-<aside class="fleetrail" id="fleetrail" aria-label="编队"></aside>
+  <aside class="fleetrail" id="fleetrail" aria-label="编队"></aside>
 
   <div class="pjpop" id="pjPop"></div>
   <div class="inboxpop" id="inboxPop"></div>
@@ -2739,6 +2974,14 @@ kbd{border:1px solid rgba(185,179,217,.35);border-bottom-width:2px;border-radius
 
   <button id="conDock" hidden><span class="dl"></span>💬 <b id="dockThread">主对话</b><span class="un" id="dockUn" hidden>0</span>通讯停靠 · 点击展开</button>
   <div id="winLayer"></div>
+  <div id="splitGutters"></div>
+  <!-- 2026-12-09 第 10 轮：分屏时左栏让位 → 顶部中间一条 SCENE 编队条（点 ▾ 向下展开同样的列表） -->
+  <div class="scenebar" id="sceneBar" hidden>
+    <span class="sb-m">⬡</span>
+    <span class="sb-t">编队 <b id="sceneTeam">0</b></span>
+    <button class="sb-b" id="sceneBtn" aria-expanded="false" aria-controls="scenePop" title="展开编队列表（与左侧同一份）">▾</button>
+  </div>
+  <div class="scenepop" id="scenePop" hidden><aside class="fleetrail" id="fleetrailPop" aria-label="编队"></aside></div>
   <div id="gateLayer"></div>
   <div class="gatepop" id="gatePop" hidden role="dialog" aria-label="时空隧道 · 选择其他作战舱">
     <div class="gp-h">
@@ -2801,508 +3044,13 @@ const POSE_META={
  ready:{cn:'待令',en:'READY',desc:'舰桥接管 · 报到',line:'汐音报到，舰桥接管完毕，全舱正常。',fx:'shine'},
  command:{cn:'指挥',en:'CMD',desc:'派单 relay · 出击',line:'收到，派进编队，出击！',fx:'beam'},
  typing:{cn:'键入',en:'TYPE',desc:'全息键盘 · 编译',line:'我在编译产物，键声就是进度。',fx:'keys'}};
-/* ═════ v23 split module ═════ */
-/* ═══════════════════════════════════════════════════════════════════════
-   v23 · 分屏坞还原（对齐生产原码 split-layout.ts / CockpitSplitDock / WinBar）
-   ───────────────────────────────────────────────────────────────────────
-   操作口径（生产原码 2026-12-09 ~ 12-11 定稿）：
-     · WINDOWS 按钮 = 分屏开关；点某扇 chip = 进分屏并落到那一格
-     · 版式 2v / 2s / 3c / 4v（纯竖向），放不下置灰并给原因；选择器住在底部 WINDOWS 条内
-     · 坞只吃作战面：左让编队（分屏收起 → 12px 起）、右让右栏、上贴编队栏 top、下让 WINDOWS 条
-     · 格位是算出来的，不写回窗自己的 rect → 退坞即回原位
-     · 主通讯台是第 1 格（SPLIT_MAIN_ID = 'main'）
-     · 第 4 格 = 手机式卡片堆（> 4 扇时；◀ 1/N ▶ / 拖动 / 点中间卡恢复实时）
-     · 分屏时编队搬进 HUD 的 SCENE pill（计时器右边「⬡ 编队 N ▾」，点开向下展开左栏本体）
-   ═══════════════════════════════════════════════════════════════════════ */
-var SPLIT_MAX=4, SPLIT_GAP=6, SPLIT_MAIN_ID='main', SPLIT_STACK_SLOT=3;
-var SPLIT_TOP=106;          /* 分屏时坞顶 = 编队栏 top（加了顶栏一条后的实测值） */
-var SPLIT_SIDE=12, SPLIT_BOT=10;
-var SPLIT_RX_DEF=0.58, SPLIT_RX_MIN=0.2, SPLIT_RX_MAX=0.8;
-
-var SPLIT_LAYOUTS=[
-  {id:'2v',n:2,label:'左右分屏',hint:'并排看两条',minW:620,minH:320,grip:'v'},
-  {id:'2s',n:2,label:'左 2 : 右 1',hint:'左宽右窄，主次分明',minW:620,minH:320,grip:null},
-  {id:'3c',n:3,label:'三列',hint:'竖条速览',minW:1010,minH:320,grip:null},
-  {id:'4v',n:4,label:'四列',hint:'超宽屏才给',minW:1100,minH:320,grip:null}
-];
-function splitMeta(id){return SPLIT_LAYOUTS.find(function(x){return x.id===id;})||SPLIT_LAYOUTS[0];}
-function splitCapacity(id){return splitMeta(id).n;}
-function clampRatio(v){if(!isFinite(v))return SPLIT_RX_DEF;return Math.min(SPLIT_RX_MAX,Math.max(SPLIT_RX_MIN,v));}
-
-/* 坞区：左让编队（分屏时收起 → 12px 起）、右让右栏、上贴编队栏 top、下让 WINDOWS 条 */
-function readSplitFrame(){
-  var bar=$('#winBar');
-  var bt=bar&&!bar.hidden?bar.getBoundingClientRect().top:innerHeight-10;
-  var rr=document.querySelector('.rightrail');
-  var rrect=rr?rr.getBoundingClientRect():null;
-  var rightEdge=(rrect&&rrect.width>2)?rrect.left-SPLIT_SIDE:innerWidth-SPLIT_SIDE;
-  var left=SPLIT_SIDE, top=SPLIT_TOP;
-  var bottom=Math.max(top+240,Math.round(bt-SPLIT_BOT));
-  return {x:left,y:top,w:Math.max(320,Math.round(rightEdge-left)),h:Math.max(240,bottom-top)};
-}
-function splitRects(layout,area,rx){
-  var g=SPLIT_GAP,x=Math.round(area.x),y=Math.round(area.y);
-  var w=Math.max(1,Math.round(area.w)),h=Math.max(1,Math.round(area.h));
-  var vx=clampRatio(rx);
-  var left=Math.round(w*vx)-Math.round(g/2);
-  switch(layout){
-    case '2v':return [{x:x,y:y,w:left,h:h},{x:x+left+g,y:y,w:w-left-g,h:h}];
-    case '2s':{var inner=w-g,lf=Math.round(inner*2/3);
-      return [{x:x,y:y,w:lf,h:h},{x:x+lf+g,y:y,w:inner-lf,h:h}];}
-    case '3c':{var e3=Math.round((w-g*2)/3);
-      return [{x:x,y:y,w:e3,h:h},{x:x+e3+g,y:y,w:e3,h:h},{x:x+e3*2+g*2,y:y,w:w-e3*2-g*2,h:h}];}
-    case '4v':{var e4=Math.round((w-g*3)/4);
-      return [{x:x,y:y,w:e4,h:h},{x:x+e4+g,y:y,w:e4,h:h},
-              {x:x+e4*2+g*2,y:y,w:e4,h:h},{x:x+e4*3+g*3,y:y,w:w-e4*3-g*3,h:h}];}
-    default:return [{x:x,y:y,w:w,h:h}];
-  }
-}
-function splitAvail(id,area){var m=splitMeta(id);return area.w>=m.minW&&area.h>=m.minH;}
-function splitWhy(id,area){var m=splitMeta(id);
-  if(splitAvail(id,area))return m.label+' · '+m.hint;
-  var need=[];
-  if(area.w<m.minW)need.push('要 '+m.minW+'px 宽（现在 '+Math.round(area.w)+'）');
-  if(area.h<m.minH)need.push('要 '+m.minH+'px 高（现在 '+Math.round(area.h)+'）');
-  return m.label+' 放不下：'+need.join('，');}
-function splitDefaultLayout(want,area){
-  var order=want>=4?['4v']:want===3?['3c']:['2v'];
-  for(var i=0;i<order.length;i++)if(splitAvail(order[i],area))return order[i];
-  return want>=4?'4v':want===3?'3c':'2v';}
-function pickSplitLayout(prev,need,area){
-  var want=Math.min(Math.max(need,1),4);
-  var keep=prev.pinned&&splitAvail(prev.layout,area)&&splitCapacity(prev.layout)>=want;
-  return keep?prev.layout:splitDefaultLayout(want,area);}
-function splitIsStack(layout,slots){return splitCapacity(layout)>=4&&slots>4;}
-function splitStackIds(slots,layout){return splitIsStack(layout,slots.length)?slots.slice(SPLIT_STACK_SLOT):[];}
-function splitMerge(alive,open){var seen={};alive.forEach(function(x){seen[x]=1;});
-  return alive.concat(open.filter(function(x){return !seen[x];}));}
-
-/* ── 分屏状态（挂在 v22 的 state 上，不改它的字段） ────────────── */
-function S(){return state.splitX;}
-function ensureSplit(){
-  if(!state.splitX)state.splitX={on:false,pinned:false,layout:'2v',slots:[],
-    full:null,rx:SPLIT_RX_DEF,ry:0.56,stackCur:null,stackOpen:null};
-  return state.splitX;
-}
-function splitAliveWins(){return state.wins.filter(function(w){return !w.min;}).map(function(w){return w.id;});}
-function withMain(slots){
-  var c=$('#console');
-  var has=(c&&!c.hidden&&!state.conMin);
-  if(has)return [SPLIT_MAIN_ID].concat(slots.filter(function(x){return x!==SPLIT_MAIN_ID;}));
-  return slots.filter(function(x){return x!==SPLIT_MAIN_ID;});
-}
-function splitEnter(layout){
-  var s=ensureSplit(),area=readSplitFrame();
-  var slots=splitMerge(s.slots.filter(function(id){return id===SPLIT_MAIN_ID||!!winById(id);}),splitAliveWins());
-  slots=withMain(slots);
-  s.on=true;
-  s.layout=layout?(splitAvail(layout,area)?layout:splitDefaultLayout(slots.length,area))
-                 :pickSplitLayout(s,slots.length,area);
-  if(layout)s.pinned=true;
-  s.slots=slots;s.full=null;s.stackOpen=null;
-  if(!s.stackCur||slots.indexOf(s.stackCur)<0)s.stackCur=null;
-  applySplitAll();
-  Audio.sfx('open');
-  toast('分屏 · 格子从编队右沿铺到右栏左沿（点 WINDOWS 回自由窗）');
-}
-function splitExit(){
-  var s=ensureSplit();
-  s.on=false;s.full=null;s.stackCur=null;s.stackOpen=null;
-  $('#app').classList.remove('split');
-  document.body.classList.remove('split');
-  clearSplitGeom();
-  if(typeof clearTileFit==='function')clearTileFit();
-  renderWins();applyGeo();renderBar();renderFleetRail();
-  renderFleetSceneBtn();renderSplitPicker();renderStackCell();renderSplitGrid();
-  Audio.sfx('close');
-  toast('已回自由窗口模式');
-}
-function splitToggle(force){
-  var s=ensureSplit();
-  var on=(force===undefined)?!s.on:!!force;
-  if(on===s.on){if(on)applySplitAll();return;}
-  if(on)splitEnter();else splitExit();
-}
-function winById(id){return state.wins.find(function(w){return w.id===id;})||null;}
-
-/* 把一扇窗放进坞；坞满按原码口径淘汰最久没碰的那格 */
-var splitTouched={};
-function touchSplit(id){splitTouched[id]=Date.now();}
-function splitPlace(id){
-  var s=ensureSplit();touchSplit(id);
-  if(id==='main'){setConMin(false);if(state.conMax)toggleConMax();}
-  else{var w=winById(id);if(w)w.min=false;}
-  if(!s.on){splitEnter();if(s.slots.indexOf(id)<0){s.slots=withMain(s.slots.concat([id]));applySplitAll();}return;}
-  if(s.slots.indexOf(id)>=0){
-    var idx=s.slots.indexOf(id),cap=splitCapacity(s.layout);
-    if(idx>=cap){
-      var slots=s.slots.slice(),last=Math.max(0,cap-1);
-      slots[idx]=slots[last];slots[last]=id;s.slots=slots;
-      s.full=null;s.stackCur=id;s.stackOpen=null;
-    }else if(splitIsStack(s.layout,s.slots.length)&&idx>=SPLIT_STACK_SLOT){
-      s.stackCur=id;s.stackOpen=id;s.full=null;
-    }else if(s.full===id){s.full=null;}
-    applySplitAll();return;
-  }
-  var area=readSplitFrame();
-  var slots=s.slots.concat([id]);
-  var layout=pickSplitLayout(s,slots.length,area);
-  var stackedNow=splitIsStack(layout,slots.length);
-  if(!stackedNow&&splitCapacity(layout)<slots.length){
-    while(slots.length>splitCapacity(layout)){
-      var victim=slots[0],oldest=Infinity;
-      for(var i=0;i<slots.length;i++){var x=slots[i];if(x===id)continue;var at=splitTouched[x]||0;if(at<oldest){oldest=at;victim=x;}}
-      if(victim===id)break;
-      slots=slots.filter(function(v){return v!==victim;});
-    }
-  }
-  s.slots=slots;s.layout=layout;s.full=null;
-  var ix=slots.indexOf(id);
-  if(stackedNow&&ix>=SPLIT_STACK_SLOT){s.stackCur=id;s.stackOpen=id;}
-  else if(s.stackCur&&slots.indexOf(s.stackCur)<0)s.stackCur=null;
-  applySplitAll();Audio.sfx('click');
-}
-function splitPark(id){
-  var s=ensureSplit();
-  if(s.slots.indexOf(id)<0)return;
-  s.slots=s.slots.filter(function(x){return x!==id;});
-  s.layout=pickSplitLayout(s,s.slots.length,readSplitFrame());
-  if(s.full===id)s.full=null;
-  if(!s.slots.length){splitExit();return;}
-  applySplitAll();
-}
-function splitSetLayout(id){
-  var s=ensureSplit(),area=readSplitFrame();
-  s.layout=splitAvail(id,area)?id:splitDefaultLayout(s.slots.length,area);
-  s.pinned=true;applySplitAll();Audio.sfx('click');
-}
-function stackIds(){var s=ensureSplit();return splitStackIds(s.slots,s.layout);}
-function setStackCur(id){var s=ensureSplit();if(s.slots.indexOf(id)>=0){s.stackCur=id;renderStackCell();}}
-function openStackWin(id){var s=ensureSplit();if(s.slots.indexOf(id)>=0){touchSplit(id);s.stackCur=id;s.stackOpen=id;applySplitAll();}}
-function backToCards(){var s=ensureSplit();s.stackOpen=null;applySplitAll();}
-function stepStack(dir){
-  var ids=stackIds();if(ids.length<2)return;
-  var s=ensureSplit(),cur=(s.stackCur&&ids.indexOf(s.stackCur)>=0)?s.stackCur:ids[0];
-  var i=Math.max(0,Math.min(ids.length-1,ids.indexOf(cur)+dir));
-  if(ids[i]===cur)return;
-  s.stackCur=ids[i];renderStackCell();
-}
-
-/* ── 几何落地 ───────────────────────────────────────────────── */
-function clearSplitGeom(){
-  var c=$('#console');
-  if(c){c.style.left='';c.style.top='';c.style.width='';c.style.height='';c.style.right='';c.style.bottom='';c.style.zIndex='';c.classList.remove('maxed');}
-  state.wins.forEach(function(w){w.__splitGeom=null;});
-  $$('[data-win]').forEach(function(el){
-    el.style.left='';el.style.top='';el.style.width='';el.style.height='';
-    el.style.zIndex='';el.classList.remove('split-hidden');
-  });
-}
-function placeEl(el,r,z){
-  el.style.left=r.x+'px';el.style.top=r.y+'px';
-  el.style.width=r.w+'px';el.style.height=r.h+'px';
-  el.style.right='auto';el.style.bottom='auto';
-  if(z!=null)el.style.zIndex=String(z);
-}
-function applySplitAll(){
-  var s=ensureSplit();
-  if(!s.on){renderSplitPicker();renderFleetSceneBtn();return;}
-  $('#app').classList.add('split');
-  document.body.classList.add('split');
-  var area=readSplitFrame();
-  var rects=splitRects(s.layout,area,s.rx);
-  var solo=s.full;
-  var stack=stackIds();
-  /* 主通讯台 */
-  var c=$('#console');
-  var mIdx=s.slots.indexOf(SPLIT_MAIN_ID);
-  if(c){
-    if(solo&&solo!==SPLIT_MAIN_ID){c.classList.add('split-hidden');c.style.display='none';}
-    else{
-      c.style.display='';c.classList.remove('split-hidden','maxed');
-      var r=rects[mIdx>=0?mIdx:0]||rects[0];
-      if(r)placeEl(c,r,20);
-    }
-  }
-  /* 各窗 */
-  state.wins.forEach(function(w){
-    var el=document.querySelector('[data-win="'+w.id+'"]');
-    if(!el)return;
-    var i=s.slots.indexOf(w.id);
-    if(i<0){el.classList.add('split-hidden');el.style.display='none';return;}
-    el.style.display='';el.classList.remove('split-hidden');
-    if(solo&&solo!==w.id){el.style.display='none';return;}
-    /* 第 4 格起 = 后台卡片堆：只有被点开的那扇占用第 4 格，其余留在卡片里 */
-    if(stack.length&&i>=SPLIT_STACK_SLOT){
-      if(s.stackOpen===w.id){placeEl(el,rects[SPLIT_STACK_SLOT]||rects[0],21);}
-      else{el.style.display='none';}
-      return;
-    }
-    if(i>=rects.length){el.style.display='none';return;}   /* 容量不够 → 留在 WINDOWS 条上 */
-    placeEl(el,rects[i]||rects[0],21);
-    el.classList.toggle('solo',!!solo);
-  });
-  /* 时空隧道窗不进坞（沿用原码 v25 口径前状态）：分屏时压低到通讯台之下 */
-  var GL=$('#gateLayer');if(GL)GL.style.zIndex='6';
-  renderSplitPicker();renderFleetSceneBtn();renderStackCell();renderSplitGrid();settleWinZ();
-  if(typeof paintCrewTiles==='function')paintCrewTiles();
-}
-
-/* ── 底部 WINDOWS 条里的版式选择器（原码 SplitLayoutPicker） ───── */
-function renderSplitPicker(){
-  var s=ensureSplit(),bar=$('#winBar');
-  var old=$('#splitPicker');if(old)old.remove();
-  if(!s.on)return;
-  var area=readSplitFrame();
-  var groups=[2,3,4];
-  var stackN=splitStackIds(s.slots,s.layout).length;
-  var curTxt=s.slots.length+' 格'+(stackN?' · 后台 '+stackN:'');
-  var html='<div class="ck12-wbsplit" id="splitPicker"><span class="ck12-wbsplit-cur">'+curTxt+'</span>';
-  groups.forEach(function(n){
-    html+='<span class="ck12-wbgrp"><i class="ck12-wbg">'+n+'</i>';
-    SPLIT_LAYOUTS.filter(function(l){return l.n===n;}).forEach(function(l){
-      var ok=splitAvail(l.id,area),on=(l.id===s.layout);
-      html+='<button class="ck12-wbsplit-b'+(on?' is-on':'')+(ok?'':' is-off')+'" data-sl="'+l.id+'" title="'+esc(splitWhy(l.id,area))+'"'+(ok?'':' disabled')+'>'+esc(l.label)+'</button>';
-    });
-    html+='</span>';
-  });
-  html+='<span class="ck12-wbsep"></span>'
-    +'<button class="ck12-wbsplit-b is-exit" id="ckSplitExit" title="退出分屏 · 回自由窗口">⤢ 退出</button>';
-  html+='</div>';
-  bar.insertAdjacentHTML('beforeend',html);
-  $$('#splitPicker [data-sl]').forEach(function(b){
-    b.addEventListener('click',function(){splitSetLayout(b.dataset.sl);});
-  });
-  var ex=$('#ckSplitExit');if(ex)ex.addEventListener('click',function(){splitExit();});
-  bar.hidden=false;
-}
-
-/* ── 第 4 格：后台卡片堆（原码 CockpitSplitStack 的手机式 pager） ── */
-function renderStackCell(){
-  var old=$('#splitStack');if(old)old.remove();
-  var s=ensureSplit();if(!s.on)return;
-  var ids=stackIds();if(!ids.length)return;
-  if(s.stackOpen)return;               /* 展开中：这一格交回给那扇窗自己 */
-  var area=readSplitFrame();
-  var rects=splitRects(s.layout,area,s.rx);
-  var r=rects[SPLIT_STACK_SLOT];if(!r)return;
-  var curId=(s.stackCur&&ids.indexOf(s.stackCur)>=0)?s.stackCur:ids[0];
-  var cur=Math.max(0,ids.indexOf(curId));
-  var flowW=Math.max(140,r.w-18);
-  var cardW=Math.round(Math.min(400,flowW*0.84));
-  var step=Math.round(cardW*0.97);
-  var cards=ids.map(function(id,i){
-    var w=winById(id);var j=w?jobOf(w.job):null;
-    var d=Math.abs(i-cur);
-    var sc=d===0?1:d===1?0.9:0.82, op=d===0?1:d===1?0.62:0.2;
-    return '<div class="ck12-stkcard'+(i===cur?' is-cur':'')+'" data-stk="'+id+'" '
-      +'style="--i:'+i+';--sc:'+sc+';--op:'+op+'">'
-      +'<div class="ck12-stkcard-h"><span class="ck12-stkcard-g">'+(STATE_EMO[(j&&j.status)||'wait']||'◌')+'</span>'
-      +'<span class="ck12-stkcard-t">'+esc((j&&j.short)||(j&&j.title)||'会话')+'</span>'
-      +'<span class="ck12-stkcard-n">'+(i+SPLIT_STACK_SLOT+1)+'</span></div>'
-      +'<div class="ck12-stkcard-stage">'+(j?esc(j.agent||'等待接单'):'等待接单')+'</div>'
-      +'<div class="ck12-stkcard-body"><div class="ck12-stkcard-line">阶段 '+(j?esc(j.st||j.status):'wait')+'</div>'
-      +'<div class="ck12-stkcard-line is-dim">窗 #'+(s.slots.indexOf(id)+1)+'</div></div>'
-      +'<div class="ck12-stkcard-freeze"><i></i>定格 · 点开恢复实时</div></div>';
-  }).join('');
-  var html='<div class="ck12-stk" id="splitStack" style="left:'+r.x+'px;top:'+r.y+'px;width:'+r.w+'px;height:'+r.h+'px">'
-    +'<div class="ck12-stk-head">后台 '+ids.length+' 扇 · 定格内容 · 点中间的卡恢复实时</div>'
-    +'<div class="ck12-stkflow" id="stkFlow" style="--cw:'+cardW+'px;--step:'+step+'px;--cur:'+cur+'">'+cards+'</div>'
-    +'<div class="ck12-stkfoot"><button class="ck12-stkbtn" data-stkdir="-1"'+(cur===0?' disabled':'')+' title="上一扇（← 键）">◀</button>'
-    +'<span class="ck12-stkpos"><b>'+(cur+1)+'</b> / '+ids.length+'</span>'
-    +'<button class="ck12-stkbtn" data-stkdir="1"'+(cur>=ids.length-1?' disabled':'')+' title="下一扇（→ 键）">▶</button></div>'
-    +'<div class="ck12-stkdots">'+ids.map(function(id,i){return '<i class="'+(i===cur?'is-on':'')+'"></i>';}).join('')+'</div>'
-    +'</div>';
-  $('#winLayer').insertAdjacentHTML('beforeend',html);
-  $$('#splitStack [data-stk]').forEach(function(el){
-    el.addEventListener('click',function(){
-      var id=el.dataset.stk;
-      if(id===curId)openStackWin(id);else setStackCur(id);
-    });
-  });
-  $$('#splitStack [data-stkdir]').forEach(function(b){
-    b.addEventListener('click',function(){stepStack(Number(b.dataset.stkdir));});
-  });
-  /* 拖动跟手（只改 --drag，松手吸附） */
-  var flow=$('#stkFlow');
-  if(flow){
-    flow.addEventListener('pointerdown',function(e){
-      if(e.button!==0)return;
-      var sx=e.clientX,dx=0,moved=false;
-      flow.classList.add('is-drag');
-      var mv=function(ev){dx=ev.clientX-sx;if(Math.abs(dx)>4)moved=true;flow.style.setProperty('--drag',dx+'px');};
-      var up=function(){
-        window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);
-        flow.classList.remove('is-drag');flow.style.removeProperty('--drag');
-        if(!moved)return;
-        var jump=Math.round(-dx/step);
-        if(!jump)return;
-        var ids2=stackIds();
-        var nx=Math.max(0,Math.min(ids2.length-1,cur+jump));
-        if(ids2[nx]&&ids2[nx]!==curId)setStackCur(ids2[nx]);
-      };
-      window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);
-    });
-  }
-}
-
-/* ── 格线拖动（2v 的主分割线） ─────────────────────────────── */
-function renderSplitGrid(){
-  var old=$('#splitGrid');if(old)old.remove();
-  var s=ensureSplit();if(!s.on||s.full)return;
-  var meta=splitMeta(s.layout);if(!meta.grip)return;
-  var area=readSplitFrame(),rects=splitRects(s.layout,area,s.rx);
-  if(!rects[0])return;
-  var gx=Math.round(rects[0].x+rects[0].w+SPLIT_GAP/2);
-  var html='<div class="ck12-sgrip" id="splitGrid" style="left:'+(gx-5)+'px;top:'+area.y+'px;height:'+area.h+'px" title="拖我改左右比例"></div>';
-  $('#app').insertAdjacentHTML('beforeend',html);
-  var g=$('#splitGrid');
-  g.addEventListener('pointerdown',function(e){
-    e.preventDefault();g.classList.add('is-drag');
-    var area2=readSplitFrame();
-    var mv=function(ev){
-      var rx=(ev.clientX-area2.x)/area2.w;
-      ensureSplit().rx=clampRatio(rx);
-      applySplitAll();
-    };
-    var up=function(){window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);
-      var gg=$('#splitGrid');if(gg)gg.classList.remove('is-drag');};
-    window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);
-  });
-}
-
-/* ── 分屏时编队搬进 HUD 的 SCENE pill（⬡ 编队 N ▾）───────────── */
-function renderFleetSceneBtn(){
-  var s=ensureSplit();
-  var host=document.querySelector('#sceneRead');
-  var old=$('#ckFleetBtn');
-  if(!s.on){if(old)old.remove();$('#fleetrail').classList.remove('is-in-pop');return;}
-  var n=(state.jobs&&state.jobs.length)||document.querySelectorAll('#fleetrail .fr').length;
-  var html='<span class="ck12-scnbar" id="ckFleetBtn" title="展开编队（分屏时左栏收起，列表从这里下来）"><span class="ck-sb">⬡</span><span class="ck-st">编队 <b>'+(n||0)+'</b></span><span class="ck-sc">▾</span></span>';
-  if(old)old.outerHTML=html;else host.insertAdjacentHTML('beforeend',html);
-  var btn=$('#ckFleetBtn');
-  if(btn&&!btn.dataset.bound){
-    btn.dataset.bound='1';
-    btn.addEventListener('click',function(e){
-      e.stopPropagation();
-      var rail=$('#fleetrail');
-      var open=rail.classList.toggle('is-in-pop');
-      if(open){
-        var r=host.getBoundingClientRect();
-        rail.style.left='calc(50% - '+(r.width/2)+'px)';
-        rail.style.top=(r.bottom+8)+'px';
-        rail.style.width=Math.max(300,r.width+40)+'px';
-        rail.style.maxHeight=(innerHeight-r.bottom-70)+'px';
-      }else{
-        rail.style.left=rail.style.top=rail.style.width=rail.style.maxHeight='';
-      }
-      btn.classList.toggle('on',open);
-    });
-  }
-}
-
-/* ── 初始化 ───────────────────────────────────────────────── */
-function initV23Split(){
-  ensureSplit();
-  /* WINDOWS 按钮 = 开关；chip = 落格 */
-  var _renderBar=renderBar;
-  window.renderBar=function(){
-    _renderBar.apply(null,arguments);
-    var bar=$('#winBar');
-    var wl=bar&&bar.querySelector('.wl');
-    if(wl&&!wl.dataset.bound){
-      wl.dataset.bound='1';
-      wl.setAttribute('role','button');wl.setAttribute('tabindex','0');
-      wl.title='分屏 · 把主通讯与多条会话铺进同一块瓦片网格，再点回自由窗';
-      wl.addEventListener('click',function(){splitToggle();});
-      wl.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();splitToggle();}});
-    }
-    if(wl)wl.classList.toggle('on',ensureSplit().on);
-    $$('[data-wb]',bar).forEach(function(b){
-      if(b.dataset.splitbound)return;
-      b.dataset.splitbound='1';
-      b.addEventListener('click',function(e){
-        if(!ensureSplit().on)return;      /* 自由窗时保持原行为（focusWin） */
-        e.stopPropagation();e.preventDefault();
-        splitPlace(b.dataset.wb);
-      },true);
-    });
-    if(ensureSplit().on)renderSplitPicker();
-  };
-  var _renderWins=renderWins;
-  window.renderWins=function(){
-    _renderWins.apply(null,arguments);
-    if(ensureSplit().on)applySplitAll();
-    if(typeof paintCrewTiles==='function')paintCrewTiles();
-    renderFleetSceneBtn();
-  };
-  var _applyGeo=applyGeo;
-  window.applyGeo=function(){
-    if(ensureSplit().on){applySplitAll();return;}
-    _applyGeo.apply(null,arguments);
-  };
-  var _focusWin=focusWin;
-  window.focusWin=function(id){
-    _focusWin(id);
-    var s=ensureSplit();
-    if(s.on){if(s.slots.indexOf(id)>=0)splitPlace(id);else splitPlace(id);}
-    if(typeof syncCrew==='function')syncCrew();
-  };
-  var _setConMin=setConMin;
-  window.setConMin=function(v){
-    var s=ensureSplit();
-    if(s.on&&v){toast('分屏时主通讯台不能收起');return;}
-    _setConMin(v);
-    if(s.on)applySplitAll();
-    if(typeof syncCrew==='function')syncCrew();
-  };
-  var _closeWin=closeWin;
-  window.closeWin=function(id){
-    _closeWin(id);
-    var s=ensureSplit();
-    if(s.on&&s.slots.indexOf(id)>=0)splitPark(id);
-    renderBar();
-  };
-  var _minWin=minWin;
-  window.minWin=function(id){
-    _minWin(id);
-    var s=ensureSplit();
-    if(s.on&&s.slots.indexOf(id)>=0)splitPark(id);
-    renderBar();
-  };
-  /* 分屏时新开的窗自动进坞（对齐生产 provider 口径） */
-  var _openWin=openWin;
-  window.openWin=function(jid){
-    _openWin(jid);
-    var s=ensureSplit();
-    if(!s.on)return;
-    var w=state.wins.filter(function(x){return x.job===jid;}).pop();
-    if(w)splitPlace(w.id);
-  };
-  /* ⌥S 开关分屏（与原码一致） */
-  window.addEventListener('keydown',function(e){
-    if(e.altKey&&(e.key==='s'||e.key==='S')){e.preventDefault();splitToggle();}
-  });
-  /* 窗口尺寸变化重算 */
-  window.addEventListener('resize',function(){if(ensureSplit().on)applySplitAll();});
-  /* 点外面收编队浮层 */
-  document.addEventListener('pointerdown',function(e){
-    var rail=$('#fleetrail'),btn=$('#ckFleetBtn');
-    if(!rail||!rail.classList.contains('is-in-pop'))return;
-    if(e.target.closest('#fleetrail')||e.target.closest('#ckFleetBtn'))return;
-    rail.classList.remove('is-in-pop');
-    rail.style.left=rail.style.top=rail.style.width=rail.style.maxHeight='';
-    if(btn)btn.classList.remove('on');
-  });
-  console.log('[v23] split dock ready');
-}
-
 /* ═════ v23 crew module ═════ */
 /* ═══════════════════════════════════════════════════════════════════════════
-   v23 · 新模型：三位船员（青柠 / 紫苑 / 汐音）接入
+   v23 · 新模型：三位船员（青柠 / 紫苑 / 汐音）+ 顶栏两按钮
+   底座 = cockpit-v22-split.html（分屏坞照抄它，不重写）
    ───────────────────────────────────────────────────────────────────────────
    · 不分屏 → 左舷只有一位在场，激活哪扇窗就是谁（exit → enter → 该窗动作）
-   · 分屏   → 每格右上角一位半透明角色；第 4 格不上角色（最多 3 人同舱）
+   · 分屏   → 每格右上角一位半透明角色；第 4 格起不上角色（最多 3 人同舱）
    ═══════════════════════════════════════════════════════════════════════════ */
 var CREW_META={
   xiyin:{name:'汐音',color:'#2EE6D6',still:'./crew/motion/thumbs/xiyin-enter.png'},
@@ -3329,14 +3077,19 @@ var CREW_ENTER={xiyin:'./crew/motion/xiyin-enter.webm',qingning:'./crew/motion/q
 var CREW_EXIT={xiyin:'./crew/motion/xiyin-exit.webm',qingning:'./crew/motion/qingning-exit.webm',ziyuan:'./crew/motion/ziyuan-exit.webm'};
 
 function crewMeta(c){return CREW_META[c]||CREW_META.xiyin;}
+function crewOnSplit(){return !!(state.split&&state.split.on);}
 function crewPoseSrc(crew,pose){
-  if(crew==='xiyin'){var i=CLIPS.findIndex(function(x){return x.pose===pose;});return i>=0?CLIPS[i].src:CLIPS[0].src;}
+  if(crew==='xiyin'){
+    var k=CLIPS.findIndex(function(x){return x.pose===pose;});
+    return k>=0?CLIPS[k].src:CLIPS[0].src;
+  }
   var p=CREW_POSES[crew]||CREW_POSES.qingning;
   return p[pose]||p.idle;
 }
+/* 谁盯这条作业：agent 前缀分流（ledger/risk → 青柠，gateway/edge → 紫苑） */
 function crewOfJob(jid){
-  if(!jid||jid==='main'||String(jid).indexOf('new-')===0)return 'xiyin';
-  var j=(typeof jobOf==='function')?jobOf(jid):null;
+  if(!jid||jid==='main'||jid==='comms'||String(jid).indexOf('new-')===0)return 'xiyin';
+  var j=jobOf(jid);
   var a=String((j&&j.agent)||'');
   if(/^(ledger|risk)/.test(a))return 'qingning';
   if(/^(gateway|edge)/.test(a))return 'ziyuan';
@@ -3346,7 +3099,7 @@ function poseForJob(j){
   if(!j)return 'idle';
   if(j.status==='blocked')return 'alert';
   if(j.status==='wait')return 'concerned';
-  if(j.status==='run')return 'working';
+  if(j.status==='run'||j.status==='running')return 'working';
   if(j.status==='done'||j.status==='arch')return 'smile';
   return 'idle';
 }
@@ -3354,21 +3107,21 @@ function poseForJob(j){
 /* ── 不分屏：左舷单人轮换 ─────────────────────────────────────── */
 var crewTok=0;
 function activeCrew(){
-  if(state.splitX&&state.splitX.on)return 'xiyin';
-  var g=state.gates.find(function(x){return x.id===state.gateFocus&&!x.min;});
+  if(crewOnSplit())return 'xiyin';
+  var g=(state.gates||[]).find(function(x){return x.id===state.gateFocus&&!x.min;});
   if(g)return 'ziyuan';
   var tops=state.wins.filter(function(x){return !x.min;});
   if(tops.length){tops.sort(function(a,b){return b.z-a.z;});return crewOfJob(tops[0].job);}
   return 'xiyin';
 }
 function syncCrew(){
-  if(state.splitX&&state.splitX.on)return;
+  if(crewOnSplit())return;
   var want=activeCrew();
   if(want===state.crew)return;
   crewSwap(want);
 }
 function crewSwap(next){
-  if((state.splitX&&state.splitX.on)||!CREW_META[next]||state.crewSwapping)return;
+  if(crewOnSplit()||!CREW_META[next]||state.crewSwapping)return;
   if(state.crew===next)return;
   var tok=++crewTok,prev=state.crew,v=$('#charVid'),ch=$('#character');
   state.crewSwapping=true;
@@ -3382,44 +3135,19 @@ function crewSwap(next){
     v.src=CREW_ENTER[next]||CREW_ENTER.xiyin;v.style.opacity=0;
     try{v.load();}catch(e){}
     var p2=v.play();if(p2&&p2.catch)p2.catch(function(){});
-    var sp=$('#xySpeechTag');if(sp)sp.textContent=crewMeta(next).name;
+    var tg=$('#xySpeechTag');if(tg)tg.textContent=crewMeta(next).name;
     setTimeout(function(){
       if(tok!==crewTok)return;
       state.crewSwapping=false;
-      var k=clipIndexForPose(state.pose);playClip(k>=0?k:0,{fx:false});
+      var i=CLIPS.findIndex(function(x){return x.pose===state.pose;});
+      playClip(i>=0?i:0,{fx:false});
     },1250);
   },620);
 }
 
-/* ── 分屏：每个瓦片右上角一位（第 4 格不上） ───────────────────── */
-function tileElById(id){
-  return id==='main'?$('#console'):document.querySelector('[data-win="'+id+'"]');
-}
-function paintCrewTiles(){
-  $$('[data-wactor]').forEach(function(x){x.remove();});
-  $$('[data-noactor]').forEach(function(x){x.remove();});
-  var s=state.splitX;
-  if(!s||!s.on)return;
-  var solo=s.full;
-  var slots=s.slots||[];
-  var stack=splitStackIds(slots,s.layout);
-  slots.forEach(function(id,i){
-    if(solo&&solo!==id)return;
-    if(stack.length&&i>=SPLIT_STACK_SLOT)return;      /* 卡片堆那一格不上角色 */
-    var el=tileElById(id);
-    if(!el||el.style.display==='none')return;
-    var w=(id==='main')?null:winById(id);
-    var crew=(id==='main')?'xiyin':crewOfJob(w&&w.job);
-    var meta=crewMeta(crew);
-    var pose=(id==='main')?state.pose:(w?poseForJob(jobOf(w.job)):'idle');
-    var src=state.actorLive?crewPoseSrc(crew,pose):null;
-    el.insertAdjacentHTML('beforeend',
-      '<div class="wactor'+(src?'':' novid')+'" data-wactor>'
-      +(src?'<video src="'+src+'" muted playsinline loop autoplay></video>':'')
-      +'<img src="'+meta.still+'" alt="">'
-      +'<span class="wt" style="color:'+meta.color+'">'+meta.name+'</span></div>');
-    fitTileHead(el);
-  });
+/* ── 分屏：瓦片右上角一位（第 4 格起不上） ─────────────────────── */
+function crewTileEl(id){
+  return id==='comms'?$('#console'):document.querySelector('[data-win="'+id+'"]');
 }
 function fitTileHead(el){
   var head=el.querySelector('.con-h,.cwh');
@@ -3429,21 +3157,43 @@ function fitTileHead(el){
     if(head.scrollWidth<=head.clientWidth+1)break;
   }
 }
-function clearTileFit(){
-  $$('[data-narrow]').forEach(function(x){x.removeAttribute('data-narrow');});
+function clearTileFit(){$$('[data-narrow]').forEach(function(x){x.removeAttribute('data-narrow');});}
+function paintCrewTiles(){
+  $$('[data-wactor]').forEach(function(x){x.remove();});
+  $$('[data-noactor]').forEach(function(x){x.remove();});
+  var S=state.split;
+  if(!S||!S.on)return;
+  var slots=S.slots||[];
+  slots.forEach(function(id,i){
+    if(S.full&&S.full!==id)return;             /* 放映时只看那一格 */
+    if(i>=3)return;                            /* 第 4 格起：卡片堆 / 特别格，不上角色 */
+    var el=crewTileEl(id);
+    if(!el||el.style.display==='none')return;
+    var w=(id==='comms')?null:splitWin(id);
+    var crew=(id==='comms')?'xiyin':crewOfJob(w&&w.job);
+    var meta=crewMeta(crew);
+    var pose=(id==='comms')?state.pose:(w?poseForJob(jobOf(w.job)):'idle');
+    var src=state.actorLive?crewPoseSrc(crew,pose):null;
+    el.insertAdjacentHTML('beforeend',
+      '<div class="wactor'+(src?'':' novid')+'" data-wactor>'
+      +(src?'<video src="'+src+'" muted playsinline loop autoplay></video>':'')
+      +'<img src="'+meta.still+'" alt="">'
+      +'<span class="wt" style="color:'+meta.color+'">'+meta.name+'</span></div>');
+    fitTileHead(el);
+  });
 }
 
 /* ── 顶栏状态 ─────────────────────────────────────────────────── */
 function renderCkBar(){
-  var s=state.splitX||{};
-  var nb=state.wins.length+state.gates.length;
-  var el=$('#ckWorkN');if(el)el.textContent=String(nb);
+  var on=crewOnSplit();
+  var nb=state.wins.length+((state.gates||[]).length);
+  var n=$('#ckWorkN');if(n)n.textContent=String(nb);
   var h=$('#ckHint');
-  if(h)h.textContent=s.on
-    ?('分屏 '+(s.slots||[]).length+' 格 · 在场 '+Math.min((s.slots||[]).length,3)+' 人')
+  if(h)h.textContent=on
+    ?('分屏 '+((state.split.slots||[]).length)+' 格 · 在场 '+Math.min((state.split.slots||[]).length,3)+' 人')
     :'不分屏 · 一个角色，激活哪扇窗就是谁';
   var b=$('#ckSplit');
-  if(b)b.textContent=s.on?'⤢ 退出分屏':'⤡ 进分屏';
+  if(b)b.textContent=on?'⤢ 退出分屏':'⤡ 进分屏';
 }
 
 /* ── 初始化 ───────────────────────────────────────────────────── */
@@ -3486,13 +3236,12 @@ function initCk23(){
   /* 4. 顶栏事件 */
   $('#ckFleet').onclick=function(e){
     e.stopPropagation();
-    if(state.splitX&&state.splitX.on){
-      var btn=$('#ckFleetBtn');
-      if(btn){btn.click();return;}
+    if(crewOnSplit()){
+      var sb=$('#sceneBtn');if(sb){sb.click();return;}
     }
     var fr=$('#fleetrail');
     if(fr){fr.style.boxShadow='0 0 0 2px rgba(46,230,214,.55)';setTimeout(function(){fr.style.boxShadow='';},900);}
-    toast('编队就在左侧（分屏时会搬到 SCENE 那一行）');
+    toast('编队就在左侧（分屏时会搬到 HUD 中间那条 SCENE 里）');
   };
   $('#ckWork').onclick=function(e){
     e.stopPropagation();
@@ -3525,7 +3274,65 @@ function initCk23(){
     document.documentElement.style.setProperty('--alpha',(Number(e.target.value)/100).toFixed(2));
   };
 
-  /* 5. playClip 按当前船员解析素材（汐音走原函数） */
+  /* 5. 每次分屏重绘后把角色补回去（renderSplitDock / renderWins 是原型的中枢） */
+  var _renderSplitDock=renderSplitDock;
+  window.renderSplitDock=function(){
+    _renderSplitDock.apply(null,arguments);
+    paintCrewTiles();renderCkBar();
+    if(!crewOnSplit())clearTileFit();
+    syncCrew();
+  };
+  var _renderWins=renderWins;
+  window.renderWins=function(){
+    _renderWins.apply(null,arguments);
+    paintCrewTiles();syncCrew();renderCkBar();
+  };
+  var _splitExit=splitExit;
+  window.splitExit=function(){
+    _splitExit.apply(null,arguments);
+    /* 分屏期间开的窗，初始 rect 会被格宽污染（例如 390 宽）→ 退出时恢复成浮窗尺寸 */
+    var dirty=false;
+    state.wins.forEach(function(w){
+      if(!w.__fromSplit)return;
+      w.__fromSplit=false;
+      if(w.w&&w.w<560){
+        w.w=Math.min(965,innerWidth-80);
+        w.h=Math.min(794,innerHeight-130);
+        w.x=Math.max(10,Math.min(w.x,innerWidth-w.w-20));
+        w.y=Math.max(90,Math.min(w.y,innerHeight-w.h-60));
+        dirty=true;
+      }
+    });
+    if(dirty)renderWins();
+    clearTileFit();paintCrewTiles();renderCkBar();syncCrew();
+  };
+  var _splitEnter=splitEnter;
+  window.splitEnter=function(){
+    _splitEnter.apply(null,arguments);
+    paintCrewTiles();renderCkBar();
+  };
+  /* 分屏时开的窗打标记，退出分屏时恢复浮窗尺寸 */
+  var _openWin=openWin;
+  window.openWin=function(jid){
+    var n0=state.wins.length;
+    _openWin(jid);
+    if(!crewOnSplit())return;
+    if(state.wins.length>n0){var w=state.wins[state.wins.length-1];if(w)w.__fromSplit=true;}
+  };
+
+  var _focusWin=focusWin;
+  window.focusWin=function(id){_focusWin(id);syncCrew();paintCrewTiles();};
+  var _setConMin=setConMin;
+  window.setConMin=function(v){
+    if(crewOnSplit()&&v){toast('分屏时主通讯台不能收起');return;}
+    _setConMin(v);syncCrew();renderCkBar();
+  };
+  var _closeWin=closeWin;
+  window.closeWin=function(id){_closeWin(id);syncCrew();renderCkBar();paintCrewTiles();};
+  var _minWin=minWin;
+  window.minWin=function(id){_minWin(id);syncCrew();renderCkBar();paintCrewTiles();};
+
+  /* 6. playClip 按当前船员解析素材（汐音走原函数） */
   var _playClip=playClip;
   window.playClip=function(i,opt){
     if((state.crew||'xiyin')==='xiyin'||state.crewSwapping)return _playClip(i,opt);
@@ -3542,12 +3349,12 @@ function initCk23(){
     if(opt&&opt.fx)poseFX(c.pose);
   };
 
-  /* 6. 点通讯台 = 回主对话 */
-  $('#console').addEventListener('pointerdown',function(){syncCrew();},true);
+  /* 7. 点通讯台 = 回主对话 */
+  var con=$('#console');
+  if(con)con.addEventListener('pointerdown',function(){syncCrew();},true);
 
-  renderCkBar();
-  syncCrew();
-  console.log('[v23] crew ready');
+  renderCkBar();syncCrew();paintCrewTiles();
+  console.log('[v23] crew + split(原型) 就绪');
 }
 
 const SCENES=[{name:'舰桥 · 日落',short:'舰桥·日落',file:'./assets/scene-bridge.png'},
@@ -3971,8 +3778,8 @@ function activeOf(j){return j.status==='run'||!!j.live}
 /* 干活的行离开「等你 / 待命」组进「在跑」组；受阻仍排最上（阻塞不能藏）。 */
 const rankOf=j=>j.live&&j.status!=='blocked'&&j.status!=='done'?2:(STATUS_RANK[j.status]??9);
 function fleetSorted(){return [...state.jobs].sort((a,b)=>rankOf(a)-rankOf(b)||((a.born??999)-(b.born??999)));}
-function renderFleetRail(){
-  const el=$('#fleetrail');if(!el)return;
+function renderFleetRail(host){
+  const el=host||$('#fleetrail');if(!el)return;
   const total=state.jobs.length;
   /* 在跑 = 真正有 agent 在干活（含「待验收 / 待命 / 归档中」里作者在跑的行），不再只看 status。 */
   const run=state.jobs.filter(j=>j.live||j.status==='run'||j.status==='archiving').length;
@@ -6445,7 +6252,12 @@ $('#pscrim').addEventListener('click',closePanel);
 $('#curNotes').addEventListener('click',()=>{toggleNotesWin();if(state.notesOpen)Audio.sfx('click');});
 
 /* ── 多窗口管理器（用户自开 · 后台式切换） ── */
-function bumpZ(w){w.z=++state.zTop;if(state.zTop>36){[...state.wins].sort((a,b)=>a.z-b.z).forEach((x,i)=>x.z=31+i);state.zTop=36;}if(state.conMax)raiseWinLayer();}
+/* 焦点栈（2026-12-09 第 7 轮 · 与生产 focus-stack.ts 同一算法）：
+   一个有序数组，末尾 = 最近聚焦 = 最上；z = 100 + 位置。
+   位置数量受「同时存在的窗数」约束，永不回绕；任一时刻只有一个最大值。 */
+function focusRaise(id){const st=state.focusStack||(state.focusStack=['comms']);const i=st.indexOf(id);if(i>=0)st.splice(i,1);st.push(id);if(st.length>46)st.shift();}
+function focusZ(id){const st=state.focusStack||(state.focusStack=['comms']);const i=st.indexOf(id);return i<0?145:100+i;}
+function bumpZ(w){focusRaise(w.id);w.z=focusZ(w.id);if(state.conMax)raiseWinLayer();}
 let lastConRect=null;
 function openWin(jid){const ex=state.wins.find(w=>w.job===jid);if(ex){focusWin(ex.id);return;}
  if(state.wins.length>=5){toast('独立窗口最多 5 个 · 先关一些');return;}
@@ -6615,7 +6427,7 @@ function renderWins(){const L=$('#winLayer');const top=state.wins.reduce((m,w)=>
  bindWins();}
 function bindWins(){const L=$('#winLayer');
  $$('.cwin',L).forEach(el=>{el.addEventListener('pointerdown',()=>{const w=state.wins.find(x=>x.id===el.dataset.win);if(!w)return;gateFront(false);if(w.z!==state.zTop){bumpZ(w);
-  $$('.cwin',L).forEach(x=>{const ww=state.wins.find(y=>y.id===x.dataset.win);if(ww){x.style.zIndex=ww.z;x.classList.toggle('focus',ww.z===state.zTop);}});
+  $$('.cwin',L).forEach(x=>{const ww=state.wins.find(y=>y.id===x.dataset.win);if(ww){x.style.zIndex=focusZ(ww.id);x.classList.toggle('focus',focusZ(ww.id)>=100+((state.focusStack||[]).length-1));}});
   renderBar();}});});
  $$('[data-wdrag]',L).forEach(h=>{h.addEventListener('pointerdown',e=>{if(e.target.closest('button,input,textarea,select,a'))return;const w=state.wins.find(x=>x.id===h.dataset.wdrag);if(!w||w.max)return;e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=w.x,oy=w.y;
   const mv=ev=>{w.x=clamp(ox+ev.clientX-sx,4,Math.max(4,innerWidth-w.w-4));w.y=clamp(oy+ev.clientY-sy,54,Math.max(54,innerHeight-60));const el=$(`[data-win="${w.id}"]`);if(el){el.style.left=w.x+'px';el.style.top=w.y+'px';}};
@@ -6640,13 +6452,27 @@ function bindWins(){const L=$('#winLayer');
   const mv=ev=>{w.w=clamp(ow+ev.clientX-sx,300,innerWidth-16);w.h=clamp(oh+ev.clientY-sy,260,Math.max(260,innerHeight-70));const el=$(`[data-win="${w.id}"]`);if(el){el.style.width=w.w+'px';el.style.height=w.h+'px';}};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});});}
-function renderBar(){const bar=$('#winBar');const any=state.wins.length+state.gates.length;$('#app').classList.toggle('has-wins',any>0);$('#app').classList.toggle('gates-open',state.gates.length>0);if(!any){bar.hidden=true;bar.innerHTML='';return;}
+function renderBar(){const bar=$('#winBar');const any=state.wins.length+state.gates.length;$('#app').classList.toggle('has-wins',any>0);$('#app').classList.toggle('gates-open',state.gates.length>0);if(!any&&!(state.split&&state.split.on)){bar.hidden=true;bar.innerHTML='';return;}
  bar.hidden=false;const top=state.wins.reduce((m,w)=>Math.max(m,w.z),0);
  const gates=state.gates.map(g=>{const c=gateCabin(g.cabin);return `<button class="wbchip gate${state.gateFocus===g.id&&!g.min?' on':''}${g.min?' min':''}" data-gb="${g.id}" style="--gc:${c.color}" title="时空隧道 · ${esc(c.name)} / ${esc(c.team)} · ${esc(g.mark)}${g.min?'（已收起）':''}"><span class="te">⌁</span><span class="tt2">${esc(c.name)} · ${esc(g.mark)}</span>${g.unread?`<span class="un">${g.unread}</span>`:''}</button>`;}).join('');
- bar.innerHTML=`<span class="wl">WINDOWS</span><button class="wbchip${!state.conMin?' on':''}" data-wb="main"><span class="te">⬢</span><span class="tt2">主通讯</span></button>`+state.wins.map(w=>{if(w.isNew)return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:var(--sky)" title="新会话 · 尚未创建"><span class="te">✚</span><span class="tt2">新会话</span></button>`;
-const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.title)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('')+gates;
- $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.wb;if(id==='main'){gateFront(false);setConMin(false);if(state.conMax)raiseConsoleMax();}else focusWin(id);}));
- $$('[data-gb]',bar).forEach(b=>b.addEventListener('click',()=>focusGate(b.dataset.gb)));}
+ bar.innerHTML=winbarToggle()+`<button class="wbchip${!state.conMin?' on':''}" data-wb="main"><span class="te">⬢</span><span class="tt2">主通讯</span></button>`+state.wins.map(w=>{if(w.isNew)return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:var(--sky)" title="新会话 · 尚未创建"><span class="te">✚</span><span class="tt2">新会话</span></button>`;
+const j=jobOf(w.job);const un=state.unread[w.job]||0;return `<button class="wbchip wacc${w.z===top&&!w.min?' on':''}${w.min?' min':''}" data-wb="${w.id}" style="--waccent:${projOf(j.proj).color}" title="${esc(j.title)}${w.min?'（已最小化）':''}"><span class="te">${STATE_EMO[j.status]}</span><span class="tt2">${esc(j.title)}</span>${un?`<span class="un">${un}</span>`:''}</button>`;}).join('')+gates+splitRow();
+ $$('[data-wb]',bar).forEach(b=>b.addEventListener('click',()=>{
+  const id=b.dataset.wb;
+  if(id==='main'){if(state.split.on)splitExit();gateFront(false);setConMin(false);if(state.conMax)raiseConsoleMax();return;}
+  /* 2026-12-09 第 7 轮：点 chip 只「放出 / 定位」那扇窗 —— 分屏关着时不再顺手进分屏
+     （用户已退出分屏，点一下又跳回去是不对的）。 */
+  if(!state.split.on){focusWin(id);setConMin(false);renderBar();return;}
+  splitBringIn(id);
+  const S=state.split;
+  if(!S.slots.includes(id))S.slots.push(id);
+  S.full=null;
+  syncSplitSlots(true);
+  const w=splitWin(id);if(w){w.min=false;w.parkedBySplit=false;}
+  renderWins();renderSplitDock();Audio.sfx('click');
+ }));
+ $$('[data-gb]',bar).forEach(b=>b.addEventListener('click',()=>focusGate(b.dataset.gb)));
+ bindSplitDock();}
 
 /* ═══ 时空隧道（2026-12-01 用户）═══
    全屏作战时想跟别的舱说句话，不必退出再找舱：左上 HUD「⌁ 时空隧道」→ 选目标舱 →
@@ -7280,7 +7106,7 @@ addEventListener('keydown',e=>{const inIn=e.target.closest('textarea,input');
  if(e.altKey&&e.key.toLowerCase()==='c'){e.preventDefault();setConMin(!state.conMin);return;}
  if(e.altKey&&e.key.toLowerCase()==='i'){e.preventDefault();toggleInbox();return;}
  if(e.altKey&&e.key==='1'){e.preventDefault();const f=[...openOps()].sort((a,b)=>OP_KIND[a.kind].pri-OP_KIND[b.kind].pri)[0];if(f){state.inboxOpen=true;state.inboxSel=f.id;state.inboxPick=null;renderInbox();Audio.sfx('open');}else toggleInbox(true);return;}
- if(e.key==='Escape'){if(state.gatePop){toggleGatePop(false);return;}if(state.archFile){closeArcFile();return;}if(state.archReport){closeArcReport();return;}if(!$('#stopConfirm').hidden){hideStopConfirm();return;}if(state.actLogOpen){closeActLog();return;}if(bindState.open){closeBind();return;}if(state.addOpen){openAdd(false);return;}if(state.settings){closeSettings();return;}if(state.kcOpen){toggleKc(false);return;}if(state.itemsOpen){toggleItemsWin(false);return;}if(state.doc){closeDocView();return;}if(state.notesOpen){toggleNotesWin(false);return;}if(state.twin){closeTree();return;}if(state.actOpen){if(state.actSel){state.actSel=null;renderActivityPop();}else toggleActPop(false);return;}if(state.conPop){closeConPop();return;}if(state.pjPop){state.pjPop=false;renderPjPop();return;}if(state.pop){closePops();return;}if(state.inboxOpen){if(state.inboxSel){state.inboxSel=null;state.inboxPick=null;renderInbox();}else toggleInbox(false);return;}if(state.brief){hideBanner();return;}if(state.relayJump){state.relayJump=false;renderPanel();return;}if(state.panel){closePanel();return;}if(!state.conMin){setConMin(true);return;}}
+ if(e.key==='Escape'){if(state.gatePop){toggleGatePop(false);return;}if(state.archFile){closeArcFile();return;}if(state.archReport){closeArcReport();return;}if(!$('#stopConfirm').hidden){hideStopConfirm();return;}if(state.actLogOpen){closeActLog();return;}if(bindState.open){closeBind();return;}if(state.addOpen){openAdd(false);return;}if(state.settings){closeSettings();return;}if(state.kcOpen){toggleKc(false);return;}if(state.itemsOpen){toggleItemsWin(false);return;}if(state.doc){closeDocView();return;}if(state.notesOpen){toggleNotesWin(false);return;}if(state.twin){closeTree();return;}if(state.actOpen){if(state.actSel){state.actSel=null;renderActivityPop();}else toggleActPop(false);return;}if(state.conPop){closeConPop();return;}if(state.pjPop){state.pjPop=false;renderPjPop();return;}if(state.pop){closePops();return;}if(state.inboxOpen){if(state.inboxSel){state.inboxSel=null;state.inboxPick=null;renderInbox();}else toggleInbox(false);return;}if(state.brief){hideBanner();return;}if(state.relayJump){state.relayJump=false;renderPanel();return;}if(state.panel){closePanel();return;}if(state.split&&state.split.on){if(state.split.full){splitFull(null);Audio.sfx('click');}else splitExit();return;}if(!state.conMin){setConMin(true);return;}}
  if(!inIn&&state.inboxOpen&&state.inboxSel&&state.inboxPick!=null&&e.key==='Enter'){e.preventDefault();submitInbox(false);return;}
  if(!inIn&&state.inboxOpen&&state.inboxSel&&/^[1-9]$/.test(e.key)){const o=opOf(state.inboxSel);if(o&&o.status==='open'){const i=+e.key-1;if(o.options[i]){e.preventDefault();state.inboxPick=i;renderInbox();Audio.sfx('click');}}return;}
  if(!inIn&&/^[1-9]$/.test(e.key)&&state.thread!=='main'){const o=opForJob(state.thread);if(o){const i=+e.key-1;if(o.options[i]){e.preventDefault();resolveOp(o.id,o.options[i].label);}}}});
@@ -7296,7 +7122,7 @@ playClip(0,{fx:false});
 bindGrips();bindPanelWin();bindTwinWin();bindDocDrag();bindArcWins();bindNotesFrame();bindKcFrame();renderBar();applyWinAlpha();
 /* 时空隧道：锚点名 / 徽标（待你处理的异地舱数） */
 $('#gateHome').textContent=GATE_HOME.name;$('#gateHomeName').textContent=GATE_HOME.name;$('#gateHomeSig').textContent=GATE_HOME.code;
-bindItemsFrame();renderItemBadge();renderQueue();initV23Split();initCk23();
+bindItemsFrame();renderItemBadge();renderQueue();
 /* 通讯台里点文档 chip → 打开文档查看器；点回执卡上的「完成 / 搁置」→ 关闭对应事项。
    都是事件委托，重渲染后仍然有效。 */
 $('#conLog').addEventListener('click',e=>{
@@ -7313,5 +7139,702 @@ $('#scA').dataset.init='1';
 arrT=setTimeout(arriveNext,16000);
 scheduleWarp();
 </script>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════════
+   v22-split · 会话分屏坞（2026-12-09 用户）
+   ───────────────────────────────────────────────────────────────────────────────
+   问题：全仓模式里连开会话，新窗直接叠在旧窗上（18px 错开级联），三扇以后
+        互相遮挡、要不停拖窗。用户要「2 / 3 / 4 格分屏 + 能操作 + 看得清 +
+        单格全屏再回原位」。
+   做法：
+     · 坞（split dock）= 作战面（左起编队右沿，右到右栏左沿，上 62 下 58）。
+       立绘让位（与「最大化通讯台」同一口径），退出分屏按窗自己的 free 几何复位。
+     · 7 种版式：2v 左右 / 2h 上下 / 3l 左主右二 / 3t 上主下二 / 3c 三列 /
+       4g 田字 / 4v 四列。档位按当前坞宽自动判可用，放不下的置灰并给原因。
+     · 格线可拖（rx / ry 两个比例），拖完按比例重排，窗头遥测档位随格宽自动降级。
+     · 单格放映（reel）：一格吃满坞，其余格收成坞条上的 chip（带状态点 / 未读），
+       再点一次或 ⌥S 内 Esc 回到自己的格位 —— 格位顺序不变。
+     · 拖窗头到另一格 = 换位（交换格位，不改窗的身份）。
+     · 一屏最多 4 格；第 5 扇进坞时把最久没碰的那格收进底部 WINDOWS 条（不是丢）。
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* ── 版式表 ── */
+/* v23：与生产 split-layout.ts 对齐 —— 只留纯竖向切分的四档
+   （2h/3l/3t/4g 已于 2026-12-09 第 18 轮下线：用户「现在都是左右排列了」）。 */
+const SPLIT_LAYOUTS={
+ '2v':{n:2,name:'左右分屏',tag:'并排看两条'},
+ '2s':{n:2,name:'左 2 : 右 1',tag:'左宽右窄·主次分明'},
+ '3c':{n:3,name:'三列',tag:'竖条速览'},
+ '4v':{n:4,name:'四列',tag:'超宽屏才给'}
+};
+/* 2026-12-09 第 8 轮：默认「每格一样大」—— 2 格 1:1 · 3 格 1:1:1（三列）· 4 格四等分 */
+/* 2026-12-09 第 10 轮：4 格默认 = 四列 1:1:1:1（原来 4g 田字）；超宽屏才用 4g。 */
+const SPLIT_PRESET={2:'2v',3:'3c',4:'4v'};
+const SPLIT_G=6;
+
+/* 2026-12-09 第 7 轮：默认等比例（rx/ry 都是 0.5），想改拖格线 / 换版式。 */
+if(!state.split)state.split={on:false,layout:'2v',slots:[],full:null,rx:0.58,ry:0.5,focus:null,stackCur:null,stackOpen:null};
+
+/* ── 几何：坞 / 格位 ── */
+function splitVar(n,fb){const v=parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n));return Number.isFinite(v)?v:fb;}
+function splitZone(){
+ const _rrEl=document.querySelector('.rightrail');
+ const railr=(_rrEl&&getComputedStyle(_rrEl).display!=='none')?splitVar('--railr',100):0;   /* v23: 右栏退役 → 不再让位 */
+ /* 2026-12-09 第 10 轮：分屏时左栏收起（编队改到顶部 SCENE 条）→ 坞从 x=12 起，整坞宽 ~198px。 */
+ const inSplit=!!(state.split&&state.split.on);
+ const x=inSplit?12:Math.round(splitVar('--railw',198)+12),y=106;   /* v23: 顶栏一条 +34 */
+ const w=Math.max(340,Math.round(innerWidth-railr-12)-x);
+ const h=Math.max(260,Math.round(innerHeight-58)-y);
+ return {x,y,w,h};
+}
+/* 2026-12-09 用户：分屏格顶部与左侧编队栏同一水平线（y=72），顶部不再压一条坞条。 */
+function splitPaneArea(){const z=splitZone();return {x:z.x,y:z.y,w:z.w,h:Math.max(220,z.h)};}
+function splitN(){const L=SPLIT_LAYOUTS[state.split.layout];return L?L.n:2;}
+function splitWin(id){return state.wins.find(w=>w.id===id);}
+function splitRects(){
+ const A=splitPaneArea(),g=SPLIT_G,rx=Math.min(.8,Math.max(.2,state.split.rx)),ry=Math.min(.82,Math.max(.18,state.split.ry));
+ if(state.split.slots.length===1&&!state.split.full)return [{x:A.x,y:A.y,w:A.w,h:A.h}];
+ const L=state.split.layout,out=[];
+ const w1=Math.round((A.w-g)*rx),w2=A.w-g-w1;
+ const h1=Math.round((A.h-g)*ry),h2=A.h-g-h1;
+ if(L==='2v'){out.push({x:A.x,y:A.y,w:w1,h:A.h},{x:A.x+w1+g,y:A.y,w:w2,h:A.h});}
+ else if(L==='2s'){const inner=A.w-g,l2=Math.round(inner*2/3);out.push({x:A.x,y:A.y,w:l2,h:A.h},{x:A.x+l2+g,y:A.y,w:inner-l2,h:A.h});}
+ else if(L==='2h'){out.push({x:A.x,y:A.y,w:A.w,h:h1},{x:A.x,y:A.y+h1+g,w:A.w,h:h2});}
+ else if(L==='3l'){const cx=A.x+w1+g;out.push({x:A.x,y:A.y,w:w1,h:A.h},{x:cx,y:A.y,w:w2,h:h1},{x:cx,y:A.y+h1+g,w:w2,h:h2});}
+ else if(L==='3t'){const cy=A.y+h1+g,cw=Math.round((A.w-g)/2);out.push({x:A.x,y:A.y,w:A.w,h:h1},{x:A.x,y:cy,w:cw,h:h2},{x:A.x+cw+g,y:cy,w:A.w-g-cw,h:h2});}
+ else if(L==='3c'){const cw=Math.round((A.w-2*g)/3);out.push({x:A.x,y:A.y,w:cw,h:A.h},{x:A.x+cw+g,y:A.y,w:cw,h:A.h},{x:A.x+2*(cw+g),y:A.y,w:A.w-2*g-2*cw,h:A.h});}
+ else if(L==='4g'){out.push({x:A.x,y:A.y,w:w1,h:h1},{x:A.x+w1+g,y:A.y,w:w2,h:h1},{x:A.x,y:A.y+h1+g,w:w1,h:h2},{x:A.x+w1+g,y:A.y+h1+g,w:w2,h:h2});}
+ else if(L==='4v'){const cw=Math.round((A.w-3*g)/4);for(let i=0;i<4;i++)out.push({x:A.x+i*(cw+g),y:A.y,w:i===3?A.w-3*g-3*cw:cw,h:A.h});}
+ else {out.push({x:A.x,y:A.y,w:A.w,h:A.h});}
+ return out;
+}
+/* 这一档在当前坞里放得下吗（放不下就置灰，给出原因，而不是硬挤成 180px 窄条） */
+function splitAvail(L){
+ const A=splitPaneArea();
+ if(L==='2v'||L==='2s')return A.w>=620;   /* 2s = 左 2 : 右 1，同一宽度门槛 */
+ if(L==='2h')return A.h>=400;
+ if(L==='3l'||L==='3t')return A.w>=840&&A.h>=440;
+ if(L==='3c')return A.w>=1010;
+ /* 2026-12-09 第 9 轮：4g 从 760×600 放宽到 760×420 —— 田字每格正文仍 ≥150px，
+     但 1366×768 / 1440×900 这类视口点得动了（原来 A.h<600 时 4 格永远置灰）。 */
+ if(L==='4g')return A.w>=760&&A.h>=420;
+ if(L==='4v')return A.w>=1100&&A.h>=400;
+ return false;
+}
+function splitWhy(L){
+ const A=splitPaneArea();
+ if(L==='3c')return '三列要 1010px 宽（现在 '+A.w+'）';
+ if(L==='4g')return '四格要 760×420（现在 '+A.w+'×'+A.h+'）';
+ if(L==='4v')return '四列要 1100×400（现在 '+A.w+'×'+A.h+'）';
+ if(L==='4v')return '四列要 '+1220+'px 宽（现在 '+A.w+'）';
+ if(L==='3l'||L==='3t')return '三格要 840×440（现在 '+A.w+'×'+A.h+'）';
+ if(L==='4g')return '田字要 760×600（现在 '+A.w+'×'+A.h+'）';
+ if(L==='2v'||L==='2s')return '左右要 620px 宽（现在 '+A.w+'）';
+ if(L==='2h')return '上下要 400px 高（现在 '+A.h+'）';
+ return '这个屏幕放不下';
+}
+
+/* ── 顶部 SCENE 条（分屏时替代左栏；点 ▾ 展开同一份编队列表） ── */
+function renderSceneBar(){
+ const bar=$('#sceneBar'),pop=$('#scenePop');
+ if(!bar)return;
+ const on=!!(state.split&&state.split.on);
+ bar.hidden=!on;
+ if(!on){if(pop)pop.hidden=true;bar.classList.remove('open');
+  const b=$('#sceneBtn');if(b)b.setAttribute('aria-expanded','false');return;}
+ const no=$('#sceneNo'),tm=$('#sceneTeam');
+ if(no)no.textContent=String(state.split.slots.length).padStart(2,'0');
+ if(tm)tm.textContent=String(state.jobs.length);
+ if(pop&&!pop.hidden)renderFleetRail($('#fleetrailPop'));
+}
+function toggleScenePop(force){
+ const pop=$('#scenePop'),bar=$('#sceneBar'),btn=$('#sceneBtn');
+ if(!pop||!bar)return;
+ const open=force!==undefined?!!force:pop.hidden;
+ pop.hidden=!open;bar.classList.toggle('open',open);
+ if(btn)btn.setAttribute('aria-expanded',open?'true':'false');
+ if(open)renderFleetRail($('#fleetrailPop'));
+}
+
+/* ── 格位分配：谁在坞里、谁被收进 WINDOWS 条 ── */
+function syncSplitSlots(silent){
+ const S=state.split;
+ if(!S.on){S.slots=[];S.full=null;return;}
+ /* 主通讯台固定占第 1 格（2026-12-09 第 7 轮）：它也算一格，会话窗只能用剩下的。 */
+ const n=splitN();
+ const keep=S.slots.includes('comms')?['comms']:[];
+ /* 2026-12-09 第 10 轮：4 格版式的第 4 格是「后台卡片堆」→ 装得下任意多扇，
+     不再按格数把会话挤到底部条（3 格及以下仍然一格一扇）。 */
+ const cap=n>=4?99:n-(keep.length?1:0);
+ S.slots.forEach(id=>{if(id==='comms')return;const w=splitWin(id);if(w&&!w.isNew&&!w.min&&keep.length-(keep[0]==='comms'?1:0)<cap)keep.push(id);});
+ /* 版式变大（2→3→4）时，被坞挤出去的会话自动回到空出来的格位；
+    用户自己按 ⌄ 收起的（parkedBySplit=false）不自动回，免得抢人。 */
+ state.wins.forEach(w=>{
+  if(w.isNew||keep.includes(w.id))return;
+  if(keep.length-(keep[0]==='comms'?1:0)>=cap)return;
+  if(w.min&&!w.parkedBySplit)return;
+  w.min=false;w.parkedBySplit=false;keep.push(w.id);
+ });
+ let parked=0;
+ state.wins.forEach(w=>{if(w.isNew)return;if(!w.min&&!keep.includes(w.id)){w.min=true;w.parkedBySplit=true;parked++;}});
+ S.slots=keep;
+ if(S.full&&!keep.includes(S.full))S.full=null;
+ if(parked&&!silent)toast('坞只有 '+n+' 格 · 另有 '+parked+' 条收进底部 WINDOWS 条');
+}
+/* 从 WINDOWS 条点一扇已收起的窗：坞满就把最久没碰的那格换下去（不是关掉） */
+function splitBringIn(id){
+ const S=state.split,w=splitWin(id);
+ if(!S.on||!w||S.slots.includes(id))return;
+ if(S.slots.length<splitN())return;
+ const cand=S.slots.map(x=>splitWin(x)).filter(x=>x&&x.id!==id).sort((a,b)=>(a.z||0)-(b.z||0))[0];
+ if(cand){cand.min=true;const i=S.slots.indexOf(cand.id);if(i>=0)S.slots[i]=id;}
+}
+
+/* ── 进 / 出坞 ── */
+function splitEnter(layout){
+ const vis=state.wins.filter(w=>!w.isNew);
+ if(!vis.length){toast('先开一扇会话窗再分屏 · 编队行点一条会话');Audio.sfx('deny');return;}
+ if(state.conMax)toggleConMax();
+ state.wins.forEach(w=>{if(w.max){w.wasMax=true;w.max=false;}});
+ state.split.on=true;state.split.full=null;state.split.slots=[];state.split.stackOpen=null;state.split.stackCur=null;
+ let lay=layout||SPLIT_PRESET[Math.min(4,Math.max(2,vis.length))]||'3l';
+ if(!splitAvail(lay)){
+  const fb=['4g','3l','2v','2h'].find(splitAvail)||'2v';
+  if(lay!==fb)toast('这个屏幕放不下「'+(SPLIT_LAYOUTS[lay]?SPLIT_LAYOUTS[lay].name:lay)+'」· 先用「'+SPLIT_LAYOUTS[fb].name+'」');
+  lay=fb;
+ }
+ state.split.layout=lay;
+ /* 2026-12-09 第 7 轮：主通讯台也进坞，固定第 1 格（最核心的大格）。 */
+ state.split.slots=['comms'];
+ syncSplitSlots(true);renderWins();renderSplitDock();Audio.sfx('open');
+ toast('分屏坞 · '+SPLIT_LAYOUTS[lay].name+' · ⌥S 退出');
+}
+function splitExit(){
+ const S=state.split;
+ S.on=false;S.full=null;S.slots=[];S.stackOpen=null;S.stackCur=null;if($('#scenePop'))$('#scenePop').hidden=true;
+ applySplitConsole();   /* 主通讯台回到自己的浮窗几何 */
+ state.wins.forEach(w=>{
+  if(w.wasMax){w.max=true;w.wasMax=false;}
+  if(w.parkedBySplit){w.min=false;w.parkedBySplit=false;} /* 被坞挤出去的随退坞一起回来 */
+ });
+ renderWins();renderBar();renderSplitDock();Audio.sfx('close');
+ toast('已退出分屏 · 每扇窗回到自己原来的位置');
+}
+function splitToggle(){state.split.on?splitExit():splitEnter();}
+function splitPreset(n){
+ if(!state.split.on)splitEnter(SPLIT_PRESET[n]);
+ else splitSetLayout(SPLIT_PRESET[n]);
+}
+function splitSetLayout(L){
+ if(!state.split.on)return;
+ if(!splitAvail(L)){toast((SPLIT_LAYOUTS[L]?SPLIT_LAYOUTS[L].name:L)+' · '+splitWhy(L));Audio.sfx('deny');return;}
+ state.split.layout=L;state.split.full=null;syncSplitSlots();renderWins();renderSplitDock();Audio.sfx('click');
+}
+function splitFull(id){
+ const S=state.split;if(!S.on)return;
+ if(id&&S.full!==id){
+  if(!S.slots.includes(id)){splitBringIn(id);const w=splitWin(id);if(w)w.min=false;}
+  S.full=id;
+ }else S.full=null;
+ renderWins();renderSplitDock();Audio.sfx('click');
+}
+
+/* ── 渲染：分屏（2026-12-09 用户 #3）────────────────────────────────────
+   坞条不再占顶部：格子直接从 y=72 起，与左侧编队栏水平对齐；
+   版式选项放进底部那一行（#winBar），WINDOWS 字样与「收起 / 展开」作废。 */
+function renderSplitDock(){
+ const G=$('#splitGutters'),app=$('#app'),ch=$('#character');
+ if(!state.split.on){
+  app.classList.remove('split-on');if(ch)ch.classList.remove('splitaway');
+  if(G)G.innerHTML='';applySplitConsole();renderBar();renderSceneBar();return;
+ }
+ syncSplitSlots(true);
+ app.classList.add('split-on');if(ch)ch.classList.add('splitaway');
+ renderBar();              /* 版式选项就在底部这一行 */
+ renderSceneBar();         /* 顶部 SCENE 条（左栏此时已收起） */
+ renderSplitGutters();
+ applySplitConsole();      /* 主通讯台占第 1 格 */
+}
+/* 主通讯台在坞里的格位（与 CockpitChatWindow 同一口径：坞内 131，坞外走焦点栈）。 */
+function applySplitConsole(){
+ const c=$('#console');if(!c)return;
+ const S=state.split;
+ const inDock=!!(S&&S.on&&S.slots&&S.slots.includes('comms'));
+ if(!inDock){
+  if(c.dataset.slot==='1'){
+   c.dataset.slot='';c.classList.remove('is-slot','is-slot-main');
+   c.style.width='';c.style.height='';c.style.right='';c.style.bottom='';
+   c.style.left='';c.style.top='';applyGeo();
+  }
+  c.style.zIndex=String(focusZ('comms'));
+  return;
+ }
+ const idx=S.full==='comms'?0:S.slots.indexOf('comms');
+ const r=splitRects()[idx];
+ if(!r)return;
+ c.dataset.slot='1';c.classList.add('is-slot','is-slot-main');
+ c.style.left=r.x+'px';c.style.top=r.y+'px';c.style.width=r.w+'px';c.style.height=r.h+'px';
+ c.style.right='auto';c.style.bottom='auto';
+ c.style.zIndex='131';
+}
+function bindSplitDock(){
+ const d=$('#winBar');if(!d)return;
+ $$('[data-sd-lay]',d).forEach(b=>b.addEventListener('click',()=>splitSetLayout(b.dataset.sdLay)));
+ $$('[data-sd-exit]',d).forEach(b=>b.addEventListener('click',()=>splitExit()));
+ $$('[data-sd-restore]',d).forEach(b=>b.addEventListener('click',()=>splitFull(null)));
+}
+/* 底部那一行里的分屏选项：2 / 3 / 4 三组版式 + 回分屏 / 退出分屏 */
+/* 2026-12-09 第 9 轮：WINDOWS = 条上**第一个**元素（对齐生产 CockpitWinBar 的 DOM 顺序：
+   WINDOWS → 主通讯 chip → 会话 chip → 版式组 → ＋N），常驻，纯文字小标签 + 状态点。 */
+function winbarToggle(){
+ const S=state.split;
+ const dot=state.wins.some(w=>w.status==='blocked')?' is-blocked'
+   :state.wins.some(w=>w.status==='done')?' is-done'
+   :state.wins.some(w=>w.status==='running')?' is-run':'';
+ return '<button class="wbtoggle'+(S.on?' on':'')+'" data-split-toggle="1" aria-pressed="'+(S.on?'true':'false')+'" title="'
+  +(S.on?'退出分屏 · 每扇窗回到浮窗位置（⌥S）':'开启分屏 · 把会话窗并排铺进坞（⌥S）')+'">WINDOWS'
+  +(dot?'<i class="wbdot'+dot+'" aria-hidden="true"></i>':'')+'</button>';
+}
+function splitRow(){
+ const S=state.split;
+ if(!S.on)return '';
+ const lay=id=>`<button class="sdlay l${id}${S.layout===id?' on':''}" data-sd-lay="${id}"${splitAvail(id)?'':' disabled'} title="${SPLIT_LAYOUTS[id].name} · ${SPLIT_LAYOUTS[id].tag}${splitAvail(id)?'':'（'+splitWhy(id)+'）'}" aria-label="${SPLIT_LAYOUTS[id].name}">${'<i></i>'.repeat(SPLIT_LAYOUTS[id].n)}</button>`;
+ const n=S.slots.length;
+ return `<span class="wbsplit"><span class="wbsplit-h" title="坞里几格">${n} 格</span>`
+  +`<span class="sdg"><i>2</i>${lay('2v')}${lay('2s')}</span>`
+  +`<span class="sdg"><i>3</i>${lay('3c')}</span>`
+  +`<span class="sdg"><i>4</i>${lay('4v')}</span>`
+  +(S.full?`<button class="wbchip" data-sd-restore="1" title="回到自己的格位（Esc）"><span class="te">⤡</span><span class="tt2">回分屏</span></button>`:'')
+  +`<button class="wbchip" data-sd-exit="1" title="退出分屏 · 每扇窗回原位（⌥S）"><span class="te">⇱</span><span class="tt2">退出分屏</span></button>`
+  +`</span>`;
+}
+/* ── 渲染：格线 ── */
+function splitGutterSpecs(){
+ const A=splitPaneArea(),g=SPLIT_G,L=state.split.layout,out=[];
+ if(state.split.full)return out;
+ const cutx=A.x+Math.round((A.w-g)*Math.min(.8,Math.max(.2,state.split.rx)));
+ const cuty=A.y+Math.round((A.h-g)*Math.min(.82,Math.max(.18,state.split.ry)));
+ if(L==='2v'||L==='3l'||L==='4g')out.push({axis:'v',pos:cutx,a:A.y,b:A.y+A.h});
+ if(L==='2h'||L==='3t'||L==='4g')out.push({axis:'h',pos:cuty,a:A.x,b:A.x+A.w});
+ if(L==='3l')out.push({axis:'h',pos:cuty,a:cutx+g/2,b:A.x+A.w});
+ if(L==='3t')out.push({axis:'v',pos:A.x+Math.round((A.w-g)/2),a:cuty+g/2,b:A.y+A.h});
+ return out;
+}
+function renderSplitGutters(){
+ const G=$('#splitGutters');if(!G)return;
+ if(!state.split.on){G.innerHTML='';return;}
+ G.innerHTML=splitGutterSpecs().map((s,i)=>s.axis==='v'
+   ? `<div class="sgut v" data-sgut="${i}" style="left:${s.pos-4}px;top:${s.a}px;width:8px;height:${s.b-s.a}px"></div>`
+   : `<div class="sgut h" data-sgut="${i}" style="left:${s.a}px;top:${s.pos-4}px;width:${s.b-s.a}px;height:8px"></div>`).join('');
+ $$('.sgut',G).forEach(el=>el.addEventListener('pointerdown',splitGutterDown));
+}
+function splitGutterDown(e){
+ e.preventDefault();e.stopPropagation();
+ const A=splitPaneArea(),g=SPLIT_G,axis=e.currentTarget.classList.contains('v')?'x':'y',S=state.split;
+ e.currentTarget.classList.add('drag');
+ const mv=ev=>{
+  if(axis==='x')S.rx=Math.min(.8,Math.max(.2,(ev.clientX-A.x-g/2)/(A.w-g)));
+  else S.ry=Math.min(.82,Math.max(.18,(ev.clientY-A.y-g/2)/(A.h-g)));
+  splitApplyGeos();
+ };
+ const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);renderWins();Audio.sfx('click');};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up);
+}
+function splitApplyGeos(){
+ const rects=splitRects();
+ state.split.slots.forEach((id,i)=>{const r=rects[i],el=$(`[data-win="${id}"]`);
+  if(el&&r){el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=r.w+'px';el.style.height=r.h+'px';}});
+ renderSplitGutters();
+}
+function paneGeo(w){
+ const S=state.split;if(!S.on)return null;
+ if(S.full)return S.full===w.id?splitPaneArea():null;
+ const i=S.slots.indexOf(w.id);if(i<0)return null;
+ const r=splitRects()[i]||null;
+ return r?{x:r.x,y:r.y,w:r.w,h:r.h,idx:i+1}:null;
+}
+
+/* ── 渲染：一格会话（窗头按格宽降级：full / mid / slim） ── */
+function paneHTML(w,top,geoOverride){
+ const j=jobOf(w.job);if(!j)return '';
+ const geo=geoOverride||paneGeo(w);if(!geo)return '';
+ const asInline=!!geo.inline;
+ const msgs=threadOf(w.job),cur=currentOf(w.job),o=opForJob(w.job);
+ const W=geo.w,H=geo.h,un=state.unread[w.job]||0;
+ const tier=W>=560?'full':W>=420?'mid':'slim';
+ const idx=geo.idx||(state.split.slots.indexOf(w.id)+1),isFull=state.split.full===w.id;
+ /* 矮格降级：格高不够时把“当前行”块收起来（它本来就和最后一条消息重复），
+    把高度让给正文；再矮一档连选项按钮也压成单行。 */
+ const dens=geo.h<340?' micro':geo.h<420?' tight':'';
+ const turns=msgs.filter(m=>m.who==='you').length;
+ const ctxTok=Math.min(260000,Math.round((j.tok||0)*0.4)+48000),pct=(ctxTok/1e6*100).toFixed(1);
+ const mdl=modelOf(w.model||'pro'),eff=mdl.id==='pro'?'高':mdl.id==='pro-max'?'极深':'标准';
+ const stWord={run:'运行中',wait:'等你',blocked:'受阻',queue:'排队',done:'已完成',arch:'待归档',archiving:'归档中'}[j.status]||'';
+ const tel=tier==='full'
+  ? `<span class="telem sp" title="这扇窗自己的账（不读主通讯台的）"><button class="tc" title="模型 · 只影响这条会话"><i>MODEL</i><b>${esc(mdl.id)} · ${eff}</b></button><button class="tc" title="上下文占用"><i>CTX</i><b>${fmtK(ctxTok)} · ${pct}%</b></button><button class="tc tok" title="本次会话 token / 费用"><i>TOKEN</i><b>${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}</b></button></span>`
+  : tier==='mid'?`<span class="spchip" title="上下文 ${pct}% · token ${fmtK(j.tok||0)} · ¥${(j.cost||0).toFixed(2)}">◉ ${pct}% · ¥${(j.cost||0).toFixed(2)}</span>`:'';
+ const ctrl=isFull
+  ? `<button data-wunfull="${w.id}" title="还原到自己的格位（Esc）">⤡</button>`
+  : `<button data-wfull="${w.id}" title="单格放映 · 其它格收成坞条（双击窗头同样）">⛶</button>`;
+ const boxStyle=asInline
+  ? `left:0;top:0;width:100%;height:100%;z-index:2;`
+  : `left:${geo.x}px;top:${geo.y}px;width:${W}px;height:${H}px;z-index:${31+idx};`;
+ return `<div class="cwin sp${dens}${isFull?' reel':''}${un?' unread':''}${state.split.focus===w.id?' spfoc':''}${asInline?' inline':''}" data-win="${w.id}" data-slot="${idx}" style="${boxStyle}--waccent:${projOf(j.proj).color}">
+  <div class="cwh sp" data-wdrag="${w.id}" title="拖到另一格 = 换位；双击 = 单格放映">
+   <button data-wclose="${w.id}" title="关闭窗口（历史保留）">✕</button>
+   <span class="cwnum" title="第 ${idx} 格 / 共 ${state.split.slots.length} 格">${idx}</span>
+   <span class="te" title="${stWord}">${STATE_EMO[j.status]}</span>
+   <b class="sptitle" title="${esc(j.title)}">${esc(j.title)}</b>
+   ${tier!=='slim'?`<span class="spst">${stWord}</span>`:''}
+   ${tel}
+   <span class="sp"></span>
+   ${un?`<span class="spun" title="未读 ${un} 条">${un}</span>`:''}
+   ${tier==='full'?`<button data-wdetail="${w.id}" title="会话详情（chat 窗留着）">▦</button>`:''}
+   <button data-wmin="${w.id}" title="收起 · 移出坞（底部 WINDOWS 条可召回）">⌄</button>
+   ${ctrl}
+  </div>
+  <div class="cwl">${msgs.filter(m=>m!==cur).slice(-40).map(tlHTML).join('')}</div>
+  <div class="cwc"><div class="spk"><i></i><span>${cur?(cur.who==='doer'?esc(cur.name||j.agent):'汐音'):esc(j.agent)}</span></div><div class="line">${cur?esc(cur.text):''}</div></div>  ${o?`<div class="cwch">${o.options.map((opt,i)=>`<button class="vchoice${opt.label===o.rec?' rec':''}" data-wchoice="${o.id}" data-wlabel="${esc(opt.label)}" data-wid="${w.id}" style="--accent:${OP_KIND[o.kind].color}"><span class="n">[${i+1}]</span><b>${esc(opt.label)}</b></button>`).join('')}</div>`:''}
+  <div class="cwi"><span class="pr">❯</span><textarea data-winput="${w.id}" rows="1" placeholder="回应 ${esc(j.agent)} / 下指令…">${esc(w.draft||'')}</textarea><button class="send" data-wsend="${w.id}">⏎</button></div>
+ </div>`;
+}
+
+/* ── 第 4 格：后台卡片堆（2026-12-09 第 10 轮）────────────────────────────
+   坞里超过 4 扇时，前 3 格照旧一格一扇，第 4 格改成横向卡片流（手机最近任务那种）：
+   每张卡 = 一扇会话的标题 / 状态 / 最后一句。点卡 → 就在这格里展开它，← 卡片回去。 */
+/* 卡片快照（2026-12-09 第 11 轮 · 用户：卡片不用实时渲染内容，激活了之后再要）
+   卡片只读 w.snap —— 第一次画卡时抓一次（标题/阶段/最后一句/未读），
+   之后消息再怎么滚、怎么流，卡片都不重算；展开（点卡）才走 paneHTML 现渲染整条会话。
+   重新收起成卡片时 scheduleSnapRefresh() 会把快照刷一遍。 */
+function snapOf(w){
+ if(!w)return {lines:[],un:0,at:0};
+ if(!w.snap){
+  const j=jobOf(w.job)||{};
+  const msgs=threadOf(w.job);
+  const tail=msgs.slice(-4).map(m=>({you:m.who==='you',
+    text:String(m.text||'').replace(/\s+/g,' ').trim().slice(0,140)})).filter(m=>m.text);
+  if(!tail.length)tail.push({you:false,text:String(j.doing||'（还没开始输出）')});
+  const cur=currentOf(w.job);
+  if(cur&&cur.text&&!tail.some(t=>t.text===String(cur.text).slice(0,140)))
+    tail.push({you:cur.who==='you',text:String(cur.text).replace(/\s+/g,' ').trim().slice(0,140)});
+  w.snap={lines:tail,un:state.unread[w.job]||0,at:Date.now()};
+ }
+ return w.snap;
+}
+function hhmm(ts){const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+function refreshSnap(id){const w=splitWin(id);if(w)w.snap=null;}
+function stkCardHTML(id,n,pos,ci){
+ const w=splitWin(id);if(!w)return '';
+ const j=jobOf(w.job);if(!j)return '';
+ const snap=snapOf(w);
+ const d=Math.abs(pos-ci);
+ const sc=d===0?1:(d===1?.9:.82), op=d===0?1:(d===1?.62:.2);
+ return `<div class="stkcard${pos===ci?' is-cur':''}" data-stk="${id}" data-pos="${pos}" style="--i:${pos};--sc:${sc};--op:${op}" title="${esc(j.title)} · 点开这一扇（后台不接实时输出）">
+  <div class="sc-h"><span class="te">${STATE_EMO[j.status]}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(j.short||j.title)}</span><span class="sc-n">${n}</span></div>
+  <div class="sc-t">${esc(labelOf(j))}</div>
+  <div class="sc-msg">${snap.lines.map(l=>`<div class="sc-l${l.you?' you':''}">${l.you?'你：':''}${esc(l.text)}</div>`).join('')}</div>
+  <div class="sc-freeze"><i></i>定格 ${hhmm(snap.at)} · 点开恢复实时</div>
+  ${snap.un?`<span class="sc-un">${snap.un}</span>`:''}
+ </div>`;
+}
+function stackHTML(top){
+ const S=state.split,rects=splitRects(),r=rects[3];
+ if(!r)return '';
+ const ids=S.slots.slice(3);
+ const box=`left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;z-index:34;`;
+ const open=S.stackOpen&&ids.includes(S.stackOpen)?S.stackOpen:null;
+ if(open){
+  const w=splitWin(open);
+  const title=w?esc(jobOf(w.job)?.title||''):'';
+  /* 激活的那扇才现渲染整条会话；卡片层的其它窗一根 DOM 都不建（用户：激活了之后再要） */
+  return `<div class="cwin stk" data-stkcell="1" style="${box}">
+   <div class="stk-back"><button data-stkback="1">← 卡片</button><span class="sbo-t">${title}</span><span class="sbo-t" style="margin-left:auto">${ids.length} 扇</span></div>
+   <div style="position:relative;flex:1;min-height:0">${w?paneHTML(w,top,{x:0,y:0,w:r.w,h:r.h-28,idx:4,inline:true}):''}</div>
+  </div>`;
+ }
+ /* 当前居中那张：位置靠 (--i - --cur) × --step 算，切卡就是滑一格 */
+ const curId=S.stackCur&&ids.includes(S.stackCur)?S.stackCur:ids[0];
+ const ci=Math.max(0,ids.indexOf(curId));
+ const flowW=Math.max(140,r.w-18);
+ const cw=Math.round(Math.min(400,flowW*0.84));
+ const step=Math.round(cw*0.97);
+ const dots=ids.map((_,i)=>`<i class="${i===ci?'on':''}"></i>`).join('');
+ return `<div class="cwin stk" data-stkcell="1" style="${box}">
+  <div class="stkhead">后台 ${ids.length} 扇 · 定格内容 · 点中间的卡恢复实时</div>
+  <div class="stkflow" data-stkflow="1" style="--cw:${cw}px;--step:${step}px;--cur:${ci}">
+   ${ids.map((id,i)=>stkCardHTML(id,i+4,i,ci)).join('')}
+  </div>
+  <div class="stkfoot">
+   <button data-stkstep="-1"${ci===0?' disabled':''} title="上一扇（← 键）" aria-label="上一扇">◀</button>
+   <span class="sf-i"><b>${ci+1}</b> / ${ids.length} · ${esc(jobOf(splitWin(curId)?.job)?.short||'')}</span>
+   <button data-stkstep="1"${ci>=ids.length-1?' disabled':''} title="下一扇（→ 键）" aria-label="下一扇">▶</button>
+  </div>
+  <div style="display:flex;justify-content:center;padding:0 0 5px"><span class="stkdots">${dots}</span></div>
+ </div>`;
+}
+
+/* 卡片切换（第 13 轮）：dir=-1 上一张 / +1 下一张；到头不动（按钮置灰）。
+   只改 --cur，卡片靠 CSS transform 过渡滑过去 —— 手机那种「划到中间」。 */
+function stackStep(dir,audio){
+ const S=state.split,ids=S.slots.slice(3);
+ if(ids.length<2)return;
+ const curId=S.stackCur&&ids.includes(S.stackCur)?S.stackCur:ids[0];
+ const cur=ids.indexOf(curId);
+ const i=Math.max(0,Math.min(ids.length-1,cur+dir));
+ if(i===cur)return;
+ stackRetarget(ids[i]);
+ if(audio)Audio.sfx('click');
+}
+/* 换「居中的那张」但**不重建 DOM** —— 只改 --cur / --sc / --op 与选中态，
+   全靠 CSS transform 过渡滑过去。重建 DOM 会让 transition 失效（卡直接瞬移），
+   这正是上一版「点了没有滑动感」的原因。 */
+function stackRetarget(id){
+ const S=state.split,ids=S.slots.slice(3);
+ const ci=ids.indexOf(id);
+ if(ci<0)return;
+ S.stackCur=id;
+ const flow=document.querySelector('.stkflow');
+ if(!flow){renderWins();return;}
+ const cards=[...flow.querySelectorAll('.stkcard')];
+ /* 先记住每张卡当前的 transform（矩阵串），改完变量后用 WAAPI 从旧值补到新值 ——
+    这样「滑一格」是显式的动画，不受 CSS 变量插值是否被浏览器触发的影响。 */
+ const before=cards.map(el=>getComputedStyle(el).transform);
+ flow.style.setProperty('--cur',ci);
+ cards.forEach((el,i)=>{
+  const d=Math.abs(i-ci);
+  el.style.setProperty('--sc',d===0?1:d===1?.9:.82);
+  el.style.setProperty('--op',d===0?1:d===1?.62:.2);
+  el.classList.toggle('is-cur',i===ci);
+ });
+ requestAnimationFrame(()=>{
+  cards.forEach((el,i)=>{
+   const after=getComputedStyle(el).transform;
+   if(!before[i]||before[i]===after)return;
+   try{
+    el.animate([{transform:before[i]},{transform:after}],
+      {duration:380,easing:'cubic-bezier(.22,.86,.26,1)',fill:'none'});
+   }catch(_){/* 老浏览器没有 WAAPI 就直接到位 */}
+  });
+ });
+ const cell=flow.closest('.cwin.stk');
+ if(cell){
+  cell.querySelectorAll('.stkdots i').forEach((d,i)=>d.classList.toggle('on',i===ci));
+  const foot=cell.querySelector('.stkfoot');
+  if(foot){
+   const w=splitWin(id),j=w?jobOf(w.job):null;
+   const info=foot.querySelector('.sf-i');
+   if(info)info.innerHTML=`<b>${ci+1}</b> / ${ids.length} · ${esc(j?j.short||j.title:'')}`;
+   const prev=foot.querySelector('[data-stkstep="-1"]'),next=foot.querySelector('[data-stkstep="1"]');
+   if(prev)prev.disabled=ci===0;
+   if(next)next.disabled=ci>=ids.length-1;
+  }
+ }
+}
+
+/* ── 接管 renderWins / renderBar / focusWin ── */
+const _renderWinsOrig=renderWins;
+renderWins=function(){
+ if(!state.split.on){renderSplitDock();return _renderWinsOrig();}
+ const L=$('#winLayer');
+ /* 重绘前收草稿与滚动位：分屏里切版式、换格位不该弄丢你正在打的那句 */
+ $$('.cwin[data-win]',L).forEach(el=>{const w=splitWin(el.dataset.win);if(!w)return;const l=el.querySelector('.cwl');if(l)w.scroll=l.scrollTop;});
+ syncSplitSlots(true);
+ const top=state.wins.reduce((m,w)=>Math.max(m,w.z),0);
+ /* 第 4 格变卡片堆时，slots[3..] 的窗都由那一格代绘，不再各自绝对定位盖上去。 */
+ const stackOn=state.split.slots.length>4;
+ const rest=state.wins.filter(w=>!w.min&&(w.isNew||(state.split.slots.includes(w.id)
+   &&!(stackOn&&state.split.slots.indexOf(w.id)>=3))));
+ L.innerHTML=rest.map(w=>w.isNew?newWinHTML(w,top):paneHTML(w,top)).join('')
+  +(stackOn?stackHTML(top):'');
+ renderFleetRail();bindSplitWins();renderBar();renderSplitDock();
+ requestAnimationFrame(()=>{$$('.cwin[data-win]',L).forEach(el=>{const w=splitWin(el.dataset.win),l=el.querySelector('.cwl');if(l&&w&&w.scroll)l.scrollTop=w.scroll;});});
+};
+/* SCENE 条交互：点 ▾ 展开 / 再点收起；点面板外面收起 */
+setTimeout(()=>{
+ const btn=$('#sceneBtn');if(btn)btn.addEventListener('click',e=>{e.stopPropagation();toggleScenePop();});
+ document.addEventListener('click',e=>{
+  const pop=$('#scenePop');if(!pop||pop.hidden)return;
+  if(pop.contains(e.target)||(e.target.closest&&e.target.closest('#sceneBar')))return;
+  toggleScenePop(false);
+ },true);
+},0);
+const _renderBarOrig=renderBar;
+renderBar=function(){
+ _renderBarOrig();
+ const bar=$('#winBar'),b=bar?bar.querySelector('[data-split-toggle]'):null;
+ if(b)b.addEventListener('click',()=>splitToggle());
+};
+const _focusWinOrig=focusWin;
+focusWin=function(id){
+ if(state.split.on)splitBringIn(id);
+ _focusWinOrig(id);
+ if(state.split.on)renderSplitDock();
+};
+/* 用户自己按 ⌄ 收起的会话不参与「版式变大就自动回坞」的自动回收 */
+const _minWinOrig=minWin;
+minWin=function(id){
+ const w=splitWin(id);
+ if(w)w.parkedBySplit=false;
+ _minWinOrig(id);
+};
+/* 坞满（4 格）时再开一扇：新窗进坞，最久没被碰的那格收进 WINDOWS 条 —— 刚点的不能消失 */
+const _openWinOrig=openWin;
+openWin=function(jid){
+ _openWinOrig(jid);
+ if(!state.split.on)return;
+ const w=state.wins.find(x=>x.job===jid),S=state.split;
+ if(w&&!S.slots.includes(w.id)&&S.slots.length>=splitN()){
+  const cand=S.slots.map(splitWin).filter(x=>x&&x.id!==w.id).sort((a,b)=>(a.z||0)-(b.z||0))[0];
+  if(cand){cand.min=true;cand.parkedBySplit=true;const i=S.slots.indexOf(cand.id);if(i>=0)S.slots[i]=w.id;}
+ }
+ renderWins();renderSplitDock();
+};
+
+/* ── 绑定：分屏格 + 坞外浮窗（新会话） ── */
+function bindSplitWins(){
+ const L=$('#winLayer');
+ bindSplitFree(L);
+ /* 点卡：中间那张 → 展开（激活才渲染）；邻居那张 → 滑到中间 */
+ $$('[data-stk]',L).forEach(el=>el.addEventListener('click',e=>{
+  e.stopPropagation();
+  const flowEl=el.closest('.stkflow');
+  if(flowEl&&Date.now()-(flowEl._draggedAt||0)<320)return;   /* 刚拖过（320ms 内）不算点 */
+  const id=el.dataset.stk,S=state.split;
+  const ids=S.slots.slice(3);
+  const curId=S.stackCur&&ids.includes(S.stackCur)?S.stackCur:ids[0];
+  if(id===curId){refreshSnap(id);S.stackOpen=id;S.stackCur=id;renderWins();}
+  else{stackRetarget(id);}             /* 邻居卡 = 滑到中间（不重建 DOM） */
+  Audio.sfx('click');}));
+ /* 拖动 = 手机上那种「滑」：跟手改 --drag，松手按位移吸附到最近一格 */
+ $$('[data-stkflow]',L).forEach(flow=>{
+  let sx=0,dx=0,on=false,step=200,ids=[];
+  flow.addEventListener('pointerdown',e=>{
+   if(e.button!==0)return;
+   on=true;dx=0;sx=e.clientX;
+   const S=state.split;ids=S.slots.slice(3);
+   step=parseFloat(getComputedStyle(flow).getPropertyValue('--step'))||200;
+   flow.classList.add('drag');
+  });
+  flow.addEventListener('pointermove',e=>{
+   if(!on)return;
+   dx=e.clientX-sx;
+   flow.style.setProperty('--drag',dx+'px');
+  });
+  const end=()=>{
+   if(!on)return;
+   on=false;flow.classList.remove('drag');flow.style.removeProperty('--drag');
+   const n=Math.round(-dx/step);
+   if(!n)return;
+   const S=state.split;
+   const curId=S.stackCur&&ids.includes(S.stackCur)?S.stackCur:ids[0];
+   const i=Math.max(0,Math.min(ids.length-1,ids.indexOf(curId)+n));
+   if(ids[i]===curId)return;
+   flow._draggedAt=Date.now();
+   stackRetarget(ids[i]);Audio.sfx('click');
+  };
+  flow.addEventListener('pointerup',end);
+  flow.addEventListener('pointercancel',end);
+ });
+ $$('[data-stkback]',L).forEach(el=>el.addEventListener('click',e=>{
+  e.stopPropagation();state.split.stackOpen=null;renderWins();Audio.sfx('click');}));
+ /* 2026-12-09 第 12 轮：PC 上不靠滑 —— 底部 ◀ ▶ 切卡（循环），键盘 ← → 也行 */
+ $$('[data-stkstep]',L).forEach(el=>el.addEventListener('click',e=>{
+  e.stopPropagation();stackStep(+el.dataset.stkstep,1);}));
+ if(!L._stkKeys){
+  L._stkKeys=true;
+  addEventListener('keydown',e=>{
+   const S=state.split;
+   if(!S.on||S.stackOpen||S.slots.length<=4)return;
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault();stackStep(e.key==='ArrowLeft'?-1:1,0);
+   }
+  });
+ }
+ $$('.cwin.sp',L).forEach(el=>{
+  el.addEventListener('pointerdown',()=>{const w=splitWin(el.dataset.win);if(!w)return;state.split.focus=w.id;} ,true);
+ });
+ $$('.cwin.sp [data-wclose]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeWin(b.dataset.wclose);}));
+ $$('.cwin.sp [data-wmin]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();minWin(b.dataset.wmin);}));
+ $$('.cwin.sp [data-wfull]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();splitFull(b.dataset.wfull);}));
+ $$('.cwin.sp [data-wunfull]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();splitFull(null);}));
+ $$('.cwin.sp [data-wdetail]',L).forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const w=splitWin(b.dataset.wdetail);if(w)openDetail(w.job,detailTabFor(jobOf(w.job)));}));
+ $$('.cwin.sp [data-wsend]',L).forEach(b=>b.addEventListener('click',()=>{const w=splitWin(b.dataset.wsend),ta=$(`[data-winput="${b.dataset.wsend}"]`);
+  if(w&&ta){if(w.isNew)sendFromNew(w,ta);else sendFrom(w.job,ta);w.draft='';}}));
+ $$('.cwin.sp [data-winput]',L).forEach(t=>{
+  t.addEventListener('input',()=>{const w=splitWin(t.dataset.winput);if(w)w.draft=t.value;autoGrowEl(t);});
+  t.addEventListener('keydown',e=>{
+   if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();const w=splitWin(t.dataset.winput);if(w){if(w.isNew)sendFromNew(w,t);else sendFrom(w.job,t);w.draft='';}}
+   else if(e.key==='Enter'&&e.altKey){e.preventDefault();t.value+='\n';autoGrowEl(t);}
+  });
+ });
+ $$('.cwin.sp [data-wchoice]',L).forEach(b=>b.addEventListener('click',()=>{const ta=$(`[data-winput="${b.dataset.wid}"]`);const note=ta?ta.value.trim():'';resolveOp(b.dataset.wchoice,b.dataset.wlabel,note===b.dataset.wlabel?'':note);if(ta){ta.value='';autoGrowEl(ta);}}));
+ $$('.cwin.sp [data-wdrag]',L).forEach(h=>bindSplitSwap(h));
+}
+/* 坞外浮窗（未落成的新会话）只保留最基本的拖动 / 输入 */
+function bindSplitFree(L){
+ $$('.cwin:not(.sp)',L).forEach(el=>{
+  const w=splitWin(el.dataset.win);if(!w)return;
+  const hd=el.querySelector('[data-wdrag]');
+  if(hd)hd.addEventListener('pointerdown',e=>{
+   if(e.target.closest('button,input,textarea,select,a'))return;
+   e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=w.x,oy=w.y;
+   const mv=ev=>{w.x=clamp(ox+ev.clientX-sx,4,Math.max(4,innerWidth-w.w-4));w.y=clamp(oy+ev.clientY-sy,54,Math.max(54,innerHeight-60));el.style.left=w.x+'px';el.style.top=w.y+'px';};
+   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
+   addEventListener('pointermove',mv);addEventListener('pointerup',up);
+  });
+  const x=el.querySelector('[data-wclose]');if(x)x.addEventListener('click',e=>{e.stopPropagation();closeWin(w.id);});
+  const ta=el.querySelector('[data-winput]');
+  if(ta){ta.addEventListener('input',()=>{w.draft=ta.value;autoGrowEl(ta);});
+   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const ww=splitWin(w.id);if(ww){if(ww.isNew)sendFromNew(ww,ta);else sendFrom(ww.job,ta);ww.draft='';}}});}
+  const sd=el.querySelector('[data-wsend]');if(sd)sd.addEventListener('click',()=>{const ww=splitWin(w.id),t=el.querySelector('[data-winput]');if(ww&&t){if(ww.isNew)sendFromNew(ww,t);else sendFrom(ww.job,t);ww.draft='';}});
+ });
+}
+/* 拖窗头到另一格 = 换位（格位顺序换，窗的身份不动） */
+function bindSplitSwap(h){
+ h.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,input,textarea,select,a'))return;
+  if(state.split.full)return;
+  const id=h.dataset.wdrag,src=$(`[data-win="${id}"]`);if(!src)return;
+  e.preventDefault();
+  let tgt=null;
+  src.classList.add('swapdrag');
+  const mv=ev=>{
+   const el=document.elementFromPoint(ev.clientX,ev.clientY);
+   const cand=el&&el.closest?el.closest('.cwin.sp'):null;
+   const ok=cand&&cand!==src?cand:null;
+   if(ok!==tgt){$$('.cwin.sp').forEach(x=>x.classList.remove('swapdrop'));if(ok)ok.classList.add('swapdrop');tgt=ok;}
+  };
+  const up=()=>{
+   removeEventListener('pointermove',mv);removeEventListener('pointerup',up);
+   src.classList.remove('swapdrag');$$('.cwin.sp').forEach(x=>x.classList.remove('swapdrop'));
+   if(tgt){const a=state.split.slots.indexOf(id),b=state.split.slots.indexOf(tgt.dataset.win);
+    if(a>=0&&b>=0&&a!==b){const t=state.split.slots[a];state.split.slots[a]=state.split.slots[b];state.split.slots[b]=t;
+     toast('已换位 · 第 '+(a+1)+' 格 ⇄ 第 '+(b+1)+' 格');Audio.sfx('confirm');}}
+   tgt=null;renderWins();
+  };
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);
+ });
+ h.addEventListener('dblclick',e=>{if(e.target.closest('button,input,textarea,select,a'))return;splitFull(h.dataset.wdrag);});
+}
+
+/* ── 快捷键与窗口尺寸 ── */
+addEventListener('keydown',e=>{
+ if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.key.toLowerCase()==='s'){e.preventDefault();splitToggle();return;}
+ if(e.altKey&&e.shiftKey&&/^Digit[1-4]$/.test(e.code)){e.preventDefault();splitPreset(+e.code.slice(5));return;}
+},true);
+addEventListener('resize',()=>{if(state.split.on){renderWins();renderSplitDock();}});
+
+/* ── 演示：进页面摆三扇会话（**不再自动进坞**）─────────────────────────
+   2026-12-09 第 9 轮：分屏只由 WINDOWS 开关 / ⌥S 触发。以前这里硬编码
+   splitEnter('3l')，一进页面就是 3 格，用户点开第 5 扇时坞里还只有 3 格，
+   看起来像「点不开 4 格」。 */
+initCk23();
+setTimeout(()=>{
+ const demo=['j-s1','j-m2g','j-m1'].filter(id=>jobOf(id));
+ if(!state.wins.length){demo.forEach(id=>openWin(id));}
+},420);
+
+</script>
 </body>
+<!-- cockpit-v22-split · v22 基线 + 会话分屏坞（2026-12-09）· 规格 docs/cabin-design/design/40-cockpit-v22-split.md -->
 </html>
