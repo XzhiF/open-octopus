@@ -19,6 +19,7 @@ import { CockpitUrlSync } from '../entry/use-cockpit-url-sync'
 import { CockpitShortcuts } from '../entry/CockpitShortcuts'
 import { CockpitFleetProvider, useCockpitFleet } from '../fleet/CockpitFleetProvider'
 import { CockpitHud } from './CockpitHud'
+import { CockpitRightRail } from '../rail/CockpitRightRail'
 import { CockpitNotesWindow } from './CockpitNotesWindow'
 import { CockpitItemsWindow } from '../items/CockpitItemsWindow'
 import { CockpitSettings } from './CockpitSettings'
@@ -183,9 +184,12 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
 
       <CockpitHud />
       <CockpitStatusBanner cabin={cabin} />
-      {/* v25（2026-12-11 用户）：右栏退役 —— 「✉ 要我处理」与「▦ 作业坞」已经跟
-          「⬡ 编队 N ▾」排到 HUD 那一行（见 CockpitHud 的 .ck12-hud-center）。
-          浮层仍由同一个 CockpitRightRail 组件渲染，只是不再占右侧一条竖栏。 */}
+      {/* v25（2026-12-11 用户：「右栏退役？？只是分屏的时候吧？不分屏幕保持正常啊！」）：
+          —— 不分屏：右栏照旧站右侧（rail 形态，一切不变）；
+          —— 分屏：右栏才让位，那两件套跟「⬡ 编队 N ▾」排到 HUD 那一行
+             （见 CockpitHud 的 .ck12-hud-center）。
+          两处共用同一个组件，不会同时渲染。 */}
+      {!split.on && <CockpitRightRail />}
 
       <main className="ck12-stage">
         {/* 分屏时左栏整条收起（坞区让宽），编队列表改从 HUD 的「⬡ 编队 N ▾」下拉展开 ——

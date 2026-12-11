@@ -221,9 +221,10 @@ export function CockpitHud() {
           <HudClock />
         </div>
         <CockpitSceneBar />
-        {/* v25（2026-12-11 用户）：右栏退役 —— 「✉ 要我处理」与「▦ 作业坞」
-            跟编队 chip 排成一行，编队 chip 右边缘 → 要我处理 → 作业坞。 */}
-        <CockpitRightRail mode="hud" />
+        {/* v25（2026-12-11 用户）：**只有分屏时**右栏才让位 —— 「✉ 要我处理」与
+            「▦ 作业坞」跟编队 chip 排成一行，编队 chip 右边缘 → 要我处理 → 作业坞。
+            不分屏时右栏照旧站在右侧（CockpitShell 里渲染 rail 形态），这里不重复。 */}
+        {split.on && <CockpitRightRail mode="hud" />}
       </div>
 
       {/* pill 是绝对定位（与底部通讯停靠 pill 同一条视口中轴），
