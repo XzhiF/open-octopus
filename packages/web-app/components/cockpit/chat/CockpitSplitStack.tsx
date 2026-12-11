@@ -26,6 +26,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { SPLIT_STACK_SLOT, splitRects, type SplitArea } from './split-layout'
+import { GATE_SLOT_PREFIX, isGateSlot } from './split-layout'
+import { gateWinsSnapshot } from '../gate/gate-store'
+import { useGateCabins } from '../gate/gate-cabins'
 import type { CockpitRect } from '../state/cockpit-state'
 
 /** 卡片宽度占格宽的比例（剩下的是左右邻居露出来的边）。 */
@@ -50,6 +53,7 @@ const STATE_GLYPH: Record<string, string> = {
 export function CockpitSplitStack({ area }: { area: SplitArea }) {
   const { split, wins } = useCockpitState()
   const { byKey } = useCockpitThreads()
+  const { byId: gateCabinById } = useGateCabins()
   const flowRef = useRef<HTMLDivElement | null>(null)
   const draggedAt = useRef(0)
   /** 每张卡上一帧的 computed transform：切卡时用它做 WAAPI 的起点。 */
@@ -176,10 +180,18 @@ export function CockpitSplitStack({ area }: { area: SplitArea }) {
         {ids.map((id, i) => {
           const win = wins.windows.find((w) => w.id === id) ?? null
           const thread = win?.threadKey ? byKey.get(win.threadKey) ?? null : null
+          // v23-split-gate：卡片堆里也可能是时空隧道窗（gate:g1）——
+          // 它不在 wins 里，标题取目标舱名 + 汇报标注。
+          const gate = isGateSlot(id)
+            ? gateWinsSnapshot().find((item) => `${GATE_SLOT_PREFIX}${item.id}` === id) ?? null
+            : null
+          const gateInfo = gate ? gateCabinById.get(gate.cabinId) ?? null : null
           const snap = snapOf(id)
           const d = Math.abs(i - curIndex)
-          const title = thread?.short ?? win?.title ?? '会话'
-          const stage = thread?.state ?? 'wait'
+          const title = thread?.short ?? win?.title
+            ?? (gateInfo ? `${gateInfo.cabin.name} · ${gate!.mark}` : '会话')
+          const stage = thread?.state ?? (gate ? 'wait' : 'wait')
+          const identityLine = thread?.identity ?? (gateInfo ? `汐音 · ${gateInfo.code}` : '等待接单')
           return (
             <div
               key={id}
@@ -202,7 +214,7 @@ export function CockpitSplitStack({ area }: { area: SplitArea }) {
                 <span className="ck12-stkcard-t">{title}</span>
                 <span className="ck12-stkcard-n">{i + SPLIT_STACK_SLOT + 1}</span>
               </div>
-              <div className="ck12-stkcard-stage">{thread?.identity ?? '等待接单'}</div>
+              <div className="ck12-stkcard-stage">{identityLine}</div>
               <div className="ck12-stkcard-body">
                 <div className="ck12-stkcard-line">
                   {thread ? `阶段 ${stage}` : '这扇还没跟会话对上'}

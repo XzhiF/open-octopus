@@ -44,6 +44,8 @@ import type { CockpitRect } from '../state/cockpit-state'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
 import { CockpitItemsQueue } from '../items/CockpitItemsQueue'
 import { setActiveWin } from './active-win'
+import { FIT_PRIORITY, fitAttrs, useHeadFit } from './head-fit'
+import { CockpitHeadMore } from './CockpitHeadMore'
 import { toggleCrewSettings } from '../crew/crew-settings'
 
 /** plans §1.4：popover(100) → 立绘控制条(90) → 任务模块窗(80) → 编队抽屉(70)
@@ -103,6 +105,8 @@ export function CockpitChatWindow() {
   }, [mini, docked, split])
 
   const rootRef = useRef<HTMLDivElement>(null)
+  /* v23-headfit：主通讯台窗头也走实测收纳（不分屏、被缩窄也一样）。 */
+  const { headRef, hidden: headHidden } = useHeadFit()
   /** 焦点栈（focus-stack.ts）：位置即层级，点它 = 移到栈顶，谁最后点谁在最上。 */
   const { z, raise: raiseConsoleLayer } = useFocusLayer(inDock ? null : COMMS_FOCUS_ID)
   const bumpZ = raiseConsoleLayer
@@ -368,6 +372,7 @@ export function CockpitChatWindow() {
       }}
     >
       <header
+        ref={headRef}
         className="ck12-comms-head"
         data-dock={inDock ? 'true' : undefined}
         onPointerDown={inDock ? dockDrag.onPointerDown : (event) => beginDrag(event, 'move')}
@@ -391,15 +396,21 @@ export function CockpitChatWindow() {
           ref={attachAttach}
           className="ck12-comms-attach-slot"
           data-testid="cockpit-attach-slot"
+          {...fitAttrs('attach', FIT_PRIORITY.attach, '星核', { glyph: '✚', hint: '技能 / 分身 / MCP', ghost: true })}
         />
         {/* 遥测：MODEL / CTX / TOKEN —— 都以芯片为中心向下展开、夹在台内。 */}
-        <CockpitConsoleTelemetry />
+        <CockpitConsoleTelemetry
+          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
+            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
+          })}
+        />
 
         {/* 对话索引（≡ N 轮）：用户输入历史，点开在头部下方弹编号列表。 */}
         <span
           ref={attachIndex}
           className="ck12-comms-index-slot"
           data-testid="cockpit-chat-index-slot"
+          {...fitAttrs('index', FIT_PRIORITY.index, '对话索引', { glyph: '≡', hint: '跳到某一轮', ghost: true })}
         />
 
         <span className="ck12-comms-spacer" />
@@ -412,6 +423,7 @@ export function CockpitChatWindow() {
           title="汐音 · 主对话 · 点开汐音档案"
           data-testid="cockpit-comms-avatar"
           onClick={() => toggleCrewSettings()}
+          {...fitAttrs('avatar', FIT_PRIORITY.identity, '汐音档案', { glyph: '◐', hint: '主对话 · 点开档案' })}
         >
           <img src="/cabin/xiyin-avatar.png" alt="汐音" />
         </button>
@@ -423,9 +435,14 @@ export function CockpitChatWindow() {
           title={maxed ? '⤡ 还原通讯台' : '⛶ 最大化通讯台'}
           data-testid="cockpit-comms-max"
           onClick={toggleMax}
+          {...fitAttrs('reel', FIT_PRIORITY.reel, maxed ? '还原通讯台' : '最大化', {
+            glyph: '⛶', hint: maxed ? '还原到原来的尺寸' : '铺满作战面',
+          })}
         >
           {maxed ? '⤡ 还原' : '⛶ 最大化'}
         </button>
+        {/* v23-headfit：窗头放不下的项都收进这颗 ⋯（台变宽了自己回来）。 */}
+        <CockpitHeadMore hidden={headHidden} headRef={headRef} scope="comms" />
         {/* v22 #5：主通讯台固定主对话，头部只剩 ⌄ 收起（原型 .con-h）。 */}
         <button
           type="button"

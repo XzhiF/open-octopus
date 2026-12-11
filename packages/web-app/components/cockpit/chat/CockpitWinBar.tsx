@@ -27,7 +27,7 @@ import { useCockpitThreads } from './use-cockpit-threads'
 import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
-import { SPLIT_SLOT_MARK } from './split-layout'
+import { SPLIT_SLOT_MARK, GATE_SLOT_PREFIX } from './split-layout'
 import { SplitLayoutPicker } from './CockpitSplitDock'
 
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
@@ -282,7 +282,9 @@ export function CockpitWinBar() {
       const live = sessionLive || (info?.live ?? 0) > 0
       const watching = activeWin === `gate:${gate.id}` && !gate.min
       others.push({
-        id: gate.id,
+        // v23-split-gate：坞位 / 排序 / “在看”一律用 `gate:` 前缀的 id，
+        // 与本舱窗 w1 不撞；点它就跟本舱窗一样进坞落在自己那一格。
+        id: `${GATE_SLOT_PREFIX}${gate.id}`,
         testId: `cockpit-gate-chip-${gate.id}`,
         kind: 'gate',
         glyph: '⌁',
@@ -298,18 +300,19 @@ export function CockpitWinBar() {
         blocked: info?.state === 'blocked',
         watching,
         active: watching,
-        finished: finished.has(gate.id),
-        open: () => focusGate(gate.id),
+        finished: finished.has(`${GATE_SLOT_PREFIX}${gate.id}`),
+        // 分屏开着：点 chip = 把这扇隧道窗放进坞（坞满换下最久没碰的那格）；
+        // 没开分屏：还是原来的「放出来 + 置顶」。
+        open: () => (split.on ? split.place(`${GATE_SLOT_PREFIX}${gate.id}`) : focusGate(gate.id)),
       })
     }
 
     return { main, others }
   }, [
-    threads, wins, api, byKey, gates, gateCabins, runningBySession, activeWin, chatWindow, finished,
+    threads, wins, api, byKey, gates, gateCabins, runningBySession, activeWin, chatWindow, finished, split,
   ])
 
   const sortedOthers = useMemo(() => sortByState(items.others), [items])
-
   /** 待看新到 → 只 ping 一次（首帧不 ping 已存在的待看）。 */
   const prevDoneRef = useRef<ReadonlySet<string> | null>(null)
   useEffect(() => {

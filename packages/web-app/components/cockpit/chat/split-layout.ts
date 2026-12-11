@@ -30,6 +30,20 @@ export const SPLIT_HEAD = 0
  */
 export const SPLIT_MAIN_ID = 'main'
 
+/**
+ * 时空隧道窗（异地舱通道窗）在坞里的槽位 id 前缀：`gate:g1`。
+ *
+ * 2026-12-11 用户 IT-6：「时空隧道来的窗口现在并不能进行分屏」—— 以前坞位只装
+ * CockpitPopWin 的 id，隧道窗在独立 store 里，永远进不来。现在坞位对两类窗一视同仁，
+ * 只靠这个前缀分辨归属（`gate:` → gate-store，其余 → wins）。
+ */
+export const GATE_SLOT_PREFIX = 'gate:'
+
+/** 这个坞位 id 是不是隧道窗。 */
+export function isGateSlot(id: string): boolean {
+  return id.startsWith(GATE_SLOT_PREFIX)
+}
+
 // 2026-12-09 用户第 18 轮：「现在都是左右排列了，基本可以撤掉那些上下排的分屏组合了。」
 // 于是 2h（上下）/ 3l（左主右二，右侧上下分）/ 3t（上主下二）/ 4g（田字）全部下线，
 // 只剩纯竖向切分的四种。想再来上下排的版式就加回 SplitLayoutId + splitRects 分支。

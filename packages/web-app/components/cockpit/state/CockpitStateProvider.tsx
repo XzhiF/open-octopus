@@ -58,6 +58,8 @@ import {
   type SplitLayoutId,
 } from '../chat/split-layout'
 import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
+import { GATE_SLOT_PREFIX, isGateSlot } from '../chat/split-layout'
+import { gateWinsSnapshot, setGateMin } from '../gate/gate-store'
 
 const CockpitStateContext = createContext<CockpitState | null>(null)
 
@@ -178,12 +180,22 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => prev.map((w) => (w.id === id && w.min ? { ...w, min: false } : w)))
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('octopus:cockpit-win-focus', { detail: { id } }))
+      // 隧道窗自己监听的是 octopus:gate-focus（带原始 gate id）—— 进坞时同样要它置顶。
+      if (isGateSlot(id)) {
+        window.dispatchEvent(new CustomEvent('octopus:gate-focus', {
+          detail: { id: id.slice(GATE_SLOT_PREFIX.length) },
+        }))
+      }
     }
   }, [])
 
   /** 一把窗放进坞；已在坞 = 聚焦（放映中则先还原）；坞满 = 换下最久没碰的那格。 */
   const splitPlace = useCallback((winId: string) => {
     touchSplitWin(winId)
+    if (isGateSlot(winId)) {
+      // 隧道窗有自己的 store：恢复最小化只能走它，不能去动 wins。
+      setGateMin(winId.slice(GATE_SLOT_PREFIX.length), false)
+    }
     setWindows((prev) => prev.map((w) => (w.id === winId ? { ...w, min: false } : w)))
     setSplitState((prev) => {
       if (prev.slots.includes(winId)) {
@@ -281,8 +293,15 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const splitEnter = useCallback((layout?: SplitLayoutId) => {
     const area = readSplitFrame().area
     setSplitState((prev) => {
+      const gates = gateWinsSnapshot()
+      const gateIds = new Set(gates.map((gate) => `${GATE_SLOT_PREFIX}${gate.id}`))
+      /* v23-split-gate（2026-12-11 用户 IT-6：「时空隧道来的窗口现在并不能进行分屏」）：
+         坞位从「只认本舱弹窗 + 主通讯台」放开到**也认隧道窗**（id 用 gate:g1 前缀，
+         与本舱窗 w1 不撞）。隧道窗的几何 / 拖动 / 放映全走同一套 useSplitSlot。 */
       const alive = prev.slots.filter(
-        (id) => id === SPLIT_MAIN_ID || windowsRef.current.some((w) => w.id === id),
+        (id) => id === SPLIT_MAIN_ID
+          || windowsRef.current.some((w) => w.id === id)
+          || gateIds.has(id),
       )
       // 没指定格位时，把当前没收起的窗按顺序带进坞。
       // 2026-12-09 第 10 轮：4 格版式的第 4 格是卡片堆 → 全部进坞（不再砍到 4 扇）。
@@ -292,7 +311,11 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       // 要还原之前那个布局），但那时 slots 是上一次的快照 —— 退坞期间新开的窗不在
       // 里面，再进分屏就只按旧快照排，新开的第 4、5 扇根本进不了坞。
       // 现在：旧顺序当基序，**把「活着但不在快照里」的窗按窗口序补到末尾**。
-      const open = windowsRef.current.filter((w) => !w.min).map((w) => w.id)
+      const open = [
+        ...windowsRef.current.filter((w) => !w.min).map((w) => w.id),
+        // 还没收起的隧道窗一起带进坞（顺序与窗口条一致：本舱窗在前，隧道窗在后）。
+        ...gates.filter((gate) => !gate.min).map((gate) => `${GATE_SLOT_PREFIX}${gate.id}`),
+      ]
       let slots = mergeSplitSlots(alive, open)
       // 主通讯台永远在最核心那一格（第 1 格 = 大格）；用户拖窗头仍然能把它换走。
       const cw = chatWinRef.current

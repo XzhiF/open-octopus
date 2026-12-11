@@ -25,7 +25,7 @@ import { moveCockpitRect, resizeCockpitRect, type Viewport } from './geometry'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { defaultTabForRef, type CockpitChatApi, type CockpitPopWin, type CockpitRect } from '../state/cockpit-state'
 import { deriveSessionTitle } from '@/lib/session-title'
-import { THREAD_EMO } from '../fleet/threads-model'
+import { THREAD_EMO, THREAD_STATE_LABEL } from '../fleet/threads-model'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { CockpitConsoleTelemetry } from './CockpitConsoleTelemetry'
 import { useCockpitThreads } from './use-cockpit-threads'
@@ -36,6 +36,8 @@ import { useDockDragState } from './split-drag'
 import { setActiveWin, useActiveWin } from './active-win'
 import { RenameInput } from './RenameInput'
 import { useSessionRename } from './use-session-rename'
+import { FIT_PRIORITY, fitAttrs, useHeadFit } from './head-fit'
+import { CockpitHeadMore } from './CockpitHeadMore'
 import { CockpitGateWindow } from '../gate/CockpitGateWindow'
 import { useGateWins } from '../gate/gate-store'
 
@@ -103,6 +105,8 @@ function CockpitPopWinView({
   // 视觉，真正的层级仍由 nextZ 决定。
   const activeWin = useActiveWin()
   const isFocus = activeWin === win.id
+  /* v23-headfit：窗头实测溢出 → 收进 ⋯（不分屏、被拖窄也一样）。 */
+  const { headRef, hidden: headHidden } = useHeadFit()
   useEffect(() => {
     if (!win.min) setActiveWin(win.id)
   }, [win.id, win.min])
@@ -219,6 +223,7 @@ function CockpitPopWinView({
       }}
     >
       <header
+        ref={headRef}
         className="ck12-cwin-head"
         onPointerDown={(event) => (slot.inDock ? dockDrag.onPointerDown(event) : beginDrag(event, 'move'))}
         onPointerMove={(event) => (slot.inDock ? dockDrag.onPointerMove(event) : onPointerMove(event))}
@@ -240,21 +245,24 @@ function CockpitPopWinView({
           ref={setAttachSlot}
           className="ck12-cwin-attach"
           data-testid={`cockpit-win-attach-${win.id}`}
+          {...fitAttrs('attach', FIT_PRIORITY.attach, '星核', { glyph: '✚', hint: '技能 / 分身 / MCP', ghost: true })}
         />
-        {/* 遥测：与主通讯台同一套芯片 + 同一份真源（本窗自己的会话）。窗太窄时不画，
-            保住名称与按钮。 */}
-        {slot.rect.w >= 740 && (
-          <CockpitConsoleTelemetry
-            chat={telemetry}
-            hostSelector=".ck12-cwin"
-            scope={`win-${win.id}`}
-          />
-        )}
+        {/* 遥测：与主通讯台同一套芯片 + 同一份真源（本窗自己的会话）。
+            v23-headfit：不再按 740px 断点「不画」，交给实测收纳（放不下就进 ⋯）。 */}
+        <CockpitConsoleTelemetry
+          chat={telemetry}
+          hostSelector=".ck12-cwin"
+          scope={`win-${win.id}`}
+          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
+            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
+          })}
+        />
         {/* ≡ N 轮：ChatTimeline（compact）portal 进这个槽，点开可跳本窗的某一轮。 */}
         <span
           ref={setIndexSlot}
           className="ck12-cwin-idx"
           data-testid={`cockpit-win-index-${win.id}`}
+          {...fitAttrs('index', FIT_PRIORITY.index, '对话索引', { glyph: '≡', hint: '跳到某一轮', ghost: true })}
         />
         {/* 遥测 / 轮次贴左侧排（与主通讯台同序），余量在中间；窗自己的东西在右侧。 */}
         <span className="ck12-cwin-sp" aria-hidden="true" />
@@ -264,6 +272,9 @@ function CockpitPopWinView({
             className="ck12-cwin-slotno"
             title={`第 ${slot.slotNo} 格`}
             data-testid={`cockpit-win-slot-${win.id}`}
+            {...fitAttrs('slotNo', FIT_PRIORITY.slotNo, `分屏第 ${slot.slotNo} 格`, {
+              glyph: SLOT_MARK[slot.slotNo], hint: '拖窗头可换格',
+            })}
           >
             {SLOT_MARK[slot.slotNo]}
           </i>
@@ -281,12 +292,29 @@ function CockpitPopWinView({
             ⤺ 后台
           </button>
         )}
-        {unread > 0 && <i className="ck12-cwin-unread">{unread > 9 ? '9+' : unread}</i>}
-        <span className="ck12-cwin-emo" aria-hidden="true">{THREAD_EMO[thread.state]}</span>
-        {/* v22 #5：在跟谁说话 —— 线程身份（执行者 / 作者 / 委派执行者）。 */}
-        {slot.rect.w >= 740 && (
-          <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{thread.identity}</span>
+        {unread > 0 && (
+          <i
+            className="ck12-cwin-unread"
+            {...fitAttrs('unread', FIT_PRIORITY.unread, `未读 ${unread} 条`, { glyph: '●', hint: '点开会清掉' })}
+          >
+            {unread > 9 ? '9+' : unread}
+          </i>
         )}
+        <span
+          className="ck12-cwin-emo"
+          aria-hidden="true"
+          {...fitAttrs('emo', FIT_PRIORITY.emo, '线程状态', { glyph: '◉', hint: THREAD_STATE_LABEL[thread.state] })}
+        >
+          {THREAD_EMO[thread.state]}
+        </span>
+        {/* v22 #5：在跟谁说话 —— 线程身份（执行者 / 作者 / 委派执行者）。 */}
+        <span
+          className="ck12-cwin-id"
+          data-testid={`cockpit-win-identity-${win.id}`}
+          {...fitAttrs('identity', FIT_PRIORITY.identity, '对话身份', { glyph: '◈', hint: thread.identity })}
+        >
+          {thread.identity}
+        </span>
         {/* 2026-11-27 用户：会话 / 任务名称紧贴「▦ 详情」左边；点名称等同点详情。
             2026-11-30 用户：会话名右侧 ✎ 改名（显式按钮，双击不做 —— 双击与
             单击「看详情」抢时序，真实双击速度下改名进不去）。 */}
@@ -321,6 +349,7 @@ function CockpitPopWinView({
             title="改名 · 重命名这条会话"
             data-testid={`cockpit-win-rename-${win.id}`}
             onClick={() => wins.beginRename(thread.sessionId!)}
+            {...fitAttrs('rename', FIT_PRIORITY.rename, '改名', { glyph: '✎', hint: '重命名这条会话' })}
           >
             ✎ 改名
           </button>
@@ -335,6 +364,9 @@ function CockpitPopWinView({
               : '▦ 作战详情（窗留着）'}
             data-testid={`cockpit-win-detail-${win.id}`}
             onClick={openDetail}
+            {...fitAttrs('detail', FIT_PRIORITY.detail, detailLabel, {
+              glyph: '▦', hint: thread.kind === 'delegation' ? '对接 / 文件 / 运行 / 消耗' : '作战详情（窗留着）',
+            })}
           >
             ▦ 详情
           </button>
@@ -350,6 +382,9 @@ function CockpitPopWinView({
             title={slot.reel ? '⤡ 回分屏 · 其余格回到坞条' : '⛶ 放映 · 这一格吃满分屏坞'}
             data-testid={`cockpit-win-reel-${win.id}`}
             onClick={() => split.setFull(slot.reel ? null : win.id)}
+            {...fitAttrs('reel', FIT_PRIORITY.reel, slot.reel ? '回分屏' : '放映', {
+              glyph: '⛶', hint: '这一格吃满分屏坞',
+            })}
           >
             {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
           </button>
@@ -362,6 +397,7 @@ function CockpitPopWinView({
             title="⌄ 出坞 · 移出分屏，进底部窗口条；剩下的格自动前移"
             data-testid={`cockpit-win-park-${win.id}`}
             onClick={() => wins.setWindowMin(win.id, true)}
+            {...fitAttrs('park', FIT_PRIORITY.park, '出坞', { glyph: '⌄', hint: '移出分屏，进窗口条' })}
           >
             ⌄ 出坞
           </button>
@@ -374,10 +410,15 @@ function CockpitPopWinView({
             title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
             data-testid={`cockpit-win-max-${win.id}`}
             onClick={toggleMax}
+            {...fitAttrs('reel', FIT_PRIORITY.reel, maxed ? '还原窗口' : '最大化', {
+              glyph: '⛶', hint: maxed ? '还原到原来的尺寸' : '铺满作战面',
+            })}
           >
             {maxed ? '⤡ 还原' : '⛶ 最大化'}
           </button>
         )}
+        {/* v23-headfit：窗头放不下的项都收进这颗 ⋯（窗变宽了自己回来）。 */}
+        <CockpitHeadMore hidden={headHidden} headRef={headRef} scope={`win-${win.id}`} />
         <button
           type="button"
           className="ck12-comms-act"
@@ -477,6 +518,8 @@ function CockpitSessionWinView({
   const raiseWin = useCallback(() => { bumpZ(); setActiveWin(win.id) }, [bumpZ, win.id])
   const activeWin = useActiveWin()
   const isFocus = activeWin === win.id
+  /* v23-headfit：窗头实测溢出 → 收进 ⋯（不分屏、被拖窄也一样）。 */
+  const { headRef, hidden: headHidden } = useHeadFit()
   useEffect(() => {
     if (!win.min) setActiveWin(win.id)
   }, [win.id, win.min])
@@ -673,6 +716,7 @@ function CockpitSessionWinView({
       }}
     >
       <header
+        ref={headRef}
         className="ck12-cwin-head"
         onPointerDown={(event) => (slot.inDock ? dockDrag.onPointerDown(event) : beginDrag(event, 'move'))}
         onPointerMove={(event) => (slot.inDock ? dockDrag.onPointerMove(event) : onPointerMove(event))}
@@ -694,12 +738,16 @@ function CockpitSessionWinView({
           ref={setAttachSlot}
           className="ck12-cwin-attach"
           data-testid={`cockpit-win-attach-${win.id}`}
+          {...fitAttrs('attach', FIT_PRIORITY.attach, '星核', { glyph: '✚', hint: '技能 / 分身 / MCP', ghost: true })}
         />
-        {sessionId && slot.rect.w >= 740 && (
+        {sessionId && (
           <CockpitConsoleTelemetry
             chat={telemetry}
             hostSelector=".ck12-cwin"
             scope={`win-${win.id}`}
+            fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
+              glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
+            })}
           />
         )}
         {sessionId && (
@@ -707,6 +755,7 @@ function CockpitSessionWinView({
             ref={setIndexSlot}
             className="ck12-cwin-idx"
             data-testid={`cockpit-win-index-${win.id}`}
+            {...fitAttrs('index', FIT_PRIORITY.index, '对话索引', { glyph: '≡', hint: '跳到某一轮', ghost: true })}
           />
         )}
         <span className="ck12-cwin-sp" aria-hidden="true" />
@@ -716,6 +765,9 @@ function CockpitSessionWinView({
             className="ck12-cwin-slotno"
             title={`第 ${slot.slotNo} 格`}
             data-testid={`cockpit-win-slot-${win.id}`}
+            {...fitAttrs('slotNo', FIT_PRIORITY.slotNo, `分屏第 ${slot.slotNo} 格`, {
+              glyph: SLOT_MARK[slot.slotNo], hint: '拖窗头可换格',
+            })}
           >
             {SLOT_MARK[slot.slotNo]}
           </i>
@@ -733,10 +785,20 @@ function CockpitSessionWinView({
             ⤺ 后台
           </button>
         )}
-        <span className="ck12-cwin-emo" aria-hidden="true">{isDraft ? '✚' : '💬'}</span>
-        {slot.rect.w >= 740 && (
-          <span className="ck12-cwin-id" data-testid={`cockpit-win-identity-${win.id}`}>{identity}</span>
-        )}
+        <span
+          className="ck12-cwin-emo"
+          aria-hidden="true"
+          {...fitAttrs('emo', FIT_PRIORITY.emo, '窗口状态', { glyph: '●', hint: isDraft ? '草稿 · 还没发第一条' : '会话进行中' })}
+        >
+          {isDraft ? '✚' : '💬'}
+        </span>
+        <span
+          className="ck12-cwin-id"
+          data-testid={`cockpit-win-identity-${win.id}`}
+          {...fitAttrs('identity', FIT_PRIORITY.identity, '对话身份', { glyph: '◈', hint: identity })}
+        >
+          {identity}
+        </span>
         {/* 2026-11-30 用户：会话名右侧 ✎ 改名 —— 草稿（还没发第一条消息）不给，
             它还没有真名字；单击名称仍是「看详情」。 */}
         {sessionId && renamingThis ? (
@@ -780,6 +842,7 @@ function CockpitSessionWinView({
             title="改名 · 重命名这条会话"
             data-testid={`cockpit-win-rename-${win.id}`}
             onClick={() => wins.beginRename(sessionId)}
+            {...fitAttrs('rename', FIT_PRIORITY.rename, '改名', { glyph: '✎', hint: '重命名这条会话' })}
           >
             ✎ 改名
           </button>
@@ -792,6 +855,7 @@ function CockpitSessionWinView({
             title="▦ 会话详情（对接 / 文件 / 运行 / 调试 / 消耗 / 子代理）"
             data-testid={`cockpit-win-detail-${win.id}`}
             onClick={openDetail}
+            {...fitAttrs('detail', FIT_PRIORITY.detail, '会话详情', { glyph: '▦', hint: '对接 / 文件 / 运行 / 消耗' })}
           >
             ▦ 详情
           </button>
@@ -806,6 +870,9 @@ function CockpitSessionWinView({
             title={slot.reel ? '⤡ 回分屏 · 其余格回到坞条' : '⛶ 放映 · 这一格吃满分屏坞'}
             data-testid={`cockpit-win-reel-${win.id}`}
             onClick={() => split.setFull(slot.reel ? null : win.id)}
+            {...fitAttrs('reel', FIT_PRIORITY.reel, slot.reel ? '回分屏' : '放映', {
+              glyph: '⛶', hint: '这一格吃满分屏坞',
+            })}
           >
             {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
           </button>
@@ -818,6 +885,7 @@ function CockpitSessionWinView({
             title="⌄ 出坞 · 移出分屏，进底部窗口条；剩下的格自动前移"
             data-testid={`cockpit-win-park-${win.id}`}
             onClick={() => wins.setWindowMin(win.id, true)}
+            {...fitAttrs('park', FIT_PRIORITY.park, '出坞', { glyph: '⌄', hint: '移出分屏，进窗口条' })}
           >
             ⌄ 出坞
           </button>
@@ -830,10 +898,15 @@ function CockpitSessionWinView({
             title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
             data-testid={`cockpit-win-max-${win.id}`}
             onClick={toggleMax}
+            {...fitAttrs('reel', FIT_PRIORITY.reel, maxed ? '还原窗口' : '最大化', {
+              glyph: '⛶', hint: maxed ? '还原到原来的尺寸' : '铺满作战面',
+            })}
           >
             {maxed ? '⤡ 还原' : '⛶ 最大化'}
           </button>
         )}
+        {/* v23-headfit：窗头放不下的项都收进这颗 ⋯（窗变宽了自己回来）。 */}
+        <CockpitHeadMore hidden={headHidden} headRef={headRef} scope={`win-${win.id}`} />
         <button
           type="button"
           className="ck12-comms-act"

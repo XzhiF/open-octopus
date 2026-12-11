@@ -3,6 +3,7 @@
 > 状态：**已落地**（2026-12-09）· 两个提交：
 > `c72c460f feat(cockpit): 会话分屏坞落地 —— 2/3/4 格并排 / 单格放映回位 / 点 WINDOWS 条进坞`
 > `a2d4db9c feat(cockpit): 分屏坞拖拽 —— 格线改比例 / 拖窗头换格位`
+> 追加（2026-12-11 · IT-6）：`v23-headfit` 窗头实测收纳（⋯ 菜单）+ 时空隧道窗进坞，见 §8。
 > 原型真源（另一仓 `open-octopus` 草稿）：`docs/cabin-design/cockpit-v22-split.html`，
 > 设计稿 `design/40-cockpit-v22-split.md`；本文件是**生产口径**（几何 / 档位 / 落点 / 交互变更）。
 
@@ -142,9 +143,84 @@
 
 - **主通讯台不进坞**（它是常驻台面，且渲染路径与 popWin 完全不同）：坞条上给「✦ 主通讯」按钮回台面。
   若以后要「主通讯也占一格」，得先解决 `chat-slots.ts` 的槽位单例（主通讯台与 chat 窗共用 transcript/composer/index/attach）。
-- **时空隧道通道窗**（`gate/`）不进坞：跨舱身份，仍是独立浮窗。
+- **时空隧道通道窗**（`gate/`）**2026-12-11 已进坞**（见 §8.4）：坞位 id 用 `gate:g1` 前缀，与本舱窗同一套格位 / 拖动 / 放映 / 出坞。
+- 窗头按格宽三档 `split-h-mid/slim` 的「直接隐藏」**已退役**（见 §8.2）：改为实测收纳 + ⋯ 菜单。
 - **4 格满员**在 fixture 舱验不到（只有 2 个会话入口 + 1 个草稿窗 = 3 扇）；4 格几何由单测覆盖，
   真机 4g/4v 验的是「3 扇 + 1 空格」的布局。真实舱会话多时自然满 4 格。
 - 格位顺序不持久化（刷新回浮窗）；要不要存进本地偏好待定。
 - 「v25」那套：全仓 grep 未找到任何 v25 分屏实现 / 原型（只有 db schema v25），
   所以这次是**新增**而非「删除旧实现」；若 v25 在别的分支，需要指路再清理。
+
+---
+
+## 8. v23-headfit（2026-12-11 用户 IT-6）——窗头实测收纳 + 隧道窗进坞
+
+### 8.1 用户口径（原话）
+
+> 「例如 3 排、或者 4 排模式时，像我们当前舱的 chat 窗口，或者时空隧道来的窗口，因为之前横排的信息很多，
+> 基本上看不到后面的相关按钮，**直接是消失了**。这种窗口被调小了之后，窗口的 headers 如果溢出
+> **出现 … 然后点击开，展开小菜单能看到被挤压看不见的选项**」
+> 「这个溢出，**不单单在分屏模式才这样做**。我调整了 chat 窗口宽度也是可以兼容。」
+> 「还要修复一下，现在时空隧道来的窗口现在并不能进行分屏。」
+
+### 8.2 旧口径为什么错（已退役）
+
+`v22-split.css` 的 `split-h-mid`（480–739）/ `split-h-slim`（<480）按**格宽断点** `display:none`
+一波按钮（身份 / 星核 / ≡ 轮次 / ✎ 改名 / emo / ▦ 详情）。断点量不出真实溢出 ——
+标题长度、未读数、字体、图标粗细都会改变需求宽度，结果就是用户看到的「按钮凭空消失」，
+而且**只在分屏里**生效，浮窗被拖窄时反而是挤压难受。
+
+### 8.3 新口径：实测 + 收纳（`head-fit.ts` / `CockpitHeadMore.tsx` / `v23-headfit.css`）
+
+| 项 | 做法 |
+|---|---|
+| 窗头布局 | 单行 `flex` + `nowrap` + `overflow:hidden`（三套窗头统一：`.ck12-comms-head` / `.ck12-cwin-head` / `.ck12-gwin-head`） |
+| 标题 | 唯一的弹性项，`min-width:56px` + 省略号 —— **永不进 ⋯** |
+| 判定 | 每次渲染 / `ResizeObserver` / `window.resize` 都量一次 `head.scrollWidth > clientWidth + 1`，按 `data-fit-priority` **从小到大**逐项收，直到放得下（没有宽度魔法数） |
+| 两种收起态 | 动作按钮 → `is-fit-off`（`display:none`，代理点击仍有效）；自带浮层的宿主（星核 / 遥测 / ≡ 轮次）→ `is-fit-ghost`（零尺寸 + 隐形钉在窗头右上角，**保住浮层锚点**，于是从 ⋯ 点开时面板落在 ⋯ 附近） |
+| ⋯ 按钮 | 没有收起项时 `hidden`（不占位，不会为了它多收一项）；有收起项时显示 `⋯ + N` |
+| ⋯ 菜单 | portal 到 `body` + `position:fixed`（窗根与窗头都是 `overflow:hidden`，留在里面会被裁）；点外部 / Esc 关；下方放不开向上翻；**行 = 从窗头 DOM 现读的 `data-fit-*`**（不维护第二份条目表）；点一行 = 代理点击原按钮 → 改名 / 详情 / 放映 / 落地一个都不丢 |
+| 不分屏 | 同一套：浮窗被拖窄、主通讯台被缩、视口变小，全部走测量 |
+
+收纳优先级（数字小 = 先收，**先收信息、后收动作**）：
+
+```
+1 星核 · 2 遥测 · 3 ≡轮次 · 4 STATUS(隧道) · 5 身份 · 6 表情 · 7 未读
+8 格号 · 9 ✎改名 · 10 ▦详情/落地 · 11 ⌄出坞 · 12 ⛶放映/最大化 · 13 ⌁隧道标记
+```
+
+配套改动：`CockpitConsoleTelemetry` 的下拉**改成 `createPortal` 到窗本体**（窗头变 `overflow:hidden` 后，
+内联渲染会被窗头裁掉；几何本来就相对宿主算，portal 后位置不变）。
+
+### 8.4 时空隧道窗进坞（`gate:` 槽位前缀）
+
+以前 `splitEnter` 只从 `windowsRef`（CockpitPopWin）+ `SPLIT_MAIN_ID` 组 `slots`；隧道窗在独立
+`gate-store`，id 从不进坞 → 点 WINDOWS 只铺本舱窗，隧道窗浮在上面。
+
+- `split-layout.ts`：`GATE_SLOT_PREFIX = 'gate:'` + `isGateSlot()`；坞位 id 形如 `gate:g1`（与本舱 `w1` 不撞）。
+- `CockpitStateProvider`：`splitEnter` 的 `alive` / `open` 也认隧道窗（顺序：本舱窗 → 隧道窗）；
+  `splitPlace` 对 `gate:` 走 `setGateMin(id,false)`（不动 `wins`）；`focusSplitWin` 额外派发 `octopus:gate-focus`。
+- `CockpitGateWindow`：接 `useSplitSlot(winKey)` / `useDockDrag`，坞内给「⛶ 放映 / ⌄ 出坞」，
+  `gate.min || slot.hidden` 才 `display:none`，坞内隐藏缩放把手；收起 / 关闭顺手 `split.park`。
+- `CockpitWinBar`：隧道窗 chip 的 `id` 用 `gate:g1`，坞开着点它 = `split.place('gate:g1')`，坞关着仍是 `focusGate`。
+- `CockpitSplitStack`：第 4 格卡片堆里也能出现隧道窗（标题取目标舱名 · 汇报标注）。
+
+### 8.5 验收
+
+单测（`head-fit.test.tsx` 9 条 + `head-more.test.tsx` 3 条 + `CockpitWinBar.test.tsx` 新增 1 条）：
+优先级收放顺序、标题永不进、ghost 只隐形不消失、不可见不误收、变宽自己回条上、菜单行 = 窗头投影、
+代理点击生效、隧道窗 chip 进坞 + 格号。`vitest components/cockpit` 68 文件 / 594 条全绿。
+
+真机（headless Chrome + 真 server + 真舱 `C端的p舱`）：
+
+1. 4 列分屏（每格 ~365px）：**每格窗头 `overflow = 0`**，逐格 ⋯ 计数（2 / 7 / 8 / 3），标题仍完整；
+2. 点 ⋯ → 菜单锚在 ⋯ 下方、夹在视口内，行 = 星核 / 遥测 / 对话索引 / 第 N 格 / 线程状态 / 身份 / 详情；
+3. 点「详情」行 → 详情面真的打开（代理点击生效）；点「遥测」行 → 下拉真的打开，且 `insideHost = true`；
+4. **不分屏**拖窗把手把浮窗缩到 316px：窗头 `overflow = 0`、收 6 项、⋯ 出现；再拖宽 → 项自己回到条上；
+5. 时空隧道窗：分屏后落到第 ③ 格（`data-slot=3`、坞条 chip `gate:g1 ③`）、窗头不溢出、⋯ 里能看到 STATUS 等 4 项；
+   放映吃满坞（12 → 1500）、出坞进窗口条（`is-min`）、点 chip 回坞 —— 全通。
+
+截图（本地产物）：`C:\Users\EDY\.octopus\workspaces\cabin-1130-184922-cbb294\prototypes\`
+（`split-head-overflow.html` 原型 / `live-2-split.png` / `live-3-menu.png` / `live-5-telemetry-from-more.png`
+/ `live-6-drag-narrow.png` / `live-7-gate-in-split.png` / `live-8-gate-menu.png` / `live-9-gate-reel.png` /
+`live-10-gate-parked.png`）。

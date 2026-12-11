@@ -1,0 +1,202 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v23-headfit · 窗头「实测溢出 → 收进 ⋯」（2026-12-11 用户 IT-6）
+
+   用户原话：
+     「例如 3 排、4 排的时候……因为之前横排的信息很多，基本上看不到后面的
+      相关按钮，直接是消失了……头如果溢出 出现 … 然后点击开，展开小菜单
+      能看到被挤压看不见的选项」
+     「这个溢出，不单单在分屏模式才这样做。我调整了 chat 窗口宽度也是可以兼容。」
+
+   所以这一层只做三件事：
+     1) 窗头变**单行 + 不换行 + 裁切**（量得出来才能收）；
+     2) 标题自己截断，永远留在条上；其余项由 head-fit.ts 按优先级实测收纳；
+     3) 收纳后的项落进 ⋯ 菜单，点一行 = 点原来那个按钮。
+   旧口径（v22-split.css 里 split-h-mid / split-h-slim 按断点 display:none）
+   已在那边退役 —— 断点量不出真实溢出，是「按钮凭空消失」的根因。
+   加载顺序：index.css 里排在 v22-split.css 之后。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 窗头：单行不换行，超出即裁（三套窗头同一口径）──────────────── */
+.ck12-comms-head,
+.ck12-cwin-head {
+  position: relative;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* 可收项一律不参与压缩：宁可被收进 ⋯，也不许被压成半截字。 */
+.ck12-comms-head > *,
+.ck12-cwin-head > * {
+  flex: none;
+}
+/* 标题是唯一的弹性项：宽度不够就自己省略号，永不进 ⋯。 */
+.ck12-comms-head .ck12-comms-spacer,
+.ck12-cwin-head .ck12-cwin-sp {
+  flex: 1 1 auto;
+  min-width: 2px;
+}
+.ck12-cwin-head .ck12-cwin-title,
+.ck12-cwin-head .ck12-cwin-title-in {
+  flex: 0 1 auto;
+  min-width: 56px;
+}
+.ck12-comms-head .ck12-comms-attach-slot,
+.ck12-comms-head .ck12-comms-index-slot {
+  min-width: 0;
+}
+
+/* ── 2. 两种收起态 ────────────────────────────────────────────────────
+   is-fit-off  动作按钮：让出宽度（display:none 仍可被程序化点击）。
+   is-fit-ghost 自带浮层的宿主（星核 / 遥测 / ≡ 轮次）：绝不 display:none ——
+                压成零尺寸隐形钉在窗头右上角，浮层仍以它为锚点，
+                于是从 ⋯ 里点开时面板就落在 ⋯ 附近。 */
+.is-fit-off {
+  display: none !important;
+}
+.is-fit-ghost {
+  position: absolute !important;
+  right: 2px;
+  top: 2px;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ── 3. ⋯ 按钮（靠右、紧挨「⌄ 收起」）────────────────────────────── */
+.ck12-fitmore {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  color: var(--ck12-teal, #2ee6d6);
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2ee6d6) 42%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal, #2ee6d6) 12%, transparent);
+  transition: 0.14s;
+}
+.ck12-fitmore > b {
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: color-mix(in srgb, var(--ck12-teal, #2ee6d6) 78%, #fff);
+}
+.ck12-fitmore:hover,
+.ck12-fitmore.is-open {
+  background: color-mix(in srgb, var(--ck12-teal, #2ee6d6) 26%, transparent);
+  border-color: var(--ck12-teal, #2ee6d6);
+  color: #04201e;
+}
+.ck12-fitmore:hover > b,
+.ck12-fitmore.is-open > b {
+  color: #04201e;
+}
+
+/* ── 4. ⋯ 菜单（portal 到 body，fixed；不受窗根 overflow 裁切）──────── */
+.ck12-fitmenu {
+  position: fixed;
+  z-index: 940;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2ee6d6) 34%, transparent);
+  background: rgba(11, 9, 26, 0.98);
+  box-shadow:
+    0 18px 46px rgba(4, 2, 14, 0.74),
+    0 0 24px color-mix(in srgb, var(--ck12-teal, #2ee6d6) 16%, transparent);
+  backdrop-filter: blur(14px);
+  animation: ck12-fitmenu-in 0.12s ease-out;
+}
+@keyframes ck12-fitmenu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck12-fitmenu { animation: none; }
+}
+.ck12-fitmenu-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 8px 6px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--ck12-ink3, #8d86b8);
+}
+.ck12-fitmenu-h > b {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ck12-teal, #2ee6d6);
+}
+.ck12-fitmenu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ck12-fitmenu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--ck12-ink, #edebfa);
+  transition: 0.12s;
+}
+.ck12-fitmenu-row:hover {
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal, #2ee6d6)) 22%, rgba(255, 255, 255, 0.06));
+  color: #fff;
+}
+.ck12-fitmenu-g {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal, #2ee6d6)) 88%, #fff);
+}
+.ck12-fitmenu-t {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ck12-fitmenu-k {
+  flex: 0 1 auto;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8.5px;
+  color: var(--ck12-ink3, #8d86b8);
+}
+.ck12-fitmenu-f {
+  padding: 6px 8px 2px;
+  font-size: 9px;
+  color: var(--ck12-ink3, #8d86b8);
+}
+
+/* ── 5. 坞内 / 窄格：标题给足位置（收纳已经接管了「藏不藏」）──────── */
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title {
+  min-width: 48px;
+}
+.ck12-cwin.is-slot .ck12-cwin-head {
+  gap: 6px;
+}

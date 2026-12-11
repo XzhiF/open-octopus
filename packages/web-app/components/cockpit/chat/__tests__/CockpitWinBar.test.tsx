@@ -231,6 +231,32 @@ describe('CockpitWinBar', () => {
     expect(mocks.openWithFocus).toHaveBeenCalledTimes(1)
   })
 
+  // v23-split-gate（2026-12-11 用户 IT-6）：「时空隧道来的窗口现在并不能进行分屏」——
+  // 坞位 id 用 gate:g1 前缀，点 chip 与舱内窗同语义（坞开 = 进坞落格，坞关 = 放出来）。
+  it('时空隧道窗 chip 也能进坞（gate:g1），坞关时仍是「放出来」', () => {
+    const cockpit = mocks.cockpit.value as { split: Record<string, unknown>; wins: { windows: unknown[] } }
+    cockpit.wins.windows = []
+    cockpit.split.on = false
+    cockpit.split.slots = []
+    const off = render(<CockpitWinBar />)
+    const chip = off.getByTestId('cockpit-gate-chip-g1')
+    expect(chip.getAttribute('data-winchip')).toBe('gate:g1')
+    fireEvent.click(chip)
+    expect(mocks.focusGate).toHaveBeenCalledWith('g1')
+    expect(mocks.place).not.toHaveBeenCalled()
+    off.unmount()
+    mocks.place.mockClear()
+    mocks.focusGate.mockClear()
+
+    cockpit.split.on = true
+    cockpit.split.slots = ['gate:g1']
+    const on = render(<CockpitWinBar />)
+    expect(on.container.querySelector('[data-testid="cockpit-gate-chip-g1-slot"]')?.textContent).toBe('①')
+    fireEvent.click(on.getByTestId('cockpit-gate-chip-g1'))
+    expect(mocks.place).toHaveBeenCalledWith('gate:g1')
+    expect(mocks.focusGate).not.toHaveBeenCalled()
+  })
+
   it('＋N 浮层按状态排序：受阻 → 待看 → 运行中 → 已看过', () => {
     const { container, getByTestId } = render(<CockpitWinBar />)
     fireEvent.click(getByTestId('cockpit-winbar-more'))

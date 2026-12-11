@@ -14,6 +14,7 @@
 // 这里的下拉 = 本会话明细，底部有「本舱账本 →」入口。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
@@ -75,6 +76,7 @@ export function CockpitConsoleTelemetry({
   hostSelector = '.ck12-comms',
   scope = 'con',
   cabinId,
+  fit,
 }: {
   /** 外部遥测源（v22 #5 编队独立 chat 窗用它自己那一份）；缺省读 CockpitState.chat。 */
   chat?: CockpitChatApi | null
@@ -84,6 +86,11 @@ export function CockpitConsoleTelemetry({
   scope?: string
   /** 本舱按主体 / 账本的舱 id；时空隧道窗传目标舱（缺省 = 入口舱）。 */
   cabinId?: string | null
+  /**
+   * v23-headfit：挂到芯片根节点的 data-fit-* 属性（窗头溢出收纳用）。
+   * 不额外包一层 span —— 幽灵收纳态要作用在芯片本身上才能保住浮层锚点。
+   */
+  fit?: Record<string, string | number>
 } = {}) {
   const { chat: stateChat, entryCabinId, openPanel, layer } = useCockpitState()
   const chat = chatFromProp !== undefined ? chatFromProp : stateChat
@@ -205,8 +212,12 @@ export function CockpitConsoleTelemetry({
     openPanel('ledger')
   }, [openPanel])
 
+  // v23-headfit：下拉必须 portal 到窗本体 —— 窗头现在 overflow:hidden（收纳要裁），
+  // 内联渲染会被窗头裁掉。几何本来就是相对宿主算的，portal 后位置不变。
+  const hostEl = telemRef.current?.closest<HTMLElement>(hostSelector) ?? null
+
   return (
-    <span className="ck12-telem" ref={telemRef}>
+    <span className="ck12-telem" ref={telemRef} {...(fit ?? {})}>
       <button
         ref={(node) => { chipRefs.current.model = node }}
         type="button"
@@ -274,7 +285,7 @@ export function CockpitConsoleTelemetry({
         <b>{tokenLabel} · {sessionCostLabel}</b>
       </button>
 
-      {open && geom && (
+      {open && geom && hostEl && createPortal(
         <div
           ref={panelRef}
           className="ck12-telemdrop"
@@ -303,7 +314,8 @@ export function CockpitConsoleTelemetry({
           {open === 'tok' && (
             <TokDrop chat={chat} currency={currency} onClose={close} onLedger={startLedger} />
           )}
-        </div>
+        </div>,
+        hostEl,
       )}
     </span>
   )

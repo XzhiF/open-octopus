@@ -242,34 +242,27 @@
     0 0 40px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 30%, transparent);
 }
 
-/* ── 窗头按格宽降级（full ≥740 / mid 480–739 / slim <480）─────────────
-   遥测芯片由 JS 门槛决定渲染与否（slot.rect.w >= 740）；这里收版面：
-   mid 去掉「身份 + 星核 + ✎ 改名」，只留 标题 / ▦ 详情 / ⛶ 放映 / ⌄ 收起。 */
+/* ── 窗头按格宽降级（**2026-12-11 退役**：改为实测收纳）───────────────
+   旧口径（已作废）：按格宽断点 display:none 一波按钮 ——
+     mid（480–739）藏掉 身份 / 星核 / ≡ 轮次 / ✎ 改名，
+     slim（<480）再藏掉 emo / ▦ 详情，只留「✕ 标题 ⌄ ⛶」。
+   用户原话（IT-6）：「看不到后面的相关按钮，直接是消失了」——
+   断点根本量不出真实溢出（标题长度、未读数、字体都会变），所以：
+     · 藏不藏由 head-fit.ts 实测 head.scrollWidth 决定（不分屏、拖窄也一样）；
+     · 收起来的项落进 ⋯ 菜单，一个都不丢（v23-headfit.css）。
+   这里只留下**与收纳无关的版面收紧**（间距 / 标题字号），不再有任何 display:none。 */
 .split-h-mid .ck12-cwin-head {
   padding: 6px 9px 5px;
   gap: 6px;
 }
-.split-h-mid .ck12-cwin-idx,
-.split-h-mid .ck12-cwin-id,
-.split-h-mid .ck12-cwin-attach { display: none; }
-.split-h-mid .ck12-cwin-head .ck12-comms-act[aria-label='改名'] { display: none; }
-.split-h-mid .ck12-cwin-title { max-width: 46%; }
-
 .split-h-slim .ck12-cwin-head {
   padding: 5px 8px;
   gap: 5px;
   min-height: 34px;
 }
-.split-h-slim .ck12-cwin-id,
-.split-h-slim .ck12-cwin-idx,
-.split-h-slim .ck12-cwin-emo { display: none; }
-/* 窄条上「改名 / 详情」收进详情面，窗头只留：✕ 星核 标题 ⌄ ⛶ */
-.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='改名'] { display: none; }
-.split-h-slim .ck12-cwin-title { font-size: 11.5px; max-width: 62%; }
-.split-h-slim .ck12-cwin-attach { display: none; }
-/* 窄条上连「▦ 详情」也收掉：点标题就看详情，窗头只留 ✕ 标题 ⌄ ⛶。 */
-.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='会话详情'],
-.split-h-slim .ck12-cwin-head .ck12-comms-act[aria-label='作战详情'] { display: none; }
+.split-h-slim .ck12-cwin-title {
+  font-size: 11.5px;
+}
 
 /* ── 正文档：矮格收起与最后一条重复的抬头，输入区压一档 ─────────────── */
 .split-v-tight .ck12-cwin-body { padding-top: 0; }

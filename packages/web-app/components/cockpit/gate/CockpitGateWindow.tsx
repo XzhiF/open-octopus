@@ -27,6 +27,11 @@ import { cockpitMaxRect, moveCockpitRect, resizeCockpitRect, type Viewport } fro
 import { setWindowMaxed } from '../chat/max-windows'
 import { CockpitConsoleTelemetry } from '../chat/CockpitConsoleTelemetry'
 import { setActiveWin, useActiveWin } from '../chat/active-win'
+import { useSplitSlot } from '../chat/use-split-slot'
+import { useDockDrag } from '../chat/use-dock-drag'
+import { SPLIT_SLOT_MARK } from '../chat/split-layout'
+import { FIT_PRIORITY, fitAttrs, useHeadFit } from '../chat/head-fit'
+import { CockpitHeadMore } from '../chat/CockpitHeadMore'
 import { useGateCabins } from './gate-cabins'
 import { GATE_MARKS, type GateCabinInfo } from './gate-model'
 import {
@@ -65,12 +70,19 @@ export interface CockpitGateWindowProps {
 export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
   const { byId, loading } = useGateCabins()
   const info = byId.get(gate.cabinId)
-  const { layer } = useCockpitState()
+  const { layer, split } = useCockpitState()
   const homeCabin = useCabinOptional()?.cabin ?? null
   const nav = useOptionalAppNavigation()
   const winKey = `gate:${gate.id}`
   const activeWin = useActiveWin()
   const isFocus = activeWin === winKey
+  /* v23-headfit：窗头实测溢出 → 收进 ⋯（不分屏、被拖窄也一样）。 */
+  const { headRef, hidden: headHidden } = useHeadFit()
+  /* v22-split 补齐（2026-12-11 用户 IT-6：「时空隧道来的窗口现在并不能进行分屏」）：
+     隧道窗现在和本舱会话窗一样占坞里的格位 —— 用同一个 winKey（gate:g1）作 slot id，
+     格位 / 拖窗头换格 / 放映 / 出坞全走同一套数学，坞内的 rect 不写回 gate.rect。 */
+  const slot = useSplitSlot(winKey, gate.rect)
+  const dockDrag = useDockDrag(winKey, slot)
 
   const [z, setZ] = useState(() => nextZ())
   const bumpZ = useCallback(() => setZ(nextZ()), [])
@@ -113,14 +125,18 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
 
   const close = useCallback(() => {
     if (activeRef.current === winKey) setActiveWin(null)
+    // 坞内关窗顺手把格位让出来（后面的格补位前移），与 setWindowMin 同口径。
+    split.park(winKey)
     closeGate(gate.id)
-  }, [gate.id, winKey])
+  }, [gate.id, winKey, split])
 
   // Esc = 收起（WINDOWS 条可再展开），只有 ✕ 才关窗（2026-12-07 用户）。
   const minimize = useCallback(() => {
     if (activeRef.current === winKey) setActiveWin(null)
+    // 分屏中「收起」= 出坞，坞位给后面的格；WINDOWS 条上的 chip 可以再点回来。
+    split.park(winKey)
     setGateMin(gate.id, true)
-  }, [gate.id, winKey])
+  }, [gate.id, winKey, split])
 
   // Esc：只收聚焦 / 最上层的那扇（与本地编队窗同一优先级）。
   useEffect(() => {
@@ -129,7 +145,8 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
   }, [gate.min, gate.id, layer, minimize])
 
   const beginDrag = useCallback((event: React.PointerEvent<HTMLElement>, mode: GateDrag['mode']) => {
-    if (maxed) return
+    // 坞内由版式排位：自由拖拽 / 缩放关闭（拖窗头换格位另行处理）。
+    if (maxed || slot.inDock) return
     if ((event.target as HTMLElement).closest('button, input, textarea')) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -140,7 +157,7 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
       startY: event.clientY,
       rect: gate.rect,
     }
-  }, [gate.rect, maxed])
+  }, [gate.rect, maxed, slot.inDock])
 
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
@@ -217,9 +234,6 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
 
   const { cabin } = info
   const homeName = homeCabin?.name ?? '本舱'
-  const wide = gate.rect.w >= 640
-  const mid = gate.rect.w >= 480
-  const roomy = gate.rect.w >= 430
   const body: ReactNode = (
     <ChatPane
       pane="left"
@@ -260,19 +274,24 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
 
   return (
     <div
-      className={`ck12-cwin ck12-gwin${gate.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed ? ' is-max' : ''}${gate.fresh ? ' is-opening' : ''}`}
+      className={`ck12-cwin ck12-gwin${gate.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${maxed && !slot.inDock ? ' is-max' : ''}${gate.fresh ? ' is-opening' : ''}`
+        + `${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`}
       data-testid={`cockpit-gate-${gate.id}`}
       data-gate={gate.id}
       data-cabin={cabin.id}
       data-focus={isFocus ? 'true' : undefined}
-      data-max={maxed ? 'true' : 'false'}
+      data-max={maxed && !slot.inDock ? 'true' : 'false'}
+      data-slot={slot.inDock ? slot.slotNo : undefined}
+      data-reel={slot.reel ? 'true' : undefined}
       style={{
-        zIndex: z,
-        left: gate.rect.x,
-        top: gate.rect.y,
-        width: gate.rect.w,
-        height: gate.rect.h,
-        display: gate.min ? 'none' : undefined,
+        // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上）；
+        // 坞外：分屏中压到 30（不盖住格子），退出分屏走自己的 z。
+        zIndex: slot.inDock ? 130 + slot.slotNo : (split.on ? 30 : z),
+        left: slot.rect.x,
+        top: slot.rect.y,
+        width: slot.rect.w,
+        height: slot.rect.h,
+        display: gate.min || slot.hidden ? 'none' : undefined,
         ['--waccent' as string]: info.color,
         ['--gc' as string]: info.color,
       }}
@@ -295,12 +314,13 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
       )}
 
       <header
+        ref={headRef}
         className="ck12-cwin-head ck12-gwin-head"
         data-gdrag={gate.id}
-        onPointerDown={(event) => beginDrag(event, 'move')}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerDown={(event) => (slot.inDock ? dockDrag.onPointerDown(event) : beginDrag(event, 'move'))}
+        onPointerMove={(event) => (slot.inDock ? dockDrag.onPointerMove(event) : onPointerMove(event))}
+        onPointerUp={(event) => (slot.inDock ? dockDrag.onPointerUp(event) : endDrag(event))}
+        onPointerCancel={(event) => (slot.inDock ? dockDrag.onPointerCancel(event) : endDrag(event))}
       >
         <button
           type="button"
@@ -316,6 +336,7 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
           className="ck12-gtun"
           title="时空隧道 · 这扇窗接的是其他作战舱"
           aria-hidden="true"
+          {...fitAttrs('glyph', FIT_PRIORITY.glyph, '时空隧道', { glyph: '⌁', hint: `接的是 ${cabin.name}` })}
         >
           ⌁
         </span>
@@ -323,61 +344,123 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
           className={`ck12-gtele is-${info.state}`}
           title={`${cabin.name} 当前状态：${info.stateText}`}
           data-gstate={gate.id}
+          {...fitAttrs('status', FIT_PRIORITY.status, `STATUS ${info.stateText}`, { glyph: '◉', hint: `${cabin.name} 当前状态` })}
         >
           <i>STATUS</i>
           <b>{info.stateText}</b>
         </span>
-        {wide && (
-          <CockpitConsoleTelemetry
-            chat={telemetry}
-            hostSelector=".ck12-gwin"
-            scope={`gate-${gate.id}`}
-            cabinId={cabin.id}
-          />
-        )}
+        <CockpitConsoleTelemetry
+          chat={telemetry}
+          hostSelector=".ck12-gwin"
+          scope={`gate-${gate.id}`}
+          cabinId={cabin.id}
+          fit={fitAttrs('telemetry', FIT_PRIORITY.telemetry, '遥测', {
+            glyph: '▤', hint: '模型 / 上下文 / 用量', ghost: true,
+          })}
+        />
         <span
           ref={setIndexSlot}
           className="ck12-cwin-idx"
           data-testid={`cockpit-gate-index-${gate.id}`}
+          {...fitAttrs('index', FIT_PRIORITY.index, '对话索引', { glyph: '≡', hint: '跳到某一轮', ghost: true })}
         />
         <span className="ck12-cwin-sp" aria-hidden="true" />
+        {slot.inDock && (
+          <i
+            className="ck12-cwin-slotno"
+            title={`第 ${slot.slotNo} 格`}
+            data-testid={`cockpit-gate-slot-${gate.id}`}
+            {...fitAttrs('slotNo', FIT_PRIORITY.slotNo, `分屏第 ${slot.slotNo} 格`, {
+              glyph: SPLIT_SLOT_MARK[slot.slotNo], hint: '拖窗头可换格',
+            })}
+          >
+            {SPLIT_SLOT_MARK[slot.slotNo]}
+          </i>
+        )}
         {gate.unread > 0 && (
-          <i className="ck12-cwin-unread">{gate.unread > 9 ? '9+' : gate.unread}</i>
-        )}
-        <span className="ck12-cwin-emo" aria-hidden="true">{STATE_DOT[info.state]}</span>
-        {gate.rect.w >= 460 && (
-          <span className="ck12-cwin-id" title="对话对象 · 目标舱的汐音">汐音 · {info.code}</span>
-        )}
-        {roomy && (
-          <span
-            className="ck12-cwin-title ck12-gtitle"
-            title={`${cabin.name} · ${info.metaLine} · ${gate.mark} · 这里的发言直接进 ${cabin.name} 主对话`}
+          <i
+            className="ck12-cwin-unread"
+            {...fitAttrs('unread', FIT_PRIORITY.unread, `未读 ${gate.unread} 条`, { glyph: '●', hint: '点开会清掉' })}
           >
-            {cabin.name} · {gate.mark}
-          </span>
+            {gate.unread > 9 ? '9+' : gate.unread}
+          </i>
         )}
-        {mid && (
-          <button
-            type="button"
-            className="ck12-comms-act"
-            aria-label={`落地进入 ${cabin.name}`}
-            title={`跃迁进入 ${cabin.name}（会离开本舱）`}
-            data-gland={gate.id}
-            onClick={land}
-          >
-            落地 ↗
-          </button>
-        )}
+        <span
+          className="ck12-cwin-emo"
+          aria-hidden="true"
+          {...fitAttrs('emo', FIT_PRIORITY.emo, '目标舱状态', { glyph: '◉', hint: info.stateText })}
+        >
+          {STATE_DOT[info.state]}
+        </span>
+        <span
+          className="ck12-cwin-id"
+          title="对话对象 · 目标舱的汐音"
+          {...fitAttrs('identity', FIT_PRIORITY.identity, '对话身份', { glyph: '◈', hint: `汐音 · ${info.code}` })}
+        >
+          汐音 · {info.code}
+        </span>
+        <span
+          className="ck12-cwin-title ck12-gtitle"
+          title={`${cabin.name} · ${info.metaLine} · ${gate.mark} · 这里的发言直接进 ${cabin.name} 主对话`}
+        >
+          {cabin.name} · {gate.mark}
+        </span>
         <button
           type="button"
           className="ck12-comms-act"
-          aria-label={maxed ? '还原通道窗' : '最大化通道窗'}
-          title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
-          data-gmax={gate.id}
-          onClick={toggleMax}
+          aria-label={`落地进入 ${cabin.name}`}
+          title={`跃迁进入 ${cabin.name}（会离开本舱）`}
+          data-gland={gate.id}
+          onClick={land}
+          {...fitAttrs('land', FIT_PRIORITY.detail, '落地进入', { glyph: '↗', hint: `跃迁到 ${cabin.name}（会离开本舱）` })}
         >
-          {gate.rect.w >= 520 ? (maxed ? '⤡ 还原' : '⛶ 最大化') : (maxed ? '⤡' : '⛶')}
+          落地 ↗
         </button>
+        {/* v22-split 补齐：坞内给「放映 / 出坞」，坞外还是最大化 —— 与本舱会话窗同形。 */}
+        {slot.inDock ? (
+          <>
+            <button
+              type="button"
+              className="ck12-comms-act"
+              aria-label={slot.reel ? '回到分屏' : '这一格全屏'}
+              title={slot.reel ? '⤡ 回分屏 · 其余格回到坞条' : '⛶ 放映 · 这一格吃满分屏坞'}
+              data-greel={gate.id}
+              onClick={() => split.setFull(slot.reel ? null : winKey)}
+              {...fitAttrs('reel', FIT_PRIORITY.reel, slot.reel ? '回分屏' : '放映', {
+                glyph: '⛶', hint: '这一格吃满分屏坞',
+              })}
+            >
+              {slot.reel ? '⤡ 回分屏' : '⛶ 放映'}
+            </button>
+            <button
+              type="button"
+              className="ck12-comms-act"
+              aria-label="移出分屏（进窗口条）"
+              title="⌄ 出坞 · 移出分屏，进底部窗口条；剩下的格自动前移"
+              data-gpark={gate.id}
+              onClick={() => { split.park(winKey); setGateMin(gate.id, true) }}
+              {...fitAttrs('park', FIT_PRIORITY.park, '出坞', { glyph: '⌄', hint: '移出分屏，进窗口条' })}
+            >
+              ⌄ 出坞
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="ck12-comms-act"
+            aria-label={maxed ? '还原通道窗' : '最大化通道窗'}
+            title={maxed ? '⤡ 还原窗口' : '⛶ 最大化窗口'}
+            data-gmax={gate.id}
+            onClick={toggleMax}
+            {...fitAttrs('reel', FIT_PRIORITY.reel, maxed ? '还原窗口' : '最大化', {
+              glyph: '⛶', hint: maxed ? '还原到原来的尺寸' : '铺满作战面',
+            })}
+          >
+            {maxed ? '⤡ 还原' : '⛶ 最大化'}
+          </button>
+        )}
+        {/* v23-headfit：窗头放不下的项都收进这颗 ⋯。 */}
+        <CockpitHeadMore hidden={headHidden} headRef={headRef} scope={`gate-${gate.id}`} />
         <button
           type="button"
           className="ck12-comms-act"
@@ -386,7 +469,7 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
           data-gmin={gate.id}
           onClick={minimize}
         >
-          {gate.rect.w >= 520 ? '⌄ 收起' : '⌄'}
+          ⌄ 收起
         </button>
       </header>
 
@@ -417,6 +500,7 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
         className="ck12-cwin-resize"
         role="separator"
         aria-label="缩放通道窗"
+        data-dock-hidden={slot.inDock ? 'true' : undefined}
         onPointerDown={(event) => beginDrag(event, 'resize')}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
