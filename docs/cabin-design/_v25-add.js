@@ -7,27 +7,45 @@
 
 /* ── ① SCENE 条 ─────────────────────────────────────────────────── */
 function renderSceneBar(){
-  const bar=$('#sceneBar'),pop=$('#scenePop');
-  if(!bar)return;
+  const btn=$('#sceneBtn'),pop=$('#scenePop');
+  if(!btn)return;
   const on=!!state.split;
-  bar.hidden=!on;
+  btn.hidden=!on;
   if(!on){
     if(pop)pop.hidden=true;
-    bar.classList.remove('open');
-    const b=$('#sceneBtn');if(b)b.setAttribute('aria-expanded','false');
+    btn.classList.remove('open');
+    btn.setAttribute('aria-expanded','false');
+    placeHudExtra();
     return;
   }
   const tm=$('#sceneTeam');
   if(tm)tm.textContent=String((state.jobs||[]).length);
   if(pop&&!pop.hidden)renderFleetRailTo($('#fleetrailPop'));
+  placeHudExtra();
+}
+/* HUD 那一排的横坐标：紧贴 SCENE 读数右边缘（生产 ck12-scnbar 就锚在这） */
+function placeHudExtra(){
+  const ex=$('#hudExtra');if(!ex)return;
+  const sr=$('#sceneRead');
+  const x=sr?Math.round(sr.getBoundingClientRect().right+8):326;
+  ex.style.left=Math.max(8,x)+'px';
+  const curEl=document.querySelector('.hud .cur');
+  const curShown=curEl&&getComputedStyle(curEl).display!=='none'&&!curEl.hidden;
+  const lim=curShown?curEl.getBoundingClientRect().left-8:innerWidth-12;
+  ex.style.maxWidth=Math.max(100,lim-x)+'px';
 }
 function toggleScenePop(force){
-  const pop=$('#scenePop'),bar=$('#sceneBar'),btn=$('#sceneBtn');
-  if(!pop||!bar)return;
+  const pop=$('#scenePop'),btn=$('#sceneBtn');
+  if(!pop||!btn)return;
   const open=(force!==undefined)?!!force:pop.hidden;
-  pop.hidden=!open;bar.classList.toggle('open',open);
-  if(btn)btn.setAttribute('aria-expanded',open?'true':'false');
-  if(open)renderFleetRailTo($('#fleetrailPop'));
+  pop.hidden=!open;btn.classList.toggle('open',open);
+  btn.setAttribute('aria-expanded',open?'true':'false');
+  if(open){
+    const r=btn.getBoundingClientRect();
+    pop.style.left=Math.max(8,Math.min(Math.round(r.left),innerWidth-620))+'px';
+    pop.style.top=Math.round(r.bottom+6)+'px';
+    renderFleetRailTo($('#fleetrailPop'));
+  }
 }
 
 /* ── ② 第 4 格：后台卡片堆 ─────────────────────────────────────── */
@@ -298,9 +316,12 @@ function initV25(){
     const st=$('#charStill');if(st)st.src=crewMeta(state.crew).still;
   });
 
-  /* inboxchip 搬进顶栏 */
-  const bar=$('#ckbar'),chip=$('#inboxchip');
-  if(bar&&chip){const want=$('#ckWant');bar.insertBefore(chip,want);if(want)want.remove();}
+  /* inboxchip 搬进 HUD 那一排：⬡ 编队 ▾ → ✉ 要我处理 → ▦ 作业坞 */
+  const hud=$('#hudExtra'),chip=$('#inboxchip'),wk=$('#ckWork');
+  if(hud&&chip){
+    if(wk)hud.insertBefore(chip,wk); else hud.appendChild(chip);
+    chip.removeAttribute('style');
+  }
 
   /* 右栏主菜单搬进作业坞浮层 */
   const menu=document.querySelector('.rmenu');
@@ -317,20 +338,13 @@ function initV25(){
   if(menu)wp.querySelector('#workMenu').appendChild(menu);
 
   /* 顶栏事件 */
-  $('#ckFleet').onclick=function(e){
-    e.stopPropagation();
-    if(state.split){toggleScenePop();return;}
-    const fr=$('#fleetrail');
-    if(fr){fr.style.boxShadow='0 0 0 2px rgba(46,230,214,.55)';setTimeout(function(){fr.style.boxShadow='';},900);}
-    toast('编队就在左侧（分屏时会搬到 HUD 中间那条 SCENE 里）');
-  };
   $('#ckWork').onclick=function(e){
     e.stopPropagation();
     const willOpen=wp.hidden;wp.hidden=!willOpen;
     $('#ckWork').classList.toggle('on',!wp.hidden);
     if(!wp.hidden){
       const r=e.currentTarget.getBoundingClientRect();
-      wp.style.left=Math.min(r.left,innerWidth-wp.offsetWidth-12)+'px';
+      wp.style.left=Math.max(8,Math.min(r.left,innerWidth-wp.offsetWidth-12))+'px';
       wp.style.top=(r.bottom+6)+'px';
       renderCkBar();Audio.sfx('open');
     }
@@ -471,6 +485,13 @@ function initV25(){
   const con=$('#console');
   if(con)con.addEventListener('pointerdown',function(){syncCrew();},true);
 
+  window.addEventListener('resize',function(){placeHudExtra();});
+  if(window.ResizeObserver&&$('#sceneRead')){
+    new ResizeObserver(function(){placeHudExtra();}).observe($('#sceneRead'));
+  }
+  setTimeout(placeHudExtra,60);
+
   renderCkBar();renderSceneBar();syncCrew();paintCrewTiles();renderStack();
+  placeHudExtra();
   console.log('[v25] ready');
 }
