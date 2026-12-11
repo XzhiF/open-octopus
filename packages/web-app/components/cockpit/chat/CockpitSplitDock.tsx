@@ -46,8 +46,20 @@ export function SplitLayoutPicker() {
 
   return (
     <div className="ck12-wbsplit" data-testid="cockpit-split-picker" role="group" aria-label="分屏版式">
-      <span className="ck12-wbsplit-cur" data-testid="cockpit-split-cur" title={cur?.hint}>
-        {split.slots.length} 格
+      <span
+        className="ck12-wbsplit-cur"
+        data-testid="cockpit-split-cur"
+        title={
+          (cur?.hint ?? '')
+          + (split.slots.length > (cur?.n ?? 0)
+            ? ` · 坞内 ${split.slots.length} 扇（超出的进第 4 格卡片堆）`
+            : '')
+        }
+      >
+        {/* 2026-12-11 修：原来写的是 `split.slots.length 格` —— 坞里装 6 扇时
+            显示「6 格」，可版式只有 2/3/4 格，用户会以为有 6 格版式。
+            这里要的是**当前版式几格**；坞里扇数写进 title。 */}
+        {cur?.n ?? split.slots.length} 格
       </span>
       {GROUPS.map((n) => (
         <span key={n} className="ck12-wbsplit-grp">

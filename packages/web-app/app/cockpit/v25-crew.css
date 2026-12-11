@@ -8,17 +8,27 @@
 .ck12-crewtiles {
   position: fixed;
   inset: 0;
-  z-index: 128;          /* 高于坞内窗（101+）、低于浮层 / 菜单（160+） */
+  /* 实测 2026-12-11：坞内窗 `.ck12-cwin.is-slot` 是 **z-index 132 / fixed**，
+     而这里原来是 128（注释写的「高于坞内窗 101+」早就过时了）—— 结果整层被窗
+     盖死：真机逐像素 diff 显示「显示 vs 隐藏瓦片」差 0%（纯红底都截不到）。
+     用户「前 3 窗口里会展示不同角色的，这个我看截图没有」就是这个。 
+     140：高于窗 132，低于浮层 / 菜单（160+）。 */
+  z-index: 140;
   pointer-events: none;  /* 纯装饰：窗头按钮、正文选区、滚动全都不受影响 */
 }
 
 .ck12-wactor {
   position: absolute;
   pointer-events: none;
-  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.5));
-  /* 底部渐隐：角色下半身自然融进窗内内容，不做硬切 */
-  -webkit-mask-image: linear-gradient(180deg, #000 0 64%, rgba(0, 0, 0, 0.5) 86%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 0 64%, rgba(0, 0, 0, 0.5) 86%, transparent 100%);
+  /* 素材是深底透明 alpha 片：提一档亮度 + 对比，压在暗色内容上才浮得起来。
+     drop-shadow 保留（人物边缘有落地感）。 */
+  filter:
+    brightness(1.16) saturate(1.08) contrast(1.04)
+    drop-shadow(0 10px 26px rgba(0, 0, 0, 0.5));
+  /* 底部渐隐：只裁到脚踝以下（82%），原来 64% 等于把人从腰往下全抹掉，
+     像素统计里几乎看不到人。 */
+  -webkit-mask-image: linear-gradient(180deg, #000 0 82%, rgba(0, 0, 0, 0.55) 94%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0 82%, rgba(0, 0, 0, 0.55) 94%, transparent 100%);
   transition: opacity 0.18s ease;
 }
 

@@ -11,8 +11,9 @@
 // 这里只画一层 pointer-events:none 的装饰层 —— 窗组件完全不用知道船员的存在，
 // 换位 / 换版式 / 单格放映时跟格子一起走。
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CREW, crewOfSlot, type CrewId } from './crew-roster'
+import { clipMediaUrl } from './clip-blob'
 
 export interface CockpitCrewTileProps {
   crew: CrewId
@@ -25,18 +26,40 @@ export interface CockpitCrewTileProps {
   solo?: boolean
 }
 
-/** 半透明值：原型 --alpha .58；放映时提到 .72（那格没有别的窗抢注意力）。 */
-const ALPHA_DEFAULT = 0.58
-const ALPHA_SOLO = 0.72
+/**
+ * 不透明度：原型 `--alpha .58` 实测太淡 —— 4 列格（~390px）里人物只有 130×195，
+ * 再叠 mask 渐隐，截图像素统计里亮像素只有 0~7%（基本看不见）。用户 2026-12-11：
+ * 「前 3 窗口里会展示不同角色的，这个我看截图没有」。
+ * 现在 0.84：仍然是「压在内容上」的半透明，但一眼能认出是谁。
+ */
+const ALPHA_DEFAULT = 0.84
+const ALPHA_SOLO = 0.94
 /** 角色高度 = 格高的 34%，夹在 140–300px（原型 clamp(140px, 34%, 300px)）。 */
 const HEIGHT_MIN = 140
 const HEIGHT_MAX = 300
 
 export function CockpitCrewTile({ crew, x, y, w, h, solo }: CockpitCrewTileProps) {
   const member = CREW[crew]
-  const height = Math.round(Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, h * 0.34)))
-  // 窄格（4 列 / 小屏）按宽度再收一档，避免角色横着盖住窗头按钮
-  const capped = Math.round(Math.min(height, Math.max(HEIGHT_MIN, w * 0.5)))
+  /**
+   * 走 blob URL，别直接把素材路径塞给 <video>。
+   *
+   * `clip-blob.ts` 头注释记的现场：同一支 webm，fetch 0.3s，但 `<video src>` 走
+   * Chromium 媒体 HTTP 管线要 ~18s 才 readyState 4 —— 桌面端上视频层长期停在
+   * opacity:0，人就「没了」。分屏瓦片原来正是直接塞路径：实测 three tiles 里
+   * 汐音那格截图亮像素 0%、青柠 7%，用户「我看截图没有」就是这么来的。
+   * 主人物（CockpitPoseSprite）早走 blob 所以一直正常。
+   */
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let dead = false
+    setSrc(null)
+    void clipMediaUrl(member.idle).then((url) => { if (!dead) setSrc(url) })
+    return () => { dead = true }
+  }, [member.idle])
+  const height = Math.round(Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, h * 0.36)))
+  // 窄格（4 列 / 小屏）按宽度再收一档，避免角色横着盖住窗头按钮。
+  // 0.5 → 0.64：4 列格 390px 宽下 195 → 250 高，人物才认得出来（130 → 166 宽）。
+  const capped = Math.round(Math.min(height, Math.max(HEIGHT_MIN, w * 0.64)))
 
   const style = useMemo(() => ({
     left: x + w - capped * (2 / 3) - 5,
@@ -54,7 +77,7 @@ export function CockpitCrewTile({ crew, x, y, w, h, solo }: CockpitCrewTileProps
       data-testid={`cockpit-crew-tile-${crew}`}
       aria-hidden="true"
     >
-      <video src={member.idle} muted loop autoPlay playsInline preload="metadata" />
+      {src && <video src={src} muted loop autoPlay playsInline preload="auto" />}
       <img src={member.still} alt="" />
       <span className="ck12-wactor-name" style={{ color: member.color }}>{member.name}</span>
     </div>

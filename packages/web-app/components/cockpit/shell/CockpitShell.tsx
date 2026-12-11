@@ -200,7 +200,11 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
           className={`ck12-arena${selection ? ' is-open' : ''}`}
           data-testid="cockpit-arena"
         >
-          <CockpitCrew />
+          {/* v25（2026-12-11 用户）：「分屏时候主人物不渲染」——人已经分到前三格里
+              各站一位了，左舷再立一位就是 4 个人在屏幕上，跟「最多 3 人同舱」冲突，
+              也把坞区挤占。分屏时这里整段收掉，人物只由 CockpitSplitDock 里的
+              CockpitCrewTiles 按格位出。不分屏照旧：左舷就是当前激活窗那位。 */}
+          {!split.on && <CockpitCrew />}
         </section>
       </main>
 

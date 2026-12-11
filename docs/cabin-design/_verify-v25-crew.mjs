@@ -82,7 +82,9 @@ for (const [w, h] of [[1600, 950], [1366, 768]]) {
 
   // 开两扇后焦点落在最新一扇 = 位 2 → 紫苑
   const chatBtns = await page.locator('[data-testid^="cockpit-rail-chat-"]').all()
-  for (const btn of chatBtns) { await btn.click({ force: true }); await page.waitForTimeout(1100) }
+  // 只开 2 扇：编队里的会话数会随测试增长，全点会把焦点推到第 5 扇 —— 那按
+  // 「最多 3 人」的口径本来就该回到汐音，断言会假失败。
+  for (const btn of chatBtns.slice(0, 2)) { await btn.click({ force: true }); await page.waitForTimeout(1100) }
   await page.waitForTimeout(2200)
   const c1 = await crewNow()
   ok(c1.crew === 'ziyuan' && c1.w === 640, '焦点在第 2 扇 → 左舷换紫苑（640 素材）', `${c1.crew}/${c1.w}`)
@@ -109,11 +111,26 @@ for (const [w, h] of [[1600, 950], [1366, 768]]) {
   const s = await readTiles()
 
   ok(s.hasLayer, '分屏：船员层挂上了', `z=${s.layerZ}`)
+
+  // 用户 2026-12-11：「分屏时候主人物不渲染，然后在前 3 窗口里会展示不同角色的，
+  // 这个我看截图没有」。两个根因分别钉住：
+  //   ① CockpitCrew 原无条件渲染 → 分屏时左舷还多立一位（4 人同屏）
+  //   ② 船员层 z-index 128 < 坞内窗 132 → 整层被窗盖死（逐像素 diff 是 0%）
+  const mainLeft = await page.evaluate(() => document.querySelectorAll('.ck12-crew').length)
+  ok(mainLeft === 0, '分屏：左舷主人物收掉（人已分到前三格）', `${mainLeft} 位`)
+
+  const winZ = await page.evaluate(() => {
+    const el = document.querySelector('.ck12-cwin.is-slot')
+    return el ? Number(getComputedStyle(el).zIndex) || 0 : 0
+  })
+  ok(s.layerZ > winZ, '船员层压得住坞内窗（否则整层被盖死、截图里没有人）', `层 ${s.layerZ} > 窗 ${winZ}`)
+
   ok(s.tiles.length === 3, '三格各一位', `${s.tiles.length} 位`)
   ok(JSON.stringify(s.tiles.map((t) => t.crew)) === JSON.stringify(EXPECT),
     '按格位轮值：汐音 → 青柠 → 紫苑', s.tiles.map((t) => t.crew).join(' / '))
   ok(s.tiles.every((t) => t.ready >= 2), '视频都真能播（readyState ≥ 2）', s.tiles.map((t) => t.ready).join(','))
-  ok(s.tiles.every((t) => t.op > 0.4 && t.op < 0.8), '半透明压在工作内容上', s.tiles.map((t) => t.op).join(','))
+  // 0.84（原 0.58 实测在 4 列格 130×195 里几乎看不见，像素统计亮 0~7%）
+  ok(s.tiles.every((t) => t.op >= 0.8 && t.op < 1), '半透明压在工作内容上（且看得见）', s.tiles.map((t) => t.op).join(','))
   ok(s.tiles.every((t) => t.pe === 'none'), '不吃点击（pointer-events:none）')
   ok(s.tiles.every((t) => t.videoSize && t.videoSize[0] > 0), '素材真加载了（videoWidth > 0）',
     s.tiles.map((t) => (t.videoSize ? t.videoSize.join('×') : '?')).join(' '))
