@@ -21,6 +21,7 @@ import {
 } from '../services/device-auth'
 import {
   PEER_HEADER,
+  collectSelfAddresses,
   createDeviceAuthMiddleware,
   isAllowedUpgrade,
   isLocalRequest,
@@ -89,6 +90,29 @@ describe('peerFromConnection — 谁算本机', () => {
     expect(peerFromConnection('192.168.1.20', { host: 'localhost' })).toBe('remote')
     expect(peerFromConnection('100.64.0.9', { host: 'localhost' })).toBe('remote')
     expect(peerFromConnection(undefined, { host: 'localhost' })).toBe('remote')
+  })
+
+  // 用启动日志里的 LAN / Tailscale 地址打开页面时，源地址就是本机网卡。
+  it('本机网卡地址直连 → local；代理转发仍按 remote', () => {
+    const self = new Set(['127.0.0.1', '100.104.28.35'])
+    expect(peerFromConnection('100.104.28.35', { host: '100.104.28.35:3001' }, self)).toBe('local')
+    expect(peerFromConnection('127.0.0.1', { host: 'localhost' }, self)).toBe('local')
+    // 别的 tailnet 主机（不是本机网卡地址）照旧要令牌。
+    expect(peerFromConnection('100.64.0.9', { host: '100.104.28.35:3001' }, self)).toBe('remote')
+    // 经反向代理的流量，即便源地址是本机，也按远程处理。
+    expect(peerFromConnection('100.104.28.35', { host: '100.104.28.35', 'x-forwarded-for': '100.64.0.9' }, self)).toBe('remote')
+    expect(peerFromConnection('100.104.28.35', { host: 'self.tail1234.ts.net' }, self)).toBe('remote')
+  })
+
+  it('collectSelfAddresses 至少包含回环，并带上本机非内部网卡', () => {
+    const addrs = collectSelfAddresses()
+    expect(addrs.has('127.0.0.1')).toBe(true)
+    expect(addrs.has('::1')).toBe(true)
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const nic of list ?? []) {
+        if (!nic.internal) expect(addrs.has(nic.address)).toBe(true)
+      }
+    }
   })
 })
 

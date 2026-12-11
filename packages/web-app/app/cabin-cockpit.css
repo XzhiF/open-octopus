@@ -990,3 +990,11 @@ body.float-holo [data-testid="cabin-window"]::after {
 [data-testid='cabin-window'][data-win='talk'] [data-tui-dock]:not([data-tui-hero='true']) [data-tui-composer] {
   max-width: none; margin-left: 0; margin-right: 0;
 }
+/* 转录滚动容器还带着舱主对话的编队让位（padding-right: 287px），索引轨也被
+   right: 260px 推进窗中间 —— 窗里没有编队，正文右半截就成了空白。 */
+[data-testid='cabin-window'][data-win='talk'] [data-testid='chat-transcript-scroll'] {
+  padding-right: 0;
+}
+[data-testid='cabin-window'][data-win='talk'] [data-testid='chat-timeline'] {
+  right: 8px;
+}

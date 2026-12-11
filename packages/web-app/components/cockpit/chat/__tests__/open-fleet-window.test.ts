@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CockpitRect, CockpitWindowsApi } from '../../state/cockpit-state'
-import { cockpitConsoleRect } from '../geometry'
+import { cascadeFromConsole, cockpitConsoleRect } from '../geometry'
 import { openFleetChat } from '../open-fleet-window'
 
 function makeWins(existing: { threadKey: string; rect: CockpitRect }[] = []) {
@@ -41,7 +41,8 @@ describe('openFleetChat — 默认几何', () => {
     const { wins, openWindow } = makeWins()
     const consoleRect = { x: 502, y: 66, w: 797, h: 580 }
     openFleetChat(wins, { clearUnread }, 'job:1', { rect: consoleRect, open: true, mini: false, docked: false })
-    expect(openedRect(openWindow)).toEqual(consoleRect)
+    // 首扇也错开（2026-12-09 第 7 轮）：几何 = 通讯台 + cascade 偏移，不再完全重合。
+    expect(openedRect(openWindow)).toEqual(cascadeFromConsole(consoleRect, 0, VIEWPORT))
     expect(clearUnread).toHaveBeenCalledWith('job:1')
   })
 
@@ -54,7 +55,7 @@ describe('openFleetChat — 默认几何', () => {
     ]) {
       const { wins, openWindow } = makeWins()
       openFleetChat(wins, { clearUnread }, 'job:1', view)
-      expect(openedRect(openWindow)).toEqual(expected)
+      expect(openedRect(openWindow)).toEqual(cascadeFromConsole(expected, 0, VIEWPORT))
     }
     // 默认几何本身就是「正儿八经」的大小（1440×900 下 ≥ 700×600）。
     expect(expected.w).toBeGreaterThanOrEqual(700)
@@ -67,7 +68,7 @@ describe('openFleetChat — 默认几何', () => {
     openFleetChat(wins, { clearUnread }, 'job:1', {
       rect: { x: 600, y: 66, w: 740, h: 47 }, open: true, mini: false, docked: false,
     })
-    expect(openedRect(openWindow)).toEqual(expected)
+    expect(openedRect(openWindow)).toEqual(cascadeFromConsole(expected, 0, VIEWPORT))
   })
 
   it('已开过同线程 → 聚焦不新建、不改几何', () => {

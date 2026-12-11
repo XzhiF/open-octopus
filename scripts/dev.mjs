@@ -450,8 +450,8 @@ async function main() {
     webAppDir
   )
 
-  console.log(`\n[dev] ✓ server: http://${localIP}:${serverPort}`)
-  console.log(`[dev] ✓ web:    http://${localIP}:${webPort}`)
+  console.log(`\n[dev] ✓ server: http://localhost:${serverPort}   (LAN: http://${localIP}:${serverPort})`)
+  console.log(`[dev] ✓ web:    http://localhost:${webPort}   (本机用 localhost；LAN 地址仅手机/远端，需设备令牌)`)
   console.log(`[dev] ✓ health: mode=${health.mode}, pid=${health.pid}`)
 
   // Write host PIDs file so the server knows all protected PIDs

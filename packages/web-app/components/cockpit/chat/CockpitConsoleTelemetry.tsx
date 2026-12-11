@@ -14,15 +14,19 @@
 // 这里的下拉 = 本会话明细，底部有「本舱账本 →」入口。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { FIT_PRIORITY, fitAttrs } from './head-fit'
 import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
+import { AutoCompactControl } from '@/components/agent/chat/auto-compact-control'
 import { SessionCostLedger } from '@/components/agent/chat/session-cost-ledger'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { formatCost, formatTokenCount } from '@/lib/format'
 import {
   COMPOSER_CONTEXT_OPTIONS,
   DEFAULT_MODEL_PRESETS,
+  autoCompactPointOf,
   contextWindowLabel,
   type ComposerContext,
   type ComposerEffort,
@@ -35,6 +39,24 @@ import type { CockpitChatApi } from '../state/cockpit-state'
 const TELEMETRY_LAYER_PRIORITY = 65
 
 type DropKind = 'model' | 'ctx' | 'tok'
+
+/**
+ * 三枚芯片的「可收」声明 —— 四套窗头（主通讯台 / 线程窗 / 新会话窗 / 隧道窗）
+ * 共用这一份，窗头侧只写 `fit={TELEMETRY_FIT}`。
+ * 拆分理由：旧版把 MODEL/CTX/TOKEN 当一个整体收（要么全在要么全走），
+ * 窄窗里连模型名与上下文占用都看不见；现在 TOKEN 先走，模型与 CTX 留到最后。
+ */
+export const TELEMETRY_FIT = {
+  model: fitAttrs('model', FIT_PRIORITY.model, '模型', {
+    glyph: '▤', hint: '模型 / 思考强度 / 压缩点', ghost: true,
+  }),
+  ctx: fitAttrs('ctx', FIT_PRIORITY.ctx, '上下文', {
+    glyph: '◔', hint: '占用构成与压缩', ghost: true,
+  }),
+  token: fitAttrs('token', FIT_PRIORITY.token, '用量', {
+    glyph: '∑', hint: '本次会话 token / 费用', ghost: true,
+  }),
+} as const
 
 const MODELS = [
   { id: 'pro-max', desc: '最强 · 复杂重构与 Spec 共建', tag: '' },
@@ -73,6 +95,7 @@ export function CockpitConsoleTelemetry({
   hostSelector = '.ck12-comms',
   scope = 'con',
   cabinId,
+  fit,
 }: {
   /** 外部遥测源（v22 #5 编队独立 chat 窗用它自己那一份）；缺省读 CockpitState.chat。 */
   chat?: CockpitChatApi | null
@@ -82,6 +105,13 @@ export function CockpitConsoleTelemetry({
   scope?: string
   /** 本舱按主体 / 账本的舱 id；时空隧道窗传目标舱（缺省 = 入口舱）。 */
   cabinId?: string | null
+  /**
+   * v23-headfit：三枚芯片**各自独立**收进 ⋯（2026-12-11 用户第二轮：
+   * 「主会话 chat 省略得有点多，在最小宽度模式，至少能看模型与 ctx」）。
+   * 拆开后 TOKEN 先收、CTX/MODEL 最后收，窄窗里还能留下「模型名 + %」。
+   * 属性要挂在**芯片本身**上 —— 幽灵收纳态要靠它保住浮层锚点。
+   */
+  fit?: Partial<Record<'model' | 'ctx' | 'token', Record<string, string | number>>>
 } = {}) {
   const { chat: stateChat, entryCabinId, openPanel, layer } = useCockpitState()
   const chat = chatFromProp !== undefined ? chatFromProp : stateChat
@@ -165,13 +195,28 @@ export function CockpitConsoleTelemetry({
   // 上下文芯片（2026-11-19 用户）：与 classic ContextUsageChip 同形 ——
   // `80.1K / 1M · 8.0%` + 芯片内进度条，不再只显示百分比。
   const ctx = chat?.contextUsage ?? null
+  // 自动压缩点：设了就把 CTX 芯片分母换成压缩点（与 classic 角标同口径）。
+  const compactionPoint = chat
+    ? autoCompactPointOf({
+        provider: (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi' ? 'pi' : 'claude',
+        claudeWindow: chat.autoCompactWindow,
+        piPercent: chat.autoCompactPercent,
+        context: chat.contextWindow,
+        modelWindow: chat.modelContextWindow,
+      })
+    : null
+  const ctxDenominator = compactionPoint && compactionPoint > 0
+    ? compactionPoint
+    : (ctx?.maxTokens ?? null)
   const ctxPct = ctx == null
     ? null
-    : Math.min(100, Math.max(0, Number.isFinite(ctx.percentage) ? ctx.percentage : 0))
+    : compactionPoint && compactionPoint > 0
+      ? Math.min(100, Math.max(0, (ctx.totalTokens / compactionPoint) * 100))
+      : Math.min(100, Math.max(0, Number.isFinite(ctx.percentage) ? ctx.percentage : 0))
   const ctxTone = ctxPct == null ? 'ok' : ctxPct >= 85 ? 'hot' : ctxPct >= 60 ? 'warn' : 'ok'
-  const ctxTokensLabel = ctx == null
+  const ctxTokensLabel = ctx == null || ctxDenominator == null
     ? ''
-    : `${formatTokenCount(ctx.totalTokens)} / ${formatTokenCount(ctx.maxTokens, 0)}`
+    : `${formatTokenCount(ctx.totalTokens)} / ${formatTokenCount(ctxDenominator, 0)}`
   // 模型不支持思考强度时，第三段改显示模型自己的上下文窗口（pi 走 models.yaml）。
   const effortOrWindow = chat
     ? chat.modelSupportsEffort === false
@@ -188,16 +233,23 @@ export function CockpitConsoleTelemetry({
     openPanel('ledger')
   }, [openPanel])
 
+  // v23-headfit：下拉必须 portal 到窗本体 —— 窗头现在 overflow:hidden（收纳要裁），
+  // 内联渲染会被窗头裁掉。几何本来就是相对宿主算的，portal 后位置不变。
+  const hostEl = telemRef.current?.closest<HTMLElement>(hostSelector) ?? null
+
   return (
     <span className="ck12-telem" ref={telemRef}>
       <button
         ref={(node) => { chipRefs.current.model = node }}
         type="button"
-        className="ck12-tc ck12-tcc"
+        className="ck12-tc ck12-tcc is-model"
         aria-expanded={open === 'model'}
-        title="模型设置 · 模型 / 思考强度 / 最大上下文"
+        title="模型设置 · 模型 / 思考强度 / 自动压缩点 / 模型窗口"
         data-testid={tid('model')}
         onClick={() => toggle('model')}
+        {...(fit?.model ?? {})}
+        /* 菜单行直接告诉你现在是哪个模型（收进 ⋯ 也不用再点开看）。 */
+        data-fit-hint={modelLabel}
       >
         <i>MODEL</i>
         <b>{modelLabel}</b>
@@ -222,6 +274,8 @@ export function CockpitConsoleTelemetry({
           : '上下文占用 · 未就绪 · 点击看构成与压缩'}
         data-testid={tid('ctx')}
         onClick={() => toggle('ctx')}
+        {...(fit?.ctx ?? {})}
+        data-fit-hint={ctx && ctxPct != null ? `${ctxTokensLabel} · ${ctxPct.toFixed(1)}%` : '未就绪'}
       >
         <i>CTX</i>
         {ctx && ctxPct != null ? (
@@ -252,12 +306,14 @@ export function CockpitConsoleTelemetry({
         title="本次会话 token / 费用 · 点击看明细（只读）"
         data-testid={tid('token')}
         onClick={() => toggle('tok')}
+        {...(fit?.token ?? {})}
+        data-fit-hint={`${tokenLabel} · ${sessionCostLabel}`}
       >
         <i>TOKEN</i>
         <b>{tokenLabel} · {sessionCostLabel}</b>
       </button>
 
-      {open && geom && (
+      {open && geom && hostEl && createPortal(
         <div
           ref={panelRef}
           className="ck12-telemdrop"
@@ -278,6 +334,7 @@ export function CockpitConsoleTelemetry({
               usage={usage}
               stale={stale}
               currency={currency}
+              compactionPoint={compactionPoint}
               onClose={close}
               onLedger={startLedger}
             />
@@ -285,7 +342,8 @@ export function CockpitConsoleTelemetry({
           {open === 'tok' && (
             <TokDrop chat={chat} currency={currency} onClose={close} onLedger={startLedger} />
           )}
-        </div>
+        </div>,
+        hostEl,
       )}
     </span>
   )
@@ -328,6 +386,11 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
   const effortOptions = chat.modelEfforts?.length
     ? EFFORTS.filter((item) => chat.modelEfforts!.includes(item.id))
     : EFFORTS
+  // 自动压缩点（2026-12-11）：与 classic 弹层同一份设置、同一个控件。
+  // 只影响对话、设备级记忆，不是会话本地状态。
+  const dropProvider: 'claude' | 'pi' = (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi'
+    ? 'pi'
+    : 'claude'
 
   return (
     <>
@@ -430,7 +493,27 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
       )}
 
       <div className="ck12-mp-sect">
-        <span>最大上下文</span>
+        <span>自动压缩点</span>
+        <small>{dropProvider === 'pi' ? '钩子' : '原生'}</small>
+      </div>
+      <div style={{ padding: '2px 10px 8px' }} data-section="auto-compact">
+        <AutoCompactControl
+          provider={dropProvider}
+          claudeWindow={chat.autoCompactWindow ?? null}
+          piPercent={chat.autoCompactPercent ?? null}
+          context={chat.contextWindow}
+          modelWindow={chat.modelContextWindow}
+          disabled={dropProvider === 'pi' ? !chat.modelContextWindow : chat.contextWindow !== '1m'}
+          disabledHint={dropProvider === 'pi'
+            ? '该模型没有可用的 context_window，无法按百分比设置压缩点。'
+            : '该档位窗口 200K，没有可调空间。切到 1M 后可设 200K–800K。'}
+          onClaudeWindowChange={(value) => chat.setAutoCompactWindow?.(value)}
+          onPiPercentChange={(value) => chat.setAutoCompactPercent?.(value)}
+        />
+      </div>
+
+      <div className="ck12-mp-sect">
+        <span>模型窗口</span>
         <small>{chat.modelDisplay ?? chat.model}</small>
       </div>
       {chat.modelContextWindow ? (
@@ -464,6 +547,7 @@ function CtxDrop({
   usage,
   stale,
   currency,
+  compactionPoint,
   onClose,
   onLedger,
 }: {
@@ -471,6 +555,7 @@ function CtxDrop({
   usage: ReturnType<typeof useCabinUsage>['usage']
   stale: boolean
   currency: ReturnType<typeof useBillingCurrency>
+  compactionPoint?: number | null
   onClose: () => void
   onLedger: () => void
 }) {
@@ -495,7 +580,7 @@ function CtxDrop({
       <DropHead title="上下文与消耗" note="本会话 · 本轮" onClose={onClose} />
       <div className="ck12-tp-b">
         {context ? (
-          <ContextUsagePanel contextUsage={context} />
+          <ContextUsagePanel contextUsage={context} compactionPoint={compactionPoint} />
         ) : (
           <div className="ck12-tp-empty">未就绪 · 这一轮还没有上下文数据</div>
         )}

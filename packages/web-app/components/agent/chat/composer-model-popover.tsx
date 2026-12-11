@@ -18,6 +18,7 @@ import {
   type ComposerEffort,
   type ModelPreset,
 } from '@/lib/agent/composer-settings'
+import { AutoCompactControl } from './auto-compact-control'
 
 const MODELS = [
   { id: 'pro-max', name: 'pro-max', desc: '最强 · 复杂重构与 Spec 共建', tag: '' },
@@ -69,6 +70,12 @@ interface ComposerModelPopoverProps {
   showProvider?: boolean
   provider?: 'claude' | 'pi'
   onProviderChange?: (provider: 'claude' | 'pi') => void
+  /** Claude：自动压缩点绝对值；null = 跟随默认。 */
+  autoCompactWindow?: number | null
+  /** Pi：自动压缩点窗口百分比；null = 跟随默认。 */
+  autoCompactPercent?: number | null
+  onAutoCompactWindowChange?: (value: number | null) => void
+  onAutoCompactPercentChange?: (value: number | null) => void
 }
 
 export function ComposerModelPopover({
@@ -89,6 +96,10 @@ export function ComposerModelPopover({
   showProvider,
   provider,
   onProviderChange,
+  autoCompactWindow,
+  autoCompactPercent,
+  onAutoCompactWindowChange,
+  onAutoCompactPercentChange,
 }: ComposerModelPopoverProps) {
   const [open, setOpen] = useState(false)
   const shownModel = displayModel ?? currentModel
@@ -270,9 +281,39 @@ export function ComposerModelPopover({
           </div>
         </div>
 
+        <div className="border-t border-pop-bd/60 px-3 py-2.5" data-section="auto-compact">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-[0.12em] text-pop-dim">
+              自动压缩点
+              <span className={cn(
+                'rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] font-bold tracking-normal',
+                provider === 'pi'
+                  ? 'border-pop-amber/50 text-pop-amber'
+                  : 'border-pop-cyan/50 text-pop-cyan',
+              )}>
+                {provider === 'pi' ? '钩子' : '原生'}
+              </span>
+            </span>
+            <span className="font-mono text-[9px] text-pop-dim">{shownModel}</span>
+          </div>
+          <AutoCompactControl
+            provider={provider === 'pi' ? 'pi' : 'claude'}
+            claudeWindow={autoCompactWindow ?? null}
+            piPercent={autoCompactPercent ?? null}
+            context={context}
+            modelWindow={contextWindowSize}
+            disabled={provider === 'pi' ? !contextWindowSize : context !== '1m'}
+            disabledHint={provider === 'pi'
+              ? '该模型没有可用的 context_window，无法按百分比设置压缩点。'
+              : '该档位窗口 200K，没有可调空间。切到 1M 后可设 200K–800K。'}
+            onClaudeWindowChange={(value) => onAutoCompactWindowChange?.(value)}
+            onPiPercentChange={(value) => onAutoCompactPercentChange?.(value)}
+          />
+        </div>
+
         <div className="border-t border-pop-bd/60 px-3 py-2.5">
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">最大上下文</span>
+            <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">模型窗口</span>
             <span className="font-mono text-[9px] text-pop-dim">{shownModel}</span>
           </div>
           {contextWindowSize ? (

@@ -15,6 +15,7 @@ import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ContextUsageChip } from '@/components/agent/chat/context-usage-chip'
+import { autoCompactPointOf } from '@/lib/agent/composer-settings'
 import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
 import { formatCost, type CostDisplay } from '@/lib/format'
 import type { CabinUsagePayload } from '@/lib/cabin-api'
@@ -48,6 +49,14 @@ export function CockpitContextPopover({ chat, usage, usageStale, currency }: Coc
   }, [open, layer])
 
   const context = chat.contextUsage
+  // 自动压缩点：设了之后角标/面板分母都跟压缩点走（与 classic composer 同口径）。
+  const compactionPoint = autoCompactPointOf({
+    provider: (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi' ? 'pi' : 'claude',
+    claudeWindow: chat.autoCompactWindow,
+    piPercent: chat.autoCompactPercent,
+    context: chat.contextWindow,
+    modelWindow: chat.modelContextWindow,
+  })
 
   const rows = usage?.byJob ?? []
   const subagents = usage?.subagents ?? null
@@ -78,7 +87,7 @@ export function CockpitContextPopover({ chat, usage, usageStale, currency }: Coc
         >
           {/* 与 classic composer 的 ctx 角标同一个组件：`84.7K / 1M · 8.0%` 胶囊。 */}
           {context ? (
-            <ContextUsageChip contextUsage={context} expanded={open} />
+            <ContextUsageChip contextUsage={context} expanded={open} compactionPoint={compactionPoint} />
           ) : (
             <b>未就绪</b>
           )}
@@ -113,7 +122,7 @@ export function CockpitContextPopover({ chat, usage, usageStale, currency }: Coc
 
         <div className="ck12-rig-pop-b">
           {context ? (
-            <ContextUsagePanel contextUsage={context} />
+            <ContextUsagePanel contextUsage={context} compactionPoint={compactionPoint} />
           ) : (
             <div className="ck12-rig-empty" data-testid="ck12-rig-context-empty">
               未就绪 · 这一轮还没有上下文数据

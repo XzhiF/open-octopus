@@ -76,6 +76,7 @@ vi.mock('@/components/agent/chat/ChatPane', async () => {
   }
 })
 
+import { FocusStackProvider } from '@/components/cabin/focus-stack-provider'
 import { CockpitStateProvider, useCockpitState } from '../../state/CockpitStateProvider'
 import { CockpitLayerStack } from '../../state/CockpitLayerStack'
 import { CockpitChatHost } from '../CockpitChatHost'
@@ -97,14 +98,17 @@ function Controls() {
 }
 
 function renderShell() {
+  // 生产里 FocusStackProvider 在 CockpitShell 顶层；单测补上，z 才由焦点栈派生。
   return render(
-    <CockpitStateProvider entryCabinId="cabin-1">
-      <CockpitLayerStack>
-        <Controls />
-        <CockpitChatHost entryCabinId="cabin-1" />
-        <CockpitChatWindow />
-      </CockpitLayerStack>
-    </CockpitStateProvider>,
+    <FocusStackProvider>
+      <CockpitStateProvider entryCabinId="cabin-1">
+        <CockpitLayerStack>
+          <Controls />
+          <CockpitChatHost entryCabinId="cabin-1" />
+          <CockpitChatWindow />
+        </CockpitLayerStack>
+      </CockpitStateProvider>
+    </FocusStackProvider>,
   )
 }
 
@@ -191,7 +195,9 @@ describe('CockpitChatHost / CockpitChatWindow — 全程挂载', () => {
     expect(win.style.top).toBe('52px')
     expect(win.style.width).toBe(`${window.innerWidth - 8}px`)
     expect(win.style.height).toBe(`${window.innerHeight - 56}px`)
-    expect(Number(win.style.zIndex)).toBeGreaterThan(zBefore)
+    // 焦点栈（focus-stack.ts）：只有一扇窗时它本来就是最上，z 不会变；多窗时才抬升。
+    // 抬层本身由 focus-stack-provider.test.tsx 覆盖。
+    expect(Number(win.style.zIndex)).toBeGreaterThanOrEqual(zBefore)
     expect(btn.textContent).toContain('还原')
     // 右栏让位（CockpitRightRail 读同一份登记表）。
     expect(anyWindowMaxed()).toBe(true)

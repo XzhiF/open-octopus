@@ -991,12 +991,15 @@
 .ck12-winbar {
   position: fixed;
   left: 12px;
-  bottom: 64px;
+  /* 2026-12-09 用户第 5 轮：立绘脚下那行名字去掉后，这一条可以往下贴了。 */
+  bottom: 14px;
   z-index: 140;
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: min(62vw, 640px);
+  /* 2026-12-09 用户第 6 轮：这条有位置了，就别再挤成窄条 —— 允许一直长到右边（留 12px）。
+     左边 12px + 右侧 12px，所以上限是视口减 24；仍低于右栏时由 overflow 滚动兜住。 */
+  max-width: calc(100vw - 24px);
   padding: 5px 9px;
   border-radius: 999px;
   border: 1px solid var(--ck12-bd);
@@ -1025,7 +1028,9 @@
 .ck12-winbar-dot.is-run { background: var(--ck12-sky); box-shadow: 0 0 7px var(--ck12-sky); }
 
 .ck12-wbchip {
-  flex: 0 1 auto;
+  /* 不许被容器压扁：最多吃掉一整条，内容超了自己省略。 */
+  flex: 0 0 auto;
+  max-width: 260px;
   min-width: 0;
   display: inline-flex;
   align-items: center;
@@ -1176,11 +1181,11 @@
 .ck12-condock { z-index: 140; }
 
 @media (max-width: 900px) {
-  .ck12-winbar { bottom: 58px; max-width: calc(100vw - 150px); }
+  .ck12-winbar { bottom: 12px; max-width: calc(100vw - 150px); }
   .ck12-wpop { bottom: 94px; }
 }
 @media (max-width: 560px) {
-  .ck12-winbar { left: 8px; bottom: 56px; max-width: calc(100vw - 120px); }
+  .ck12-winbar { left: 8px; bottom: 10px; max-width: calc(100vw - 120px); }
   .ck12-wbchip-name { max-width: 64px; }
   .ck12-wpop { left: 8px; bottom: 92px; }
 }

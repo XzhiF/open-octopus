@@ -375,7 +375,39 @@
   box-shadow: none;
   clip-path: none;
 }
-.ck12-hud .ck12-pjname { color: #fff; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+/* 2026-12-09 第 21 轮用户：「左边那个项目绑定的限制一下长度」。
+   以前是 inline span 直接上 overflow:hidden + text-overflow —— inline 元素不吃这两个属性，
+   名字再长也会原样撑开、把中间的 SCENE pill 顶掉。改成 inline-block 并收到 108px。 */
+.ck12-hud .ck12-pjname {
+  display: inline-block;
+  max-width: 108px;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* 2026-12-09 第 21 轮：中段 pill 是绝对居中（分屏/不分屏都不动），窄屏下它会和
+   左边的舱籍 chip 抢地方 —— 逐档收窄左侧与 pill 自己的文字，优先保住「不重合」。 */
+@media (max-width: 1500px) {
+  .ck12-hud .ck12-sr-k { display: none; }
+}
+@media (max-width: 1366px) {
+  .ck12-hud .ck12-pjname { max-width: 72px; }
+  .ck12-hud .ck12-sr-scene b {
+    display: inline-block;
+    max-width: 76px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+}
+@media (max-width: 1240px) {
+  .ck12-hud .ck12-pjname { max-width: 52px; }
+  .ck12-hud .ck12-sr-scene b { max-width: 56px; }
+}
 
 /* SCENE pill（原型 .sceneread）—— 左段 = 舱景名（点击跃迁），右段 = 当前时间。
    居中口径与底部「💬 主对话 · 通讯停靠」pill（.ck12-condock：left 50% +

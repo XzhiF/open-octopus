@@ -58,7 +58,7 @@ import { moaRuns } from '../../services/chat/moa-runs'
 import { wakeMoaSession } from '../../services/chat/moa-wake'
 import type { TokenUsageDAO } from '../../db/dao/token-usage-dao'
 import type { EffortLevel } from '@octopus/shared'
-import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
+import { contextWindowEnv, parseAutoCompactPercent, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
 import type { TaskThreadService } from '../../services/tasks/task-thread-service'
 import { commitWorkspaceEdits, quickEditMarkerFor } from '../../services/tasks/quick-edit'
 
@@ -137,6 +137,8 @@ const RETRYABLE_ERROR_CODES = new Set([
 
 /** 会话最后一次的 Composer 上下文档：内部唤醒轮不带这些参数，沿用用户的选择。 */
 const lastSessionContext = new Map<string, ComposerContext>()
+/** 会话最后一次的 Claude 自动压缩点（绝对值）：唤醒轮沿用，避免掉回默认。 */
+const lastSessionAutoCompact = new Map<string, number>()
 
 function isRetryableErrorCode(code: string | undefined): boolean {
   if (!code) return false
@@ -400,6 +402,21 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (requestedContext) lastSessionContext.set(id, requestedContext)
     const maxContext = requestedContext ?? lastSessionContext.get(id)
 
+    // 自动压缩点：字段出现 = 用户本轮的选择（null = 跟随默认）；字段缺省 =
+    // 内部唤醒轮，沿用上一次。Claude 走绝对 token（env），Pi 走窗口百分比。
+    const hasAutoCompactField = Object.prototype.hasOwnProperty.call(body, 'autoCompact')
+    const requestedAutoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
+    if (hasAutoCompactField) {
+      if (requestedAutoCompact === undefined) lastSessionAutoCompact.delete(id)
+      else lastSessionAutoCompact.set(id, requestedAutoCompact)
+    }
+    const autoCompact = hasAutoCompactField
+      ? requestedAutoCompact
+      : lastSessionAutoCompact.get(id)
+    const autoCompactPercent = parseAutoCompactPercent(
+      (body as { autoCompactPercent?: unknown }).autoCompactPercent,
+    )
+
     // C11 重做：舱里发消息 = 人来了 —— 打盹中的舱静默叫醒 + 重置空闲计时。
     // 只认真实用户消息；服务端 wake turn / 事件卡不算人。失败不影响本轮对话。
     if (!body.ephemeral && !body.wake && session.cabin_id) {
@@ -627,9 +644,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         cacheCtx.setActiveExpert(id, desired, 'clone')
       }
     }
+    const sessionProvider = session.provider === 'pi' ? 'pi' as const : 'claude' as const
     const systemPrompt = body.system_prompt ?? cacheCtx.getOrCreatePromptSnapshot(
       id,
-      () => assembler.assemble({ clone_name: session.clone_name ?? undefined }),
+      () => assembler.assemble({
+        clone_name: session.clone_name ?? undefined,
+        provider: sessionProvider,
+      }),
     ).systemPrompt
 
     // Identity switch (role card) and @ delegation (one-turn subagent consult)
@@ -1052,10 +1073,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             ? (typeof body.model === 'string' && body.model ? body.model : undefined)
             : resolveChatModel(body.model, requestedContext)
           // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
+          // 提示词快照也一并丢弃 —— 旧引擎的 prompt（工具口径按 provider 分支）
+          // 不能带进新引擎，且此时缓存本来就是冷的。
           try {
             const handoffCache = new SessionCacheContextDAO(sessionDao.getDb())
             handoffCache.resetRoleDelivery(id)
             handoffCache.resetPlaybook(id)
+            handoffCache.invalidatePromptSnapshot(id)
           } catch { /* 投递账本重置失败不挡本轮 */ }
           // /clear 之后无可交接内容（刚清过上下文就切引擎，或全新会话）：
           // 只落「切引擎」分隔线，不跑无意义的摘要卡 / 前言。
@@ -1107,8 +1131,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           sessionDao.clearProviderSession(id)
           // The provider transcript is gone → the active role card must be replayed,
           // and so must the task playbook (the summary carrier no longer exists).
+          // The prompt snapshot goes too: rebuilding is free on a cold transcript.
           cacheCtx.resetRoleDelivery(id)
           cacheCtx.resetPlaybook(id)
+          cacheCtx.invalidatePromptSnapshot(id)
         }
         // 引擎刚切换：新引擎的第一次输入必须带上交接摘要（只进 providerMessage，
         // 不落用户消息 —— 转录里那条用户消息仍是人写的原话）。
@@ -1157,6 +1183,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               systemPrompt,
               systemPromptHash: hashPrompt(systemPrompt),
               sdkOptions: {
+                provider: sessionProvider,
                 systemPrompt: { type: 'preset', preset: 'claude_code', appendChars: systemPrompt.length },
                 model: model ?? null,
                 effort: effort ?? null,
@@ -1198,7 +1225,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           turnDebug,
           isAborted: () => aborted,
           abortSignal: abortController.signal,
-          env: maxContext ? contextWindowEnv(maxContext) : undefined,
+          env: contextWindowEnv(maxContext, autoCompact),
+          ...(autoCompactPercent != null ? { autoCompactPercent } : {}),
           onContextInvalidated: () => { contextInvalidated = true },
           onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
           onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
@@ -1265,7 +1293,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 mcpServers: turnMcpServers,
                 isAborted: () => aborted,
                 abortSignal: abortController.signal,
-                env: maxContext ? contextWindowEnv(maxContext) : undefined,
+                env: contextWindowEnv(maxContext, autoCompact),
                 onContextInvalidated: () => { contextInvalidated = true },
                 onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
                 onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
@@ -1314,7 +1342,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                 onTurnComplete,
                 isAborted: () => aborted,
                 abortSignal: abortController.signal,
-                env: maxContext ? contextWindowEnv(maxContext) : undefined,
+                env: contextWindowEnv(maxContext, autoCompact),
                 onContextInvalidated: () => { contextInvalidated = true },
                 onAssistantMessageId: (mid: string) => { moaTurnMessageId = mid },
                 onCompacted: (post) => compactPlanRegistry.noteCompacted(id, post),
@@ -1365,6 +1393,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           try {
             cacheCtx.resetRoleDelivery(id)
             cacheCtx.resetPlaybook(id)
+            // Compaction / `/clear` rewrote or dropped the provider transcript:
+            // the cache is cold, so rebuild the prompt from current memory.
+            cacheCtx.invalidatePromptSnapshot(id)
           } catch {
             // delivery bookkeeping — never mask the turn outcome
           }
@@ -1559,6 +1590,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         const cacheCtx = new SessionCacheContextDAO(sessionDao.getDb())
         cacheCtx.resetRoleDelivery(id)
         cacheCtx.resetPlaybook(id)
+        // The forked transcript is a different prefix — refresh the prompt too.
+        cacheCtx.invalidatePromptSnapshot(id)
       } catch { /* 投递账本重置失败不影响回溯本身 */ }
       return c.json({ success: true, session_id: id, ...result })
     } catch (err) {
@@ -1693,6 +1726,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       abortSignal?: AbortSignal
       /** 追加进 SDK 子进程的 env（Composer 的上下文档钉成有效窗口）。 */
       env?: Record<string, string>
+      /** Pi：自动压缩点（窗口百分比）；provider 换算成 reserveTokens 覆盖默认。 */
+      autoCompactPercent?: number
     },
   ): Promise<TryClaudeSDKOutcome> {
     const resumeSessionId = extra?.resumeSessionId
@@ -1873,6 +1908,58 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       // 停止点），但必须继续消费 provider 的收尾 result —— 流式输入 +
       // `Query.interrupt()` 下，被中断轮仍会产出一条 error result，里面带着
       // 已完成模型调用的真实 usage；break 掉消费循环会让它永远到不了账本。
+      /**
+       * 自动压缩回执（2026-12-11 用户）：Claude 原生 / Pi 钩子到点后，在转录里
+       * 落一条与「⇄ 上下文交接」同款的单行 meta 行 —— token 变化 + 我方价表
+       * 现算的 ￥。费用**不读** provider 的 cost 字段（pi 注册表 / models.yaml
+       * 常为 0）：一律用 llm_calls 同源的 billing_price_config 现算。
+       */
+      type CompactUsage = {
+        inputTokens: number
+        outputTokens: number
+        cacheReadTokens: number
+        cacheCreationTokens: number
+      }
+      const emitAutoCompactReceipt = async (
+        tokenChange: { before?: number; after?: number; dropped?: number; durationMs?: number },
+        usage: CompactUsage | undefined,
+        compactModel: string | undefined,
+        point: number | null,
+      ) => {
+        let costUsd: number | null = null
+        if (usage && tokenUsageDao) {
+          try {
+            costUsd = new BillingDAO(sessionDao.getDb())
+              .previewCost(compactModel ?? null, Date.now(), usage)
+              .cost_usd
+          } catch { /* 未配价 / 报价失败 → 显示「未定价」，不猜价 */ }
+        }
+        const meta = {
+          provider: providerName,
+          before: tokenChange.before ?? 0,
+          after: tokenChange.after ?? 0,
+          ...(tokenChange.dropped != null ? { dropped: tokenChange.dropped } : {}),
+          ...(tokenChange.durationMs != null ? { durationMs: tokenChange.durationMs } : {}),
+          model: compactModel ?? null,
+          usage: usage ?? null,
+          costUsd,
+          point,
+          mode: providerName === 'pi' ? 'hook' : 'native',
+        }
+        try {
+          sessionDao.insertMessage({
+            id: crypto.randomUUID(), session_id: sessionId, role: 'system',
+            content: '', created_at: new Date().toISOString(),
+            metadata: JSON.stringify({ displayType: 'auto_compact', autoCompact: meta }),
+          })
+        } catch { /* 回执落库失败不挡本轮 */ }
+        try {
+          await stream.writeSSE({ event: 'auto_compact', data: JSON.stringify(meta) })
+        } catch { /* SSE 已关（客户端走了）→ 刷新后仍能从库里看到 */ }
+      }
+      /** Claude 的 compact_boundary 不带用量：推迟到 result 的 modelUsages 再结算。 */
+      let pendingAutoCompact: { before?: number; after?: number; dropped?: number; durationMs?: number } | null = null
+
       const consume = async (resume: string | undefined) => {
         setActiveStreamPhase(sessionId, extra?.streamId, 'generating')
         for await (const chunk of provider.sendQuery(providerMessage, cwd, resume, {
@@ -1881,6 +1968,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           ...(effort ? { effort } : {}),
           ...(extra?.messageUuid ? { messageUuid: extra.messageUuid } : {}),
           ...(extra?.env ? { env: extra.env } : {}),
+          ...(extra?.autoCompactPercent != null
+            ? { autoCompactPercent: extra.autoCompactPercent }
+            : {}),
           ...(extra?.agents ? { agents: extra.agents } : {}),
           // 分身是动态的（用户可随时新建），所以 Task 工具不写死名单：
           // 不在本轮 roster 里的名字由 server 现场去文件系统解析。
@@ -1991,6 +2081,35 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               extra?.onContextInvalidated?.()
               // design 38：计划账本记一次压缩，并把基线换成压缩后的 token 水位。
               try { extra?.onCompacted?.((chunk as { postTokens?: number }).postTokens) } catch { /* plan bookkeeping */ }
+              // 自动压缩（auto 触发）→ 单独一条可见回执。Pi 的 compaction 事件
+              // 自带本次摘要调用的 usage，当刻就能按我方价表结算；Claude 的
+              // compact_boundary 不带用量，推迟到 result 的 modelUsages（见下）。
+              if ((chunk as { trigger?: string }).trigger === 'auto') {
+                const c = chunk as {
+                  preTokens?: number
+                  postTokens?: number
+                  droppedTokens?: number
+                  durationMs?: number
+                  point?: number
+                  usage?: {
+                    inputTokens: number
+                    outputTokens: number
+                    cacheReadTokens: number
+                    cacheCreationTokens: number
+                  }
+                }
+                const change = {
+                  before: c.preTokens,
+                  after: c.postTokens,
+                  dropped: c.droppedTokens,
+                  durationMs: c.durationMs,
+                }
+                if (providerName === 'pi' && c.usage) {
+                  await emitAutoCompactReceipt(change, c.usage, model, c.point ?? null)
+                } else {
+                  pendingAutoCompact = change
+                }
+              }
               break
             case 'tool_call_start':
               currentToolCalls.push({ id: chunk.toolCallId, name: chunk.toolName, status: 'start' })
@@ -2158,6 +2277,42 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
                   providerSessionId: chunk.sessionId ?? null,
                 }, tokenUsageDao)
               }
+              // Claude 原生自动压缩的回执结算：账本行刚落完，按本轮窗口捞出真·摘要
+              // 模型（haiku）的调用，费用直接取 llm_calls_costed 的派生 cost_usd
+              // —— 与我方账单同一个口径，不读 provider 的 cost 字段。
+              if (pendingAutoCompact) {
+                const change = pendingAutoCompact
+                pendingAutoCompact = null
+                let usage: CompactUsage | undefined
+                let compactModel: string | undefined
+                try {
+                  const rows = tokenUsageDao
+                    ? tokenUsageDao.findLlmCallsBySessionWindow(sessionId, turnStartedAtMs, Date.now() + 1)
+                    : []
+                  const haiku = rows.filter((r) => /haiku/i.test(r.model ?? ''))
+                  // 认不出 haiku（网关改名等）就退回本轮全部账本行（doc §3.3b 口径）。
+                  const picked = haiku.length > 0 ? haiku : rows
+                  if (picked.length > 0) {
+                    usage = picked.reduce<CompactUsage>((acc, r) => ({
+                      inputTokens: acc.inputTokens + (r.input_tokens ?? 0),
+                      outputTokens: acc.outputTokens + (r.output_tokens ?? 0),
+                      cacheReadTokens: acc.cacheReadTokens + (r.cache_read_tokens ?? 0),
+                      cacheCreationTokens: acc.cacheCreationTokens + (r.cache_creation_tokens ?? 0),
+                    }), { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 })
+                    compactModel = picked[0].model ?? undefined
+                  }
+                } catch { /* 读账失败 → 退回 result.usage */ }
+                if (!usage && chunk.usage) {
+                  usage = chunk.usage as CompactUsage
+                  compactModel = chunk.model
+                }
+                await emitAutoCompactReceipt(
+                  change,
+                  usage,
+                  compactModel,
+                  typeof autoCompact === 'number' ? autoCompact : null,
+                )
+              }
               if (!resultNotified) {
                 resultNotified = true
                 extra?.onResult?.()
@@ -2223,6 +2378,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         if (resumeSessionId && noOutput && (err === RESUME_FAILED || isResumeFailure(errMsg))) {
           console.warn('[agent-chat] resume failed, retrying without resume:', errMsg)
           sessionDao.clearProviderSession(sessionId)
+          // Transcript gone → next turn is cold; rebuild the prompt from files.
+          try {
+            new SessionCacheContextDAO(sessionDao.getDb()).invalidatePromptSnapshot(sessionId)
+          } catch { /* delivery bookkeeping */ }
           await consume(undefined)
         } else {
           throw err

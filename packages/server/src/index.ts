@@ -141,6 +141,7 @@ import { ExecutionService } from "./services/execution"
 import { errorHandler } from "./middleware/error"
 import {
   PEER_HEADER,
+  collectSelfAddresses,
   createDeviceAuthMiddleware,
   isAllowedUpgrade,
   peerFromConnection,
@@ -1153,6 +1154,17 @@ if (shouldServe) {
 
   const webStatic = createWebStaticHandler(process.env.OCTOPUS_WEB_DIR)
 
+  // 本机网卡地址会随 VPN / Wi-Fi 变；10s 刷一次就够，不必每条请求都枚举。
+  let selfAddrs = collectSelfAddresses()
+  let selfAddrsAt = Date.now()
+  const selfAddresses = (): ReadonlySet<string> => {
+    if (Date.now() - selfAddrsAt > 10_000) {
+      selfAddrs = collectSelfAddresses()
+      selfAddrsAt = Date.now()
+    }
+    return selfAddrs
+  }
+
   const server = http.createServer(async (req, res) => {
     if (webStatic?.(req, res)) return
 
@@ -1172,7 +1184,7 @@ if (shouldServe) {
     }
     // 鉴权闸只信这个头：按 socket 地址 + 代理信号（XFF / 转发头 / ts.net Host）
     // 判定，并覆盖客户端自带的同名值。客户端伪造它没有任何收益。
-    requestHeaders.set(PEER_HEADER, peerFromConnection(req.socket.remoteAddress, req.headers))
+    requestHeaders.set(PEER_HEADER, peerFromConnection(req.socket.remoteAddress, req.headers, selfAddresses()))
 
     const request = new Request(url, {
       method: req.method,
@@ -1204,6 +1216,7 @@ if (shouldServe) {
       req.headers,
       req.url,
       (token) => getDeviceAuthService().authenticate(token),
+      selfAddresses(),
     ),
   )
 

@@ -2,8 +2,10 @@
 //
 // M3 · 设备令牌闸（2026-11-27）。
 //
-// 谁算「本机」：**直连回环**的请求。tailscale serve 也是从 127.0.0.1 连进来的，
-// 所以只认回环会把整个 tailnet 当本机 —— 必须叠加两个反向代理信号：
+// 谁算「本机」：**直连本机地址**的请求 —— 回环，或本机任一网卡地址（浏览器
+// 用启动日志里的 LAN / Tailscale 地址打开时，源地址就是本机网卡）。tailscale
+// serve 也是从 127.0.0.1 连进来的，所以只看到自己的地址还不够 —— 必须叠加两个
+// 反向代理信号：
 //   ① 带 X-Forwarded-For / X-Forwarded-Proto / Forwarded 任一；
 //   ② Host 是 *.ts.net。
 // 命中任一即按远程处理，要求 `Authorization: Bearer <device-token>`。
@@ -12,6 +14,7 @@
 // 没有这个头 = 进程内直调（app.fetch / 单测），按本机处理 —— 生产网络请求
 // 一律经过 http 桥，不存在这条路径。
 
+import os from "node:os"
 import type { MiddlewareHandler } from "hono"
 import type { DeviceRow } from "../db/types"
 
@@ -21,6 +24,25 @@ export type DeviceLookup = (token: string) => DeviceRow | null
 
 const LOOPBACK_ADDRS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
 const TS_NET_HOST = /(^|\.)ts\.net(:\d+)?$/i
+
+/** 本机地址集合：回环 + 所有非内部网卡（含 IPv4-mapped 形式）。
+ *  同一台机器从自己的 LAN / Tailscale 地址进来时，源地址就落在这里 ——
+ *  它仍然不是「别的设备」。网卡会随 VPN / Wi-Fi 变化，调用方定期刷新。 */
+export function collectSelfAddresses(): Set<string> {
+  const addrs = new Set<string>(LOOPBACK_ADDRS)
+  try {
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const nic of list ?? []) {
+        if (nic.internal) continue
+        addrs.add(nic.address)
+        if (String(nic.family) === "IPv4") addrs.add(`::ffff:${nic.address}`)
+      }
+    }
+  } catch {
+    // 枚举失败就只剩回环；不把异常抛到请求热路径上。
+  }
+  return addrs
+}
 
 /** 免鉴权的路径：探活 / 兑换码 / 配对码（路由自己只允许回环） / 对话图片（<img> 带不了头）。 */
 const EXEMPT_PATHS = new Set([
@@ -33,12 +55,14 @@ const EXEMPT_PREFIXES = ["/api/chat-media/"]
 /**
  * 由 socket 地址 + 原始请求头判定这条连接是不是「本机直连」。
  * 导出给 http 桥使用；客户端自带的 `x-octopus-peer` 会被桥覆盖，不能拿来冒充。
+ * `selfAddresses` 缺省只放行回环；桥会传入本机网卡地址集合。
  */
 export function peerFromConnection(
   remoteAddress: string | undefined,
   headers: Record<string, string | string[] | undefined>,
+  selfAddresses: ReadonlySet<string> = LOOPBACK_ADDRS,
 ): "local" | "remote" {
-  if (!remoteAddress || !LOOPBACK_ADDRS.has(remoteAddress)) return "remote"
+  if (!remoteAddress || !selfAddresses.has(remoteAddress)) return "remote"
   const proxied =
     headers["x-forwarded-for"] !== undefined ||
     headers["x-forwarded-proto"] !== undefined ||
@@ -75,8 +99,9 @@ export function isAllowedUpgrade(
   headers: Record<string, string | string[] | undefined>,
   requestUrl: string | undefined,
   lookup: DeviceLookup,
+  selfAddresses: ReadonlySet<string> = LOOPBACK_ADDRS,
 ): boolean {
-  if (peerFromConnection(remoteAddress, headers) === "local") return true
+  if (peerFromConnection(remoteAddress, headers, selfAddresses) === "local") return true
   let fromQuery: string | null = null
   try {
     fromQuery = new URL(requestUrl ?? "/", "http://localhost").searchParams.get("token")

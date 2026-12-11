@@ -6,6 +6,7 @@ export {
   IDLE_TIMEOUT_CODE,
   DEFAULT_FIRST_EVENT_TIMEOUT_MS,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS,
 } from './idle-watchdog'
 export type { GuardIdleOptions } from './idle-watchdog'
 export { createSdkMcpServer } from './mcp-server'

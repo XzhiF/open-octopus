@@ -59,6 +59,10 @@ export function CockpitModelPopover({ chat }: { chat: CockpitChatApi }) {
         onEffortChange={chat.setEffort}
         context={chat.contextWindow}
         onContextChange={chat.setContext}
+        autoCompactWindow={chat.autoCompactWindow ?? null}
+        autoCompactPercent={chat.autoCompactPercent ?? null}
+        onAutoCompactWindowChange={chat.setAutoCompactWindow}
+        onAutoCompactPercentChange={chat.setAutoCompactPercent}
         showProvider={!!chat.setProvider}
         provider={chat.pendingProvider ?? chat.provider ?? 'claude'}
         onProviderChange={chat.setProvider}

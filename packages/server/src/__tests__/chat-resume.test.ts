@@ -1,6 +1,7 @@
 // Main-chat cache contract:
 //   1. native resume: result.sessionId is persisted and replayed next turn;
-//   2. the system prompt is frozen per session (memory drift must not touch it);
+//   2. the system prompt stays frozen across memory drift and is rebuilt only at
+//      cache-cold boundaries (compaction / `/clear` / a dead transcript);
 //   3. a dead resume pointer degrades to a cold turn (and is cleared);
 //   4. a resume failure is retried once without resume.
 
@@ -33,6 +34,8 @@ interface CallRecord {
 interface Behavior {
   failOnResume?: boolean
   sessionId?: string
+  /** Emit a provider `compaction` chunk (transcript rewritten → cache cold). */
+  compaction?: boolean
 }
 
 let db: Database.Database
@@ -59,6 +62,9 @@ function installProvider() {
       const behavior = behaviors.shift() ?? {}
       if (behavior.failOnResume && resume) {
         throw new Error(`No conversation found with session ID: ${resume}`)
+      }
+      if (behavior.compaction) {
+        yield { type: "compaction", postTokens: 1000 }
       }
       yield { type: "text_delta", content: "ok" }
       yield {
@@ -154,7 +160,7 @@ describe("main chat — native resume + frozen system prompt", () => {
     expect(calls[1].resume).toBe("sdk-1")
   })
 
-  it("freezes the system prompt even when memory changes between turns", async () => {
+  it("keeps the frozen prompt across memory drift and rebuilds it after compaction", async () => {
     const ltPath = path.join(AGENT_DIR, "memory", "long-term.md")
     fs.writeFileSync(ltPath, "# 长期记忆\n\nsnapshot-v1")
     const first = await chat("hello")
@@ -167,8 +173,7 @@ describe("main chat — native resume + frozen system prompt", () => {
       .get("s-1") as { prompt_hash: string }
     expect(hash1.prompt_hash).toBe(hashPrompt(append1))
 
-    // Another session appends to shared memory — the resumed session must not
-    // rebuild (that would invalidate the provider's cached transcript).
+    // Shared long-term memory drifts, but the prefix cache must survive.
     fs.writeFileSync(ltPath, "# 长期记忆\n\nsnapshot-v2")
     writeTranscript("sdk-1")
     const second = await chat("again")
@@ -177,10 +182,22 @@ describe("main chat — native resume + frozen system prompt", () => {
     expect(calls[1].resume).toBe("sdk-1")
     expect(calls[1].append).toBe(append1)
     expect(calls[1].append).not.toContain("snapshot-v2")
-    const hash2 = sessionDAO.getDb()
+
+    // Compaction rewrites the provider transcript — the cache is cold, so the
+    // next turn rebuilds the prompt from the current files.
+    behaviors.push({ compaction: true })
+    writeTranscript("sdk-1")
+    const compacted = await chat("compact please")
+    await compacted.text()
+
+    const rebuilt = await chat("after compaction")
+    await rebuilt.text()
+    expect(calls[3].append).toContain("snapshot-v2")
+    expect(calls[3].append).not.toContain("snapshot-v1")
+    const hash4 = sessionDAO.getDb()
       .prepare("SELECT prompt_hash FROM session_prompt_snapshots WHERE session_id = ?")
       .get("s-1") as { prompt_hash: string }
-    expect(hash2.prompt_hash).toBe(hash1.prompt_hash)
+    expect(hash4.prompt_hash).not.toBe(hash1.prompt_hash)
   })
 
   it("treats a pointer with no local transcript as cold and clears it", async () => {

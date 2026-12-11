@@ -63,6 +63,22 @@ core-pack ← server
 - 运行中 agent = `GET /api/agent/sessions/running`（服务端内存流），header 从右往左排列。
 - 路由表在 `web-app/lib/routes.tsx`；应用目录在 `web-app/lib/app-catalog.tsx`。
 
+## 舱 UI 层级与聚焦（硬约束 · 用户 2026-12-09 定）
+
+**原则：谁最后被点击，谁就在最上层。** 改任何舱内 UI（窗户、面板、浮层、坞、分屏）都必须保证它不被破坏。
+
+- **分两个号段，各自守序，永不混用**（`web-app/components/cabin/z-order.ts`）：
+  - **窗层** `nextWinZ()`：110–155 环形递增 —— 主通讯台、独立会话窗、坞内格用它。
+  - **面板层** `nextZAbove(200+)`：右栏 160 / 浮动面板 159–160 / 作战详情 200–203 / HUD 210
+    这些固定层**永远在窗层之上**，treewin 一族用 `useFloatingZ`（≥202）。
+  - **禁止**用 `nextZAbove` 给窗层取号：计数器一被抬到 203+，主通讯台就会永久压住所有固定面板
+    （表现为「点消耗面板出不来」「点编队对话窗顶不上去」—— 2026-12-06 与 2026-12-09 两次踩到）。
+- **点击即抬层**：独立窗 `onPointerDownCapture` / 主通讯台 `pointerdown` 都要 bump；
+  新建窗挂载时就取号（`useState(() => nextWinZ())`），别等 focus 事件（listener 还没挂上会漏）。
+- **窗口条（`.ck12-winbar`）与分屏坞是两条独立通道**：点 chip 只「放出 / 定位」那扇窗，
+  **不得顺手切换分屏**；分屏只能由 WINDOWS 按钮或版式选择器改变。
+- 分屏几何一律现算（`splitRects`），**绝不写回 `CockpitPopWin.rect`** —— 退出分屏即回原浮窗位置。
+
 ## 任务域（tasks）
 
 - **状态**：`draft → ready → running → awaiting_review → awaiting_archive → archiving → done`；

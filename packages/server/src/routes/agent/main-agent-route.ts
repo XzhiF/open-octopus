@@ -15,7 +15,7 @@ import type { SSEStreamingApi } from 'hono/streaming'
 import crypto from 'crypto'
 import { getProvider } from '@octopus/providers'
 import type { EffortLevel } from '@octopus/shared'
-import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
+import { contextWindowEnv, parseAutoCompactPercent, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
 import type { AgentSessionDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
@@ -210,6 +210,8 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const maxContext = parseComposerContext(body.maxContext)
+    const autoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
+    const autoCompactPercent = parseAutoCompactPercent((body as { autoCompactPercent?: unknown }).autoCompactPercent)
     const model = resolveChatModel(body.model, maxContext, org)
 
     // Resolve or create session
@@ -234,6 +236,12 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
       resumeSessionId = usableResumeId(getAgentDir(), existing.provider_session_id)
       if (existing.provider_session_id && !resumeSessionId) {
         sessionDAO.clearProviderSession(sessionId)
+        // Transcript gone → the next turn is cold; rebuild the frozen prompt.
+        try {
+          if (typeof sessionDAO.getDb === 'function') {
+            new SessionCacheContextDAO(sessionDAO.getDb()).invalidatePromptSnapshot(sessionId)
+          }
+        } catch { /* delivery bookkeeping */ }
       }
     }
 
@@ -279,7 +287,10 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
           systemPrompt: { type: 'preset', preset: 'claude_code', append: systemPrompt },
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
-          ...(maxContext ? { env: contextWindowEnv(maxContext) } : {}),
+          ...(autoCompactPercent != null ? { autoCompactPercent } : {}),
+          ...((maxContext || autoCompact != null)
+            ? { env: contextWindowEnv(maxContext, autoCompact) }
+            : {}),
           abortSignal: abortController.signal,
           interruptible: true,
           // AskUserQuestion 交互接管（2026-11-02）：与 clone / 主对话路由同构。
@@ -380,6 +391,8 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
             case 'conversation_reset':
               // `/clear` semantics A: drop the provider pointer only; DB history stays.
               sessionDAO.clearProviderSession(sessionId!)
+              // Transcript gone → the next turn is cold; rebuild the frozen prompt.
+              cacheCtx?.invalidatePromptSnapshot(sessionId!)
               break
             case 'result':
               generated = true
@@ -428,6 +441,7 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
               // instead of failing forever. Only before any output.
               if (resumeSessionId && !fullContent && isResumeFailureMessage(chunk.message)) {
                 sessionDAO.clearProviderSession(sessionId!)
+                cacheCtx?.invalidatePromptSnapshot(sessionId!)
               }
               // 已停止：客户端断开，别再写尾帧。
               if (!aborted) {

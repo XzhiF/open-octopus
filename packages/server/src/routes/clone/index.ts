@@ -24,7 +24,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import type { CloneDef } from '@octopus/shared'
-import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from '../agent/composer-options'
+import { contextWindowEnv, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel } from '../agent/composer-options'
 import type { AgentSessionDAO, TaskDAO } from '../../db/dao'
 import { CloneRuntime } from '../../services/agent/clone-runtime'
 import { isBuiltinClone } from '../../services/agent/builtin-clones'
@@ -422,6 +422,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const maxContext = parseComposerContext(body.maxContext)
+    const autoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
     const model = resolveChatModel(body.model, maxContext, org)
 
     // Verify session exists and belongs to clone
@@ -588,10 +589,13 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
     if (storedProviderSessionId && !providerSessionId) {
       sessionDAO.clearProviderSession(sessionId)
       cacheCtx.resetRoleDelivery(sessionId)
+      // Transcript gone → next turn is cold; rebuild the frozen clone profile.
+      cacheCtx.invalidatePromptSnapshot(sessionId)
     }
     // Frozen clone profile: persona + memory snapshot, captured on first use.
     // Transient notices/resources no longer live here (they ride the user
-    // message), so resumed turns keep an identical cached prefix.
+    // message), so resumed turns keep an identical cached prefix. It rebuilds
+    // only at cache-cold boundaries (compaction / `/clear` / dead transcript).
     const stableSystemPrompt = cacheCtx.getOrCreatePromptSnapshot(
       sessionId,
       () => (typeof runtime.assembleContext === 'function' ? runtime.assembleContext() : ''),
@@ -725,7 +729,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
           }
         }
 
-        for await (const chunk of runtime.chat(body.message!, sessionId, providerSessionId, cwd, specUpdateNotice, authoringResourcesContent, abortController.signal, taskHomePath, model, subagents, effort, stableSystemPrompt, turnReminder, maxContext ? contextWindowEnv(maxContext) : undefined)) {
+        for await (const chunk of runtime.chat(body.message!, sessionId, providerSessionId, cwd, specUpdateNotice, authoringResourcesContent, abortController.signal, taskHomePath, model, subagents, effort, stableSystemPrompt, turnReminder, (maxContext || autoCompact != null) ? contextWindowEnv(maxContext, autoCompact) : undefined)) {
           // ONLY the explicit stop endpoint may interrupt the turn.
           // Deliberately NOT checking stream.aborted here: hono's node
           // server sets it when the CLIENT disconnects (closing the dialog),
@@ -946,8 +950,12 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
             appendRoleSwitchEvent(sessionDAO.getDb(), sessionId, roleSwitchEventPayload(roleState, roleCard))
           }
           // Compaction rewrote the transcript: the card may no longer be in it,
-          // so the next turn re-sends the current role card once.
-          if (contextInvalidated) cacheCtx.resetRoleDelivery(sessionId)
+          // so the next turn re-sends the current role card once. The prompt
+          // snapshot is rebuilt too (cache is already cold).
+          if (contextInvalidated) {
+            cacheCtx.resetRoleDelivery(sessionId)
+            cacheCtx.invalidatePromptSnapshot(sessionId)
+          }
 
           // Auto-generate title on first message (title still placeholder).
           // Runs even when a task is bound to the session: the session title

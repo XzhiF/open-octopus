@@ -82,4 +82,42 @@ describe("useComposerSettings", () => {
     const claude = renderHook(() => useComposerSettings("claude"))
     expect(claude.result.current.model).toBe("pro")
   })
+
+  it("自动压缩点：默认 null（跟随默认），设置后按模型记住，可清空", async () => {
+    const { result } = renderHook(() => useComposerSettings("claude"))
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+    expect(result.current.autoCompactWindow).toBeNull()
+    expect(result.current.autoCompactPercent).toBeNull()
+
+    act(() => result.current.setAutoCompactWindow(400_000))
+    expect(result.current.autoCompactWindow).toBe(400_000)
+    expect(result.current.presets["pro"]?.autoCompactWindow).toBe(400_000)
+
+    // 切到另一个模型：它自己的值仍是跟随默认。
+    act(() => result.current.setModel("pro-max"))
+    expect(result.current.autoCompactWindow).toBeNull()
+
+    act(() => result.current.setAutoCompactWindow(600_000))
+    act(() => result.current.setModel("pro"))
+    expect(result.current.autoCompactWindow).toBe(400_000)
+
+    // null = 显式清空（跟随默认）。
+    act(() => result.current.setAutoCompactWindow(null))
+    expect(result.current.autoCompactWindow).toBeNull()
+
+    // 越界输入按区间夹取。
+    act(() => result.current.setAutoCompactWindow(999_999))
+    expect(result.current.autoCompactWindow).toBe(800_000)
+  })
+
+  it("Pi 百分比：设置后按模型记住，越界夹取 20–80", async () => {
+    const { result } = renderHook(() => useComposerSettings("pi"))
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+    act(() => result.current.setAutoCompactPercent(40))
+    expect(result.current.autoCompactPercent).toBe(40)
+    act(() => result.current.setAutoCompactPercent(5))
+    expect(result.current.autoCompactPercent).toBe(20)
+    act(() => result.current.setAutoCompactPercent(120))
+    expect(result.current.autoCompactPercent).toBe(80)
+  })
 })

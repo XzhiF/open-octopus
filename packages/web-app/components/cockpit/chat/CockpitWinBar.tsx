@@ -7,7 +7,13 @@
 //   · 条上最多 3 个（主通讯 + 优先级最高的 2 扇），其余折进 ＋N；正在看的窗
 //     必须留在条上（不够位时顶掉第 2 扇）。
 //   · 状态一变自动重排：受阻 → 待看 → 运行中 → 在看 → 已看过 → 已收起，带 FLIP。
-//   · WINDOWS 本身就是收起/展开按钮，不再另放 ⌄。
+//   · 这一行就是分屏入口（2026-12-09 用户第 3 轮）：点窗口 chip = 进分屏并落到那一格；
+//     版式选项也住在这里（顶部坞条已退役）；WINDOWS 按钮 = 分屏开关（点它开 / 关），
+//     按钮上只留 WINDOWS + 状态点（2026-12-09 第 5 轮：后面的「分屏」小字多余）。
+//     原来的「点 chip 收起 / 展开」仍然作废。
+//   · 旧口径（已作废）：点窗口 chip = 把它放进坞 /
+//     换到某一格，不再另放「分屏」按钮，原来的「点一下就收起/展开」作废。
+//     主通讯 chip 仍是开合通讯台（它不进坞，坞条上有「✦ 主通讯」回位）。
 //
 // 数据：未读 → 待看（真源 CockpitStateProvider.threads）；运行中 →
 // GateCabinProvider 的 runningBySession（与时空隧道同一份 /sessions/running）；
@@ -18,10 +24,11 @@ import { formatRunClock } from '@/lib/format'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { accentOfAnchor } from '../fleet/project-accent'
 import { useCockpitThreads } from './use-cockpit-threads'
-import { openFleetChat } from './open-fleet-window'
 import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
+import { SPLIT_SLOT_MARK, GATE_SLOT_PREFIX } from './split-layout'
+import { SplitLayoutPicker } from './CockpitSplitDock'
 
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 /** 浮层压过 inbox / activity（120），低于设置类面板。 */
@@ -131,7 +138,7 @@ function Tail({ item, state }: { item: BarItem; state: BarState }) {
   )
 }
 
-function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
+function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo?: number }) {
   const state = visOf(item)
   const cls = [
     'ck12-wbchip',
@@ -153,6 +160,11 @@ function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
       onClick={item.open}
     >
       <span aria-hidden="true">{item.glyph}</span>
+      {slotNo > 0 && (
+        <em className="ck12-wbchip-slot" title={`分屏第 ${slotNo} 格`} data-testid={`${item.testId}-slot`}>
+          {SPLIT_SLOT_MARK[slotNo]}
+        </em>
+      )}
       <span className="ck12-wbchip-name">{item.title}</span>
       <Tail item={item} state={state} />
     </button>
@@ -160,13 +172,12 @@ function Chip({ item, ping }: { item: BarItem; ping: boolean }) {
 }
 
 export function CockpitWinBar() {
-  const { wins, chatWindow, threads: api, layer } = useCockpitState()
+  const { wins, chatWindow, threads: api, layer, split } = useCockpitState()
   const { threads, byKey } = useCockpitThreads()
   const gates = useGateWins()
   const { byId: gateCabins, runningBySession } = useGateCabins()
   const activeWin = useActiveWin()
 
-  const [collapsed, setCollapsed] = useState(false)
   const [pop, setPop] = useState(false)
   const [pings, setPings] = useState<ReadonlySet<string>>(() => new Set())
   /** 本轮跑完时没在看 → ✔（聚焦即清）；与未读两条来源合一。 */
@@ -197,7 +208,11 @@ export function CockpitWinBar() {
       // 主通讯台是常驻台面，不参与「在看」显示（否则永远亮着）。
       active: false,
       finished: finished.has('main'),
-      open: () => chatWindow.openWithFocus(),
+      open: () => {
+        // 坞开着时点主通讯 = 回台面（坞条上也有「✦ 主通讯」，两处同一语义）。
+        if (split.on) split.exit()
+        chatWindow.openWithFocus()
+      },
     }
 
     const others: BarItem[] = []
@@ -222,7 +237,12 @@ export function CockpitWinBar() {
           watching,
           active: watching,
           finished: finished.has(win.id),
-          open: () => wins.setWindowMin(win.id, false),
+          // 2026-12-09 用户第 6 轮：点 chip 只把窗放出来（分屏开着才定位到它的格），
+          // 不再顺手把分屏打开 —— 用户已经退出分屏，点一下又跳回去是不对的。
+          open: () => {
+            if (split.on) split.place(win.id)
+            else wins.setWindowMin(win.id, false)
+          },
         })
         continue
       }
@@ -246,7 +266,11 @@ export function CockpitWinBar() {
         watching,
         active: watching,
         finished: finished.has(win.id),
-        open: () => openFleetChat(wins, api, threadKey, chatWindow),
+        open: () => {
+          api.clearUnread(threadKey)
+          if (split.on) split.place(win.id)
+          else wins.setWindowMin(win.id, false)
+        },
       })
     }
 
@@ -258,7 +282,9 @@ export function CockpitWinBar() {
       const live = sessionLive || (info?.live ?? 0) > 0
       const watching = activeWin === `gate:${gate.id}` && !gate.min
       others.push({
-        id: gate.id,
+        // v23-split-gate：坞位 / 排序 / “在看”一律用 `gate:` 前缀的 id，
+        // 与本舱窗 w1 不撞；点它就跟本舱窗一样进坞落在自己那一格。
+        id: `${GATE_SLOT_PREFIX}${gate.id}`,
         testId: `cockpit-gate-chip-${gate.id}`,
         kind: 'gate',
         glyph: '⌁',
@@ -274,18 +300,19 @@ export function CockpitWinBar() {
         blocked: info?.state === 'blocked',
         watching,
         active: watching,
-        finished: finished.has(gate.id),
-        open: () => focusGate(gate.id),
+        finished: finished.has(`${GATE_SLOT_PREFIX}${gate.id}`),
+        // 分屏开着：点 chip = 把这扇隧道窗放进坞（坞满换下最久没碰的那格）；
+        // 没开分屏：还是原来的「放出来 + 置顶」。
+        open: () => (split.on ? split.place(`${GATE_SLOT_PREFIX}${gate.id}`) : focusGate(gate.id)),
       })
     }
 
     return { main, others }
   }, [
-    threads, wins, api, byKey, gates, gateCabins, runningBySession, activeWin, chatWindow, finished,
+    threads, wins, api, byKey, gates, gateCabins, runningBySession, activeWin, chatWindow, finished, split,
   ])
 
   const sortedOthers = useMemo(() => sortByState(items.others), [items])
-
   /** 待看新到 → 只 ping 一次（首帧不 ping 已存在的待看）。 */
   const prevDoneRef = useRef<ReadonlySet<string> | null>(null)
   useEffect(() => {
@@ -376,7 +403,9 @@ export function CockpitWinBar() {
     posRef.current = next
   })
 
-  if (!wins.windows.length && !gates.length) return null
+  // 2026-12-09 用户第 7 轮：分屏时独立窗可能全被关掉（坞里只剩主通讯台）——
+  // 这时条子也必须留着，否则 WINDOWS 按钮没了，退不出分屏。
+  if (!wins.windows.length && !gates.length && !split.on) return null
 
   // 正在看的窗必须留在条上：不够位时顶掉第 2 扇。
   let visible = sortedOthers.slice(0, OTHERS_ON_BAR)
@@ -401,40 +430,46 @@ export function CockpitWinBar() {
     <>
       <div
         ref={barRef}
-        className={`ck12-winbar${collapsed ? ' is-collapsed' : ''}${hidden.length > 0 && !collapsed ? ' is-dense' : ''}`}
+        className={`ck12-winbar${hidden.length > 0 ? ' is-dense' : ''}${split.on ? ' is-split-on' : ''}`}
         data-testid="cockpit-winbar"
         role="toolbar"
-        aria-label="WINDOWS 切换条"
+        aria-label="窗口条 · 点窗口进分屏"
       >
+        {/* WINDOWS 按钮 = 分屏开关（2026-12-09 用户第 4 轮：恢复这个按钮，点它切换）。
+            开：把所有会话窗一次铺进坞；再点：退出，每扇窗回原来的浮窗位置。
+            版式选项就在这一行右边（SplitLayoutPicker）。 */}
         <button
           type="button"
           className="ck12-winbar-label"
-          aria-expanded={!collapsed}
-          title={collapsed ? '展开 WINDOWS 条' : '收起 WINDOWS 条'}
-          onClick={() => { setCollapsed((prev) => !prev); setPop(false) }}
+          data-testid="cockpit-winbar-toggle"
+          aria-pressed={split.on}
+          title={split.on ? '退出分屏 · 每扇窗回到浮窗位置（⌥S）' : '开启分屏 · 把会话窗并排铺进坞（⌥S）'}
+          onClick={() => { setPop(false); split.toggle() }}
         >
           WINDOWS
-          {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" />}
+          {dot && <i className={`ck12-winbar-dot is-${dot}`} aria-hidden="true" data-testid="cockpit-winbar-dot" />}
         </button>
-        {!collapsed && (
-          <>
-            <Chip item={items.main} ping={false} />
-            {visible.map((item) => (
-              <Chip key={item.id} item={item} ping={pings.has(item.id)} />
-            ))}
-            {hidden.length > 0 && (
-              <button
-                type="button"
-                className="ck12-wbmore"
-                data-winbar-more
-                data-testid="cockpit-winbar-more"
-                title={`还有 ${hidden.length} 扇 · 按状态排序`}
-                onClick={() => setPop((prev) => !prev)}
-              >
-                ＋<b>{hidden.length}</b>
-              </button>
-            )}
-          </>
+        <Chip item={items.main} ping={false} />
+        {visible.map((item) => (
+          <Chip
+            key={item.id}
+            item={item}
+            ping={pings.has(item.id)}
+            slotNo={split.slots.indexOf(item.id) + 1}
+          />
+        ))}
+        <SplitLayoutPicker />
+        {hidden.length > 0 && (
+          <button
+            type="button"
+            className="ck12-wbmore"
+            data-winbar-more
+            data-testid="cockpit-winbar-more"
+            title={`还有 ${hidden.length} 扇 · 按状态排序`}
+            onClick={() => setPop((prev) => !prev)}
+          >
+            ＋<b>{hidden.length}</b>
+          </button>
         )}
       </div>
       {pop && (
@@ -465,12 +500,17 @@ export function CockpitWinBar() {
                       ? <BarRunClock start={item.since} />
                       : STATE_GLYPH[state]}
                   </span>
+                  {split.slots.includes(item.id) && (
+                    <span className="ck12-wpop-slot" title={`分屏第 ${split.slots.indexOf(item.id) + 1} 格`}>
+                      {SPLIT_SLOT_MARK[split.slots.indexOf(item.id) + 1]}
+                    </span>
+                  )}
                   {onBar.has(item.id) && <span className="ck12-wpop-on" title="在条上">•</span>}
                 </button>
               )
             })}
           </div>
-          <div className="ck12-wpop-f">点条目回到对话 · 空闲 / 运行中一目了然</div>
+          <div className="ck12-wpop-f">点条目进分屏（坞满换下最久没碰的那格）· 空闲 / 运行中一目了然</div>
         </div>
       )}
     </>

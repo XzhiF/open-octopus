@@ -12,6 +12,7 @@ import { useRouter } from '@/lib/app-navigation'
 import type { CabinDetail } from '@/lib/cabin-api'
 import { CabinProvider, useCabinContext } from '@/components/cabin/cabin-provider'
 import { CockpitProvider } from '@/components/cabin/CockpitProvider'
+import { FocusStackProvider } from '@/components/cabin/focus-stack-provider'
 import { CockpitStateProvider, useCockpitState } from '../state/CockpitStateProvider'
 import { CockpitLayerStack } from '../state/CockpitLayerStack'
 import { CockpitUrlSync } from '../entry/use-cockpit-url-sync'
@@ -43,6 +44,7 @@ import { CockpitPopWindows } from '../chat/CockpitPopWindows'
 import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
 import { CockpitWinBar } from '../chat/CockpitWinBar'
+import { CockpitSplitDock } from '../chat/CockpitSplitDock'
 import { CockpitThreadActivity } from '../chat/CockpitThreadActivity'
 import { CockpitCrew } from '../crew/CockpitCrew'
 import { CockpitCrewSettingsLayer } from '../crew/CockpitCrewSettings'
@@ -103,15 +105,18 @@ function CockpitGate() {
         />
       ) : (
         <CockpitProvider>
-          <CockpitStateProvider entryCabinId={cabin.id}>
-            <CockpitLayerStack>
-              <CockpitFleetProvider>
-                <CockpitUrlSync />
-                <CockpitShortcuts />
-                <CockpitSurface cabin={cabin} />
-              </CockpitFleetProvider>
-            </CockpitLayerStack>
-          </CockpitStateProvider>
+          {/* 焦点栈：舱内所有浮窗「谁最后点击谁在最上」的唯一真相源（focus-stack.ts）。 */}
+          <FocusStackProvider>
+            <CockpitStateProvider entryCabinId={cabin.id}>
+              <CockpitLayerStack>
+                <CockpitFleetProvider>
+                  <CockpitUrlSync />
+                  <CockpitShortcuts />
+                  <CockpitSurface cabin={cabin} />
+                </CockpitFleetProvider>
+              </CockpitLayerStack>
+            </CockpitStateProvider>
+          </FocusStackProvider>
         </CockpitProvider>
       )}
       <CockpitBootLayer gateOpen={!loading} gateFailed={failed} />
@@ -120,7 +125,7 @@ function CockpitGate() {
 }
 
 function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
-  const { entryCabinId, selection, layer } = useCockpitState()
+  const { entryCabinId, selection, layer, split } = useCockpitState()
   const { view } = useCabinContext()
   // 用户 #18：本舱有 agent 在跑时，关浏览器 / 窗口先确认，确认后先停流再走。
   useCockpitCloseGuard()
@@ -182,7 +187,9 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitRightRail />
 
       <main className="ck12-stage">
-        <CockpitFleetRail />
+        {/* 分屏时左栏整条收起（坞区让宽），编队列表改从 HUD 的「⬡ 编队 N ▾」下拉展开 ——
+            同一个组件换挂载点，不做第二份列表（2026-12-09 第 17 轮用户口径）。 */}
+        {!split.on && <CockpitFleetRail />}
         <section
           id="ck12-arena"
           className={`ck12-arena${selection ? ' is-open' : ''}`}
@@ -228,6 +235,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitChatWindow />
       {/* v20：用户自开弹出窗 + WINDOWS 切换条 + 通讯台停靠 pill + 线程活动接线。 */}
       <CockpitPopWindows />
+      {/* v22-split（2026-12-09 用户）：2 / 3 / 4 格会话分屏坞 —— 入口在 WINDOWS 条。 */}
+      <CockpitSplitDock />
       <CockpitWinBar />
       <CockpitDock />
       <CockpitThreadActivity />

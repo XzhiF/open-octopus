@@ -131,6 +131,39 @@ describe('EventMapper', () => {
     expect(chunks.some((c) => c.type === 'compaction')).toBe(false)
   })
 
+  it('compaction_end carries token change + summarizer usage for the auto-compact receipt', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'compaction_end',
+      reason: 'threshold',
+      aborted: false,
+      result: {
+        tokensBefore: 512_400,
+        estimatedTokensAfter: 34_000,
+        usage: { input: 512_400, output: 2_000, cacheRead: 100, cacheWrite: 50 },
+      },
+    }, ctx) as any[]
+    const compaction = chunks.find((c) => c.type === 'compaction')
+    expect(compaction.trigger).toBe('auto')
+    expect(compaction.preTokens).toBe(512_400)
+    expect(compaction.postTokens).toBe(34_000)
+    expect(compaction.usage).toEqual({
+      inputTokens: 512_400,
+      outputTokens: 2_000,
+      cacheReadTokens: 100,
+      cacheCreationTokens: 50,
+    })
+  })
+
+  it('compaction_end reason=manual → trigger=manual', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'compaction_end', reason: 'manual', aborted: false,
+      result: { tokensBefore: 1000, estimatedTokensAfter: 200 },
+    }, ctx) as any[]
+    expect(chunks.find((c) => c.type === 'compaction')?.trigger).toBe('manual')
+  })
+
   it('message_end emits context_usage when the session reports it', () => {
     const ctx = new MapperState()
     ctx.messageId = 'm'

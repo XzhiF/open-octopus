@@ -11,6 +11,7 @@ import type { LlmUsageAggregates } from '@octopus/shared'
 import type { ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
 import type { MoodKey } from '@/components/cabin/cockpit'
+import type { SplitLayoutId } from '../chat/split-layout'
 
 /** 面上要显示哪一条：job / task / delegation / attention / project。
  *  全域只含入口舱（2026-11-15），cabinId 恒 = 入口舱；保留字段是为了 ref 形状稳定。
@@ -106,6 +107,10 @@ export interface CockpitChatApi {
   modelContextWindow?: number
   effort: ComposerEffort
   contextWindow: ComposerContext
+  /** Claude：自动压缩点绝对值；null/undefined = 跟随默认（不传 env）。 */
+  autoCompactWindow?: number | null
+  /** Pi：自动压缩点窗口百分比；null/undefined = 跟随默认（不覆盖 reserveTokens）。 */
+  autoCompactPercent?: number | null
   /** 本会话当前引擎（claude / pi）。缺省视为 claude。 */
   provider?: 'claude' | 'pi'
   /** 已选、但还没随发送生效的引擎；null = 无待切。 */
@@ -141,6 +146,9 @@ export interface CockpitChatApi {
   setModel(id: string): void
   setEffort(effort: ComposerEffort): void
   setContext(window: ComposerContext): void
+  /** 自动压缩点（与 classic 同一份进程级 composer 设置）。 */
+  setAutoCompactWindow?(value: number | null): void
+  setAutoCompactPercent?(value: number | null): void
 }
 
 export interface CockpitRect {
@@ -262,7 +270,74 @@ export interface CockpitWindowsApi {
   patchWindowRect(id: string, rect: CockpitRect): void
 }
 
+// ── v22-split（2026-12-09 用户）：会话分屏坞 ───────────────────────────────
+//
+// 用户在「全仓模式」下会同时开好几扇会话；原来只是级联叠窗，三扇以后互相盖住。
+// 分屏坞把作战面切成 2 / 3 / 4 格，一屏看多条，且：
+//   · 格位是**算出来的**，绝不写回 CockpitPopWin.rect —— 退出分屏即回原浮窗位置；
+//   · 单格放映（full）吃满坞，还原回到自己那一格（slots 下标不变）；
+//   · 入口在 WINDOWS 条：点窗口 chip 就进坞（不再另放「分屏」按钮），
+//     原来的「收起 / 展开」语义作废（2026-12-09 用户）。
+
+export interface CockpitSplitState {
+  on: boolean
+  /**
+   * 版式是不是用户手选的。
+   * false = 跟随窗数自动切（2 窗→2v / 3 窗→3l / 4 窗→4g），这正是 2026-12-09
+   * 第 5 轮用户要的「智能」：有几扇窗就分几格，不要死板地永远 2 格。
+   */
+  pinned: boolean
+  layout: SplitLayoutId
+  /** 坞内窗 id，下标 = 格号 - 1（≤ SPLIT_MAX）。 */
+  slots: string[]
+  /** 单格放映的窗 id；null = 正常分屏。 */
+  full: string | null
+  /** 主分割线比例（可拖）。 */
+  rx: number
+  ry: number
+  /**
+   * 第 4 格卡片堆里「当前居中」的那扇（2026-12-09 第 13 轮：手机式 pager）。
+   * null = 取卡片堆第一扇。
+   */
+  stackCur?: string | null
+  /** 卡片堆里「展开成完整会话」（= 激活）的那扇；null = 还停在卡片层。 */
+  stackOpen?: string | null
+}
+
+export interface CockpitSplitApi extends CockpitSplitState {
+  /** 进坞；已在坞则只聚焦。`layout` 缺省按窗数自动挑版式。 */
+  enter(layout?: SplitLayoutId): void
+  /** 退坞：每扇窗回自己的 rect（几何本来就没改，只是关掉这层算法）。 */
+  exit(): void
+  toggle(): void
+  /** 换版式：放不下就降级并返回实际版式；被挤出的窗进 WINDOWS 条（不关窗）。 */
+  setLayout(layout: SplitLayoutId): SplitLayoutId
+  /** 放一扇窗进坞（WINDOWS 条 chip 点击 / 新开窗）：已在坞 = 聚焦；坞满换下最久没碰的格。 */
+  place(winId: string): void
+  /** 把一扇窗移出坞（窗头 ⌄）：后面的格补位前移。 */
+  park(winId: string): void
+  /** 单格放映 / 还原（full = null 还原）。 */
+  setFull(winId: string | null): void
+  /** 两格换位（拖窗头到另一格）。 */
+  swap(a: string, b: string): void
+  /** 拖格线改比例。 */
+  setRatio(axis: 'rx' | 'ry', value: number): void
+  /** 卡片堆：把某一扇滑到中间（点邻居卡 / 拖 / 箭头都走这里）。 */
+  setStackCur(winId: string): void
+  /** 卡片堆：展开成完整会话（= 激活，这时才渲染整条会话）。 */
+  openStackWin(winId: string): void
+  /** 卡片堆：收起回卡片层。 */
+  backToCards(): void
+  /** 卡片堆：左右切一格（dir = -1 / +1）。 */
+  stepStack(dir: -1 | 1): void
+}
+
 export const COCKPIT_WIN_LIMIT = 5
+
+/** 分屏时顶部 SCENE 条上那个「展开编队」浮层开着吗（2026-12-09 第 10 轮）。 */
+export interface CockpitSceneState {
+  open: boolean
+}
 
 export interface CockpitState {
   entryCabinId: string
@@ -291,6 +366,16 @@ export interface CockpitState {
 
   /** v20：用户自开的弹出窗集合 + WINDOWS 条数据源。 */
   wins: CockpitWindowsApi
+
+  /** v22-split：会话分屏坞（2 / 3 / 4 格并排 · 单格放映 · 回格位）。 */
+  split: CockpitSplitApi
+
+  /**
+   * 分屏时顶部 SCENE 条上「展开编队」浮层开着吗（2026-12-09 第 10 轮）。
+   * 分屏时左侧编队栏整条收起、让宽度给坞；编队列表从这个浮层进（内容与左栏同源）。
+   */
+  sceneOpen: boolean
+  setSceneOpen(open: boolean): void
 
   /** v20：模态面板（ops / ledger / ws / poses / debug），null = 无。 */
   panel: CockpitPanelKind | null

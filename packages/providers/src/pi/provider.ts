@@ -19,6 +19,13 @@ import { parseLocalCommand, type PiLocalCommand } from './local-commands'
 import { BackgroundTaskManager, toTaskInfo, type BackgroundTaskRecord } from './background-tasks'
 import { createBackgroundTasksExtension } from './extensions/background-tasks-tool'
 import { classifyProviderError } from '../errors'
+import {
+  DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS,
+  DEFAULT_FIRST_EVENT_TIMEOUT_MS,
+  DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  IdleTimeoutError,
+  guardIdle,
+} from '../idle-watchdog'
 import * as PiSdk from './pi-sdk-adapter'
 import { formatCompactTokens } from '../compact-format'
 
@@ -189,6 +196,8 @@ export class PiAgentProvider implements IAgentProvider {
   private configLoaded = false
   /** Background shell tasks started by this provider's sessions (bg_run). */
   private bgTasks = new BackgroundTaskManager()
+  /** Session ids with a prompt in flight — the cache must not evict them mid-turn. */
+  private activePrompts = new Set<string>()
   /**
    * 子代理事件出口，按 cwd 分（一个 provider 实例可并发服务多个工作区）。
    *
@@ -410,9 +419,10 @@ export class PiAgentProvider implements IAgentProvider {
       return PiSdk.createSession(resumeOpts)
     }, {
       // A session that still owns running background work must not be evicted
-      // silently — its wake path lives in that session. If eviction happens
-      // anyway (capacity/shutdown), stop its tasks instead of orphaning them.
-      isBusy: (result) => this.bgTasks.hasRunning(result.sessionId),
+      // silently — its wake path lives in that session. Same for a prompt still
+      // in flight: eviction would dispose the stream without notifying the bridge.
+      isBusy: (result) =>
+        this.bgTasks.hasRunning(result.sessionId) || this.activePrompts.has(result.sessionId),
       onEvict: (result) => this.bgTasks.disposeSession(result.sessionId),
     })
   }
@@ -530,6 +540,8 @@ export class PiAgentProvider implements IAgentProvider {
     let sessionResult: PiSdk.SessionResult | null = null
     // result 是否已经发过（中断/异常收轮时靠它决定要不要补一笔只带账的 result）
     let resultEmitted = false
+    /** 自动压缩点（token）：resolvedModel 就绪后按窗口百分比算好，事件映射时带上。 */
+    let autoCompactPoint: number | undefined
 
     const bridge = new AsyncEventBridge<any, MessageChunk>((event) => {
       // Track message lifecycle for LLMCallTracker (S19)
@@ -593,6 +605,10 @@ export class PiAgentProvider implements IAgentProvider {
             costUsd: tokenAgg.totalCost() || undefined,
             modelUsages: modelUsages.length > 0 ? modelUsages : undefined,
           }
+        }
+        // 自动压缩回执要显示「压缩点 500K」：按窗口百分比算好的 token 随 chunk 带出。
+        if (chunk.type === 'compaction' && autoCompactPoint != null) {
+          return { ...chunk, point: autoCompactPoint }
         }
         return chunk
       })
@@ -683,6 +699,7 @@ export class PiAgentProvider implements IAgentProvider {
         customProviders: options?.customProviders,
       })
       sessionResult = sr
+      this.activePrompts.add(sr.sessionId)
 
       // Context-window usage (composer ctx chip) — Pi exposes it directly.
       mapperState.getContextUsage = () => PiSdk.getContextUsageRaw(sr.session)
@@ -715,24 +732,37 @@ export class PiAgentProvider implements IAgentProvider {
       // Advertise the skills/prompts this session loaded so the composer `/`
       // menu behaves like under Claude (where it rides on `system:init`). Pi has
       // no system:init event, so build one from the resource loader. Emitted
-      // once, before the turn's event stream.
+      // once, before the turn's event stream. Always emitted: the debug
+      // inspector reads the effective system prompt from it, and a session with
+      // no skills still has a prompt worth showing.
       const commands = PiSdk.listSlashCommands(sr.session, sr.resourceLoader)
       const skillNames = (sr.resourceLoader?.getSkills?.()?.skills ?? [])
         .map((s: any) => s?.name)
         .filter((n: unknown): n is string => typeof n === 'string')
-      if (commands.length || skillNames.length) {
-        yield {
-          type: 'system_init',
-          data: {
-            ...(resolvedModelName ? { model: resolvedModelName } : {}),
-            tools: options?.tools ?? [],
-            mcpServers: [],
-            agents: Object.keys(options?.agents ?? {}),
-            skills: skillNames,
-            plugins: [],
-            slashCommands: commands,
-          },
-        }
+      let effectiveSystemPrompt: string | undefined
+      try {
+        const prompt = (sr.session as any)?.systemPrompt
+        if (typeof prompt === 'string' && prompt.length > 0) effectiveSystemPrompt = prompt
+      } catch { /* getter can throw while the session is mid-run — non-fatal */ }
+      // The debug inspector shows this list; report pi's live tool names rather
+      // than the host filter (which is often absent → misleading empty list).
+      let activeTools: string[] = options?.tools ?? []
+      try {
+        const names = (sr.session as any)?.getActiveToolNames?.()
+        if (Array.isArray(names) && names.length > 0) activeTools = names as string[]
+      } catch { /* non-fatal */ }
+      yield {
+        type: 'system_init',
+        data: {
+          ...(resolvedModelName ? { model: resolvedModelName } : {}),
+          ...(effectiveSystemPrompt ? { systemPrompt: effectiveSystemPrompt } : {}),
+          tools: activeTools,
+          mcpServers: [],
+          agents: Object.keys(options?.agents ?? {}),
+          skills: skillNames,
+          plugins: [],
+          slashCommands: commands,
+        },
       }
       if (commands.length) {
         yield { type: 'slash_commands', commands }
@@ -759,6 +789,14 @@ export class PiAgentProvider implements IAgentProvider {
           message: `Model "${options.model}" not found in registry. Check that the provider is registered and the API key is set.`,
         }
         return
+      }
+
+      // 自动压缩点（composer 百分比）→ token，供回执展示与 reserveTokens 换算共用。
+      if (options?.autoCompactPercent != null) {
+        const windowSize = Number((resolvedModel as any)?.contextWindow)
+        if (Number.isFinite(windowSize) && windowSize > 0) {
+          autoCompactPoint = Math.round((windowSize * options.autoCompactPercent) / 100)
+        }
       }
 
       // Skills are handled natively by Pi SDK's resource loader (noSkills: false)
@@ -967,10 +1005,12 @@ export class PiAgentProvider implements IAgentProvider {
       // before the bridge closes.
       const waitForQuiescence = (): Promise<void> => new Promise<void>((resolve) => {
         let timer: ReturnType<typeof setTimeout> | null = null
+        let capTimer: ReturnType<typeof setTimeout> | null = null
         let done = false
         const cleanup = () => {
           done = true
           if (timer) { clearTimeout(timer); timer = null }
+          if (capTimer) { clearTimeout(capTimer); capTimer = null }
           scheduleQuiesce = null
           turnEndHook = null
           options?.abortSignal?.removeEventListener('abort', onAbort)
@@ -992,6 +1032,16 @@ export class PiAgentProvider implements IAgentProvider {
           timer = setTimeout(tryFinish, 800)
         }
         const onAbort = () => { cleanup(); resolve() }
+
+        // A background shell that never exits must not keep the turn open forever.
+        const backgroundCapMs = options?.backgroundWaitTimeoutMs ?? DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS
+        capTimer = setTimeout(() => {
+          if (done) return
+          console.warn(`[pi] background wait exceeded ${backgroundCapMs}ms — closing the turn`)
+          cleanup()
+          resolve()
+        }, backgroundCapMs)
+        ;(capTimer as unknown as { unref?: () => void }).unref?.()
 
         scheduleQuiesce = schedule
         turnEndHook = schedule
@@ -1087,6 +1137,9 @@ export class PiAgentProvider implements IAgentProvider {
         PiSdk.promptSession(sr.session, prompt, {
           model: resolvedModel,
           thinkingLevel: effortToThinkingLevel(options?.effort),
+          ...(options?.autoCompactPercent != null
+            ? { autoCompactPercent: options.autoCompactPercent }
+            : {}),
         })
 
       const runTurnWithBackgroundJoin = async (firstPrompt: string): Promise<void> => {
@@ -1107,7 +1160,45 @@ export class PiAgentProvider implements IAgentProvider {
       )
 
       // Step 4: Yield chunks in real-time (parallel with promptSession)
-      yield* bridge.generator()
+      //
+      // Same watchdog as the Claude provider: a model stream that stops
+      // producing without throwing (gateway stall, dropped body read) must not
+      // hold the chat turn forever. Silence is only "legitimate" while no
+      // prompt is in flight and background work explains it — and even that is
+      // capped at backgroundWaitTimeoutMs.
+      const guarded = guardIdle(bridge.generator(), {
+        firstEventMs: options?.firstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
+        idleMs: () => {
+          if (turnActive || (sr.session as any)?.isStreaming || localCommandRunning || injectionsPending > 0) {
+            return options?.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
+          }
+          if (this.bgTasks.hasRunning(piSessionId) || this.hasRunningSubagents(cwd)) {
+            return options?.backgroundWaitTimeoutMs ?? DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS
+          }
+          return options?.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
+        },
+        onTimeout: () => {
+          try { PiSdk.abortSession(sr.session) } catch { /* already closed */ }
+          this.abortBackgroundSubagents(cwd)
+          // A wedged turn has no wake path left; don't orphan the shell jobs.
+          try { this.bgTasks.disposeSession(piSessionId) } catch { /* best-effort */ }
+        },
+      })
+      try {
+        yield* guarded
+      } catch (err: unknown) {
+        if (!(err instanceof IdleTimeoutError)) throw err
+        dropBackgroundListeners()
+        try { unsub() } catch { /* already unsubscribed */ }
+        bridge.end()
+        yield {
+          type: 'error',
+          code: err.code,
+          message: err.message,
+          sdkTerminalReason: 'idle_timeout',
+        }
+        return
+      }
 
       // S08-6: If budget was exceeded during streaming, emit warning
       if (budgetExceeded) {
@@ -1144,6 +1235,7 @@ export class PiAgentProvider implements IAgentProvider {
         clearTimeout(drainTimer)
         drainTimer = undefined
       }
+      if (sessionResult) this.activePrompts.delete(sessionResult.sessionId)
       // 收轮：撤掉子代理事件出口（缓存 session 的 tool 仍会按 cwd 查，查不到就丢）。
       // 比值再删 —— 同一 cwd 被后一轮覆盖时，旧轮不能把新轮的 sink 拆掉。
       if (this.subagentLevelCbs.get(cwd) === subagentLevelCb) this.subagentLevelCbs.delete(cwd)

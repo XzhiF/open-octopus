@@ -6,6 +6,10 @@
 
 let z = 100
 
+// 2026-12-09：窗层（主通讯台 / 独立会话窗）已迁到**焦点栈**（focus-stack.ts）——
+// 位置即层级、单一真相源、永不回绕。本文件只剩 nextZ / nextZAbove 给
+// cabin（非 cockpit）页的问答窗 / 模块窗用；**不要再给舱内浮窗取号**。
+
 export function nextZ(): number {
   z += 1
   return z

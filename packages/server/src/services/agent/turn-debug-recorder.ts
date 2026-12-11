@@ -158,15 +158,24 @@ export class TurnDebugRecorder {
     try {
       switch (chunk.type) {
         case "system_init": {
-          this.systemInit = chunk.data
-          this.dao.update(this.id, { system_init: JSON.stringify(chunk.data) })
+          // Pi reports the effective system prompt here (Claude's preset text is
+          // opaque). Same treatment as the append: redact + cap on disk.
+          const data = { ...chunk.data }
+          if (typeof data.systemPrompt === "string") {
+            const redacted = cap(redactSecrets(data.systemPrompt))
+            if (redacted) data.systemPrompt = redacted
+            else delete data.systemPrompt
+          }
+          this.systemInit = data
+          this.dao.update(this.id, { system_init: JSON.stringify(data) })
           const tools = chunk.data.tools?.length ?? 0
           const mcp = chunk.data.mcpServers?.length ?? 0
           const skills = chunk.data.skills?.length ?? 0
+          const promptChars = data.systemPrompt?.length ?? 0
           this.push(
             "init",
             "SDK init",
-            `${chunk.data.claudeCodeVersion ?? "?"} · ${tools} tools · ${mcp} MCP · ${skills} skills`,
+            `${chunk.data.claudeCodeVersion ?? (promptChars ? "pi" : "?")} · ${tools} tools · ${mcp} MCP · ${skills} skills${promptChars ? ` · prompt ${promptChars} 字符` : ""}`,
             chunk.data.model ? `model ${chunk.data.model} · ${chunk.data.permissionMode ?? "?"}` : undefined,
           )
           break

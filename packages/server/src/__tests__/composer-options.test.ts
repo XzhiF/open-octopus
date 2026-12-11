@@ -5,6 +5,8 @@ import path from 'path'
 import {
   applyContextVariant,
   contextWindowEnv,
+  parseAutoCompactPercent,
+  parseAutoCompactWindow,
   parseComposerContext,
   parseComposerEffort,
   resolveChatModel,
@@ -72,5 +74,36 @@ describe('composer options', () => {
     expect(contextWindowEnv('200k')).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' })
     expect(contextWindowEnv('1m')).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000' })
     expect(contextWindowEnv(undefined)).toBeUndefined()
+  })
+
+  it('自动压缩点（Claude）接受 200K–800K，越界/非数字 → undefined', () => {
+    expect(parseAutoCompactWindow(400_000)).toBe(400_000)
+    expect(parseAutoCompactWindow('500000')).toBe(500_000)
+    expect(parseAutoCompactWindow(200_000)).toBe(200_000)
+    expect(parseAutoCompactWindow(800_000)).toBe(800_000)
+    expect(parseAutoCompactWindow(199_999)).toBeUndefined()
+    expect(parseAutoCompactWindow(900_000)).toBeUndefined()
+    expect(parseAutoCompactWindow('abc')).toBeUndefined()
+    expect(parseAutoCompactWindow(undefined)).toBeUndefined()
+    expect(parseAutoCompactWindow(null)).toBeUndefined()
+  })
+
+  it('自动压缩点（Pi）接受 20–80%', () => {
+    expect(parseAutoCompactPercent(40)).toBe(40)
+    expect(parseAutoCompactPercent('80')).toBe(80)
+    expect(parseAutoCompactPercent(20)).toBe(20)
+    expect(parseAutoCompactPercent(19)).toBeUndefined()
+    expect(parseAutoCompactPercent(81)).toBeUndefined()
+    expect(parseAutoCompactPercent(null)).toBeUndefined()
+  })
+
+  it('设了自动压缩点时 env 优先于档位映射；未设置才回落', () => {
+    // 用户设了 400K：即使档位是 1M，也按 400K 传给 CLI。
+    expect(contextWindowEnv('1m', 400_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400000' })
+    expect(contextWindowEnv('200k', 300_000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' })
+    // 未设置：保持旧的档位映射。
+    expect(contextWindowEnv('1m')).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000' })
+    // 两者都没有：必须完全不传（否则「跟随默认」被钉死）。
+    expect(contextWindowEnv(undefined, undefined)).toBeUndefined()
   })
 })

@@ -51,6 +51,8 @@ const INIT = {
   skills: ["octo-ui-review"],
   plugins: [{ name: "task-author", path: "/tmp/task-author", version: "1.0.0" }],
   slashCommands: ["compact", "context"],
+  // Pi reports its effective system prompt here; the recorder must redact it.
+  systemPrompt: "You are running on the Octopus platform.\n\nsk-abcdefghijklmnop123456",
 }
 
 let db: Database.Database
@@ -168,6 +170,9 @@ describe("session turn debug — recorder + inspector API", () => {
     const init = JSON.parse(row.system_init)
     expect(init.tools).toEqual(["Read", "Bash", "Grep"])
     expect(init.mcpServers[0]).toMatchObject({ name: "octopus-workflow", status: "connected" })
+    expect(init.systemPrompt).toContain("Octopus platform")
+    expect(init.systemPrompt).toContain("sk-•••")
+    expect(init.systemPrompt).not.toContain("sk-abcdefghijklmnop123456")
 
     const ctx = JSON.parse(row.context_usage)
     expect(ctx.percentage).toBe(3.6)
@@ -186,6 +191,7 @@ describe("session turn debug — recorder + inspector API", () => {
     expect(lastSendOptions?.systemPrompt).toMatchObject({ type: "preset", preset: "claude_code", append: "测试 system prompt" })
     const options = JSON.parse(row.sdk_options)
     expect(options).toMatchObject({
+      provider: "claude",
       systemPrompt: { type: "preset", preset: "claude_code", appendChars: "测试 system prompt".length },
       interruptible: true,
       settingSources: ["project", "user"],
@@ -205,6 +211,7 @@ describe("session turn debug — recorder + inspector API", () => {
     const detailRes = await app().request("/api/agent/debug/sessions/s-1/turns/1")
     expect(detailRes.status).toBe(200)
     const detail = await detailRes.json() as any
+    expect(detail.provider).toBe("claude")
     expect(detail.user_message).toBe("原始用户消息")
     expect(detail.provider_message).toContain("原始用户消息")
     expect(detail.provider_message).toContain("<system-reminder>")

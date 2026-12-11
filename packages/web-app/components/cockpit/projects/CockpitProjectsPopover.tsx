@@ -68,7 +68,7 @@ export function CockpitProjectsPopover({
           title="当前作战舱关联的项目（项目是关联关系，不搬代码）"
         >
           <span className="ck12-pjhex" aria-hidden="true">⧉</span>
-          <span className="ck12-pjname">{cabinName}</span>
+          <span className="ck12-pjname" title={cabinName}>{cabinName}</span>
           {count > 0 ? (
             <>
               <b>{count}</b>

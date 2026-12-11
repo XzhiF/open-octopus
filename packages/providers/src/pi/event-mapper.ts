@@ -232,10 +232,23 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
   compaction_end: (e) => {
     const out: MC[] = [{ type: 'status', status: null }]
     if (!e.aborted && e.result) {
+      const u = e.result.usage
+      const usage = u
+        ? {
+            inputTokens: u.input ?? 0,
+            outputTokens: u.output ?? 0,
+            cacheReadTokens: u.cacheRead ?? 0,
+            cacheCreationTokens: u.cacheWrite ?? 0,
+          }
+        : undefined
       out.push({
         type: 'compaction',
         trigger: e.reason === 'manual' ? 'manual' : 'auto',
         preTokens: typeof e.result.tokensBefore === 'number' ? e.result.tokensBefore : undefined,
+        postTokens: typeof e.result.estimatedTokensAfter === 'number' ? e.result.estimatedTokensAfter : undefined,
+        ...(usage && (usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheCreationTokens) > 0
+          ? { usage }
+          : {}),
       })
     }
     return out

@@ -17,6 +17,98 @@ export type ComposerContext = '200k' | '1m'
 export interface ModelPreset {
   effort: ComposerEffort
   context: ComposerContext
+  /**
+   * Claude：自动压缩点绝对值（200K–800K tokens）。null/缺省 = 跟随默认
+   * （不传 env，由 CLI 自己决定）。只有 context='1m' 时才有意义。
+   */
+  autoCompactWindow?: number | null
+  /**
+   * Pi：自动压缩点 = 模型窗口的百分比（20–maxPct）。null/缺省 = 跟随默认
+   * （不覆盖 reserveTokens，用 pi 的 16K 默认余量）。
+   */
+  autoCompactPercent?: number | null
+}
+
+// ── 自动压缩点（auto-compact）────────────────────────────────────────
+//
+// Claude：压缩点是**绝对 token 数**，只用 env 通道传给 CLI；CLI 预留约 33K，
+// 所以实际触发 ≈ 设定值 − 33K（1M→967K / 400K→367K / 300K→267K / 200K→167K
+// 四组实测）。档位 200K 时没有可调空间，必须切到 1M 才能启用。
+export const CLAUDE_AUTO_COMPACT_MIN = 200_000
+export const CLAUDE_AUTO_COMPACT_MAX = 800_000
+export const CLAUDE_AUTO_COMPACT_STEP = 25_000
+export const CLAUDE_AUTO_COMPACT_DEFAULT = 400_000
+/** CLI 自己的预留量：触发点 = 设定值 − 33K。 */
+export const CLAUDE_AUTO_COMPACT_HEADROOM = 33_000
+
+// Pi：压缩点按**模型窗口百分比**存，换模型时天然按新窗口重算（绝不复用旧绝对值）。
+// 换算成 pi 的 reserveTokens = 窗口 − 压缩点。
+export const PI_AUTO_COMPACT_MIN_PCT = 20
+export const PI_AUTO_COMPACT_MAX_PCT = 80
+export const PI_AUTO_COMPACT_DEFAULT_PCT = 40
+/** 压缩后要保留的最近上下文（pi 的 keepRecentTokens 默认量级）——百分比上限据此收紧。 */
+export const PI_KEEP_RECENT_TOKENS = 20_000
+/** pi 未设置时的默认余量（不勾选时用它，几乎等于不压）。 */
+export const PI_DEFAULT_COMPACT_RESERVE = 16_384
+
+export function clampClaudeAutoCompactWindow(value: number): number {
+  if (!Number.isFinite(value)) return CLAUDE_AUTO_COMPACT_DEFAULT
+  return Math.round(
+    Math.min(CLAUDE_AUTO_COMPACT_MAX, Math.max(CLAUDE_AUTO_COMPACT_MIN, value)),
+  )
+}
+
+/** 小窗口自动收紧上限：压缩后剩不下 keepRecentTokens 就没有意义。 */
+export function piAutoCompactMaxPercent(window: number | undefined): number {
+  if (!window || window <= 0) return PI_AUTO_COMPACT_MAX_PCT
+  const roomy = ((window - PI_KEEP_RECENT_TOKENS) / window) * 100
+  return Math.max(
+    PI_AUTO_COMPACT_MIN_PCT,
+    Math.min(PI_AUTO_COMPACT_MAX_PCT, Math.floor(roomy)),
+  )
+}
+
+export function clampPiAutoCompactPercent(percent: number, window?: number): number {
+  if (!Number.isFinite(percent)) return PI_AUTO_COMPACT_DEFAULT_PCT
+  const max = piAutoCompactMaxPercent(window)
+  return Math.min(max, Math.max(PI_AUTO_COMPACT_MIN_PCT, Math.round(percent)))
+}
+
+/** 百分比 → 压缩点绝对值（token），0 位小数。 */
+export function percentToTokens(percent: number, window: number): number {
+  return Math.round((window * percent) / 100)
+}
+
+/** 压缩点绝对值 → 百分比（给 Pi 的输入换算用）。窗口未知时返回 null。 */
+export function tokensToPercent(tokens: number, window: number | undefined): number | null {
+  if (!window || window <= 0) return null
+  return clampPiAutoCompactPercent((tokens / window) * 100, window)
+}
+
+/** Pi：压缩点 → reserveTokens = 窗口 − 压缩点，最低 1K（防 0 余量每轮触发）。 */
+export function percentToReserveTokens(percent: number, window: number): number {
+  const point = percentToTokens(clampPiAutoCompactPercent(percent, window), window)
+  return Math.max(1_000, window - point)
+}
+
+/**
+ * 自动压缩点（token）：设了值时「上下文角标分母」跟着它走（原型口径：分母 = 压缩点）。
+ * Claude 是绝对值且只在 1M 档位有意义；Pi 是窗口百分比 → 换算成 token。
+ * 单源：classic composer 与全舱遥测都用它，避免两套口径各自漂移。
+ */
+export function autoCompactPointOf(input: {
+  provider: 'claude' | 'pi'
+  claudeWindow?: number | null
+  piPercent?: number | null
+  context?: ComposerContext
+  modelWindow?: number | null
+}): number | null {
+  if (input.provider === 'pi') {
+    if (input.piPercent == null || !input.modelWindow || input.modelWindow <= 0) return null
+    return percentToTokens(input.piPercent, input.modelWindow)
+  }
+  if ((input.context ?? '200k') !== '1m') return null
+  return input.claudeWindow != null ? input.claudeWindow : null
 }
 
 export const COMPOSER_EFFORT_OPTIONS: Array<{ id: ComposerEffort; label: string }> = [

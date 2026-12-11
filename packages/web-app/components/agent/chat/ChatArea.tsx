@@ -31,7 +31,7 @@ import type { ChatMessage } from '@/lib/types'
 import { DangerConfirmCard } from './DangerConfirmCard'
 import { EvolutionConfirmCard } from './EvolutionConfirmCard'
 import { ChatTimeline, type ChatTurnsFetcher } from './chat-timeline'
-import { userPromptTurns } from '@/lib/agent/user-turns'
+import { userPromptTurns, threadAnchorTurns } from '@/lib/agent/user-turns'
 import { useChatSlot } from '@/components/cockpit/chat/chat-slots'
 import { AgentEmptyState } from '../shared/AgentEmptyState'
 import { ReviewCard } from '../knowledge/cards/ReviewCard'
@@ -49,6 +49,7 @@ import { ComposerAttachPopover, type ComposerExpertRef, type ComposerSkillRef, t
 import { ComposerIdentityPicker } from './composer-identity-picker'
 import { ComposerIdentityChip, type ComposerIdentityDisplay } from './composer-identity-chip'
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
+import { autoCompactPointOf } from '@/lib/agent/composer-settings'
 import { workPhrase, type WorkPhase } from '@/lib/agent/work-phrases'
 import { WORK_PHASE_TONE } from '@/lib/agent/chat-colors'
 
@@ -183,6 +184,12 @@ interface ChatAreaProps {
   onEffortChange?: (effort: ComposerEffort) => void
   maxContext?: ComposerContext
   onMaxContextChange?: (context: ComposerContext) => void
+  /** Claude：自动压缩点绝对值；null = 跟随默认。 */
+  autoCompactWindow?: number | null
+  /** Pi：自动压缩点窗口百分比；null = 跟随默认。 */
+  autoCompactPercent?: number | null
+  onAutoCompactWindowChange?: (value: number | null) => void
+  onAutoCompactPercentChange?: (value: number | null) => void
   /** 各模型自己的 effort/context preset（弹层列表里展示）。 */
   modelPresets?: Record<string, ModelPreset>
   /** 新会话（heroEmpty）时可选的运行引擎；挂上后模型弹层里出现「运行引擎」分组。 */
@@ -224,6 +231,9 @@ interface ChatAreaProps {
   composerSeed?: string
   /** 右列有工作区作业坞（lg+）：用户输入历史让开该列，避免重叠。 */
   timelineClearDock?: boolean
+  /** 舱对话浮窗：线程由汐音转达/事件卡驱动时没有真人输入轮次，
+   *  历史索引退回 user 行锚点（主对话与桌面不传）。 */
+  timelineThreadFallback?: boolean
   /** 分屏：每栏较窄，转录给贴边作业坞留出右内边距（否则正文会钻到坞下面）。 */
   dockGutter?: boolean
   /** 全域座舱（S5）：非空时用 createPortal 把 **composer 原样**渲染进这个容器
@@ -359,15 +369,27 @@ export function ChatArea({
   modelSupportsEffort, modelContextWindow, modelEfforts, onModelChange,
   showUsagePlaceholders, showComposerAttach,
   effort, onEffortChange, maxContext, onMaxContextChange, modelPresets,
+  autoCompactWindow, autoCompactPercent, onAutoCompactWindowChange, onAutoCompactPercentChange,
   provider, onProviderChange,
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
   messageExtras, transcriptTail, composerSeed, timelineClearDock, dockGutter,
+  timelineThreadFallback,
   composerSlot, composerVariant = 'full', onQueueDepthChange, composerBridgeRef,
   composerHidden, composerHiddenHint, composerEnableLabel, onEnableComposer,
   assistantLabel, inlineChrome, indexSlot, attachSlot, chromeHostSelector,
   rewindEnabled = false, onRewind, onUndoRewind,
 }: ChatAreaProps) {
+  // 自动压缩点：设了就把 ctx 角标的分母换成压缩点（原型口径：分母 = 压缩点）。
+  // Claude 是绝对值；Pi 是窗口百分比 → 换算成 token。口径单源 `autoCompactPointOf`。
+  const autoCompactPoint = useMemo(() => autoCompactPointOf({
+    provider: provider ?? 'claude',
+    claudeWindow: autoCompactWindow,
+    piPercent: autoCompactPercent,
+    context: maxContext,
+    modelWindow: modelContextWindow,
+  }), [provider, autoCompactPercent, modelContextWindow, maxContext, autoCompactWindow])
+
   const [input, setInput] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
   const [mentionOpen, setMentionOpen] = useState(false)
@@ -754,9 +776,10 @@ export function ChatArea({
     requestAnimationFrame(() => focusDockInput())
   }
 
-  const handleUndoRewind = (markerId: string) => {
+  // 稳定引用：transcriptRows 的 memo 依赖它，否则每次按键都会让整条记录重渲染。
+  const handleUndoRewind = useCallback((markerId: string) => {
     if (onUndoRewind) void Promise.resolve(onUndoRewind(markerId))
-  }
+  }, [onUndoRewind])
   const pushQueue = (text: string, expert: ComposerExpertRef | null, meta?: ChatSendMeta) => {
     if (queueRef.current.length >= TUI_QUEUE_MAX) {
       setQueueHint(`队列已满（${TUI_QUEUE_MAX}）`)
@@ -977,6 +1000,74 @@ export function ChatArea({
   const cockpitAttachSlot = inlineChrome ? (attachSlot ?? null) : globalAttachSlot
   const assistantIdentity = assistantLabel ?? '汐音'
 
+  // 历史行只随「消息/回溯布局」变化重建：输入框状态在这个组件里，
+  // 不 memo 的话每敲一个字符都会把整条转录重渲染一遍（桌面端实测掉帧）。
+  const transcriptRows = useMemo(() => renderMessages.map(({ msg, compactEvent }, index) => {
+    // 回溯标记：分隔线 + 可展开「移出了什么」。
+    if (msg.displayType === 'rewind' && msg.rewind) {
+      const moved = rewindMovedOut(rewindRows, rewindLayout, msg.id)
+      return (
+        <Fragment key={msg.id}>
+          <RewindDivider
+            marker={msg}
+            moved={moved}
+            stats={summarizeMovedOut(moved)}
+            undoable={rewindSummary?.marker.id === msg.id && rewindSummary.undoable}
+            onUndo={() => handleUndoRewind(msg.id)}
+          />
+          {messageExtras?.(msg)}
+        </Fragment>
+      )
+    }
+    const depth = rewindLayout.depth.get(msg.id) ?? 0
+    const prevDepth = index > 0
+      ? (rewindLayout.depth.get(renderMessages[index - 1]!.msg.id) ?? 0)
+      : 0
+    const body = (
+      <>
+        {tui ? (
+          isCockpitVariant ? (
+            // 2026-11-20 用户 #10（C 版 · classic TUI）：去掉左侧标签列与
+            // 时间 gutter。用户行 `❯ YOU` 与正文同行；助手 `✦ 汐音` 并入
+            // 统计行；正文 / thinking / tool 贴同一条左缘；时间 + 复制常显
+            // 在首行最右（用户行浮在首行右侧，助手行走 TuiMeta 的 trail）。
+            <div className="ck12-tui-msg" data-tui-row={msg.role}>
+              {msg.role === 'user' && !msg.roleSwitch && msg.displayType !== 'event' && (
+                <CockpitMessageActs message={msg} />
+              )}
+              <TuiMessage
+                message={msg}
+                compactEvent={compactEvent}
+                docLinks
+                lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
+                userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
+                trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
+                  ? <CockpitMessageActs message={msg} />
+                  : undefined}
+              />
+            </div>
+          ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
+        ) : <ChatBubble message={msg} />}
+        {messageExtras?.(msg)}
+      </>
+    )
+    return (
+      <Fragment key={msg.id}>
+        {depth > 0 && prevDepth === 0 && (
+          <div className="octo-rw-archtag">
+            {depth > 1 ? '归档 · 第二层' : '已归档 · 不在上下文'}
+          </div>
+        )}
+        {depth > 0
+          ? <div className={depth > 1 ? 'octo-rw-arch octo-rw-arch-2' : 'octo-rw-arch'}>{body}</div>
+          : body}
+      </Fragment>
+    )
+  }), [
+    renderMessages, rewindRows, rewindLayout, rewindSummary,
+    handleUndoRewind, messageExtras, tui, isCockpitVariant, assistantIdentity,
+  ])
+
   // ⌥A 开合星核面板（原型口径，由 CockpitShortcuts 发事件）。classic 不响应：
   // 那里的入口在控件条，不抢这个键。
   useEffect(() => {
@@ -1017,7 +1108,13 @@ export function ChatArea({
   // 折叠态 = 每轮一条短横；悬停展开截断的提示词列表；点击滚动到该轮。
   // 只收真人输入：任务提问/状态事件卡（role=user + displayType=event）与
   // 汐音代你转达的回执不是「我打的字」，点它们只会跳到一张卡（2026-11-17 用户）。
-  const userTurns = useMemo(() => userPromptTurns(messages), [messages])
+  // 舱对话浮窗是例外：线程本身由汐音转达/事件卡驱动时（没有真人输入轮），
+  // 退回 user 行锚点 —— 否则整条历史在浮窗里消失（2026-12-10 用户）。
+  const userTurns = useMemo(() => {
+    const prompts = userPromptTurns(messages)
+    if (timelineThreadFallback && prompts.length <= 1) return threadAnchorTurns(messages)
+    return prompts
+  }, [messages, timelineThreadFallback])
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   useEffect(() => {
     const el = scrollRef.current
@@ -1208,68 +1305,7 @@ export function ChatArea({
                 {loadingOlderMessages ? '加载更早的消息…' : '↑ 加载更早的消息'}
               </button>
             )}
-            {renderMessages.map(({ msg, compactEvent }, index) => {
-              // 回溯标记：分隔线 + 可展开「移出了什么」。
-              if (msg.displayType === 'rewind' && msg.rewind) {
-                const moved = rewindMovedOut(rewindRows, rewindLayout, msg.id)
-                return (
-                  <Fragment key={msg.id}>
-                    <RewindDivider
-                      marker={msg}
-                      moved={moved}
-                      stats={summarizeMovedOut(moved)}
-                      undoable={rewindSummary?.marker.id === msg.id && rewindSummary.undoable}
-                      onUndo={() => handleUndoRewind(msg.id)}
-                    />
-                    {messageExtras?.(msg)}
-                  </Fragment>
-                )
-              }
-              const depth = rewindLayout.depth.get(msg.id) ?? 0
-              const prevDepth = index > 0
-                ? (rewindLayout.depth.get(renderMessages[index - 1]!.msg.id) ?? 0)
-                : 0
-              const body = (
-                <>
-                  {tui ? (
-                    isCockpitVariant ? (
-                      // 2026-11-20 用户 #10（C 版 · classic TUI）：去掉左侧标签列与
-                      // 时间 gutter。用户行 `❯ YOU` 与正文同行；助手 `✦ 汐音` 并入
-                      // 统计行；正文 / thinking / tool 贴同一条左缘；时间 + 复制常显
-                      // 在首行最右（用户行浮在首行右侧，助手行走 TuiMeta 的 trail）。
-                      <div className="ck12-tui-msg" data-tui-row={msg.role}>
-                        {msg.role === 'user' && !msg.roleSwitch && msg.displayType !== 'event' && (
-                          <CockpitMessageActs message={msg} />
-                        )}
-                        <TuiMessage
-                          message={msg}
-                          compactEvent={compactEvent}
-                          docLinks
-                          lead={msg.role === 'assistant' ? <span className="ck12-tui-tag">✦ {assistantIdentity}</span> : undefined}
-                          userLead={msg.role === 'user' ? <span className="ck12-tui-tag is-you">❯ YOU</span> : undefined}
-                          trail={msg.role === 'assistant' && !msg.roleSwitch && msg.displayType !== 'event'
-                            ? <CockpitMessageActs message={msg} />
-                            : undefined}
-                        />
-                      </div>
-                    ) : <TuiMessage message={msg} compactEvent={compactEvent} docLinks />
-                  ) : <ChatBubble message={msg} />}
-                  {messageExtras?.(msg)}
-                </>
-              )
-              return (
-                <Fragment key={msg.id}>
-                  {depth > 0 && prevDepth === 0 && (
-                    <div className="octo-rw-archtag">
-                      {depth > 1 ? '归档 · 第二层' : '已归档 · 不在上下文'}
-                    </div>
-                  )}
-                  {depth > 0
-                    ? <div className={depth > 1 ? 'octo-rw-arch octo-rw-arch-2' : 'octo-rw-arch'}>{body}</div>
-                    : body}
-                </Fragment>
-              )
-            })}
+            {transcriptRows}
             {transcriptTail}
 
             {/* 引擎交接进行中：摘要要跑几秒，先画运行行（流式展示已压出的正文），
@@ -1834,6 +1870,10 @@ export function ChatArea({
                     onEffortChange={onEffortChange ?? (() => {})}
                     context={maxContext ?? '200k'}
                     onContextChange={onMaxContextChange ?? (() => {})}
+                    autoCompactWindow={autoCompactWindow ?? null}
+                    autoCompactPercent={autoCompactPercent ?? null}
+                    onAutoCompactWindowChange={onAutoCompactWindowChange}
+                    onAutoCompactPercentChange={onAutoCompactPercentChange}
                     modelPresets={modelPresets}
                     effectiveModel={contextUsage?.model}
                     showProvider={!!onProviderChange}
@@ -1859,7 +1899,7 @@ export function ChatArea({
                             <button
                               type="button"
                               title={contextUsageTitle}
-                              aria-label={contextUsageAriaLabel(contextUsage)}
+                              aria-label={contextUsageAriaLabel(contextUsage, autoCompactPoint)}
                               className="shrink-0 rounded-full outline-none focus-visible:ring-1 focus-visible:ring-pop-bd"
                               data-tui-ctx
                             >
@@ -1867,6 +1907,7 @@ export function ChatArea({
                               <ContextUsageChip
                                 contextUsage={contextUsage}
                                 expanded={contextExpanded}
+                                compactionPoint={autoCompactPoint}
                                 className={contextExpanded ? 'bg-pop-paper' : undefined}
                               />
                             </button>
@@ -1877,7 +1918,7 @@ export function ChatArea({
                             sideOffset={8}
                             className="w-72 rounded-[14px] border-[1.5px] border-pop-bd bg-pop-paper p-3 shadow-pop"
                           >
-                            <ContextUsagePanel contextUsage={contextUsage} />
+                            <ContextUsagePanel contextUsage={contextUsage} compactionPoint={autoCompactPoint} />
                           </PopoverContent>
                         </Popover>
                     ) : showUsagePlaceholders ? (
@@ -2039,12 +2080,13 @@ export function ChatArea({
                     <button
                       type="button"
                       title={contextUsageTitle}
-                      aria-label={contextUsageAriaLabel(contextUsage)}
+                      aria-label={contextUsageAriaLabel(contextUsage, autoCompactPoint)}
                       className="shrink-0 rounded-full outline-none focus-visible:ring-1 focus-visible:ring-pop-bd"
                     >
                       <ContextUsageChip
                         contextUsage={contextUsage}
                         expanded={contextExpanded}
+                        compactionPoint={autoCompactPoint}
                         className={contextExpanded ? 'bg-pop-paper' : undefined}
                       />
                     </button>
@@ -2055,7 +2097,7 @@ export function ChatArea({
                     sideOffset={8}
                     className="w-72 rounded-[14px] border-[1.5px] border-pop-bd bg-pop-paper p-3 shadow-pop"
                   >
-                    <ContextUsagePanel contextUsage={contextUsage} />
+                    <ContextUsagePanel contextUsage={contextUsage} compactionPoint={autoCompactPoint} />
                   </PopoverContent>
                 </Popover>
               ) : showUsagePlaceholders ? (

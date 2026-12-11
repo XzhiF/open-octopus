@@ -5,7 +5,7 @@
 //   · 空正文不占一条短横。
 
 import { describe, it, expect } from 'vitest'
-import { userPromptTurns } from '../user-turns'
+import { userPromptTurns, threadAnchorTurns } from '../user-turns'
 import type { AgentMessage } from '../types'
 
 function msg(over: Partial<AgentMessage>): AgentMessage {
@@ -60,5 +60,20 @@ describe('userPromptTurns', () => {
       msg({ id: 'u2', content: '停' }),
     ])
     expect(turns.map((t) => t.id)).toEqual(['u1', 'u2'])
+  })
+})
+
+describe('threadAnchorTurns — 舱对话浮窗的兜底索引', () => {
+  it('事件卡 / 代述也算锚点；身份切换、代发续跑、空正文仍排除', () => {
+    const turns = threadAnchorTurns([
+      msg({ id: 'e1', content: '[汐音 · 代用户转达] 任务「支付回调」', displayType: 'event' }),
+      msg({ id: 'r1', role: 'system', content: '已切换分身身份', roleSwitch: true }),
+      msg({ id: 'e2', content: '[任务工具 · task.launch_proposal] 启动方式待选择', displayType: 'event' }),
+      msg({ id: 'c1', content: '继续下一步：S2', via: 'auto-continue' }),
+      msg({ id: 'e3', content: '   ' }),
+      msg({ id: 'a1', role: 'assistant', content: '收到' }),
+      msg({ id: 'u1', content: '先跑测试' }),
+    ])
+    expect(turns.map((t) => t.id)).toEqual(['e1', 'e2', 'u1'])
   })
 })

@@ -101,6 +101,9 @@ export interface TurnDebugSystemInit {
   slashCommands: string[]
   capabilities?: string[]
   betas?: string[]
+  /** Pi only: the effective system prompt sent this turn (identity + append +
+   *  pi's <skills>/<cwd> sections). Absent for Claude. */
+  systemPrompt?: string
 }
 
 export interface TurnDebugPrevious {
@@ -114,6 +117,7 @@ export interface TurnDebugPrevious {
 }
 
 export interface TurnDebugDetail extends TurnDebugSummary {
+  provider: 'claude' | 'pi'
   user_message: string | null
   provider_message: string | null
   system_prompt: string | null

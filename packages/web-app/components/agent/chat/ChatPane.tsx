@@ -198,6 +198,8 @@ export interface ChatPaneProps {
   workspaceIdOverride?: string | null
   /** 独立窗自己的「对话索引」槽（窗头 ≡ N 轮）；给定时替代通讯台槽。 */
   indexSlot?: HTMLElement | null
+  /** 舱对话浮窗：没有真人输入轮次时，历史索引退回 user 行锚点。 */
+  timelineThreadFallback?: boolean
   /** 独立窗自己的「星核」挂载槽（窗头左上角，与主通讯台同位）；给定时
    *  星核按钮 portal 进窗头，而不是留在输入行 ⏎ 左边。 */
   attachSlot?: HTMLElement | null
@@ -291,6 +293,7 @@ export function ChatPane({
   chromeInline,
   workspaceIdOverride,
   indexSlot,
+  timelineThreadFallback,
   attachSlot,
   chromeHostSelector,
   rewindEnabled = false,
@@ -428,7 +431,7 @@ export function ChatPane({
     messages, streaming, streamContent, streamThinking, streamTimeline, isThinking, toolCalls, pendingConfirm,
     error: chatError, statusMessage, backgroundTasks, waitPhase, interject, contextUsage, slashCommands,
     handoffLive,
-    sendMessage, stopGenerate, handleConfirm, loadMessages,
+    sendMessage: rawSendMessage, stopGenerate, handleConfirm, loadMessages,
     hasMoreMessages, loadingOlderMessages, loadOlderMessages,
     hasNewerMessages, backToLatest, loadAround, turnTotal,
     steer, steeringRef, resumeStreaming, checkAndResume, streamingSessionId, turnStartedAt,
@@ -576,8 +579,33 @@ export function ChatPane({
     model, setModel,
     effort, setEffort,
     context: maxContext, setContext: setMaxContext,
+    autoCompactWindow, setAutoCompactWindow,
+    autoCompactPercent, setAutoCompactPercent,
     presets: modelPresets,
   } = useComposerSettings(pickerProvider)
+
+  // 自动压缩点随每次发送带上：Claude 只在 1M 档位且勾选时给绝对值；Pi 勾选时给
+  // 窗口百分比（服务端换算成 reserveTokens）。未设置 = 字段缺省，不覆盖默认。
+  const claudeAutoCompact = pickerProvider === 'claude' && maxContext === '1m'
+    ? (autoCompactWindow ?? undefined)
+    : undefined
+  const piAutoCompactPercent = pickerProvider === 'pi'
+    ? (autoCompactPercent ?? undefined)
+    : undefined
+  // 所有发送路径统一注入自动压缩点（各调用点仍可显式覆盖）。
+  const sendMessage = useCallback(
+    (message: string, opts?: Parameters<typeof rawSendMessage>[1]) =>
+      rawSendMessage(message, {
+        ...opts,
+        autoCompact: opts?.autoCompact !== undefined
+          ? opts.autoCompact
+          : (claudeAutoCompact ?? null),
+        autoCompactPercent: opts?.autoCompactPercent !== undefined
+          ? opts.autoCompactPercent
+          : (piAutoCompactPercent ?? null),
+      }),
+    [rawSendMessage, claudeAutoCompact, piAutoCompactPercent],
+  )
   const displayModel = resolvedTiers[pickerProvider]?.[model] ?? shortModelId(model)
   // 思考强度 / 上下文是模型能力，不是全局开关：pi 模型照 models.yaml 走
   // （reasoning / context_window），claude 仍用 SDK 的 effort 与 200K/1M 变体。
@@ -627,9 +655,9 @@ export function ChatPane({
   //   3. submit 走 ChatArea 暴露的 composer bridge（同一条提交管线）。
   const composerBridgeRef = useRef<ChatComposerBridge | null>(null)
   const [queueDepth, setQueueDepth] = useState(0)
-  const composerApiRef = useRef({ setModel, setEffort, setMaxContext, stopGenerate })
+  const composerApiRef = useRef({ setModel, setEffort, setMaxContext, setAutoCompactWindow, setAutoCompactPercent, stopGenerate })
   useEffect(() => {
-    composerApiRef.current = { setModel, setEffort, setMaxContext, stopGenerate }
+    composerApiRef.current = { setModel, setEffort, setMaxContext, setAutoCompactWindow, setAutoCompactPercent, stopGenerate }
   })
   const submitFromComposer = useCallback((text: string, meta?: ChatSendMeta) => {
     composerBridgeRef.current?.submit(text, meta)
@@ -652,6 +680,12 @@ export function ChatPane({
   const setContextStable = useCallback((next: CockpitChatApi['contextWindow']) => {
     composerApiRef.current.setMaxContext(next)
   }, [])
+  const setAutoCompactWindowStable = useCallback((next: number | null) => {
+    composerApiRef.current.setAutoCompactWindow(next)
+  }, [])
+  const setAutoCompactPercentStable = useCallback((next: number | null) => {
+    composerApiRef.current.setAutoCompactPercent(next)
+  }, [])
   const reportQueueDepth = useCallback((depth: number) => setQueueDepth(depth), [])
   const chatTelemetry = useMemo<CockpitChatApi>(() => ({
     model,
@@ -663,6 +697,8 @@ export function ChatPane({
     modelEfforts,
     effort,
     contextWindow: maxContext,
+    autoCompactWindow,
+    autoCompactPercent,
     presets: modelPresets,
     provider: currentProvider,
     pendingProvider,
@@ -693,13 +729,17 @@ export function ChatPane({
     setEffort: setEffortStable,
     setContext: setContextStable,
     setProvider: pickProvider,
+    setAutoCompactWindow: setAutoCompactWindowStable,
+    setAutoCompactPercent: setAutoCompactPercentStable,
   }), [
     model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
     effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
+    autoCompactWindow, autoCompactPercent,
     streaming, queueDepth, sessionId, contextUsage, sessionUsage,
     // 身份变化（会话自己的角色卡 / 是否舱主会话）也要上报，否则舰桥停在旧身份。
     cabinId, cabinMainSessionId, identity.label, identity.activeName, draftScope, activeTask,
     submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
+    setAutoCompactWindowStable, setAutoCompactPercentStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
 
@@ -1689,6 +1729,10 @@ export function ChatPane({
         onEffortChange={setEffort}
         context={maxContext}
         onContextChange={setMaxContext}
+        autoCompactWindow={autoCompactWindow}
+        autoCompactPercent={autoCompactPercent}
+        onAutoCompactWindowChange={setAutoCompactWindow}
+        onAutoCompactPercentChange={setAutoCompactPercent}
         modelPresets={modelPresets}
         showProvider
         provider={provider}
@@ -1996,6 +2040,10 @@ export function ChatPane({
             onEffortChange={setEffort}
             maxContext={maxContext}
             onMaxContextChange={setMaxContext}
+            autoCompactWindow={autoCompactWindow}
+            autoCompactPercent={autoCompactPercent}
+            onAutoCompactWindowChange={setAutoCompactWindow}
+            onAutoCompactPercentChange={setAutoCompactPercent}
             modelPresets={modelPresets}
             showUsagePlaceholders
             showComposerAttach
@@ -2076,6 +2124,7 @@ export function ChatPane({
             messageExtras={extras}
             transcriptTail={tail}
             timelineClearDock={!!explorerWorkspaceId}
+            timelineThreadFallback={timelineThreadFallback}
             dockGutter={split}
             composerSlot={composerSlot}
             composerVariant={composerVariant}

@@ -43,6 +43,7 @@ export function parseMessageMetadata(msg: any): AgentMessage {
       displayType: meta.displayType ?? normalized.displayType,
       activity: meta.activity ?? normalized.activity,
       handoff: meta.handoff ?? normalized.handoff,
+      autoCompact: meta.autoCompact ?? normalized.autoCompact,
       roleSwitch: meta.role_switch ?? normalized.roleSwitch,
       via: meta.via ?? normalized.via,
       items: meta.items ?? normalized.items,
@@ -445,6 +446,10 @@ export function chatStream(id: string, message: string, opts?: {
   model?: string
   effort?: ComposerEffort
   maxContext?: ComposerContext
+  /** Claude：自动压缩点绝对值（200K–800K）；null = 跟随默认。 */
+  autoCompact?: number | null
+  /** Pi：自动压缩点窗口百分比（20–80）；null = 跟随默认。 */
+  autoCompactPercent?: number | null
   /** 本轮选择的引擎。与会话当前 provider 不同 → 服务端先做交接摘要再切。 */
   provider?: 'claude' | 'pi'
   subagents?: Array<{ id: string; label?: string }>
@@ -462,6 +467,10 @@ export function chatStream(id: string, message: string, opts?: {
     ...(opts?.provider ? { provider: opts.provider } : {}),
     ...(opts?.subagents && opts.subagents.length > 0 ? { subagents: opts.subagents } : {}),
     ...(opts?.maxContext ? { maxContext: opts.maxContext } : {}),
+    // 显式带上「有没有设置」：null = 跟随默认（服务端要清掉本会话记住的值），
+    // 缺省字段 = 内部唤醒轮，沿用上一次选择。
+    ...(opts && 'autoCompact' in opts ? { autoCompact: opts.autoCompact ?? null } : {}),
+    ...(opts && 'autoCompactPercent' in opts ? { autoCompactPercent: opts.autoCompactPercent ?? null } : {}),
     ...(opts?.meta?.via === 'items' && opts.meta.itemIds && opts.meta.itemIds.length > 0
       ? { meta: { via: 'items', itemIds: opts.meta.itemIds } }
       : {}),
@@ -702,6 +711,8 @@ export function cloneChatStream(
     model?: string
     effort?: ComposerEffort
     maxContext?: ComposerContext
+    autoCompact?: number
+    autoCompactPercent?: number
     subagents?: Array<{ id: string; label?: string }>
   },
 ): AgentSSEConnection {
@@ -712,6 +723,10 @@ export function cloneChatStream(
     ...(opts?.model ? { model: opts.model } : {}),
     ...(opts?.effort ? { effort: opts.effort } : {}),
     ...(opts?.maxContext ? { maxContext: opts.maxContext } : {}),
+    // 显式带上「有没有设置」：null = 跟随默认（服务端要清掉本会话记住的值），
+    // 缺省字段 = 内部唤醒轮，沿用上一次选择。
+    ...(opts && 'autoCompact' in opts ? { autoCompact: opts.autoCompact ?? null } : {}),
+    ...(opts && 'autoCompactPercent' in opts ? { autoCompactPercent: opts.autoCompactPercent ?? null } : {}),
     ...(opts?.subagents && opts.subagents.length > 0 ? { subagents: opts.subagents } : {}),
   })
 

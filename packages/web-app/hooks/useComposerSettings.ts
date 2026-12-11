@@ -14,10 +14,15 @@
 
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import {
+  CLAUDE_AUTO_COMPACT_MAX,
+  CLAUDE_AUTO_COMPACT_MIN,
   COMPOSER_CONTEXT_OPTIONS,
   COMPOSER_EFFORT_OPTIONS,
   DEFAULT_COMPOSER_MODEL,
   DEFAULT_MODEL_PRESETS,
+  PI_AUTO_COMPACT_MAX_PCT,
+  PI_AUTO_COMPACT_MIN_PCT,
+  clampClaudeAutoCompactWindow,
   modelPreset,
   type ComposerContext,
   type ComposerEffort,
@@ -50,9 +55,23 @@ function isContext(value: unknown): value is ComposerContext {
 
 function normalizePreset(raw: unknown, fallback: ModelPreset): ModelPreset {
   const candidate = raw && typeof raw === 'object' ? raw as Partial<ModelPreset> : {}
+  const autoWindow = typeof candidate.autoCompactWindow === 'number'
+    && Number.isFinite(candidate.autoCompactWindow)
+    && candidate.autoCompactWindow >= CLAUDE_AUTO_COMPACT_MIN
+    && candidate.autoCompactWindow <= CLAUDE_AUTO_COMPACT_MAX
+    ? clampClaudeAutoCompactWindow(candidate.autoCompactWindow)
+    : null
+  const autoPercent = typeof candidate.autoCompactPercent === 'number'
+    && Number.isFinite(candidate.autoCompactPercent)
+    && candidate.autoCompactPercent >= PI_AUTO_COMPACT_MIN_PCT
+    && candidate.autoCompactPercent <= PI_AUTO_COMPACT_MAX_PCT
+    ? Math.round(candidate.autoCompactPercent)
+    : null
   return {
     effort: isEffort(candidate.effort) ? candidate.effort : fallback.effort,
     context: isContext(candidate.context) ? candidate.context : fallback.context,
+    autoCompactWindow: autoWindow,
+    autoCompactPercent: autoPercent,
   }
 }
 
@@ -220,6 +239,20 @@ export function useComposerSettings(provider: ComposerProvider) {
     commit((prev) => withPreset(prev, providerRef.current, { context }))
   }, [commit])
 
+  /** Claude：设置自动压缩点；传 null = 跟随默认（不传 env）。 */
+  const setAutoCompactWindow = useCallback((window: number | null) => {
+    const value = window == null ? null : clampClaudeAutoCompactWindow(window)
+    commit((prev) => withPreset(prev, providerRef.current, { autoCompactWindow: value }))
+  }, [commit])
+
+  /** Pi：设置窗口百分比；传 null = 跟随默认（不覆盖 reserveTokens）。 */
+  const setAutoCompactPercent = useCallback((percent: number | null) => {
+    const value = percent == null
+      ? null
+      : Math.min(PI_AUTO_COMPACT_MAX_PCT, Math.max(PI_AUTO_COMPACT_MIN_PCT, Math.round(percent)))
+    commit((prev) => withPreset(prev, providerRef.current, { autoCompactPercent: value }))
+  }, [commit])
+
   const model = state.models[provider] ?? DEFAULT_COMPOSER_MODEL
   const current = modelPreset(model, state.presets)
 
@@ -227,9 +260,13 @@ export function useComposerSettings(provider: ComposerProvider) {
     model,
     effort: current.effort,
     context: current.context,
+    autoCompactWindow: current.autoCompactWindow ?? null,
+    autoCompactPercent: current.autoCompactPercent ?? null,
     presets: state.presets,
     setModel,
     setEffort,
     setContext,
+    setAutoCompactWindow,
+    setAutoCompactPercent,
   }
 }

@@ -873,6 +873,7 @@ function OverviewTab({
         <span className="text-[13px] text-pop-purple">{detail.identity.kind === 'clone' ? '◈' : '✳'}</span>
         <span className="text-[13px] font-bold">{detail.identity.name}</span>
         <Tag tone={meta.tag}>{meta.label}</Tag>
+        <Tag tone={detail.provider === 'pi' ? 'green' : 'purple'}>provider {detail.provider}</Tag>
         {detail.has_switch && <Tag tone="purple">⇄ 本轮切换身份</Tag>}
         <Tag>{new Date(detail.started_at).toLocaleString('zh-CN', { hour12: false })}</Tag>
         {latest && <Tag tone="green">最新一轮</Tag>}
@@ -901,7 +902,14 @@ function OverviewTab({
         <KV k="provider resume" v={<code className="text-pop-cyan">{String(detail.sdk_options.resume ?? '—')}</code>} />
         <KV
           k="system prompt"
-          v={<><code className="text-pop-cyan">{detail.system_prompt_hash ?? '—'}</code> · {detail.system_prompt_frozen ? '与冻结快照一致' : '快照已重建或缺失'}</>}
+          v={
+            <>
+              <code className="text-pop-cyan">{detail.system_prompt_hash ?? '—'}</code> · {detail.system_prompt_frozen ? '与冻结快照一致' : '快照已重建或缺失'}
+              {detail.provider === 'pi' && detail.system_init?.systemPrompt && (
+                <> · pi 实际 {fmtExact(detail.system_init.systemPrompt.length)} 字符</>
+              )}
+            </>
+          }
         />
         <KV
           k="身份 revision"
@@ -987,6 +995,31 @@ function KV({ k, v }: { k: string; v: React.ReactNode }) {
 
 // ── Prompt ────────────────────────────────────────────────────────
 
+/**
+ * pi 的 system prompt = 身份行 + 宿主 append + pi 自己追加的 <skills>/<cwd>。
+ * 面板里「实际 prompt」与「append」两段因此 95% 是同一份文本，看起来像重复。
+ * 这里把重合的中段切出来，默认折叠成一行占位，只露 pi 自己加的头尾。
+ * 找不到（append 为空 / 快照被截断到对不上）就返回 null，调用方退回原文展示。
+ */
+function splitPiPrompt(actual: string, append: string): { head: string; mid: string; tail: string } | null {
+  if (!actual || !append || append.length < 40) return null
+  let idx = actual.indexOf(append)
+  let midLen = append.length
+  if (idx < 0) {
+    // 落到磁盘时 append / actual 可能各自被截断，用开头探针定位。
+    const probe = append.slice(0, 240)
+    if (probe.length < 40) return null
+    idx = actual.indexOf(probe)
+    if (idx < 0) return null
+    midLen = Math.min(append.length, actual.length - idx)
+  }
+  return {
+    head: actual.slice(0, idx),
+    mid: actual.slice(idx, idx + midLen),
+    tail: actual.slice(idx + midLen),
+  }
+}
+
 function PromptTab({
   detail,
   userView,
@@ -1004,6 +1037,14 @@ function PromptTab({
   const same = raw && detail.provider_message === raw
   const prompt = detail.system_prompt ?? ''
   const appendTokens = Math.max(0, Math.ceil(prompt.length / 4))
+  // pi resolves the prompt itself (identity + append + <skills>/<cwd>) and
+  // reports the effective text via system_init. Claude's preset text is opaque.
+  const isPi = detail.provider === 'pi'
+  const piPrompt = isPi ? detail.system_init?.systemPrompt ?? '' : ''
+  const piPromptTokens = Math.max(0, Math.ceil(piPrompt.length / 4))
+  // 重合段折叠的「就地展开」开关：默认折叠，需要逐字对照时才展开。
+  const [inlineAppend, setInlineAppend] = useState(false)
+  const promptSeg = piPrompt && prompt ? splitPiPrompt(piPrompt, prompt) : null
 
   return (
     <>
@@ -1031,8 +1072,75 @@ function PromptTab({
       </p>
 
       <div className="mt-3.5">
-        <Section title="SYSTEM PROMPT" link={<span className="text-pop-purple">append ≈ {fmtExact(appendTokens)} tok</span>} />
+        <Section
+          title="SYSTEM PROMPT"
+          link={
+            <span className="text-pop-purple">
+              {isPi
+                ? `pi 实际 ≈ ${fmtExact(piPromptTokens)} tok`
+                : `append ≈ ${fmtExact(appendTokens)} tok`}
+            </span>
+          }
+        />
       </div>
+
+      {isPi && (
+        <>
+          <div className="mb-1 text-[9px] text-[#6f7280]">pi 组装后的实际 system prompt（模型收到的值）</div>
+          {piPrompt ? (
+            <details open className="mb-2 overflow-hidden rounded-[8px] border border-pop-green/30 bg-pop-green/[0.04]">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-[9.5px] text-[#9a9ca6] hover:text-pop-ink [&::-webkit-details-marker]:hidden">
+                <span className="text-[9px] text-[#63656f]">▸</span>
+                展开 pi system prompt 全文
+                <span className="ml-auto text-[8.5px] text-[#63656f]">{fmtExact(piPrompt.length)} 字符</span>
+              </summary>
+              <div className="px-2 pb-2">
+                {promptSeg ? (
+                  <>
+                    {promptSeg.head && (
+                      <pre className="mb-1.5 max-h-[140px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.head}
+                      </pre>
+                    )}
+                    <div className="my-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] border border-dashed border-pop-purple/40 bg-pop-purple/[0.06] px-2 py-1 text-[9px] text-[#8f919c]">
+                      <span>… 宿主 append</span>
+                      <b className="text-pop-purple">{fmtExact(promptSeg.mid.length)} 字符</b>
+                      <span className="text-[#6f7280]">与下方「append 全文」逐字相同，这里折叠不重复显示</span>
+                      <button
+                        type="button"
+                        onClick={() => setInlineAppend((v) => !v)}
+                        className="ml-auto shrink-0 text-pop-cyan underline decoration-dotted"
+                      >
+                        {inlineAppend ? '收起' : '就地展开'}
+                      </button>
+                    </div>
+                    {inlineAppend && (
+                      <pre className="mb-1.5 max-h-[200px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.mid}
+                      </pre>
+                    )}
+                    {promptSeg.tail && (
+                      <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.tail}
+                      </pre>
+                    )}
+                  </>
+                ) : (
+                  <pre className="max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                    {piPrompt}
+                  </pre>
+                )}
+              </div>
+            </details>
+          ) : (
+            <p className="mb-2 text-[9.5px] text-[#6f7280]">
+              本轮没有记录 pi 实际 system prompt（旧快照或 provider 未上报）。新轮会展示。
+            </p>
+          )}
+          <div className="mb-1 text-[9px] text-[#6f7280]">宿主 append（拼进上面 prompt 的片段）</div>
+        </>
+      )}
+
       <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-[7px] border border-dashed border-pop-purple/30 bg-pop-purple/[0.045] px-2 py-1.5 text-[9px] text-[#a9abb5]">
         <span>append 快照</span>
         <b className="text-pop-purple"><code className="text-pop-cyan">{detail.system_prompt_hash ?? '—'}</code></b>
@@ -1040,6 +1148,9 @@ function PromptTab({
           {detail.system_prompt_frozen ? '✓ 与当前冻结快照一致' : '! 快照已重建或缺失'}
         </span>
       </div>
+      <p className="mb-2 text-[9px] leading-relaxed text-[#6f7280]">
+        提示词在会话首轮冻结以保住前缀缓存；之后写入的长期记忆不会改写它，直到压缩 / 清空 / 切换引擎时重建。
+      </p>
 
       <details className="overflow-hidden rounded-[8px] border border-[#2a2a32] bg-[#18181d]">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-[9.5px] text-[#9a9ca6] hover:text-pop-ink [&::-webkit-details-marker]:hidden">
@@ -1055,10 +1166,23 @@ function PromptTab({
       </details>
 
       <Callout tone="amber">
-        <b className="text-pop-amber">两层不要混淆：</b>
-        这里是我们拼的 <code className="text-pop-green">append</code>；SDK 还会套上{' '}
-        <code className="text-pop-green">{'{ type: \'preset\', preset: \'claude_code\' }'}</code>，preset
-        全文不对外返回。下面「SDK 运行时报告」才是模型实际看到的合计。
+        {isPi ? (
+          <>
+            <b className="text-pop-amber">pi 不走 Claude Code preset：</b>
+            宿主传的 <code className="text-pop-green">{'{ type: \'preset\', preset: \'claude_code\' }'}</code>{' '}
+            只是统一信封；pi provider 丢弃 preset，只取 append，并在前面拼 Octopus 身份行，
+            pi 再追加 <code className="text-pop-green">&lt;skills&gt;</code> /{' '}
+            <code className="text-pop-green">&lt;cwd&gt;</code> 段。上面「pi 组装后的实际 system prompt」
+            才是模型收到的值；其中与宿主 append 重合的中段已折叠成占位行（不是两段重复注入）。
+          </>
+        ) : (
+          <>
+            <b className="text-pop-amber">两层不要混淆：</b>
+            这里是我们拼的 <code className="text-pop-green">append</code>；SDK 还会套上{' '}
+            <code className="text-pop-green">{'{ type: \'preset\', preset: \'claude_code\' }'}</code>，preset
+            全文不对外返回。下面「SDK 运行时报告」才是模型实际看到的合计。
+          </>
+        )}
       </Callout>
 
       <div className="mt-3.5">
@@ -1103,7 +1227,9 @@ function PromptTab({
             </div>
             <p className="mt-1.5 text-[9px] leading-relaxed text-[#6f7280]">
               我们拼的 append ≈ {fmtExact(appendTokens)} tok ≠ SDK 报的 System prompt：
-              差值来自 preset 包装、记忆文件重排与 SDK 自己的分段口径。
+              {isPi
+                ? '差值来自 Octopus 身份行、<skills> 与 <cwd> 段。'
+                : '差值来自 preset 包装、记忆文件重排与 SDK 自己的分段口径。'}
             </p>
           </div>
         </details>
@@ -1300,7 +1426,14 @@ function SdkTab({ detail }: { detail: TurnDebugDetail }) {
 
   const optionRows: Array<[string, React.ReactNode]> = [
     ['systemPrompt', systemPrompt
-      ? <span><code className="text-pop-cyan">{systemPrompt.preset ?? 'preset'}</code> · append {fmtExact(systemPrompt.appendChars ?? 0)} 字符</span>
+      ? (
+        <span>
+          <code className="text-pop-cyan">{systemPrompt.preset ?? 'preset'}</code> · append {fmtExact(systemPrompt.appendChars ?? 0)} 字符
+          {detail.provider === 'pi' && (
+            <span className="ml-1.5 text-[#8b8d98]">→ pi 丢弃 preset，只取 append（实际值见 Prompt 页）</span>
+          )}
+        </span>
+      )
       : '—'],
     ['model', <code className="text-pop-cyan">{String(opts.model ?? '—')}</code>],
     ['effort', String(opts.effort ?? '—')],
@@ -1348,7 +1481,7 @@ function SdkTab({ detail }: { detail: TurnDebugDetail }) {
       {init ? (
         <>
           <div className="mb-2 flex flex-wrap gap-1">
-            <Tag>{init.claudeCodeVersion ?? 'CLI ?'}</Tag>
+            <Tag>{init.claudeCodeVersion ?? (detail.provider === 'pi' ? 'pi runtime' : 'CLI ?')}</Tag>
             <Tag>{init.model ?? 'model ?'}</Tag>
             <Tag>{init.permissionMode ?? 'permission ?'}</Tag>
             {init.outputStyle && <Tag>{init.outputStyle}</Tag>}

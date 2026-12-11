@@ -54,7 +54,14 @@ export class SessionCacheContextDAO extends BaseDAO {
     return { systemPrompt, promptHash }
   }
 
-  /** Return the frozen system prompt, building + persisting it on first use. */
+  /**
+   * Return the frozen system prompt, building + persisting it on first use.
+   *
+   * The snapshot survives memory drift by design (prefix-cache stability).
+   * It is dropped at the natural cache-cold boundaries — compaction / `/clear`
+   * / engine handoff / a dead provider transcript — so the next turn rebuilds
+   * from the current files.
+   */
   getOrCreatePromptSnapshot(sessionId: string, build: () => string): PromptSnapshot {
     const existing = this.getPromptSnapshot(sessionId)
     if (existing) return existing

@@ -1,0 +1,567 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v22-split · 2026-12-09 用户：会话分屏坞（2 / 3 / 4 格并排）
+   第 3 轮：顶部坞条退役，版式选项进底部窗口条那一行，格子顶对齐左编队栏。
+   —— 设计：docs/cabin-design/design/40-cockpit-v22-split.md
+   基线：cockpit-v22.html + cockpit-v22-split.html 原型
+
+   层级（与右栏 / 面板对齐）：
+     坞外自由窗（分屏中）30 · 坞内格 131–134 · 窗口条 140 · 右栏 160 · 面板 201
+   加载顺序：index.css 里排在 v22-win.css 之后。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 分屏中：坞外的自由窗压到坞下面（不再盖住格） ──────────────────────
+   2026-12-09 第 7 轮：原来是 `body.ck12-split-on .ck12-cwin:not(.is-slot)
+   { z-index: 30 !important }`。body 上的 class 由 split dock 的 effect 挂，
+   卸载顺序稍一不对（或热更新）就残留 → 退出分屏后所有窗被永久钉在 30，
+   这就是「点编队对话窗还是在下层」的元凶。
+   现在改由 React 直接算 z（窗组件里 `split.on && !inDock ? 30 : z`）：
+   单一来源、无全局副作用，本文件不再覆盖窗的 z。 */
+
+/* ── WINDOWS 按钮 = 分屏开关（2026-12-09 用户第 4 轮：恢复它，点它切换）──── */
+.ck12-winbar-splitswitch {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 170, 255, 0.24);
+  background: rgba(90, 170, 255, 0.1);
+  color: rgba(150, 205, 255, 0.78);
+  font-size: 9.5px;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ck12-winbar-label:hover .ck12-winbar-splitswitch {
+  border-color: rgba(90, 170, 255, 0.42);
+  color: rgba(190, 225, 255, 0.95);
+}
+/* 分屏开着：开关点亮 */
+.ck12-winbar.is-split-on {
+  border-color: rgba(0, 220, 255, 0.34);
+}
+.ck12-winbar.is-split-on .ck12-winbar-splitswitch {
+  border-color: rgba(0, 220, 255, 0.5);
+  background: rgba(0, 220, 255, 0.16);
+  color: #9ff0ff;
+  box-shadow: 0 0 10px rgba(0, 220, 255, 0.25);
+}
+.ck12-winbar.is-split-on .ck12-winbar-label {
+  color: var(--ck12-ink, #e8f4ff);
+}
+
+/* ── 版式选项：住在底部窗口条那一行（2026-12-09 用户：选项放下面一行）──────
+   顶部坞条整条退役 —— 格子顶从坞区顶部开始，与左编队栏同一条水平线。 */
+.ck12-wbsplit {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--ck12-ink3) 26%, transparent);
+}
+.ck12-wbsplit-cur {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 30%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal) 12%, transparent);
+  color: var(--ck12-teal);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ck12-wbsplit-grp {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.ck12-wbsplit-grp > b {
+  font-size: 8.5px;
+  color: var(--ck12-ink3);
+  font-weight: 600;
+}
+.ck12-wbsplit-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 30%, transparent);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ck12-ink2);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ck12-wbsplit-btn:hover {
+  color: var(--ck12-ink);
+  border-color: color-mix(in srgb, var(--ck12-teal) 55%, transparent);
+}
+.ck12-wbsplit-btn.is-exit:hover {
+  color: #ffb4c8;
+  border-color: color-mix(in srgb, #ff6d92 55%, transparent);
+}
+
+/* 版式小网格（底部条里尺寸更小：条高约 34px） */
+.ck12-sdlay {
+  width: 22px;
+  height: 18px;
+  display: grid;
+  gap: 1.5px;
+  padding: 2px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 34%, transparent);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: 0.14s;
+}
+.ck12-sdlay:hover:not(:disabled) {
+  border-color: var(--ck12-teal);
+  background: color-mix(in srgb, var(--ck12-teal) 12%, transparent);
+}
+.ck12-sdlay.is-on {
+  border-color: var(--ck12-teal);
+  background: color-mix(in srgb, var(--ck12-teal) 16%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ck12-teal) 28%, transparent);
+}
+.ck12-sdlay.is-off {
+  opacity: 0.26;
+  cursor: not-allowed;
+}
+.ck12-sdlay-art {
+  display: grid;
+  gap: 1.5px;
+  width: 100%;
+  height: 100%;
+}
+.ck12-sdlay-art > i {
+  display: block;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--ck12-ink3) 46%, transparent);
+}
+.ck12-sdlay.is-on .ck12-sdlay-art > i {
+  background: linear-gradient(160deg, var(--ck12-teal), #9ff7ee);
+}
+.ck12-sdlay-art.is-2v { grid-template-columns: 1fr 1fr; }
+/* 2s = 左 2 : 右 1（第 8 轮改的，小图也要能看出主次） */
+.ck12-sdlay-art.is-2s { grid-template-columns: 2fr 1fr; }
+.ck12-sdlay-art.is-2h { grid-template-rows: 1fr 1fr; }
+.ck12-sdlay-art.is-3l {
+  grid-template-columns: 1.4fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.ck12-sdlay-art.is-3l > i:first-child { grid-row: 1 / span 2; }
+.ck12-sdlay-art.is-3t {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1.4fr 1fr;
+}
+.ck12-sdlay-art.is-3t > i:first-child { grid-column: 1 / span 2; }
+.ck12-sdlay-art.is-3c { grid-template-columns: repeat(3, 1fr); }
+.ck12-sdlay-art.is-4g {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.ck12-sdlay-art.is-4v { grid-template-columns: repeat(4, 1fr); }
+
+/* ── 坞内的主通讯台（2026-12-09 用户：主对话占最核心那一格）─────────────
+   它和 popWin 是两套渲染，所以这些规则单独给 .ck12-comms.is-slot：
+   圆角收成格子口径、禁掉缩放与最大化、窗头拖动改为「换格位」。 */
+.ck12-comms.is-slot {
+  border-radius: 12px;
+  box-shadow:
+    0 14px 38px rgba(10, 8, 24, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.ck12-comms.is-slot .ck12-comms-head { cursor: grab; }
+.ck12-comms.is-slot .ck12-comms-resize,
+.ck12-comms.is-slot [data-testid="cockpit-comms-max"] { display: none; }
+/* 主格给一点主色描边：一眼看出这格是主对话 */
+.ck12-comms.is-slot-main {
+  border-color: color-mix(in srgb, var(--ck-a) 46%, var(--ck12-bd, rgba(255,255,255,.14)));
+}
+.ck12-comms.is-slot-main::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--ck-a), transparent 70%);
+  opacity: 0.75;
+  border-radius: 12px 12px 0 0;
+  pointer-events: none;
+}
+
+/* ── 坞内窗：格位现算，取消自由拖拽 / 缩放，缝里不越界 ───────────────── */
+.ck12-cwin.is-slot {
+  border-radius: 12px;
+  box-shadow:
+    0 14px 38px rgba(10, 8, 24, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.ck12-cwin.is-slot .ck12-cwin-resize { display: none; }
+.ck12-cwin.is-slot .ck12-cwin-head {
+  padding: 7px 10px 6px;
+  gap: 7px;
+  min-height: 38px;
+  cursor: default;
+}
+.ck12-cwin.is-slot .ck12-cwin-body { min-height: 0; }
+
+/* 格号角标 */
+.ck12-cwin-slotno {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 88%, #fff);
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 40%, transparent);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 14%, transparent);
+}
+
+/* 卡片栈点开的那一扇：窗头给「⤺ 后台」，点回卡片栈（第 15 轮） */
+.ck12-cwin-back {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px; letter-spacing: 0.08em;
+  padding: 2px 7px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 46%, transparent);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 16%, transparent);
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 90%, #fff);
+  cursor: pointer; transition: 0.14s;
+}
+.ck12-cwin-back:hover {
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 34%, transparent);
+  color: #fff;
+}
+
+/* 放映格：吃满坞，边框更亮（其余格收进坞条 chip） */
+.ck12-cwin.is-reel {
+  border-radius: 12px;
+  border-color: var(--waccent, var(--ck12-teal));
+  box-shadow:
+    0 18px 48px rgba(10, 8, 24, 0.55),
+    0 0 40px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 30%, transparent);
+}
+
+/* ── 窗头按格宽降级（**2026-12-11 退役**：改为实测收纳）───────────────
+   旧口径（已作废）：按格宽断点 display:none 一波按钮 ——
+     mid（480–739）藏掉 身份 / 星核 / ≡ 轮次 / ✎ 改名，
+     slim（<480）再藏掉 emo / ▦ 详情，只留「✕ 标题 ⌄ ⛶」。
+   用户原话（IT-6）：「看不到后面的相关按钮，直接是消失了」——
+   断点根本量不出真实溢出（标题长度、未读数、字体都会变），所以：
+     · 藏不藏由 head-fit.ts 实测 head.scrollWidth 决定（不分屏、拖窄也一样）；
+     · 收起来的项落进 ⋯ 菜单，一个都不丢（v23-headfit.css）。
+   这里只留下**与收纳无关的版面收紧**（间距 / 标题字号），不再有任何 display:none。 */
+.split-h-mid .ck12-cwin-head {
+  padding: 6px 9px 5px;
+  gap: 6px;
+}
+.split-h-slim .ck12-cwin-head {
+  padding: 5px 8px;
+  gap: 5px;
+  min-height: 34px;
+}
+.split-h-slim .ck12-cwin-title {
+  font-size: 11.5px;
+}
+
+/* ── 正文档：矮格收起与最后一条重复的抬头，输入区压一档 ─────────────── */
+.split-v-tight .ck12-cwin-body { padding-top: 0; }
+.split-v-tight [data-tui-msg] { margin-bottom: 6px; }
+.split-v-micro [data-tui-dock] { padding-top: 4px; }
+.split-v-micro [data-tui-ctrlbar] { display: none; }
+
+/* ── WINDOWS 条上的格号 ─────────────────────────────────────────────── */
+.ck12-wbchip-slot {
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 85%, #fff);
+  margin-right: 1px;
+}
+.ck12-wpop-slot {
+  font-size: 10px;
+  color: color-mix(in srgb, var(--ck12-teal) 80%, #fff);
+  margin-left: 2px;
+}
+
+/* ── 窄屏：底部这一行放不下时先收「N 格」字样，再收版式小网格 ────────── */
+@media (max-width: 1180px) {
+  .ck12-wbsplit-cur { display: none; }
+  .ck12-wbsplit { gap: 4px; padding-left: 6px; }
+}
+@media (max-width: 980px) {
+  .ck12-wbsplit-grp > b { display: none; }
+  .ck12-sdlay { width: 20px; height: 17px; }
+  .ck12-wbsplit-btn { padding: 0 6px; }
+}
+
+/* ── 格线（拖它改比例）· 落点高亮 · 拖拽中的源窗 ─────────────────────── */
+.ck12-sgrip {
+  position: fixed;
+  z-index: 138;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.ck12-sgrip.is-h { cursor: row-resize; }
+.ck12-sgrip::after {
+  content: '';
+  position: absolute;
+  /* 2026-12-09 用户第 8 轮：格与格之间**不要那条线** —— 默认完全透明（只留 6px 热区），
+     鼠标移上去 / 拖动时才亮一下，给「这里能拖」的反馈。放映时更是干干净净。 */
+  background: transparent;
+  border-radius: 2px;
+  transition: background 0.14s, box-shadow 0.14s;
+}
+.ck12-sgrip.is-v::after { left: 2px; top: 0; bottom: 0; width: 2px; }
+.ck12-sgrip.is-h::after { top: 2px; left: 0; right: 0; height: 2px; }
+.ck12-sgrip:hover::after,
+body.ck12-sgripping .ck12-sgrip::after {
+  background: var(--ck12-teal);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ck12-teal) 65%, transparent);
+}
+body.ck12-sgripping { cursor: col-resize; user-select: none; }
+
+/* 拖窗头换格位：落点框 + 源窗半透明 */
+.ck12-sdrop {
+  position: fixed;
+  z-index: 139;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px dashed var(--waccent, var(--ck12-teal));
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 10%, transparent);
+  box-shadow: inset 0 0 32px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 20%, transparent);
+}
+.ck12-cwin.is-dragging {
+  opacity: 0.55;
+  filter: saturate(0.8);
+}
+.ck12-cwin.is-slot .ck12-cwin-head { cursor: grab; }
+.ck12-cwin.is-dragging .ck12-cwin-head { cursor: grabbing; }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2026-12-09 第 10 轮：分屏让宽 + 顶部 SCENE 条 + 第 4 格后台卡片堆
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* 分屏时左侧编队栏整条收起（坞区左边界从 railw+12 提前到 12，多出 ~198px） */
+.ck12-rail.is-split-hidden { display: none; }
+/* ── 「⬡ 编队 N ▾」（第 17 轮起：SCENE·星环 pill 右侧，不进 pill 里面）──
+   2026-12-09 第 21 轮（用户：「分屏跟不分屏 SCENE 的位置会动，跟左边项目绑定重合」）：
+   `.ck12-hud-center` 不再是「flex 行整体居中」—— 那样分屏时多一个按钮就把 pill 往左推。
+   现在它是**零宽锚点**（left:50%, width:0）钉死在视口中轴，pill 自己
+   `left:0 + translateX(-50%)` 居中（分屏/不分屏同一位置），按钮用 JS 量出的
+   `--ck12-pillhw`（半个 pill 宽）贴到 pill 右缘外 8px。 */
+.ck12-hud-center {
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  width: 0;
+  height: 32px;
+  pointer-events: none;
+}
+.ck12-hud-center > * {
+  pointer-events: auto;
+}
+.ck12-hud-center .ck12-sceneread {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateX(-50%);
+  flex: none;
+}
+.ck12-scnbar {
+  position: absolute;
+  top: 50%;
+  /* --ck12-pillhw 由 CockpitHud 用 ResizeObserver 写进来（半个 pill 宽） */
+  left: calc(var(--ck12-pillhw, 106px) + 8px);
+  transform: translateY(-50%);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  height: 20px;
+  white-space: nowrap;
+}
+.ck12-scnbar-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 20px; padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 30%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal) 8%, transparent);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px; letter-spacing: 0.12em;
+  color: var(--ck12-teal);
+  cursor: pointer; transition: 0.14s;
+}
+.ck12-scnbar-btn:hover { background: color-mix(in srgb, var(--ck12-teal) 22%, transparent); color: #fff; }
+.ck12-scnbar-btn.is-open { background: color-mix(in srgb, var(--ck12-teal) 26%, transparent); color: #fff; }
+.ck12-scnbar-m { font-size: 10px; opacity: 0.9; }
+.ck12-scnbar-t b { color: var(--ck12-ink); font-size: 9.5px; }
+.ck12-scnbar-v { font-size: 8px; opacity: 0.8; }
+.ck12-scnbar-btn.is-open .ck12-scnbar-v { transform: rotate(180deg); }
+
+/* 下拉：就从它自己下面展开 —— 里面跑的是**左栏那个 CockpitFleetRail 本体**（.is-in-pop） */
+.ck12-scnbar-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 168;
+  /* 2026-12-09 第 18 轮用户：「宽度没给够，上下来了三行，超过范围框」——
+     左栏本体是给 198px 窄栏设计的，搬进面板要更宽才排得开（行内不再换行）。 */
+  width: 460px;
+  max-height: min(66vh, 560px);
+  display: flex; flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 26%, transparent);
+  background: rgba(12, 10, 32, 0.97);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+}
+/* 面板里的 rail：宽度交给面板、高度自适应、内滚；去掉左栏那套边距 */
+.ck12-rail.is-in-pop {
+  position: static;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 6px 4px;
+}
+.ck12-rail.is-in-pop .ck12-raillist {
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 2026-12-09 第 22 轮（用户：点「更多」后没滚动条、行全挤在一起）：
+     列表必须自己滚。以前只写了 flex:1 1 auto，行又带 min-height:0 → 12 行被
+     flex-shrink 压进固定高度，看着就是「全挤在一起」。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ck12-rail.is-in-pop .ck12-rail-h { padding-top: 2px; }
+/* 行内元素一律单行：标题/身份/阶段各自省略，不许把行撑成三行溢出面框 */
+.ck12-rail.is-in-pop .ck12-flrow {
+  flex-wrap: nowrap;
+  /* 关键：行**不许被压缩**（否则列表再长也是一堆被压扁的条），滚动交给 .ck12-raillist */
+  flex: 0 0 auto;
+}
+.ck12-rail.is-in-pop .ck12-flrow > * { flex-shrink: 0; }
+.ck12-rail.is-in-pop .ck12-fl-title,
+.ck12-rail.is-in-pop .ck12-flsub,
+.ck12-rail.is-in-pop .ck12-flsub-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 标题行 / 副行自己也不许折行（窄栏里靠 flex-wrap 分摊，宽面板里一排就够） */
+.ck12-rail.is-in-pop .ck12-fltop,
+.ck12-rail.is-in-pop .ck12-flbody { flex-wrap: nowrap; min-width: 0; }
+.ck12-rail.is-in-pop .ck12-flspin { flex: none; }
+
+/* 第 18 轮：从后台卡片栈被顶到第 4 格的窗，进来时带一小下（用户要求「有一点动画效果」） */
+@keyframes ck12-stk-win-in {
+  from { opacity: 0; transform: scale(0.965) translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+.ck12-cwin.is-stack-active { animation: ck12-stk-win-in 240ms cubic-bezier(0.22, 0.86, 0.26, 1); }
+
+/* ── 第 4 格：手机式应用切换器（pager） ── */
+.ck12-stk {
+  position: fixed;
+  z-index: 133;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 30%, transparent);
+  background: linear-gradient(180deg, rgba(20, 17, 46, 0.96), rgba(12, 10, 32, 0.96));
+  overflow: hidden;
+}
+.ck12-stk-head {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  color: var(--ck12-ink3);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ck12-stkflow {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  --cw: 220px; --step: 200px; --cur: 0; --drag: 0px;
+}
+.ck12-stkflow.is-drag .ck12-stkcard { transition: none; cursor: grabbing; }
+.ck12-stkcard {
+  position: absolute;
+  top: 6px; bottom: 8px; left: 50%;
+  width: var(--cw);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ck12-ink3) 22%, transparent);
+  background: linear-gradient(180deg, #231e50 0%, #161335 100%);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transform: translateX(calc(-50% + (var(--i) - var(--cur)) * var(--step) + var(--drag)))
+    scale(var(--sc, 1));
+  opacity: var(--op, 1);
+  transition: opacity 0.3s ease, filter 0.3s ease, box-shadow 0.2s, border-color 0.2s;
+  cursor: grab;
+  overflow: hidden;
+  will-change: transform;
+  user-select: none;
+}
+.ck12-stkcard.is-cur {
+  border-color: color-mix(in srgb, var(--ck12-teal) 50%, transparent);
+  background: linear-gradient(180deg, #272a5e 0%, #151a3a 100%);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.66), 0 0 0 1px color-mix(in srgb, var(--ck12-teal) 22%, transparent);
+}
+.ck12-stkcard-h { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; color: var(--ck12-ink); }
+.ck12-stkcard-g { font-size: 11px; }
+.ck12-stkcard-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck12-stkcard-n {
+  margin-left: auto; font-size: 8px; letter-spacing: 0.12em;
+  color: var(--ck12-ink3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-stage {
+  margin-top: 3px; font-size: 8.5px; letter-spacing: 0.1em;
+  color: var(--ck12-teal); opacity: 0.85;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-body { margin-top: 9px; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+.ck12-stkcard-line { font-size: 9.5px; line-height: 1.5; color: var(--ck12-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck12-stkcard-line.is-dim { color: var(--ck12-ink3); opacity: 0.8; }
+.ck12-stkcard-freeze {
+  margin-top: auto; display: flex; align-items: center; gap: 5px;
+  font-size: 8px; letter-spacing: 0.1em; color: var(--ck12-ink3);
+  padding-top: 7px; border-top: 1px dashed rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.ck12-stkcard-freeze i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.7; flex: none; }
+/* 箭头放在卡片正下方居中（不是隔着整格那么远） */
+.ck12-stkfoot { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 0 4px; }
+.ck12-stkbtn {
+  width: 30px; height: 19px; display: grid; place-items: center; padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ck12-teal) 28%, transparent);
+  background: color-mix(in srgb, var(--ck12-teal) 9%, transparent);
+  color: var(--ck12-teal); font-size: 9px; line-height: 1; cursor: pointer; transition: 0.14s;
+}
+.ck12-stkbtn:hover:not(:disabled) { background: color-mix(in srgb, var(--ck12-teal) 30%, transparent); color: #fff; }
+.ck12-stkbtn:disabled { opacity: 0.3; cursor: default; }
+.ck12-stkpos {
+  font-size: 8.5px; letter-spacing: 0.12em; color: var(--ck12-ink3);
+  font-family: var(--font-mono, ui-monospace, monospace); min-width: 44px; text-align: center;
+}
+.ck12-stkpos b { color: var(--ck12-ink); font-size: 9.5px; }
+.ck12-stkdots { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 0 5px; }
+.ck12-stkdots i { width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--ck12-ink3) 40%, transparent); transition: 0.2s; }
+.ck12-stkdots i.is-on { width: 12px; border-radius: 999px; background: var(--ck12-teal); box-shadow: 0 0 7px color-mix(in srgb, var(--ck12-teal) 70%, transparent); }

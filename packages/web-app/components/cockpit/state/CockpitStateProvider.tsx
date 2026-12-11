@@ -32,12 +32,34 @@ import {
   type CockpitRef,
   type CockpitSaid,
   type CockpitSelectSource,
+  type CockpitSplitApi,
+  type CockpitSplitState,
   type CockpitState,
   type CockpitTab,
   type CockpitThreadsApi,
   type CockpitWindowsApi,
 } from './cockpit-state'
 import { SCENE_COUNT } from '../scene/scene-model'
+import {
+  SPLIT_MAX,
+  SPLIT_LAYOUT_BY_ID,
+  SPLIT_LAYOUTS,
+  clampSplitRatio,
+  readSplitFrame,
+  splitAvail,
+  splitDefaultLayout,
+  pickSplitLayout,
+  mergeSplitSlots,
+  SPLIT_STACK_SLOT,
+  splitIsStack,
+  splitCapacity,
+  splitRects,
+  SPLIT_MAIN_ID,
+  type SplitLayoutId,
+} from '../chat/split-layout'
+import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
+import { GATE_SLOT_PREFIX, isGateSlot } from '../chat/split-layout'
+import { gateWinsSnapshot, setGateMin } from '../gate/gate-store'
 
 const CockpitStateContext = createContext<CockpitState | null>(null)
 
@@ -102,6 +124,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const [detailSource, setDetailSource] = useState<CockpitSelectSource>('fleet')
   const [chat, setChat] = useState<CockpitChatApi | null>(null)
   const [chatWindowState, setChatWindowState] = useState<CockpitChatWindowState>(INITIAL_CHAT_WINDOW)
+  /** 进坞时要知道主通讯台开着没有（它是坞里最核心那一格）——不把 state 挂进依赖。 */
+  const chatWinRef = useRef<CockpitChatWindowState>(chatWindowState)
+  chatWinRef.current = chatWindowState
   const [railOpen, setRailOpenState] = useState(false)
   const [fxState, setFxState] = useState<FxState>(INITIAL_FX)
 
@@ -111,6 +136,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   // 上方挡视线，而转达/委派信息在转录里本来就有。不要加回来。
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [windows, setWindows] = useState<CockpitPopWin[]>([])
+  /** 分屏坞读最新窗列表用（不把 windows 挂进 split 回调依赖，避免每次开↔关窗重建整包 API）。 */
+  const windowsRef = useRef<CockpitPopWin[]>([])
+  windowsRef.current = windows
   // 2026-11-30 用户：全舱同时只改名一条会话 —— 窗口开着输入框落窗头，没开落编队行。
   const [renaming, setRenaming] = useState<string | null>(null)
   const [panel, setPanel] = useState<CockpitPanelKind | null>(null)
@@ -127,6 +155,293 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   // —— 换色 / 回传入场不该把船开走。
   const [sceneIndex, setSceneIndex] = useState(0)
   const winSeqRef = useRef(0)
+
+  // ── v22-split（2026-12-09 用户）：会话分屏坞 ──────────────────────────
+  // 格位是算出来的（splitRects），**绝不写回 win.rect** —— 退出分屏就是关掉
+  // 这层算法，每扇窗自然回到自己原来的浮窗位置。
+  const [splitState, setSplitState] = useState<CockpitSplitState>({
+    // 2026-12-09 用户第 7 轮：分屏默认**等比例**（rx/ry 都是 0.5，四等分 / 左右对半），
+    // 想改比例拖格线，想换版式点底部选择器。
+    on: false, pinned: false, layout: '3c', slots: [], full: null, rx: 0.5, ry: 0.5,
+    stackCur: null, stackOpen: null,
+  })
+  /** 分屏时顶部 SCENE 条的「展开编队」浮层（2026-12-09 第 10 轮）。 */
+  const [sceneOpen, setSceneOpenState] = useState(false)
+  const setSceneOpen = useCallback((open: boolean) => setSceneOpenState(open), [])
+  /** 每扇窗最后一次被「碰」的时间：坞满时要换下最久没碰的那格。 */
+  const splitTouchedRef = useRef<Map<string, number>>(new Map())
+  /** 开窗回调里要知道「坞此刻开着吗」——不把 splitState 挂进 wins 的依赖。 */
+  const splitOnRef = useRef(false)
+  splitOnRef.current = splitState.on
+  const touchSplitWin = useCallback((id: string) => {
+    splitTouchedRef.current.set(id, Date.now())
+  }, [])
+  const focusSplitWin = useCallback((id: string) => {
+    setWindows((prev) => prev.map((w) => (w.id === id && w.min ? { ...w, min: false } : w)))
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('octopus:cockpit-win-focus', { detail: { id } }))
+      // 隧道窗自己监听的是 octopus:gate-focus（带原始 gate id）—— 进坞时同样要它置顶。
+      if (isGateSlot(id)) {
+        window.dispatchEvent(new CustomEvent('octopus:gate-focus', {
+          detail: { id: id.slice(GATE_SLOT_PREFIX.length) },
+        }))
+      }
+    }
+  }, [])
+
+  /** 一把窗放进坞；已在坞 = 聚焦（放映中则先还原）；坞满 = 换下最久没碰的那格。 */
+  const splitPlace = useCallback((winId: string) => {
+    touchSplitWin(winId)
+    if (isGateSlot(winId)) {
+      // 隧道窗有自己的 store：恢复最小化只能走它，不能去动 wins。
+      setGateMin(winId.slice(GATE_SLOT_PREFIX.length), false)
+    }
+    setWindows((prev) => prev.map((w) => (w.id === winId ? { ...w, min: false } : w)))
+    setSplitState((prev) => {
+      if (prev.slots.includes(winId)) {
+        const idx = prev.slots.indexOf(winId)
+        const cap = splitRects(prev.layout, readSplitFrame().area).length
+        if (idx >= cap) {
+          // 它被版式挤到坞条里了：和最后一格换位，让用户点得到。
+          const slots = prev.slots.slice()
+          const last = Math.max(0, cap - 1)
+          slots[idx] = slots[last]
+          slots[last] = winId
+          return { ...prev, slots, full: null, stackCur: winId, stackOpen: null }
+        }
+        // 2026-12-09 第 18 轮（用户：「点击开一个已有的会话，第 4 个被激活当前，
+        // 原来的第 4 个变成后台」）：它在后台卡片栈里 → 点它就是把它翻到第 4 格前台。
+        const stack = splitIsStack(prev.layout, prev.slots.length)
+        if (stack && idx >= SPLIT_STACK_SLOT) {
+          return { ...prev, stackCur: winId, stackOpen: winId, full: null }
+        }
+        return prev.full === winId ? { ...prev, full: null } : prev
+      }
+      const area = readSplitFrame().area
+      const slots = [...prev.slots, winId]
+      // 智能版式：用户手选过就听他的 —— 但**装不下就不听**（第 15 轮修）。
+      const layout = pickSplitLayout(prev, slots.length, area)
+
+      // 2026-12-09 第 18 轮修：淘汰判定原来用的是**当前**版式的容量（`prev.layout`）。
+      // 3 格状态下开第 4 扇时 prev.layout 还是 3c（容量 3 → cap 落到 SPLIT_MAX=4），
+      // 于是「刚满 4」就先把别的窗淘汰掉一个，随后版式才升到 4v —— 结果第 4 扇进来、
+      // 另一扇凭空消失。现在按**目标版式**判断：4 格版式下第 5 扇起进卡片栈，不淘汰；
+      // 只有「版式容量确实装不下、又不是卡片栈形态」才换下最久没碰的那格。
+      let final = [...slots]
+      const stackedNow = splitIsStack(layout, final.length)
+      if (!stackedNow && splitCapacity(layout) < final.length) {
+        while (final.length > splitCapacity(layout)) {
+          let victim = final[0]
+          let oldest = Number.POSITIVE_INFINITY
+          for (const id of final) {
+            if (id === winId) continue
+            const at = splitTouchedRef.current.get(id) ?? 0
+            if (at < oldest) { oldest = at; victim = id }
+          }
+          if (victim === winId) break
+          final = final.filter((id) => id !== victim)
+        }
+      }
+      slots.length = 0
+      slots.push(...final)
+      // 2026-12-09 第 18 轮：坞里已经有 4 格（第 4 格是卡片栈）时新开一扇，
+      // 用户期望「新的顶到第 4 格当前，原来第 4 格那颗退到后台」——
+      // 不是新窗默默躺在栈里当第 2 张卡。
+      const stacked = stackedNow
+      const idx = slots.indexOf(winId)
+      const openIt = stacked && idx >= SPLIT_STACK_SLOT
+      return {
+        ...prev,
+        on: true,
+        layout,
+        slots,
+        full: null,
+        stackCur: openIt ? winId : (prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null),
+        stackOpen: openIt ? winId : prev.stackOpen,
+      }
+    })
+    focusSplitWin(winId)
+  }, [focusSplitWin, touchSplitWin])
+
+  /** 出一格：后面的格补位前移；坞本身不自动关（开关权归用户点 WINDOWS）。 */
+  const splitPark = useCallback((winId: string) => {
+    setSplitState((prev) => {
+      if (!prev.slots.includes(winId)) return prev
+      const slots = prev.slots.filter((id) => id !== winId)
+      const layout = pickSplitLayout(prev, slots.length, readSplitFrame().area)
+      return {
+        ...prev,
+        slots,
+        layout,
+        full: prev.full === winId ? null : prev.full,
+        on: slots.length > 0 ? prev.on : false,
+      }
+    })
+  }, [])
+
+  /**
+   * 退坞：**保留 slots 顺序**（2026-12-09 第 5 轮：再点 WINDOWS 要还原之前那个布局），
+   * 只把分屏这一层关掉 —— 几何本来就是现算的，所以每扇窗立刻回到自己的 rect。
+   */
+  const splitExit = useCallback(() => {
+    setSplitState((prev) => ({ ...prev, on: false, full: null, stackCur: null, stackOpen: null }))
+    setSceneOpenState(false)
+    // 左栏要回来 → 坞区右移；等 React 提交完再量一次，窗下一帧就归位。
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refreshSplitFrame)
+  }, [])
+
+  const splitEnter = useCallback((layout?: SplitLayoutId) => {
+    const area = readSplitFrame().area
+    setSplitState((prev) => {
+      const gates = gateWinsSnapshot()
+      const gateIds = new Set(gates.map((gate) => `${GATE_SLOT_PREFIX}${gate.id}`))
+      /* v23-split-gate（2026-12-11 用户 IT-6：「时空隧道来的窗口现在并不能进行分屏」）：
+         坞位从「只认本舱弹窗 + 主通讯台」放开到**也认隧道窗**（id 用 gate:g1 前缀，
+         与本舱窗 w1 不撞）。隧道窗的几何 / 拖动 / 放映全走同一套 useSplitSlot。 */
+      const alive = prev.slots.filter(
+        (id) => id === SPLIT_MAIN_ID
+          || windowsRef.current.some((w) => w.id === id)
+          || gateIds.has(id),
+      )
+      // 没指定格位时，把当前没收起的窗按顺序带进坞。
+      // 2026-12-09 第 10 轮：4 格版式的第 4 格是卡片堆 → 全部进坞（不再砍到 4 扇）。
+      //
+      // 2026-12-09 第 16 轮修（用户：「一开始我 3 个，分屏之后关闭分屏，再从编队里
+      // 打开一个，再分屏还是 3 个」）：退坞时故意**保留 slots 顺序**（再点 WINDOWS
+      // 要还原之前那个布局），但那时 slots 是上一次的快照 —— 退坞期间新开的窗不在
+      // 里面，再进分屏就只按旧快照排，新开的第 4、5 扇根本进不了坞。
+      // 现在：旧顺序当基序，**把「活着但不在快照里」的窗按窗口序补到末尾**。
+      const open = [
+        ...windowsRef.current.filter((w) => !w.min).map((w) => w.id),
+        // 还没收起的隧道窗一起带进坞（顺序与窗口条一致：本舱窗在前，隧道窗在后）。
+        ...gates.filter((gate) => !gate.min).map((gate) => `${GATE_SLOT_PREFIX}${gate.id}`),
+      ]
+      let slots = mergeSplitSlots(alive, open)
+      // 主通讯台永远在最核心那一格（第 1 格 = 大格）；用户拖窗头仍然能把它换走。
+      const cw = chatWinRef.current
+      if (cw.open && !cw.mini && !cw.docked) {
+        slots = [SPLIT_MAIN_ID, ...slots.filter((id) => id !== SPLIT_MAIN_ID)]
+      } else {
+        slots = slots.filter((id) => id !== SPLIT_MAIN_ID)
+      }
+      for (const id of slots) touchSplitWin(id)
+      // 有参 = 用户点了某个版式；无参 = 点 WINDOWS 开关：
+      // 手选过的版式优先（还原「之前那个布局」），否则按窗数智能挑。
+      // 2026-12-09 第 15 轮：手选版式只在容量够时保留（2 格 pinned + 3 扇 → 必须升到 3c，
+      // 否则第 3 扇被甩到坞条）。带参进入（用户点了某个版式）才无条件听他的。
+      const next = layout
+        ? (splitAvail(layout, area) ? layout : splitDefaultLayout(slots.length, area))
+        : pickSplitLayout(prev, slots.length, area)
+      return {
+        on: true,
+        pinned: layout ? true : prev.pinned,
+        layout: next,
+        slots,
+        full: null,
+        rx: prev.rx,
+        ry: prev.ry,
+        stackCur: prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null,
+        stackOpen: null,
+      }
+    })
+    // 分屏一开，左栏立刻收起 → 坞区左边界要提前到 12：等 React 提交完再量一次。
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refreshSplitFrame)
+  }, [touchSplitWin])
+
+  // ── 第 4 格卡片堆（2026-12-09 第 13 轮：手机式 pager）────────────────
+  const setStackCur = useCallback((winId: string) => {
+    setSplitState((prev) => {
+      if (!prev.slots.includes(winId)) return prev
+      return { ...prev, stackCur: winId }
+    })
+  }, [])
+  const openStackWin = useCallback((winId: string) => {
+    touchSplitWin(winId)
+    setSplitState((prev) => {
+      if (!prev.slots.includes(winId)) return prev
+      return { ...prev, stackCur: winId, stackOpen: winId }
+    })
+  }, [touchSplitWin])
+  const backToCards = useCallback(() => {
+    setSplitState((prev) => (prev.stackOpen ? { ...prev, stackOpen: null } : prev))
+  }, [])
+  const stepStack = useCallback((dir: -1 | 1) => {
+    setSplitState((prev) => {
+      const ids = prev.slots.slice(SPLIT_STACK_SLOT)
+      if (ids.length < 2) return prev
+      const cur = prev.stackCur && ids.includes(prev.stackCur) ? prev.stackCur : ids[0]
+      const i = Math.max(0, Math.min(ids.length - 1, ids.indexOf(cur) + dir))
+      if (ids[i] === cur) return prev
+      return { ...prev, stackCur: ids[i] }
+    })
+  }, [])
+
+  const splitToggle = useCallback(() => {
+    if (splitState.on) splitExit()
+    else splitEnter()
+  }, [splitState.on, splitEnter, splitExit])
+
+  /** 换版式：放不下就降级到「格数最接近且能用」的版式，返回实际版式。 */
+  const splitSetLayout = useCallback((want: SplitLayoutId): SplitLayoutId => {
+    const area = readSplitFrame().area
+    const wantN = SPLIT_LAYOUT_BY_ID[want]?.n ?? 2
+    const usable = splitAvail(want, area)
+      ? want
+      : SPLIT_LAYOUTS
+        .filter((l) => splitAvail(l.id, area))
+        .sort((a, b) => Math.abs(a.n - wantN) - Math.abs(b.n - wantN) || b.n - a.n)[0]?.id ?? '2v'
+    // 不踢窗出坞：版式格数不够时，多出来的窗收进坞条 chip（hidden），
+    // 切回大版式就原地回来 —— 否则从 3 格切到 2 格再切回 3 格，第 3 扇就没了。
+    setSplitState((prev) => ({
+      ...prev,
+      pinned: true,
+      layout: usable,
+      full: prev.full && prev.slots.includes(prev.full) ? prev.full : null,
+    }))
+    return usable
+  }, [])
+
+  /**
+   * 坞区面积变了（左栏收起 / 视口 resize / WINDOWS 条增高）就重挑一次版式。
+   *
+   * 2026-12-09 第 15 轮（用户：「打开 2 个窗口…再打开 1 个，还是按 2 个去分屏」）：
+   * 版式是在**那一刻**用 `readSplitFrame()` 量的面积算出来的 —— 刚进分屏时左栏
+   * 还没收起，面积窄，3c / 4v 判为放不下，于是降级成 2v；等左栏真收起了，没人再算。
+   * 这里订阅面积，变了就按当前扇数重挑（手选版式装得下就不动）。
+   */
+  const splitFrame = useSplitFrame()
+  useEffect(() => {
+    setSplitState((prev) => {
+      if (!prev.on) return prev
+      const next = pickSplitLayout(prev, prev.slots.length, splitFrame.area)
+      return next === prev.layout ? prev : { ...prev, layout: next }
+    })
+  }, [splitFrame])
+
+  const splitSetFull = useCallback((winId: string | null) => {
+    if (winId) touchSplitWin(winId)
+    setSplitState((prev) => {
+      if (winId && !prev.slots.includes(winId)) return prev
+      return { ...prev, full: winId }
+    })
+    if (winId) focusSplitWin(winId)
+  }, [focusSplitWin, touchSplitWin])
+
+  const splitSwap = useCallback((a: string, b: string) => {
+    setSplitState((prev) => {
+      const i = prev.slots.indexOf(a)
+      const j = prev.slots.indexOf(b)
+      if (i < 0 || j < 0 || i === j) return prev
+      const slots = prev.slots.slice()
+      slots[i] = b
+      slots[j] = a
+      return { ...prev, slots }
+    })
+  }, [])
+
+  const splitSetRatio = useCallback((axis: 'rx' | 'ry', value: number) => {
+    setSplitState((prev) => ({ ...prev, [axis]: clampSplitRatio(axis, value) }))
+  }, [])
 
   // ── selection / tab ────────────────────────────────────────────────
   const select = useCallback((ref: CockpitRef | null, nextTab?: CockpitTab, source: CockpitSelectSource = 'fleet') => {
@@ -207,6 +522,8 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     if (hit) {
       // 已存在：恢复 + 聚焦事件（z 由窗自己 bump），不新建。
       focusWindow(hit.id)
+      // 分屏开着：坞外的窗会被压到坞下面 —— 点开会话就把它换进坞。
+      if (splitOnRef.current) splitPlace(hit.id)
       return true
     }
     if (windows.length >= COCKPIT_WIN_LIMIT) return false
@@ -214,14 +531,16 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => (prev.length >= COCKPIT_WIN_LIMIT
       ? prev
       : [...prev, { id, threadKey, sessionId: null, title: '', rect, min: false }]))
+    if (splitOnRef.current) splitPlace(id)
     return true
-  }, [windows, focusWindow])
+  }, [windows, focusWindow, splitPlace])
 
   /** v23：新会话草稿窗 —— 同时只留一扇没发消息的草稿（再点「新会话」= 聚焦它）。 */
   const openDraftWindow = useCallback((rect: CockpitPopWin['rect']): boolean => {
     const hit = windows.find((w) => w.threadKey === null && w.sessionId === null)
     if (hit) {
       focusWindow(hit.id)
+      if (splitOnRef.current) splitPlace(hit.id)
       return true
     }
     if (windows.length >= COCKPIT_WIN_LIMIT) return false
@@ -229,8 +548,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => (prev.length >= COCKPIT_WIN_LIMIT
       ? prev
       : [...prev, { id, threadKey: null, sessionId: null, title: '新会话', rect, min: false }]))
+    if (splitOnRef.current) splitPlace(id)
     return true
-  }, [windows, focusWindow])
+  }, [windows, focusWindow, splitPlace])
 
   /** 草稿 → 正式会话：只改数据，不动窗口 id / DOM（ChatPane 原样留在原地）。
    *  编队行由服务端委派账本提供（POST /cabins/:id/delegations/register）。 */
@@ -248,14 +568,18 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
 
   const closeWindow = useCallback((id: string) => {
     setWindows((prev) => prev.filter((w) => w.id !== id))
-  }, [])
+    // 关窗顺手把格位让出来（后面的格补位前移）。
+    splitPark(id)
+  }, [splitPark])
 
   const setWindowMin = useCallback((id: string, min: boolean) => {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, min } : w)))
+    // 分屏时「收起」= 出坞（坞位给后面的格），进 WINDOWS 条可再点回来。
+    if (min) splitPark(id)
     if (!min && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('octopus:cockpit-win-focus', { detail: { id } }))
     }
-  }, [])
+  }, [splitPark])
 
   const patchWindowRect = useCallback((id: string, rect: CockpitPopWin['rect']) => {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, rect } : w)))
@@ -285,6 +609,30 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       windows, openWindow, openDraftWindow, bindSession, renameWindow,
       renaming, beginRename, cancelRename,
       closeWindow, setWindowMin, patchWindowRect,
+    ],
+  )
+
+  // ── v22-split：坞的对外 API ───────────────────────────────────────────
+  const split = useMemo<CockpitSplitApi>(
+    () => ({
+      ...splitState,
+      setStackCur,
+      openStackWin,
+      backToCards,
+      stepStack,
+      enter: splitEnter,
+      exit: splitExit,
+      toggle: splitToggle,
+      setLayout: splitSetLayout,
+      place: splitPlace,
+      park: splitPark,
+      setFull: splitSetFull,
+      swap: splitSwap,
+      setRatio: splitSetRatio,
+    }),
+    [
+      splitState, splitEnter, splitExit, splitToggle, splitSetLayout,
+      splitPlace, splitPark, splitSetFull, splitSwap, splitSetRatio,
     ],
   )
 
@@ -478,6 +826,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       setRailOpen,
       threads,
       wins,
+      split,
+      sceneOpen,
+      setSceneOpen,
       panel,
       panelArg,
       openPanel,
@@ -510,7 +861,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       entryCabinId, selection, tab, detailSource, select, setTab, projectFilter, setProjectFilter,
       chat, reportChat, chatWindow,
       railOpen, setRailOpen,
-      threads, wins,
+      threads, wins, split, sceneOpen, setSceneOpen,
       panel, panelArg, openPanel, closePanel, flash, markArrival,
       inboxOpen, inboxSel, openInbox, closeInbox, selectInbox,
       activityOpen, activitySel, openActivity, closeActivity, selectActivity,

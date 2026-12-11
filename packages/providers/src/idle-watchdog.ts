@@ -27,6 +27,13 @@ export const DEFAULT_FIRST_EVENT_TIMEOUT_MS = 90_000
 /** Max silence between two events once the stream is live (default). */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
 
+/**
+ * Max silence while a background task legitimately keeps the stream quiet
+ * (a Maven/docker build is not a wedged transport). Also caps the turn itself:
+ * a background shell that never exits must not keep a chat turn open forever.
+ */
+export const DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS = 60 * 60_000
+
 export class IdleTimeoutError extends Error {
   readonly code = IDLE_TIMEOUT_CODE
 

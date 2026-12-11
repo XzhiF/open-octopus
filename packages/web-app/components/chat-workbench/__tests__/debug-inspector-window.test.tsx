@@ -68,6 +68,7 @@ function makeDetail(turn: number): TurnDebugDetail {
   const summary = makeTurn(turn)
   return {
     ...summary,
+    provider: "claude",
     user_message: `原始消息 T${turn}`,
     provider_message: turn === 9 ? `原始消息 T${turn}\n\n<system-reminder>\n角色卡\n</system-reminder>` : `原始消息 T${turn}`,
     system_prompt: "你是主 Agent。\n\n记忆快照",
@@ -198,6 +199,61 @@ describe("DebugInspectorWindow — 多轮调试", () => {
     fireEvent.click(screen.getByRole("tab", { name: "SDK" }))
     expect(await screen.findByText("claude_code")).toBeTruthy()
     expect(await screen.findByText("2.1.250")).toBeTruthy()
+  })
+
+  it("pi 会话在 Prompt 页展示 pi 实际 system prompt", async () => {
+    getSessionDebugTurn.mockImplementation(async (_sid: string, turn: number) => {
+      const detail = makeDetail(turn)
+      return {
+        ...detail,
+        provider: "pi" as const,
+        system_init: {
+          ...detail.system_init!,
+          systemPrompt: "You are running on the Octopus platform.\n\n<skills>octo-ui-review</skills>",
+        },
+      }
+    })
+    render(<DebugInspectorWindow sessionId="s-1" />)
+    await waitFor(() => expect(getSessionDebugTurn).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole("tab", { name: "Prompt" }))
+    expect(await screen.findByText(/You are running on the Octopus platform/)).toBeTruthy()
+    expect(screen.getByText(/pi 不走 Claude Code preset/)).toBeTruthy()
+  })
+
+  it("pi 会话：实际 prompt 里与宿主 append 重合的中段默认折叠（不是重复注入）", async () => {
+    const append = `你是主 Agent。\n\nUNIQUE_MID_TAG${'记忆行'.repeat(80)}`
+    const head = 'You are running on the Octopus platform. Your underlying model is deepseek-v4-flash.\n\n'
+    const tail = '\n\n<skills>octo-ui-review</skills>'
+    getSessionDebugTurn.mockImplementation(async (_sid: string, turn: number) => {
+      const detail = makeDetail(turn)
+      return {
+        ...detail,
+        provider: "pi" as const,
+        system_prompt: append,
+        system_init: {
+          ...detail.system_init!,
+          systemPrompt: `${head}${append}${tail}`,
+        },
+      }
+    })
+    const { container } = render(<DebugInspectorWindow sessionId="s-1" />)
+    await waitFor(() => expect(getSessionDebugTurn).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole("tab", { name: "Prompt" }))
+
+    // 头（身份行）与尾（<skills>）露出来；中段折叠成占位行
+    expect(await screen.findByText(/You are running on the Octopus platform/)).toBeTruthy()
+    expect(container.textContent).toContain('与下方「append 全文」逐字相同')
+    expect(screen.getByText('就地展开')).toBeTruthy()
+    expect(container.textContent).toContain('<skills>octo-ui-review</skills>')
+    // 默认不在「实际 prompt」展开体里重复渲染 append 全文（只有下方 append 全文那块出现一次）
+    const countTag = () => container.textContent!.split('UNIQUE_MID_TAG').length - 1
+    expect(countTag()).toBe(1)
+
+    // 就地展开后，中段才出现第二份
+    fireEvent.click(screen.getByText('就地展开'))
+    expect(countTag()).toBe(2)
+    expect(screen.getByText('收起')).toBeTruthy()
   })
 
   it("身份页签展示岗位包 diff（切换轮）", async () => {
