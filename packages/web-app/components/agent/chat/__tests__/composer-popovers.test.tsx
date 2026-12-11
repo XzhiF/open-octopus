@@ -95,4 +95,59 @@ describe("composer model / ctx 弹层", () => {
     expect(screen.getByText("系统提示")).toBeInTheDocument()
     expect(screen.getByText("线程历史")).toBeInTheDocument()
   })
+
+  it("自动压缩点：200K 档位禁用，切到 1M 后可勾选（默认 400K）", () => {
+    const onAutoCompactWindowChange = vi.fn()
+    const { rerender } = render(
+      <ChatArea
+        {...baseProps}
+        maxContext="200k"
+        autoCompactWindow={null}
+        onAutoCompactWindowChange={onAutoCompactWindowChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    expect(screen.getByText("自动压缩点")).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "启用自动压缩点" })).toBeDisabled()
+    expect(screen.getByText("先切到 1M")).toBeInTheDocument()
+
+    rerender(
+      <ChatArea
+        {...baseProps}
+        maxContext="1m"
+        autoCompactWindow={null}
+        onAutoCompactWindowChange={onAutoCompactWindowChange}
+      />,
+    )
+    fireEvent.click(screen.getByRole("checkbox", { name: "启用自动压缩点" }))
+    expect(onAutoCompactWindowChange).toHaveBeenCalledWith(400_000)
+  })
+
+  it("自动压缩点已设置：滑块出现（200K–800K），同一行", () => {
+    render(
+      <ChatArea {...baseProps} maxContext="1m" autoCompactWindow={400_000} />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    // Radix Popover 渲染在 portal 里，用 document 查而不是 render 容器。
+    const slider = document.querySelector('input[type="range"]') as HTMLInputElement
+    expect(slider).toBeTruthy()
+    expect(slider.min).toBe('200000')
+    expect(slider.max).toBe('800000')
+    expect(slider.value).toBe('400000')
+    // 开关与滑块都在同一个 auto-compact 容器内（同一行）。
+    expect(slider.closest('[data-auto-compact]')).toBeTruthy()
+  })
+
+  it("ctx 角标分母跟随自动压缩点", () => {
+    render(
+      <ChatArea
+        {...baseProps}
+        contextUsage={CTX}
+        maxContext="1m"
+        autoCompactWindow={400_000}
+      />,
+    )
+    // 84K / 400K → 21.0%
+    expect(screen.getByRole("button", { name: /84\.0K \/ 400K · 21\.0%/ })).toBeInTheDocument()
+  })
 })
