@@ -100,6 +100,27 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
     if (!gate.min) setActiveWin(winKey)
   }, [gate.min, winKey])
 
+  /* 2026-12-11 用户（第二轮反馈）：**已经分屏了之后再开一扇时空隧道窗**，
+     它不能飘在坞上面 —— 坞开着就自动占一格。
+     本舱会话窗是在 openWindow / openDraftWindow 里顺手 splitPlace 的，
+     隧道窗在另一个 store、不在那条路径上，所以在这里补一次。
+     只看「坞开着（splitOn）+ 我是谁（winKey）」两个信号：split 对象每次坞变动都换身份，
+     把它挂进依赖会把「用户手动出坞」也变成「再进坞」（所以走 ref 拿最新的 API）。 */
+  const splitRef = useRef(split)
+  splitRef.current = split
+  const splitOn = split.on
+  const joinedSplitRef = useRef(false)
+  useEffect(() => {
+    const api = splitRef.current
+    if (!splitOn) {
+      joinedSplitRef.current = false
+      return
+    }
+    if (joinedSplitRef.current) return
+    joinedSplitRef.current = true
+    if (!api.slots.includes(winKey)) api.place(winKey)
+  }, [splitOn, winKey])
+
   useEffect(() => {
     const onFocus = (event: Event) => {
       if ((event as CustomEvent<{ id?: string }>).detail?.id !== gate.id) return
