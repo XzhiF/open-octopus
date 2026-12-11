@@ -165,3 +165,46 @@ describe('CockpitSplitDock（覆盖层：格线 + 落点）', () => {
     expect(mocks.exit).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * v25 回归（2026-12-11 用户：「超过 4 个窗口的分屏，第 4 个格子后台卡片切换的
+ * 机制好像被改没了」）—— 把这条链路钉死在单测里，防止再被顺手删掉：
+ *   4 格版式 + 坞里 >4 扇 → 第 4 格由 CockpitSplitStack 接管（卡片堆），
+ *   卡片按 slots.slice(3) 来；stackOpen 有值时第 4 格交回那扇窗自己渲染。
+ */
+describe('第 4 格后台卡片堆（v25 回归钉子）', () => {
+  const FIVE = ['main', 'w1', 'w2', 'w3', 'w4']
+
+  it('4v + 5 扇 → 卡片堆出现，装的是第 4 格起的两扇', () => {
+    setup({ layout: '4v', slots: FIVE, stackCur: null, stackOpen: null })
+    const { container, getByTestId } = render(<CockpitSplitDock />)
+    expect(getByTestId('cockpit-split-stack')).toBeTruthy()
+    expect(container.querySelectorAll('[data-testid^="cockpit-stk-card-"]')).toHaveLength(2)
+    expect(getByTestId('cockpit-stk-card-w3')).toBeTruthy()
+    expect(getByTestId('cockpit-stk-card-w4')).toBeTruthy()
+  })
+
+  it('4v + 正好 4 扇 → 不出来（各占一格）', () => {
+    setup({ layout: '4v', slots: ['main', 'w1', 'w2', 'w3'], stackCur: null, stackOpen: null })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-stack"]')).toBeNull()
+  })
+
+  it('3c（3 格版式）+ 5 扇 → 不出来（多的进底部条，不是卡片堆）', () => {
+    setup({ layout: '3c', slots: FIVE, stackCur: null, stackOpen: null })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-stack"]')).toBeNull()
+  })
+
+  it('stackOpen 有值 → 第 4 格交回那扇窗，卡片堆让位', () => {
+    setup({ layout: '4v', slots: FIVE, stackCur: 'w4', stackOpen: 'w4' })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelector('[data-testid="cockpit-split-stack"]')).toBeNull()
+  })
+
+  it('第 4 格不上船员（只有前三格有 wactor）', () => {
+    setup({ layout: '4v', slots: FIVE, stackCur: null, stackOpen: null })
+    const { container } = render(<CockpitSplitDock />)
+    expect(container.querySelectorAll('.ck12-wactor')).toHaveLength(3)
+  })
+})
