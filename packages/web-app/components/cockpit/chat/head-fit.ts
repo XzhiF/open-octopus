@@ -38,7 +38,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
  * 2026-12-11（用户第二轮）：**模型 / CTX 压到最晚才收** ——
  * 「主会话 chat 省略得有点多，在最小宽度模式，至少能看模型与 ctx」。
  * 所以遥测从「一块」拆成三块独立收：TOKEN 用量最先收（数字能从 ⋯ 里看），
- * CTX 和 MODEL 排到 14 / 15，只有连标题都要挤没了才会进 ⋯。
+ * MODEL 与 CTX 排到 14 / 15，只有连标题都要挤没了才会进 ⋯。
+ * （用户第三轮定稿）两者之间 **模型先走、CTX 最后** ——
+ * 上下文占用是「要不要压缩 / 还能聊多久」的决策数字，比模型名更该留着。
  */
 export const FIT_PRIORITY = {
   /** 星核（技能 / 分身 / MCP）。 */
@@ -67,10 +69,10 @@ export const FIT_PRIORITY = {
   reel: 12,
   /** ⌁ 隧道标记（隧道窗的身份，最后才收）。 */
   glyph: 13,
-  /** 上下文占用 —— 用户要求窄窗也要看得见，倒数第二才收。 */
-  ctx: 14,
-  /** 模型名 —— 最后一个才收（最窄时留下一截模型名 + CTX%）。 */
-  model: 15,
+  /** 模型名 —— 倒数第二才收（窄窗先让位给 CTX）。 */
+  model: 14,
+  /** 上下文占用 —— 最后一个才收：它是「要不要压缩 / 还能聊多久」的决策数字。 */
+  ctx: 15,
 } as const
 
 export type FitId = string

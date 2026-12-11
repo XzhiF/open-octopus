@@ -76,7 +76,7 @@ describe('head-fit · 实测收纳', () => {
 
     const hidden = (screen.getByTestId('hidden').textContent ?? '').split(',').filter(Boolean)
     // 8 项按优先级从低到高收：attach(1) token(2) identity(5) rename(9) detail(10) reel(12)，
-    // 最后留下的两项必须是 ctx(14) + model(15) —— 窄窗也得看得见模型与上下文占用。
+    // 最后留下的两项必须是 model(14) + ctx(15) —— 窄窗也得看得见模型与上下文占用。
     expect(hidden).toEqual(['attach', 'token', 'identity', 'rename', 'detail', 'reel'])
     expect(hidden).not.toContain('ctx')
     expect(hidden).not.toContain('model')
@@ -153,9 +153,10 @@ describe('head-fit · ⋯ 菜单是窗头的投影', () => {
         'data-fit-hint': '重命名这条会话',
       })
     expect(fitAttrs('model', FIT_PRIORITY.model, '模型', { ghost: true })['data-fit-ghost']).toBe('1')
-    // 模型 / CTX 是最后才收的两项（优先级最大）
+    // 模型 / CTX 是最后才收的两项（优先级最大），且 **模型先走、CTX 最后**
     expect(FIT_PRIORITY.model).toBeGreaterThan(FIT_PRIORITY.reel)
     expect(FIT_PRIORITY.ctx).toBeGreaterThan(FIT_PRIORITY.reel)
+    expect(FIT_PRIORITY.ctx).toBeGreaterThan(FIT_PRIORITY.model)
   })
 
   it('fireEvent 点 ⋯ 之后，菜单里能看见被收起的动作', async () => {
