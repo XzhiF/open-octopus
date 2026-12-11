@@ -1,0 +1,106 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v23 追加样式 —— 顶栏两按钮 · 分屏坞（≤4 格）· 船员进窗
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{--ckbar:34px;--alpha:.58}
+
+/* ── 顶栏：编队 + 要我处理 + 作业坞 ───────────────────────────────── */
+.ckbar{position:absolute;left:10px;right:10px;top:54px;height:30px;z-index:52;display:flex;align-items:center;gap:8px}
+.ckbar .cksp{flex:1}
+.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap}
+.ckchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;cursor:pointer;
+  background:var(--glass2);backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;transition:.15s}
+.ckchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
+.ckchip.on{border-color:var(--teal);color:var(--teal);background:rgba(46,230,214,.14);box-shadow:0 0 14px rgba(46,230,214,.2)}
+.ckchip .dot{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);flex:none}
+.ckchip .chev{font-size:8px;color:var(--metal2);letter-spacing:0}
+.ckchip .cnt{min-width:16px;height:15px;padding:0 5px;border-radius:999px;display:grid;place-items:center;
+  font:800 9px/1 var(--font-mono);background:rgba(255,59,92,.22);color:#FF93A6}
+.ckchip.work .cnt{background:rgba(123,77,255,.28);color:#C7B2FF}
+/* 「要我处理」沿用原 inboxchip 元素（只搬位置，不改 id/handler），这里只覆盖外形 */
+.ckbar .inboxchip{position:static!important;display:flex!important;align-items:center;gap:7px;height:30px;
+  width:auto!important;min-width:0;padding:0 12px;border-radius:9px;transform:none;box-shadow:none;
+  background:var(--glass2);backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap}
+.ckbar .inboxchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
+.ckbar .inboxchip.on{border-color:var(--teal);color:var(--teal);background:rgba(46,230,214,.14)}
+
+/* 右栏退役（inbox 进顶栏，主菜单进作业坞） */
+.rightrail{display:none!important}
+
+/* 让位：编队 / 通讯台下移一条 bar（不加 !important —— 让 applyGeo 的 inline 几何仍能生效） */
+.fleetrail{top:calc(72px + var(--ckbar))}
+.fleetrail{max-height:calc(100vh - 88px - var(--ckbar))}
+.has-wins .fleetrail{max-height:calc(100vh - 132px - var(--ckbar))}
+.console{top:calc(66px + var(--ckbar))}
+/* 右栏退役后，通讯台右侧让出的 100px 收回来 */
+.console{right:10px}
+@media (max-width:900px){.console{right:10px}}
+
+/* 分屏时编队收起；点顶栏「编队」临时展开成浮层 */
+.fleetrail{transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .22s}
+body.docked .fleetrail{transform:translateX(calc(-100% - 16px));opacity:0;pointer-events:none}
+body.docked.fleet-open .fleetrail{transform:none;opacity:1;pointer-events:auto;z-index:62;box-shadow:0 26px 70px rgba(4,3,12,.7)}
+
+/* 作业坞浮层 */
+.workpop{position:absolute;z-index:70;min-width:272px;padding:10px;border-radius:14px;
+  background:linear-gradient(180deg,rgba(20,16,48,.985),rgba(9,7,24,.99));border:1px solid rgba(185,179,217,.32);
+  box-shadow:0 26px 70px rgba(4,3,12,.72)}
+.workpop::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:14px 14px 0 0;
+  background:linear-gradient(90deg,var(--teal),var(--sky),var(--violet),var(--pink));opacity:.85}
+.workpop[hidden]{display:none}
+.workpop .wp-h{display:flex;align-items:center;gap:8px;margin:2px 2px 9px;font:800 9px/1 var(--font-mono);letter-spacing:.14em;color:var(--metal2)}
+.workpop .wp-h b{color:var(--teal)}
+.workpop .wp-h span{margin-left:auto;letter-spacing:.1em;color:var(--metal2)}
+.workpop .rmenu{display:flex;flex-wrap:wrap;gap:8px}
+.workpop .wp-ab{margin-top:11px;padding-top:9px;border-top:1px solid rgba(185,179,217,.16);display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.workpop .wp-ab .ckchip{height:26px;font-size:10px;padding:0 10px}
+.workpop .wp-ab .lb{font:400 9px/1 var(--font-mono);letter-spacing:.12em;color:var(--metal2)}
+.workpop input[type=range]{width:74px;accent-color:var(--teal)}
+
+/* ── 分屏坞：每格右上角角色（半透明，能看底下的字） ─────────────── */
+.wactor{position:absolute;top:44px;right:6px;z-index:6;pointer-events:none;
+  height:clamp(150px,var(--actorh,34%),300px);aspect-ratio:2/3;width:auto;opacity:var(--alpha,.58);
+  filter:drop-shadow(0 10px 26px rgba(0,0,0,.5));
+  -webkit-mask-image:linear-gradient(180deg,#000 0 66%,rgba(0,0,0,.55) 86%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0 66%,rgba(0,0,0,.55) 86%,transparent 100%)}
+.wactor video,.wactor img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+.wactor img{display:none}
+.wactor.novid video{display:none}
+.wactor.novid img{display:block}
+.wactor .wt{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);white-space:nowrap;
+  padding:1px 7px;border-radius:999px;background:rgba(10,8,24,.72);border:1px solid rgba(185,179,217,.24);
+  font:700 8.5px/1.5 var(--font-mono);letter-spacing:.08em}
+.noactor{position:absolute;top:44px;right:8px;z-index:6;padding:2px 7px;border-radius:6px;
+  border:1px dashed rgba(185,179,217,.3);color:var(--metal2);font:400 8.5px/1.5 var(--font-mono);opacity:.8}
+
+/* 分屏时左舷大立绘退场（角色改为每格一位） */
+body.docked .character{opacity:0;pointer-events:none;transition:opacity .2s}
+
+/* 左舷立绘的静帧兜底层（换人瞬间 / 缺素材） */
+.character .sti{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;opacity:0;transition:opacity .2s;pointer-events:none}
+.character.still .sti{opacity:1}
+
+/* 分屏格里的窗口让出窗头的高度，避免角色压住内容首行 */
+body.docked .cwin .cwl,body.docked .console .con-log{padding-right:14px}
+
+/* ── 分屏格窗头：实测宽度逐级收纳（对齐 #IT-6 口径）────────────────── */
+[data-narrow="1"] .con-h .telem .tc.tok,
+[data-narrow="1"] .cwh .telem .tc.tok,
+[data-narrow="1"] .cwh .cwid{display:none!important}
+[data-narrow="2"] .con-h .con-av,
+[data-narrow="2"] .con-h #conMax,
+[data-narrow="2"] .con-h #conMin,
+[data-narrow="2"] .cwh .cwbtn,
+[data-narrow="2"] .cwh .telem{display:none!important}
+[data-narrow="3"] .con-h .telem .tc:first-child,
+[data-narrow="3"] .con-h .cwidx,
+[data-narrow="3"] .cwh .cwidx,
+[data-narrow="3"] .cwh .te{display:none!important}
+/* 作业坞里的主菜单：收紧尺寸，别撑成一列 */
+.workpop .rmenu{gap:6px;max-width:264px}
+.workpop .rmenu .rhex{width:50px;height:56px}
+.workpop .rmenu .rhex.big{width:56px;height:62px}
+.workpop .rmenu .rhex .ri{font-size:13px}
+.workpop .rmenu .rhex .rl{font-size:8px}
+.workpop .rmenu .morewrap{display:none}
