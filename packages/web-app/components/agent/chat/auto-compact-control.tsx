@@ -125,18 +125,21 @@ export function AutoCompactControl({
   const valueText = isClaude
     ? formatTokenCount(claudeValue, 0)
     : `${piValue}% · ${formatTokenCount(pointTokens, 0)}`
-  const editValue = isClaude ? String(claudeValue) : `${piValue}%`
+  // 编辑态用 K 为单位（400000 → 400），人不用数零；解析端仍认 400 / 400K / 400000。
+  const editValue = isClaude ? String(Math.round(claudeValue / 1_000)) : `${piValue}%`
+  const editUnit = isClaude ? 'K' : '%'
 
   const chipDisabled = disabled
 
   const startArming = () => {
     if (chipDisabled || editing) return
     setArmed(true)
+    // 200ms：既要给「我只是想拖一下」留反悔时间，又不能点完等一秒才有反应。
     armTimer.current = setTimeout(() => {
       setArmed(false)
       setDraft(editValue)
       setEditing(true)
-    }, 1000)
+    }, 200)
   }
   const cancelArming = () => {
     if (editing) return
@@ -187,7 +190,13 @@ export function AutoCompactControl({
         : `不设置：Pi 用默认余量 ${formatTokenCount(PI_DEFAULT_COMPACT_RESERVE, 0)}（窗口 ${contextWindowLabel(modelWindow ?? 0)} 约 ${formatTokenCount((modelWindow ?? 0) - PI_DEFAULT_COMPACT_RESERVE, 0)} 才压，几乎等于不压）。`)
 
   return (
-    <div className="flex flex-col gap-1.5" data-auto-compact={provider}>
+    <div
+      className="flex flex-col gap-1.5"
+      data-auto-compact={provider}
+      // 座舱浮窗/通讯台的窗口拖拽挂在容器冒泡上（整窗可拖）。滑块与开关必须
+      // 自己拦住 pointerdown，否则拖滑块会变成拖整扇窗。
+      onPointerDown={(event) => event.stopPropagation()}
+    >
       <div className="flex min-w-0 items-center gap-2">
         {/* ☑ 启用：禁用态（200K 档位）灰化并给出「先切到 1M」。 */}
         <button
@@ -225,6 +234,9 @@ export function AutoCompactControl({
             <input
               type="range"
               aria-label="自动压缩点"
+              // touch-action: none —— 移动端/触控板上拖动时不让浏览器抢去做页面滚动，
+              // 否则会出现「拖不动滑块、整条跟着跑」的手感。
+              style={{ touchAction: 'none' }}
               className="h-[18px] min-w-0 flex-1 cursor-pointer accent-pop-cyan"
               min={isClaude ? CLAUDE_AUTO_COMPACT_MIN : PI_AUTO_COMPACT_MIN_PCT}
               max={isClaude ? CLAUDE_AUTO_COMPACT_MAX : maxPercent}
@@ -233,27 +245,41 @@ export function AutoCompactControl({
               onChange={(e) => onSlider(e.target.value)}
             />
             {editing ? (
-              <input
-                ref={inputRef}
-                value={draft}
-                aria-label="输入自动压缩点"
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitEdit()
-                  else if (e.key === 'Escape') cancelEdit()
-                }}
-                onBlur={commitEdit}
-                className="h-[24px] w-[68px] shrink-0 rounded-[6px] border border-pop-cyan bg-pop-bg px-1.5 text-right font-mono text-[10.5px] text-pop-ink outline-none"
-              />
+              <span className="relative h-[24px] shrink-0" style={{ width: isClaude ? 58 : 46 }}>
+                <input
+                  ref={inputRef}
+                  value={draft}
+                  aria-label="输入自动压缩点"
+                  inputMode="decimal"
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitEdit()
+                    else if (e.key === 'Escape') cancelEdit()
+                  }}
+                  onBlur={commitEdit}
+                  className="h-[24px] w-full rounded-[6px] border border-pop-cyan bg-pop-bg pl-1.5 text-center font-mono text-[10.5px] text-pop-ink outline-none"
+                  style={isClaude ? { paddingRight: 14 } : undefined}
+                />
+                {isClaude && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 font-mono text-[9px] text-pop-dim"
+                  >
+                    {editUnit}
+                  </span>
+                )}
+              </span>
             ) : (
               <button
                 type="button"
                 onClick={startArming}
                 onBlur={cancelArming}
-                title="点一下停 1 秒可直接输入"
+                title="点一下可直接输入（Claude 以 K 为单位，如 400 = 400K）"
                 aria-label="点此输入自动压缩点"
                 className={cn(
-                  'h-[24px] shrink-0 rounded-[6px] border px-1.5 font-mono text-[10.5px] tabular-nums transition-colors',
+                  // 固定宽度：数值文本长短不能让滑块伸缩 —— 否则拖一下就像整条在乱跑。
+                  'h-[24px] shrink-0 overflow-hidden whitespace-nowrap rounded-[6px] border px-1 text-center font-mono text-[10.5px] tabular-nums transition-colors',
+                  isClaude ? 'w-[58px]' : 'w-[74px]',
                   armed
                     ? 'animate-pulse border-pop-cyan text-pop-cyan'
                     : 'border-pop-bd bg-pop-bg/40 text-pop-ink hover:border-pop-cyan/60',

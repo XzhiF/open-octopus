@@ -30,6 +30,7 @@ function chatWith(spies: {
     contextUsage: null,
     usage: null,
     submit() {},
+    seed() {},
     stop() {},
     ...spies,
   }
@@ -96,6 +97,55 @@ describe('通讯台 MODEL 弹层 — 引擎维度（2026-12-03）', () => {
     expect(screen.getByTestId('cockpit-con-model-pending')).toHaveTextContent('pi 待生效')
     fireEvent.click(screen.getByTestId('cockpit-con-model'))
     expect(screen.getByText('发送后生效')).toBeTruthy()
+  })
+})
+
+describe('通讯台 MODEL 弹层 — 自动压缩点（2026-12-11）', () => {
+  // 全舱 chat 的模型弹层是独立实现（不是 classic 的 ComposerModelPopover），
+  // 自动压缩点曾只在 classic 落地 —— 这条锁住全舱也必须有同一个控件。
+  it('Claude 200K：控件在但禁用，提示先切 1M；标题已改名「模型窗口」', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'claude',
+      contextWindow: '200k',
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    const box = screen.getByLabelText('启用自动压缩点')
+    expect(box).toBeDisabled()
+    expect(screen.getByText('模型窗口')).toBeTruthy()
+    expect(screen.queryByText('最大上下文')).toBeNull()
+  })
+
+  it('Claude 1M：勾上启用 → 写入默认压缩点 400K', () => {
+    const setAutoCompactWindow = vi.fn()
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'claude',
+      contextWindow: '1m',
+      autoCompactWindow: null,
+      setAutoCompactWindow,
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    fireEvent.click(screen.getByLabelText('启用自动压缩点'))
+    expect(setAutoCompactWindow).toHaveBeenCalledWith(400_000)
+  })
+
+  it('Pi：按窗口百分比给出滑块，拖动写回百分比', () => {
+    const setAutoCompactPercent = vi.fn()
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'pi',
+      modelContextWindow: 1_048_576,
+      autoCompactPercent: 40,
+      setAutoCompactPercent,
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    const slider = screen.getByLabelText('自动压缩点')
+    fireEvent.change(slider, { target: { value: '60' } })
+    expect(setAutoCompactPercent).toHaveBeenCalledWith(60)
   })
 })
 

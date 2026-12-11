@@ -49,6 +49,7 @@ import { ComposerAttachPopover, type ComposerExpertRef, type ComposerSkillRef, t
 import { ComposerIdentityPicker } from './composer-identity-picker'
 import { ComposerIdentityChip, type ComposerIdentityDisplay } from './composer-identity-chip'
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
+import { autoCompactPointOf } from '@/lib/agent/composer-settings'
 import { workPhrase, type WorkPhase } from '@/lib/agent/work-phrases'
 import { WORK_PHASE_TONE } from '@/lib/agent/chat-colors'
 
@@ -380,15 +381,14 @@ export function ChatArea({
   rewindEnabled = false, onRewind, onUndoRewind,
 }: ChatAreaProps) {
   // 自动压缩点：设了就把 ctx 角标的分母换成压缩点（原型口径：分母 = 压缩点）。
-  // Claude 是绝对值；Pi 是窗口百分比 → 换算成 token。
-  const autoCompactPoint = useMemo(() => {
-    if (provider === 'pi') {
-      if (autoCompactPercent == null || !modelContextWindow) return null
-      return Math.round((modelContextWindow * autoCompactPercent) / 100)
-    }
-    if ((maxContext ?? '200k') === '1m' && autoCompactWindow != null) return autoCompactWindow
-    return null
-  }, [provider, autoCompactPercent, modelContextWindow, maxContext, autoCompactWindow])
+  // Claude 是绝对值；Pi 是窗口百分比 → 换算成 token。口径单源 `autoCompactPointOf`。
+  const autoCompactPoint = useMemo(() => autoCompactPointOf({
+    provider: provider ?? 'claude',
+    claudeWindow: autoCompactWindow,
+    piPercent: autoCompactPercent,
+    context: maxContext,
+    modelWindow: modelContextWindow,
+  }), [provider, autoCompactPercent, modelContextWindow, maxContext, autoCompactWindow])
 
   const [input, setInput] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)

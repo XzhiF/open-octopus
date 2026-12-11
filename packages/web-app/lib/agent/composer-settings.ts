@@ -91,6 +91,26 @@ export function percentToReserveTokens(percent: number, window: number): number 
   return Math.max(1_000, window - point)
 }
 
+/**
+ * 自动压缩点（token）：设了值时「上下文角标分母」跟着它走（原型口径：分母 = 压缩点）。
+ * Claude 是绝对值且只在 1M 档位有意义；Pi 是窗口百分比 → 换算成 token。
+ * 单源：classic composer 与全舱遥测都用它，避免两套口径各自漂移。
+ */
+export function autoCompactPointOf(input: {
+  provider: 'claude' | 'pi'
+  claudeWindow?: number | null
+  piPercent?: number | null
+  context?: ComposerContext
+  modelWindow?: number | null
+}): number | null {
+  if (input.provider === 'pi') {
+    if (input.piPercent == null || !input.modelWindow || input.modelWindow <= 0) return null
+    return percentToTokens(input.piPercent, input.modelWindow)
+  }
+  if ((input.context ?? '200k') !== '1m') return null
+  return input.claudeWindow != null ? input.claudeWindow : null
+}
+
 export const COMPOSER_EFFORT_OPTIONS: Array<{ id: ComposerEffort; label: string }> = [
   { id: 'low', label: '低' },
   { id: 'medium', label: '中' },

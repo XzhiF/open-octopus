@@ -655,9 +655,9 @@ export function ChatPane({
   //   3. submit 走 ChatArea 暴露的 composer bridge（同一条提交管线）。
   const composerBridgeRef = useRef<ChatComposerBridge | null>(null)
   const [queueDepth, setQueueDepth] = useState(0)
-  const composerApiRef = useRef({ setModel, setEffort, setMaxContext, stopGenerate })
+  const composerApiRef = useRef({ setModel, setEffort, setMaxContext, setAutoCompactWindow, setAutoCompactPercent, stopGenerate })
   useEffect(() => {
-    composerApiRef.current = { setModel, setEffort, setMaxContext, stopGenerate }
+    composerApiRef.current = { setModel, setEffort, setMaxContext, setAutoCompactWindow, setAutoCompactPercent, stopGenerate }
   })
   const submitFromComposer = useCallback((text: string, meta?: ChatSendMeta) => {
     composerBridgeRef.current?.submit(text, meta)
@@ -680,6 +680,12 @@ export function ChatPane({
   const setContextStable = useCallback((next: CockpitChatApi['contextWindow']) => {
     composerApiRef.current.setMaxContext(next)
   }, [])
+  const setAutoCompactWindowStable = useCallback((next: number | null) => {
+    composerApiRef.current.setAutoCompactWindow(next)
+  }, [])
+  const setAutoCompactPercentStable = useCallback((next: number | null) => {
+    composerApiRef.current.setAutoCompactPercent(next)
+  }, [])
   const reportQueueDepth = useCallback((depth: number) => setQueueDepth(depth), [])
   const chatTelemetry = useMemo<CockpitChatApi>(() => ({
     model,
@@ -691,6 +697,8 @@ export function ChatPane({
     modelEfforts,
     effort,
     contextWindow: maxContext,
+    autoCompactWindow,
+    autoCompactPercent,
     presets: modelPresets,
     provider: currentProvider,
     pendingProvider,
@@ -721,13 +729,17 @@ export function ChatPane({
     setEffort: setEffortStable,
     setContext: setContextStable,
     setProvider: pickProvider,
+    setAutoCompactWindow: setAutoCompactWindowStable,
+    setAutoCompactPercent: setAutoCompactPercentStable,
   }), [
     model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
     effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
+    autoCompactWindow, autoCompactPercent,
     streaming, queueDepth, sessionId, contextUsage, sessionUsage,
     // 身份变化（会话自己的角色卡 / 是否舱主会话）也要上报，否则舰桥停在旧身份。
     cabinId, cabinMainSessionId, identity.label, identity.activeName, draftScope, activeTask,
     submitFromComposer, seedFromComposer, focusComposer, stopFromComposer, setModelStable, setEffortStable, setContextStable,
+    setAutoCompactWindowStable, setAutoCompactPercentStable,
   ])
   useChatTelemetry(chatTelemetry, onTelemetry)
 

@@ -43,18 +43,42 @@ describe('AutoCompactControl · Claude', () => {
     expect(screen.getByText('400K')).toBeInTheDocument()
   })
 
-  it('点数值停 1 秒才变输入框；输入 500K 生效', () => {
+  it('点数值 200ms 后变输入框；以 K 为单位输入 500 → 500K', () => {
     vi.useFakeTimers()
     const { container, onClaudeWindowChange } = setup({ claudeWindow: 400_000 })
     fireEvent.click(screen.getByLabelText('点此输入自动压缩点'))
-    act(() => { vi.advanceTimersByTime(999) })
+    act(() => { vi.advanceTimersByTime(199) })
     expect(container.querySelector('input[aria-label="输入自动压缩点"]')).toBeNull()
     act(() => { vi.advanceTimersByTime(1) })
     const input = container.querySelector('input[aria-label="输入自动压缩点"]') as HTMLInputElement
     expect(input).toBeTruthy()
-    fireEvent.change(input, { target: { value: '500K' } })
+    // 编辑态用 K 作单位：400000 显示 400，人不用数零。
+    expect(input.value).toBe('400')
+    fireEvent.change(input, { target: { value: '500' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onClaudeWindowChange).toHaveBeenCalledWith(500_000)
+  })
+
+  it('裸数字 200 = 200K（不必写 200000）', () => {
+    vi.useFakeTimers()
+    const { container, onClaudeWindowChange } = setup({ claudeWindow: 400_000 })
+    fireEvent.click(screen.getByLabelText('点此输入自动压缩点'))
+    act(() => { vi.advanceTimersByTime(200) })
+    const input = container.querySelector('input[aria-label="输入自动压缩点"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '200' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onClaudeWindowChange).toHaveBeenCalledWith(200_000)
+  })
+
+  it('控件自己拦住 pointerdown（否则座舱里拖滑块会变成拖整扇窗）', () => {
+    const { container } = setup({ claudeWindow: 400_000 })
+    const host = container.querySelector('[data-auto-compact]') as HTMLElement
+    const outside = vi.fn()
+    // 监听在 body：React 的 stopPropagation 会阻止事件继续向外冒泡。
+    document.body.addEventListener('pointerdown', outside)
+    fireEvent.pointerDown(host.querySelector('input[type="range"]')!)
+    document.body.removeEventListener('pointerdown', outside)
+    expect(outside).not.toHaveBeenCalled()
   })
 
   it('拖滑块把数值夹到合法区间', () => {
@@ -90,7 +114,7 @@ describe('AutoCompactControl · Pi', () => {
       provider: 'pi', piPercent: 40, modelWindow: 1_048_576,
     })
     fireEvent.click(screen.getByLabelText('点此输入自动压缩点'))
-    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => { vi.advanceTimersByTime(200) })
     const input = container.querySelector('input[aria-label="输入自动压缩点"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '500K' } })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -103,7 +127,7 @@ describe('AutoCompactControl · Pi', () => {
       provider: 'pi', piPercent: 40, modelWindow: 1_048_576,
     })
     fireEvent.click(screen.getByLabelText('点此输入自动压缩点'))
-    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => { vi.advanceTimersByTime(200) })
     const input = container.querySelector('input[aria-label="输入自动压缩点"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '400000' } })
     fireEvent.keyDown(input, { key: 'Enter' })

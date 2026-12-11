@@ -17,12 +17,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
+import { AutoCompactControl } from '@/components/agent/chat/auto-compact-control'
 import { SessionCostLedger } from '@/components/agent/chat/session-cost-ledger'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { formatCost, formatTokenCount } from '@/lib/format'
 import {
   COMPOSER_CONTEXT_OPTIONS,
   DEFAULT_MODEL_PRESETS,
+  autoCompactPointOf,
   contextWindowLabel,
   type ComposerContext,
   type ComposerEffort,
@@ -165,13 +167,28 @@ export function CockpitConsoleTelemetry({
   // 上下文芯片（2026-11-19 用户）：与 classic ContextUsageChip 同形 ——
   // `80.1K / 1M · 8.0%` + 芯片内进度条，不再只显示百分比。
   const ctx = chat?.contextUsage ?? null
+  // 自动压缩点：设了就把 CTX 芯片分母换成压缩点（与 classic 角标同口径）。
+  const compactionPoint = chat
+    ? autoCompactPointOf({
+        provider: (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi' ? 'pi' : 'claude',
+        claudeWindow: chat.autoCompactWindow,
+        piPercent: chat.autoCompactPercent,
+        context: chat.contextWindow,
+        modelWindow: chat.modelContextWindow,
+      })
+    : null
+  const ctxDenominator = compactionPoint && compactionPoint > 0
+    ? compactionPoint
+    : (ctx?.maxTokens ?? null)
   const ctxPct = ctx == null
     ? null
-    : Math.min(100, Math.max(0, Number.isFinite(ctx.percentage) ? ctx.percentage : 0))
+    : compactionPoint && compactionPoint > 0
+      ? Math.min(100, Math.max(0, (ctx.totalTokens / compactionPoint) * 100))
+      : Math.min(100, Math.max(0, Number.isFinite(ctx.percentage) ? ctx.percentage : 0))
   const ctxTone = ctxPct == null ? 'ok' : ctxPct >= 85 ? 'hot' : ctxPct >= 60 ? 'warn' : 'ok'
-  const ctxTokensLabel = ctx == null
+  const ctxTokensLabel = ctx == null || ctxDenominator == null
     ? ''
-    : `${formatTokenCount(ctx.totalTokens)} / ${formatTokenCount(ctx.maxTokens, 0)}`
+    : `${formatTokenCount(ctx.totalTokens)} / ${formatTokenCount(ctxDenominator, 0)}`
   // 模型不支持思考强度时，第三段改显示模型自己的上下文窗口（pi 走 models.yaml）。
   const effortOrWindow = chat
     ? chat.modelSupportsEffort === false
@@ -195,7 +212,7 @@ export function CockpitConsoleTelemetry({
         type="button"
         className="ck12-tc ck12-tcc"
         aria-expanded={open === 'model'}
-        title="模型设置 · 模型 / 思考强度 / 最大上下文"
+        title="模型设置 · 模型 / 思考强度 / 自动压缩点 / 模型窗口"
         data-testid={tid('model')}
         onClick={() => toggle('model')}
       >
@@ -278,6 +295,7 @@ export function CockpitConsoleTelemetry({
               usage={usage}
               stale={stale}
               currency={currency}
+              compactionPoint={compactionPoint}
               onClose={close}
               onLedger={startLedger}
             />
@@ -328,6 +346,11 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
   const effortOptions = chat.modelEfforts?.length
     ? EFFORTS.filter((item) => chat.modelEfforts!.includes(item.id))
     : EFFORTS
+  // 自动压缩点（2026-12-11）：与 classic 弹层同一份设置、同一个控件。
+  // 只影响对话、设备级记忆，不是会话本地状态。
+  const dropProvider: 'claude' | 'pi' = (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi'
+    ? 'pi'
+    : 'claude'
 
   return (
     <>
@@ -430,7 +453,27 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
       )}
 
       <div className="ck12-mp-sect">
-        <span>最大上下文</span>
+        <span>自动压缩点</span>
+        <small>{dropProvider === 'pi' ? '钩子' : '原生'}</small>
+      </div>
+      <div style={{ padding: '2px 10px 8px' }} data-section="auto-compact">
+        <AutoCompactControl
+          provider={dropProvider}
+          claudeWindow={chat.autoCompactWindow ?? null}
+          piPercent={chat.autoCompactPercent ?? null}
+          context={chat.contextWindow}
+          modelWindow={chat.modelContextWindow}
+          disabled={dropProvider === 'pi' ? !chat.modelContextWindow : chat.contextWindow !== '1m'}
+          disabledHint={dropProvider === 'pi'
+            ? '该模型没有可用的 context_window，无法按百分比设置压缩点。'
+            : '该档位窗口 200K，没有可调空间。切到 1M 后可设 200K–800K。'}
+          onClaudeWindowChange={(value) => chat.setAutoCompactWindow?.(value)}
+          onPiPercentChange={(value) => chat.setAutoCompactPercent?.(value)}
+        />
+      </div>
+
+      <div className="ck12-mp-sect">
+        <span>模型窗口</span>
         <small>{chat.modelDisplay ?? chat.model}</small>
       </div>
       {chat.modelContextWindow ? (
@@ -464,6 +507,7 @@ function CtxDrop({
   usage,
   stale,
   currency,
+  compactionPoint,
   onClose,
   onLedger,
 }: {
@@ -471,6 +515,7 @@ function CtxDrop({
   usage: ReturnType<typeof useCabinUsage>['usage']
   stale: boolean
   currency: ReturnType<typeof useBillingCurrency>
+  compactionPoint?: number | null
   onClose: () => void
   onLedger: () => void
 }) {
@@ -495,7 +540,7 @@ function CtxDrop({
       <DropHead title="上下文与消耗" note="本会话 · 本轮" onClose={onClose} />
       <div className="ck12-tp-b">
         {context ? (
-          <ContextUsagePanel contextUsage={context} />
+          <ContextUsagePanel contextUsage={context} compactionPoint={compactionPoint} />
         ) : (
           <div className="ck12-tp-empty">未就绪 · 这一轮还没有上下文数据</div>
         )}

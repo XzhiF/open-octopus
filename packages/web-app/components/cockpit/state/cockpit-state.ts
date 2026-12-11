@@ -107,6 +107,10 @@ export interface CockpitChatApi {
   modelContextWindow?: number
   effort: ComposerEffort
   contextWindow: ComposerContext
+  /** Claude：自动压缩点绝对值；null/undefined = 跟随默认（不传 env）。 */
+  autoCompactWindow?: number | null
+  /** Pi：自动压缩点窗口百分比；null/undefined = 跟随默认（不覆盖 reserveTokens）。 */
+  autoCompactPercent?: number | null
   /** 本会话当前引擎（claude / pi）。缺省视为 claude。 */
   provider?: 'claude' | 'pi'
   /** 已选、但还没随发送生效的引擎；null = 无待切。 */
@@ -142,6 +146,9 @@ export interface CockpitChatApi {
   setModel(id: string): void
   setEffort(effort: ComposerEffort): void
   setContext(window: ComposerContext): void
+  /** 自动压缩点（与 classic 同一份进程级 composer 设置）。 */
+  setAutoCompactWindow?(value: number | null): void
+  setAutoCompactPercent?(value: number | null): void
 }
 
 export interface CockpitRect {
