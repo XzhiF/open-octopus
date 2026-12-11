@@ -1,0 +1,60 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v25（2026-12-11）· 分屏瓦片右上角的船员
+   口径（用户定案 A）：格 1 汐音 / 格 2 青柠 / 格 3 紫苑 / **第 4 格不上人**。
+   逐值对照 docs/cabin-design/cockpit-v25.html 的 .wactor：
+   半透明压在工作内容之上、不吃点击、底部渐隐融进窗里。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.ck12-crewtiles {
+  position: fixed;
+  inset: 0;
+  z-index: 128;          /* 高于坞内窗（101+）、低于浮层 / 菜单（160+） */
+  pointer-events: none;  /* 纯装饰：窗头按钮、正文选区、滚动全都不受影响 */
+}
+
+.ck12-wactor {
+  position: absolute;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.5));
+  /* 底部渐隐：角色下半身自然融进窗内内容，不做硬切 */
+  -webkit-mask-image: linear-gradient(180deg, #000 0 64%, rgba(0, 0, 0, 0.5) 86%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0 64%, rgba(0, 0, 0, 0.5) 86%, transparent 100%);
+  transition: opacity 0.18s ease;
+}
+
+.ck12-wactor video,
+.ck12-wactor img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+}
+
+/* 静帧只在视频起不来时兜底（浏览器不支持 / 解码失败） */
+.ck12-wactor img { display: none; }
+.ck12-wactor.is-still video { display: none; }
+.ck12-wactor.is-still img { display: block; }
+
+.ck12-wactor-name {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 8, 24, 0.72);
+  border: 1px solid var(--ck12-edge);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* 省电 / 减低动效：停掉视频层，只留静帧（角色的「在场」语义不丢） */
+@media (prefers-reduced-motion: reduce) {
+  .ck12-wactor video { display: none; }
+  .ck12-wactor img { display: block; }
+}

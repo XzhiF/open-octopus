@@ -120,5 +120,5 @@ packages/mobile/ios/.symlinks/
 packages/mobile/assets/
 packages/mobile/android/build/
 
-# 船员动作源片（每支 ~6MB，201MB，由 _motion-crew.mjs 从源料仓生成；缩略图 thumbs/ 入库）
-docs/cabin-design/crew/motion/*.webm
+# 船员动作成果片已入仓（640×960@24fps CRF31，35 支共 22MB，见 _shrink-crew.mjs）；
+# 原始 768×1152@30fps 版本 194MB 不入仓，可由 _motion-crew.mjs 从源料仓重生成。
