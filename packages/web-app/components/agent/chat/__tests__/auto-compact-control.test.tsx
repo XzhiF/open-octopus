@@ -96,4 +96,17 @@ describe('AutoCompactControl · Pi', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onPiPercentChange).toHaveBeenCalledWith(48)
   })
+
+  it('裸 token 数 400000 也认（换算 38%），不被当成 K', () => {
+    vi.useFakeTimers()
+    const { container, onPiPercentChange } = setup({
+      provider: 'pi', piPercent: 40, modelWindow: 1_048_576,
+    })
+    fireEvent.click(screen.getByLabelText('点此输入自动压缩点'))
+    act(() => { vi.advanceTimersByTime(1000) })
+    const input = container.querySelector('input[aria-label="输入自动压缩点"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '400000' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onPiPercentChange).toHaveBeenCalledWith(38)
+  })
 })

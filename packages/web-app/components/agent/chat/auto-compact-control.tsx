@@ -76,7 +76,8 @@ function parsePiInput(raw: string, window: number | undefined): number | null {
   if (unit === 'k') value *= 1_000
   else if (unit === 'm') value *= 1_000_000
   if (!unit && value <= 100) return clampPiAutoCompactPercent(value, window) // 裸 40 = 40%
-  if (!unit) value *= 1_000 // 裸 400000? 直接按 token 处理需 >100；400 → 400K
+  if (!unit && value <= 10_000) value *= 1_000 // 裸 400 = 400K
+  // 裸 400000 直接当 token 数
   return tokensToPercent(value, window) ?? null
 }
 
