@@ -283,11 +283,13 @@ function CockpitPopWinView({
           <button
             type="button"
             className="ck12-cwin-back"
-            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            title={`收回第 4 格的卡片堆 —— 后台还有 ${Math.max(0, split.slots.length - 4)} 扇，左右箭头 / 拖动切换`}
             data-testid={`cockpit-win-back-${win.id}`}
+            {...fitAttrs('back', FIT_PRIORITY.back, '回后台卡片堆', { glyph: '⤺', hint: '第 4 格 · 手机式卡片' })}
             onClick={() => split.backToCards()}
           >
             ⤺ 后台
+            {split.slots.length > 4 && <b>{split.slots.length - 4}</b>}
           </button>
         )}
         {unread > 0 && (
@@ -774,11 +776,13 @@ function CockpitSessionWinView({
           <button
             type="button"
             className="ck12-cwin-back"
-            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            title={`收回第 4 格的卡片堆 —— 后台还有 ${Math.max(0, split.slots.length - 4)} 扇，左右箭头 / 拖动切换`}
             data-testid={`cockpit-win-back-${win.id}`}
+            {...fitAttrs('back', FIT_PRIORITY.back, '回后台卡片堆', { glyph: '⤺', hint: '第 4 格 · 手机式卡片' })}
             onClick={() => split.backToCards()}
           >
             ⤺ 后台
+            {split.slots.length > 4 && <b>{split.slots.length - 4}</b>}
           </button>
         )}
         <span

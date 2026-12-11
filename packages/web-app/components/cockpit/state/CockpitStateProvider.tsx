@@ -247,17 +247,24 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       // 2026-12-09 第 18 轮：坞里已经有 4 格（第 4 格是卡片栈）时新开一扇，
       // 用户期望「新的顶到第 4 格当前，原来第 4 格那颗退到后台」——
       // 不是新窗默默躺在栈里当第 2 张卡。
-      const stacked = stackedNow
+      //
+      // 2026-12-11 用户改口（定案 A）：**新窗只成为当前卡，不自动展开**。
+      // 自动展开会让第 4 格立刻变成那扇真窗、卡片堆整片消失，用户以为
+      // 「后台卡片切换没了」；停在卡片堆里才看得出这一格是手机式 pager。
+      // 想进第 4 格前台 = 点中间那张（openStackWin，见上面 idx >= SPLIT_STACK_SLOT 分支）。
       const idx = slots.indexOf(winId)
-      const openIt = stacked && idx >= SPLIT_STACK_SLOT
+      const inStack = stackedNow && idx >= SPLIT_STACK_SLOT
       return {
         ...prev,
         on: true,
         layout,
         slots,
         full: null,
-        stackCur: openIt ? winId : (prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null),
-        stackOpen: openIt ? winId : prev.stackOpen,
+        stackCur: inStack
+          ? winId
+          : (prev.stackCur && slots.includes(prev.stackCur) ? prev.stackCur : null),
+        // 新窗进栈：收回卡片堆看清楚（否则原先展开的那扇会把这一格占着）。
+        stackOpen: inStack ? null : prev.stackOpen,
       }
     })
     focusSplitWin(winId)
