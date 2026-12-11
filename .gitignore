@@ -119,3 +119,6 @@ packages/mobile/ios/Pods/
 packages/mobile/ios/.symlinks/
 packages/mobile/assets/
 packages/mobile/android/build/
+
+# 船员动作源片（每支 ~6MB，201MB，由 _motion-crew.mjs 从源料仓生成；缩略图 thumbs/ 入库）
+docs/cabin-design/crew/motion/*.webm
