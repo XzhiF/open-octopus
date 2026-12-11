@@ -1,15 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   v23 追加样式 —— 顶栏两按钮 · 分屏坞（≤4 格）· 船员进窗
+   v23 · 分屏坞（还原生产原码）+ 新模型（顶栏两按钮 / 船员进瓦片）
    ═══════════════════════════════════════════════════════════════════════ */
 :root{--ckbar:34px;--alpha:.58}
 
-/* ── 顶栏：编队 + 要我处理 + 作业坞 ───────────────────────────────── */
+/* ── 顶栏：[编队][要我处理][作业坞] ───────────────────────────────── */
 .ckbar{position:absolute;left:10px;right:10px;top:54px;height:30px;z-index:52;display:flex;align-items:center;gap:8px}
 .ckbar .cksp{flex:1}
-.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap}
+.ckbar .ckhint{font:400 9.5px/1 var(--font-mono);color:var(--metal2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44%}
 .ckchip{display:flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;cursor:pointer;
-  background:var(--glass2);backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
-  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;transition:.15s}
+  background:var(--glass2,rgba(20,16,44,.72));backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;transition:.15s;flex:none}
 .ckchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
 .ckchip.on{border-color:var(--teal);color:var(--teal);background:rgba(46,230,214,.14);box-shadow:0 0 14px rgba(46,230,214,.2)}
 .ckchip .dot{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal);flex:none}
@@ -17,33 +17,26 @@
 .ckchip .cnt{min-width:16px;height:15px;padding:0 5px;border-radius:999px;display:grid;place-items:center;
   font:800 9px/1 var(--font-mono);background:rgba(255,59,92,.22);color:#FF93A6}
 .ckchip.work .cnt{background:rgba(123,77,255,.28);color:#C7B2FF}
-/* 「要我处理」沿用原 inboxchip 元素（只搬位置，不改 id/handler），这里只覆盖外形 */
+/* 「要我处理」沿用原 #inboxchip 元素（只搬位置） */
 .ckbar .inboxchip{position:static!important;display:flex!important;align-items:center;gap:7px;height:30px;
   width:auto!important;min-width:0;padding:0 12px;border-radius:9px;transform:none;box-shadow:none;
-  background:var(--glass2);backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
-  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap}
+  background:var(--glass2,rgba(20,16,44,.72));backdrop-filter:blur(10px);border:1px solid rgba(185,179,217,.26);
+  color:var(--ink2);font:600 11px/1 var(--font-ui);white-space:nowrap;flex:none}
 .ckbar .inboxchip:hover{border-color:var(--teal);color:#fff;background:rgba(46,230,214,.1)}
 .ckbar .inboxchip.on{border-color:var(--teal);color:var(--teal);background:rgba(46,230,214,.14)}
+.ckbar .inboxchip .it2,.ckbar .inboxchip .ib{font-size:9px}
 
-/* 右栏退役（inbox 进顶栏，主菜单进作业坞） */
+/* 右栏退役（inbox 进顶栏、主菜单进作业坞）—— 释放 116px 给坞 */
 .rightrail{display:none!important}
 
-/* 让位：编队 / 通讯台下移一条 bar（不加 !important —— 让 applyGeo 的 inline 几何仍能生效） */
+/* 让位一条 bar */
 .fleetrail{top:calc(72px + var(--ckbar))}
 .fleetrail{max-height:calc(100vh - 88px - var(--ckbar))}
 .has-wins .fleetrail{max-height:calc(100vh - 132px - var(--ckbar))}
-.console{top:calc(66px + var(--ckbar))}
-/* 右栏退役后，通讯台右侧让出的 100px 收回来 */
-.console{right:10px}
-@media (max-width:900px){.console{right:10px}}
+.console{top:calc(66px + var(--ckbar));right:10px}
 
-/* 分屏时编队收起；点顶栏「编队」临时展开成浮层 */
-.fleetrail{transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .22s}
-body.docked .fleetrail{transform:translateX(calc(-100% - 16px));opacity:0;pointer-events:none}
-body.docked.fleet-open .fleetrail{transform:none;opacity:1;pointer-events:auto;z-index:62;box-shadow:0 26px 70px rgba(4,3,12,.7)}
-
-/* 作业坞浮层 */
-.workpop{position:absolute;z-index:70;min-width:272px;padding:10px;border-radius:14px;
+/* ── 作业坞浮层 ─────────────────────────────────────────────────── */
+.workpop{position:absolute;z-index:72;min-width:276px;padding:10px;border-radius:14px;
   background:linear-gradient(180deg,rgba(20,16,48,.985),rgba(9,7,24,.99));border:1px solid rgba(185,179,217,.32);
   box-shadow:0 26px 70px rgba(4,3,12,.72)}
 .workpop::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:14px 14px 0 0;
@@ -52,18 +45,109 @@ body.docked.fleet-open .fleetrail{transform:none;opacity:1;pointer-events:auto;z
 .workpop .wp-h{display:flex;align-items:center;gap:8px;margin:2px 2px 9px;font:800 9px/1 var(--font-mono);letter-spacing:.14em;color:var(--metal2)}
 .workpop .wp-h b{color:var(--teal)}
 .workpop .wp-h span{margin-left:auto;letter-spacing:.1em;color:var(--metal2)}
-.workpop .rmenu{display:flex;flex-wrap:wrap;gap:8px}
+.workpop .rmenu{display:flex;flex-wrap:wrap;gap:6px;max-width:264px}
+.workpop .rmenu .rhex{width:50px;height:56px}
+.workpop .rmenu .rhex.big{width:56px;height:62px}
+.workpop .rmenu .rhex .ri{font-size:13px}
+.workpop .rmenu .rhex .rl{font-size:8px}
 .workpop .wp-ab{margin-top:11px;padding-top:9px;border-top:1px solid rgba(185,179,217,.16);display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .workpop .wp-ab .ckchip{height:26px;font-size:10px;padding:0 10px}
 .workpop .wp-ab .lb{font:400 9px/1 var(--font-mono);letter-spacing:.12em;color:var(--metal2)}
-.workpop input[type=range]{width:74px;accent-color:var(--teal)}
+.workpop input[type=range]{width:70px;accent-color:var(--teal)}
 
-/* ── 分屏坞：每格右上角角色（半透明，能看底下的字） ─────────────── */
-.wactor{position:absolute;top:44px;right:6px;z-index:6;pointer-events:none;
-  height:clamp(150px,var(--actorh,34%),300px);aspect-ratio:2/3;width:auto;opacity:var(--alpha,.58);
+/* ══ 分屏坞 ══════════════════════════════════════════════════════ */
+/* 分屏时左舷立绘退场（角色改为进瓦片） */
+#app.split .character{display:none!important}
+/* 编队：分屏时收起，点 SCENE pill 里的「⬡ 编队 N ▾」从那里下来 */
+#app.split .fleetrail{transform:translateX(calc(-100% - 18px));opacity:0;pointer-events:none;
+  transition:transform .26s cubic-bezier(.2,.8,.2,1),opacity .2s}
+#app.split .fleetrail.is-in-pop{transform:none;opacity:1;pointer-events:auto;
+  position:absolute;z-index:66;box-shadow:0 28px 74px rgba(4,3,12,.72);overflow:auto}
+/* 瓦片本体 */
+#app.split .console,#app.split .cwin{transition:left .26s cubic-bezier(.2,.8,.2,1),top .26s cubic-bezier(.2,.8,.2,1),width .26s cubic-bezier(.2,.8,.2,1),height .26s cubic-bezier(.2,.8,.26,1)}
+#app.split .console .grip,#app.split .cwin .cwgr{display:none!important}
+#app.split .console.focus,#app.split .cwin.focus{border-color:color-mix(in srgb,var(--teal) 82%,rgba(10,8,24,.9));
+  box-shadow:0 20px 60px rgba(16,13,40,.55),0 0 40px rgba(46,230,214,.32)}
+.split-hidden{display:none!important}
+
+/* WINDOWS 按钮 = 分屏开关 */
+#winBar .wl{cursor:pointer;border-radius:6px;padding:2px 5px;transition:.15s}
+#winBar .wl:hover{color:#fff;background:rgba(255,255,255,.08)}
+#winBar .wl.on{color:var(--teal);background:rgba(46,230,214,.16)}
+
+/* 版式选择器（住在 WINDOWS 条那一行） */
+.ck12-wbsplit{display:flex;align-items:center;gap:6px;flex:none;margin-left:2px;padding-left:8px;border-left:1px solid rgba(185,179,217,.26)}
+.ck12-wbsplit-cur{font:800 8.5px/1 var(--font-mono);letter-spacing:.1em;color:var(--teal);white-space:nowrap}
+.ck12-wbgrp{display:flex;align-items:center;gap:3px}
+.ck12-wbg{font:800 8px/1 var(--font-mono);color:var(--metal2);font-style:normal;width:8px;text-align:center}
+.ck12-wbsplit-b{flex:none;height:20px;padding:0 7px;border-radius:5px;cursor:pointer;
+  background:rgba(255,255,255,.06);border:1px solid rgba(185,179,217,.24);color:var(--ink2);
+  font:700 9px/1 var(--font-ui);white-space:nowrap;transition:.14s}
+.ck12-wbsplit-b:hover:not(.is-off){color:#fff;border-color:var(--teal)}
+.ck12-wbsplit-b.is-on{color:var(--teal);border-color:rgba(46,230,214,.62);background:rgba(46,230,214,.15)}
+.ck12-wbsplit-b.is-off{opacity:.34;cursor:not-allowed;text-decoration:line-through}
+.ck12-wbsplit-b.is-exit{color:#FF93A6;border-color:rgba(255,93,120,.4)}
+.ck12-wbsplit-b.is-exit:hover{color:#fff;background:rgba(255,93,120,.2);border-color:#FF5D78}
+.ck12-wbsep{width:1px;height:16px;background:rgba(185,179,217,.26);flex:none}
+
+/* 格线（2v 可拖左右比例） */
+.ck12-sgrip{position:absolute;z-index:24;width:10px;cursor:col-resize;
+  background:linear-gradient(180deg,transparent,rgba(46,230,214,.22),transparent);
+  border-left:1px solid rgba(46,230,214,.3);border-right:1px solid rgba(46,230,214,.3)}
+.ck12-sgrip:hover,.ck12-sgrip.is-drag{background:rgba(46,230,214,.22);border-color:var(--teal)}
+
+/* 第 4 格：后台卡片堆（手机式 pager） */
+.ck12-stk{position:absolute;z-index:22;pointer-events:auto;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;
+  background:linear-gradient(180deg,rgba(14,11,34,.94),rgba(8,6,20,.96));
+  border:1px solid rgba(185,179,217,.22);box-shadow:0 16px 44px rgba(4,3,12,.5)}
+.ck12-stk-head{flex:none;padding:7px 10px 6px;font:700 8.5px/1.4 var(--font-mono);letter-spacing:.06em;
+  color:var(--metal2);border-bottom:1px solid rgba(185,179,217,.14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck12-stkflow{position:relative;flex:1;min-height:0;display:flex;align-items:center;pointer-events:auto;
+  touch-action:pan-y;cursor:grab;overflow:hidden}
+.ck12-stkflow.is-drag{cursor:grabbing}
+.ck12-stkcard{position:absolute;left:50%;top:50%;width:var(--cw);flex:none;pointer-events:auto;
+  transform:translate(calc(-50% + (var(--i) - var(--cur)) * var(--step) + var(--drag,0px)),-50%) scale(var(--sc));
+  opacity:var(--op);transition:transform .38s cubic-bezier(.22,.86,.26,1),opacity .3s;
+  border-radius:11px;padding:9px 10px;background:linear-gradient(180deg,rgba(30,24,62,.96),rgba(14,11,32,.98));
+  border:1px solid rgba(185,179,217,.26);box-shadow:0 14px 34px rgba(4,3,12,.55)}
+.ck12-stkflow.is-drag .ck12-stkcard{transition:none}
+.ck12-stkcard.is-cur{border-color:rgba(46,230,214,.5);box-shadow:0 16px 40px rgba(4,3,12,.6),0 0 26px rgba(46,230,214,.18)}
+.ck12-stkcard-h{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.ck12-stkcard-g{font-size:10px;color:var(--teal)}
+.ck12-stkcard-t{flex:1;min-width:0;font:700 10.5px/1.3 var(--font-ui);color:#EDEBFA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck12-stkcard-n{flex:none;font:800 8px/1 var(--font-mono);color:var(--metal2)}
+.ck12-stkcard-stage{font:600 9px/1.4 var(--font-mono);color:var(--sky);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck12-stkcard-line{font:400 9px/1.5 var(--font-mono);color:var(--ink2)}
+.ck12-stkcard-line.is-dim{color:var(--metal2)}
+.ck12-stkcard-freeze{margin-top:6px;padding-top:5px;border-top:1px dashed rgba(185,179,217,.2);
+  font:400 8px/1.4 var(--font-mono);color:var(--metal2);display:flex;align-items:center;gap:4px}
+.ck12-stkcard-freeze i{width:4px;height:4px;border-radius:50%;background:var(--metal2);flex:none}
+.ck12-stkfoot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 8px 2px}
+.ck12-stkbtn{width:20px;height:18px;border-radius:5px;cursor:pointer;background:rgba(255,255,255,.07);
+  border:1px solid rgba(185,179,217,.26);color:var(--ink2);font:700 9px/1 var(--font-mono)}
+.ck12-stkbtn:hover:not(:disabled){color:#fff;border-color:var(--teal)}
+.ck12-stkbtn:disabled{opacity:.3;cursor:default}
+.ck12-stkpos{font:700 9px/1 var(--font-mono);color:var(--metal2)}
+.ck12-stkpos b{color:var(--teal)}
+.ck12-stkdots{flex:none;display:flex;justify-content:center;gap:4px;padding:4px 0 7px}
+.ck12-stkdots i{width:4px;height:4px;border-radius:50%;background:rgba(185,179,217,.35)}
+.ck12-stkdots i.is-on{background:var(--teal);box-shadow:0 0 6px var(--teal)}
+
+/* SCENE pill 里的「⬡ 编队 N ▾」 */
+.ck12-scnbar{display:flex;align-items:center;gap:5px;cursor:pointer;padding:2px 7px;
+  border-radius:999px;border:1px solid rgba(185,179,217,.3);background:rgba(255,255,255,.06);
+  font:700 9.5px/1 var(--font-ui);color:var(--ink2);white-space:nowrap;transition:.14s}
+.ck12-scnbar:hover,.ck12-scnbar.on{color:var(--teal);border-color:rgba(46,230,214,.55);background:rgba(46,230,214,.13)}
+.ck12-scnbar .ck-sb{font-size:10px}
+.ck12-scnbar b{color:#fff}
+.ck12-scnbar .ck-sc{font-size:7px;color:var(--metal2)}
+
+/* ══ 新模型：瓦片里的角色 ═════════════════════════════════════════ */
+.wactor{position:absolute;top:42px;right:5px;z-index:6;pointer-events:none;
+  height:clamp(140px,var(--actorh,34%),300px);aspect-ratio:2/3;width:auto;opacity:var(--alpha,.58);
   filter:drop-shadow(0 10px 26px rgba(0,0,0,.5));
-  -webkit-mask-image:linear-gradient(180deg,#000 0 66%,rgba(0,0,0,.55) 86%,transparent 100%);
-  mask-image:linear-gradient(180deg,#000 0 66%,rgba(0,0,0,.55) 86%,transparent 100%)}
+  -webkit-mask-image:linear-gradient(180deg,#000 0 64%,rgba(0,0,0,.5) 86%,transparent 100%);
+  mask-image:linear-gradient(180deg,#000 0 64%,rgba(0,0,0,.5) 86%,transparent 100%)}
 .wactor video,.wactor img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
 .wactor img{display:none}
 .wactor.novid video{display:none}
@@ -71,36 +155,20 @@ body.docked.fleet-open .fleetrail{transform:none;opacity:1;pointer-events:auto;z
 .wactor .wt{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);white-space:nowrap;
   padding:1px 7px;border-radius:999px;background:rgba(10,8,24,.72);border:1px solid rgba(185,179,217,.24);
   font:700 8.5px/1.5 var(--font-mono);letter-spacing:.08em}
-.noactor{position:absolute;top:44px;right:8px;z-index:6;padding:2px 7px;border-radius:6px;
+.noactor{position:absolute;top:42px;right:7px;z-index:6;padding:2px 7px;border-radius:6px;
   border:1px dashed rgba(185,179,217,.3);color:var(--metal2);font:400 8.5px/1.5 var(--font-mono);opacity:.8}
+#app.split .cwin .cwl,#app.split .console .con-log{padding-right:12px}
 
-/* 分屏时左舷大立绘退场（角色改为每格一位） */
-body.docked .character{opacity:0;pointer-events:none;transition:opacity .2s}
-
-/* 左舷立绘的静帧兜底层（换人瞬间 / 缺素材） */
+/* 左舷立绘的静帧兜底层 */
 .character .sti{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;opacity:0;transition:opacity .2s;pointer-events:none}
 .character.still .sti{opacity:1}
 
-/* 分屏格里的窗口让出窗头的高度，避免角色压住内容首行 */
-body.docked .cwin .cwl,body.docked .console .con-log{padding-right:14px}
+/* 瓦片窗头按实测宽度逐级收纳 */
+[data-narrow="1"] .telem .tc.tok,[data-narrow="1"] .cwid{display:none!important}
+[data-narrow="2"] .con-av,[data-narrow="2"] #conMax,[data-narrow="2"] #conMin,
+[data-narrow="2"] .cwbtn,[data-narrow="2"] .telem,[data-narrow="2"] .cwadd{display:none!important}
+[data-narrow="3"] .telem .tc:first-child,[data-narrow="3"] .cwidx,[data-narrow="3"] .te{display:none!important}
 
-/* ── 分屏格窗头：实测宽度逐级收纳（对齐 #IT-6 口径）────────────────── */
-[data-narrow="1"] .con-h .telem .tc.tok,
-[data-narrow="1"] .cwh .telem .tc.tok,
-[data-narrow="1"] .cwh .cwid{display:none!important}
-[data-narrow="2"] .con-h .con-av,
-[data-narrow="2"] .con-h #conMax,
-[data-narrow="2"] .con-h #conMin,
-[data-narrow="2"] .cwh .cwbtn,
-[data-narrow="2"] .cwh .telem{display:none!important}
-[data-narrow="3"] .con-h .telem .tc:first-child,
-[data-narrow="3"] .con-h .cwidx,
-[data-narrow="3"] .cwh .cwidx,
-[data-narrow="3"] .cwh .te{display:none!important}
-/* 作业坞里的主菜单：收紧尺寸，别撑成一列 */
-.workpop .rmenu{gap:6px;max-width:264px}
-.workpop .rmenu .rhex{width:50px;height:56px}
-.workpop .rmenu .rhex.big{width:56px;height:62px}
-.workpop .rmenu .rhex .ri{font-size:13px}
-.workpop .rmenu .rhex .rl{font-size:8px}
-.workpop .rmenu .morewrap{display:none}
+/* 卡片堆的层要压过瓦片窗（22 < 21? 不 —— 卡片堆是第 4 格本体，必须在其上） */
+#winLayer .ck12-stk{z-index:23!important}
+.ck12-stkbtn,.ck12-stkcard,.ck12-stkflow{pointer-events:auto!important}
