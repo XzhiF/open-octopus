@@ -22,7 +22,7 @@ import { ContextUsagePanel } from '@/components/agent/chat/context-usage-panel'
 import { AutoCompactControl } from '@/components/agent/chat/auto-compact-control'
 import { SessionCostLedger } from '@/components/agent/chat/session-cost-ledger'
 import { useBillingCurrency } from '@/lib/billing-currency'
-import { formatCost, formatTokenCount } from '@/lib/format'
+import { formatCost, formatPercent, formatTokenCount } from '@/lib/format'
 import {
   COMPOSER_CONTEXT_OPTIONS,
   DEFAULT_MODEL_PRESETS,
@@ -275,7 +275,8 @@ export function CockpitConsoleTelemetry({
         data-testid={tid('ctx')}
         onClick={() => toggle('ctx')}
         {...(fit?.ctx ?? {})}
-        data-fit-hint={ctx && ctxPct != null ? `${ctxTokensLabel} · ${ctxPct.toFixed(1)}%` : '未就绪'}
+        /* 与下面 CTX 主读数同源同量纲（ctxPct 是 0–100，formatPercent 吃 0–1） */
+        data-fit-hint={ctx && ctxPct != null ? `${ctxTokensLabel} · ${formatPercent(ctxPct / 100, 1)}` : '未就绪'}
       >
         <i>CTX</i>
         {ctx && ctxPct != null ? (
