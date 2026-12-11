@@ -1,0 +1,200 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v25（2026-12-11）· 右栏退役 —— 「✉ 要我处理」「▦ 作业坞」收进 HUD 顶栏
+   口径（用户原话）：「将右侧的 inbox + 下指令这一排……放到上面两个按钮
+   『要我处理』『作业坞』」；编队在它们左边（分屏时才出现）。
+   逐值对照 docs/cabin-design/cockpit-v25.html 的 .hudextra / .scnbar / .ckchip。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. rightrail 在 HUD 里 = 一行（不再是右侧竖栏） ─────────────────
+   `.ck12-hud-center` 是零宽锚点（left:50%），pill 宽的一半写在 --ck12-pillhw，
+   分屏时编队 chip 的宽度写在 --ck12-scnw（CockpitHud 的 ResizeObserver 量）。
+   于是这一行永远贴 pill 右缘外 8px，编队出现时整排自动右移，不挤压 pill。 */
+.ck12-rightrail.is-hud {
+  position: absolute;
+  left: calc(var(--ck12-pillhw, 106px) + 8px + var(--ck12-scnw, 0px));
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateY(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  row-gap: 0;
+  z-index: 161;
+  pointer-events: none;
+}
+.ck12-rightrail.is-hud > * { pointer-events: auto; }
+
+/* ── 2. 「✉ 要我处理」压成同高度药丸（原来右栏是 78 宽竖排大块） ───── */
+.ck12-rightrail.is-hud .ck12-inboxchip {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  row-gap: 0;
+  text-align: left;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-ic {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+  clip-path: none;
+  background: none;
+  color: var(--ck12-hazard);
+}
+.ck12-rightrail.is-hud .ck12-inboxchip.is-zero .ck12-inboxchip-ic {
+  background: none;
+  color: var(--ck12-metal2);
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-t {
+  font-size: 10.5px;
+  gap: 4px;
+  justify-content: flex-start;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-n {
+  position: static;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--ck12-hazard) 26%, transparent);
+  color: #FFD08A;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip.is-zero .ck12-inboxchip-n {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ck12-metal2);
+}
+
+/* ── 3. 「▦ 作业坞」药丸 + 浮层 ───────────────────────────────────── */
+.ck12-dockwrap { position: relative; display: inline-flex; }
+.ck12-dockbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--ck12-ink);
+  background: var(--ck12-glass2);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--ck12-edge);
+  font-size: 10.5px;
+  font-weight: 600;
+  transition: 0.15s;
+}
+.ck12-dockbtn:hover { border-color: var(--ck12-teal); color: #fff; background: color-mix(in srgb, var(--ck12-teal) 12%, transparent); }
+.ck12-dockbtn.is-on {
+  border-color: var(--ck12-teal);
+  color: var(--ck12-teal);
+  background: color-mix(in srgb, var(--ck12-teal) 16%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ck12-teal) 22%, transparent);
+}
+.ck12-dockbtn-i { font-size: 11px; }
+.ck12-dockbtn-n {
+  min-width: 16px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  font-style: normal;
+  background: color-mix(in srgb, var(--ck12-violet, #7B4DFF) 30%, transparent);
+  color: #C7B2FF;
+}
+
+.ck12-workpop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 46;
+  min-width: 288px;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(20, 16, 48, 0.985), rgba(9, 7, 24, 0.99));
+  border: 1px solid var(--ck12-edge);
+  box-shadow: 0 26px 70px rgba(4, 3, 12, 0.72);
+  animation: ck12-popin 0.18s ease;
+}
+.ck12-workpop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(90deg, var(--ck12-teal), var(--ck12-violet, #7B4DFF));
+  opacity: 0.85;
+}
+.ck12-workpop-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 2px 9px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ck12-metal2);
+}
+.ck12-workpop-h b { color: var(--ck12-teal); }
+.ck12-workpop-h span { margin-left: auto; }
+
+/* 同一组六角按钮在浮层里横排摊开，尺寸压到 50×56 */
+.ck12-rmenu.is-dock {
+  margin: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 264px;
+}
+.ck12-rmenu.is-dock .ck12-rhex { width: 50px; height: 56px; }
+.ck12-rmenu.is-dock .ck12-rhex-i { font-size: 13px; }
+.ck12-rmenu.is-dock .ck12-rhex-l { font-size: 8px; }
+/* 「更多」扇面在浮层里不需要向左横排的空间，改成下挂 */
+.ck12-rmenu.is-dock .ck12-fanwrap { left: 0; right: auto; transform: none; bottom: auto; top: calc(100% + 6px); }
+.ck12-rmenu.is-dock .ck12-fan { flex-wrap: wrap; max-width: 240px; }
+
+/* ── 4. 浮层跟着 chip（不再是「贴视口右边」） ─────────────────────── */
+.ck12-rightrail.is-hud .ck12-inboxpop {
+  position: absolute;
+  right: auto;
+  left: 0;
+  top: calc(100% + 10px);
+  max-height: calc(100vh - 96px);
+}
+.ck12-rightrail.is-hud .ck12-actpop {
+  position: absolute;
+  right: auto;
+  left: auto;
+  top: calc(100% + 10px);
+}
+
+/* ── 5. 右栏退役后：坞区右侧不再让位 ─────────────────────────────────
+   split-layout.ts 的 readSplitFrame() 已改成只认非 hud 形态的 rightrail
+   （`.ck12-rightrail:not(.is-hud)`），量不到就退到视口右边缘 − 12 —— 跟原型一致。
+   这里不再用兄弟选择器改 --ck12-railr（rightrail 在 HUD 里，跟 .ck12-stage 不同层）。 */
+
+/* ── 6. 窄屏：HUD 那一排收缩（只留图标，徽标照留） ───────────────── */
+@media (max-width: 1180px) {
+  .ck12-rightrail.is-hud .ck12-inboxchip-t,
+  .ck12-dockbtn-l { display: none; }
+  .ck12-rightrail.is-hud .ck12-inboxchip { padding: 0 8px; }
+  .ck12-dockbtn { padding: 0 8px; }
+}
+@media (max-width: 980px) {
+  .ck12-rightrail.is-hud { display: none; }
+}

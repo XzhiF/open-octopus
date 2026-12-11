@@ -331,7 +331,10 @@ export function readSplitFrame(viewport?: { w: number; h: number }): SplitFrame 
   // （`.ck12-rail.is-in-pop`，浮在 HUD 正中）。它**不是**让位的那条左栏，量进来会把
   // 坞区左边界算成面板的 x（~913），整坞塌掉。这里只认左边那条。
   const rail = rectOf('.ck12-rail:not(.is-in-pop)')
-  const right = rectOf('.ck12-rightrail')
+  // v25（2026-12-11 用户「右栏退役」）：rightrail 搬到 HUD 顶栏成一行（`.is-hud`），
+  // 它不再是右侧一条竖栏 —— 量进来会把坞区右边界算成那排 chip 的 x（~913），整坞塔掉。
+  // 只认真正占右侧位置的旧形态。
+  const right = rectOf('.ck12-rightrail:not(.is-hud)')
   const bar = rectOf('.ck12-winbar')
 
   // 2026-12-09 第 10 轮：分屏时左编队栏收起（编队改到顶部 SCENE 条），

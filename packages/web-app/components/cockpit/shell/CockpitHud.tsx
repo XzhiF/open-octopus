@@ -27,6 +27,7 @@ import { CockpitProjectsPopover } from '../projects/CockpitProjectsPopover'
 import { CockpitRepoBinder } from '../projects/CockpitRepoBinder'
 import { HudClock } from './HudClock'
 import { CockpitSceneBar } from '../chat/CockpitSceneBar'
+import { CockpitRightRail } from '../rail/CockpitRightRail'
 import { useCabinProjects } from '../projects/use-cabin-projects'
 import { CockpitGateEntry } from '../gate/CockpitGateEntry'
 import { openCockpitKnowledge } from '../face/CockpitKnowledgeWindow'
@@ -44,7 +45,7 @@ function splitCost(label: string): { unit: string; value: string } {
 }
 
 export function CockpitHud() {
-  const { entryCabinId, chat, sceneIndex, travel } = useCockpitState()
+  const { entryCabinId, chat, sceneIndex, travel, split } = useCockpitState()
   const { exitCockpit } = useCockpitEntry()
   const cabinCtx = useCabinOptional()
   const cabinName = cabinCtx?.cabin?.name ?? '作战舱'
@@ -83,15 +84,33 @@ export function CockpitHud() {
     const pill = pillRef.current
     const center = centerRef.current
     if (!pill || !center) return
+    let ro: ResizeObserver | null = null
+    let observedScn: HTMLElement | null = null
     const apply = () => {
       center.style.setProperty('--ck12-pillhw', `${Math.round(pill.offsetWidth / 2)}px`)
+      // v25：HUD 一行里「编队 chip → 要我处理 → 作业坞」依次排开，
+      // 后两项要知道编队 chip 实际宽度（分屏才出现、退分屏卸掉后归零）。
+      const scn = center.querySelector<HTMLElement>('.ck12-scnbar')
+      center.style.setProperty('--ck12-scnw', `${scn ? Math.round(scn.offsetWidth) + 8 : 0}px`)
+      if (scn && ro && scn !== observedScn) {
+        ro.observe(scn)
+        observedScn = scn
+      }
     }
     apply()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(apply)
-    ro.observe(pill)
-    return () => ro.disconnect()
-  }, [])
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(apply)
+      ro.observe(pill)
+    }
+    // 分屏开合的那一帧编队 chip 才挂上 / 卸下 —— 拍两帧再量一次宽度。
+    const raf = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(() => requestAnimationFrame(apply))
+      : 0
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      ro?.disconnect()
+    }
+  }, [split.on])
 
   // ── 读数（真源，缺值 → 未就绪）────────────────────────────────────────
   // 2026-11-23 用户 #12：右上两枚读数 = **本舱累计**（主对话 + 任务 + 工作流 +
@@ -202,6 +221,9 @@ export function CockpitHud() {
           <HudClock />
         </div>
         <CockpitSceneBar />
+        {/* v25（2026-12-11 用户）：右栏退役 —— 「✉ 要我处理」与「▦ 作业坞」
+            跟编队 chip 排成一行，编队 chip 右边缘 → 要我处理 → 作业坞。 */}
+        <CockpitRightRail mode="hud" />
       </div>
 
       {/* pill 是绝对定位（与底部通讯停靠 pill 同一条视口中轴），
