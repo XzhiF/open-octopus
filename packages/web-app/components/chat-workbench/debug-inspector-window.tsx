@@ -995,6 +995,31 @@ function KV({ k, v }: { k: string; v: React.ReactNode }) {
 
 // ── Prompt ────────────────────────────────────────────────────────
 
+/**
+ * pi 的 system prompt = 身份行 + 宿主 append + pi 自己追加的 <skills>/<cwd>。
+ * 面板里「实际 prompt」与「append」两段因此 95% 是同一份文本，看起来像重复。
+ * 这里把重合的中段切出来，默认折叠成一行占位，只露 pi 自己加的头尾。
+ * 找不到（append 为空 / 快照被截断到对不上）就返回 null，调用方退回原文展示。
+ */
+function splitPiPrompt(actual: string, append: string): { head: string; mid: string; tail: string } | null {
+  if (!actual || !append || append.length < 40) return null
+  let idx = actual.indexOf(append)
+  let midLen = append.length
+  if (idx < 0) {
+    // 落到磁盘时 append / actual 可能各自被截断，用开头探针定位。
+    const probe = append.slice(0, 240)
+    if (probe.length < 40) return null
+    idx = actual.indexOf(probe)
+    if (idx < 0) return null
+    midLen = Math.min(append.length, actual.length - idx)
+  }
+  return {
+    head: actual.slice(0, idx),
+    mid: actual.slice(idx, idx + midLen),
+    tail: actual.slice(idx + midLen),
+  }
+}
+
 function PromptTab({
   detail,
   userView,
@@ -1017,6 +1042,9 @@ function PromptTab({
   const isPi = detail.provider === 'pi'
   const piPrompt = isPi ? detail.system_init?.systemPrompt ?? '' : ''
   const piPromptTokens = Math.max(0, Math.ceil(piPrompt.length / 4))
+  // 重合段折叠的「就地展开」开关：默认折叠，需要逐字对照时才展开。
+  const [inlineAppend, setInlineAppend] = useState(false)
+  const promptSeg = piPrompt && prompt ? splitPiPrompt(piPrompt, prompt) : null
 
   return (
     <>
@@ -1067,9 +1095,41 @@ function PromptTab({
                 <span className="ml-auto text-[8.5px] text-[#63656f]">{fmtExact(piPrompt.length)} 字符</span>
               </summary>
               <div className="px-2 pb-2">
-                <pre className="max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
-                  {piPrompt}
-                </pre>
+                {promptSeg ? (
+                  <>
+                    {promptSeg.head && (
+                      <pre className="mb-1.5 max-h-[140px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.head}
+                      </pre>
+                    )}
+                    <div className="my-1.5 flex flex-wrap items-center gap-1.5 rounded-[5px] border border-dashed border-pop-purple/40 bg-pop-purple/[0.06] px-2 py-1 text-[9px] text-[#8f919c]">
+                      <span>… 宿主 append</span>
+                      <b className="text-pop-purple">{fmtExact(promptSeg.mid.length)} 字符</b>
+                      <span className="text-[#6f7280]">与下方「append 全文」逐字相同，这里折叠不重复显示</span>
+                      <button
+                        type="button"
+                        onClick={() => setInlineAppend((v) => !v)}
+                        className="ml-auto shrink-0 text-pop-cyan underline decoration-dotted"
+                      >
+                        {inlineAppend ? '收起' : '就地展开'}
+                      </button>
+                    </div>
+                    {inlineAppend && (
+                      <pre className="mb-1.5 max-h-[200px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.mid}
+                      </pre>
+                    )}
+                    {promptSeg.tail && (
+                      <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                        {promptSeg.tail}
+                      </pre>
+                    )}
+                  </>
+                ) : (
+                  <pre className="max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-pop-inset px-2 py-1.5 text-[9px] leading-relaxed text-[#9fa1ab]">
+                    {piPrompt}
+                  </pre>
+                )}
               </div>
             </details>
           ) : (
@@ -1113,7 +1173,7 @@ function PromptTab({
             只是统一信封；pi provider 丢弃 preset，只取 append，并在前面拼 Octopus 身份行，
             pi 再追加 <code className="text-pop-green">&lt;skills&gt;</code> /{' '}
             <code className="text-pop-green">&lt;cwd&gt;</code> 段。上面「pi 组装后的实际 system prompt」
-            才是模型收到的值。
+            才是模型收到的值；其中与宿主 append 重合的中段已折叠成占位行（不是两段重复注入）。
           </>
         ) : (
           <>
