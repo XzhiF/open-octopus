@@ -28,6 +28,8 @@ export interface SSEHandlers {
   onHandoffStart?: (data: Extract<AgentSSEEvent, { event: 'handoff_start' }>['data']) => void
   onHandoffProgress?: (data: Extract<AgentSSEEvent, { event: 'handoff_progress' }>['data']) => void
   onHandoffDone?: (data: Extract<AgentSSEEvent, { event: 'handoff_done' }>['data']) => void
+  /** 引擎自动压缩回执（auto 触发，非用户 /compact）。 */
+  onAutoCompact?: (data: Extract<AgentSSEEvent, { event: 'auto_compact' }>['data']) => void
   /** Slash commands advertised by the CLI — replace the composer's list. */
   onSlashCommands?: (data: Extract<AgentSSEEvent, { event: 'slash_commands' }>['data']) => void
   /** 2026-10-28 task-thread: a task turn landed a [quick-edit] commit. */
@@ -169,6 +171,9 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
                   break
                 case 'handoff_done':
                   handlers.onHandoffDone?.(data)
+                  break
+                case 'auto_compact':
+                  handlers.onAutoCompact?.(data)
                   break
                 case 'slash_commands':
                   handlers.onSlashCommands?.(data)

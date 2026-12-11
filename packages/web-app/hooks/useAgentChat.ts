@@ -44,6 +44,10 @@ export type ChatSendOptions = {
   model?: string
   effort?: ComposerEffort
   maxContext?: ComposerContext
+  /** Claude：自动压缩点绝对值（200K–800K）；null = 跟随默认（显式清空）。 */
+  autoCompact?: number | null
+  /** Pi：自动压缩点窗口百分比（20–80）；null = 跟随默认（显式清空）。 */
+  autoCompactPercent?: number | null
   /** 本轮选择的引擎（与本会话当前 provider 不同 → 服务端先交接再切）。 */
   provider?: 'claude' | 'pi'
   subagents?: ChatSubagentRef[]
@@ -139,6 +143,8 @@ export interface UseAgentChatApiOverride {
     model?: string
     effort?: ComposerEffort
     maxContext?: ComposerContext
+    autoCompact?: number | null
+    autoCompactPercent?: number | null
     provider?: 'claude' | 'pi'
     subagents?: ChatSubagentRef[]
   }) => import('@/lib/agent/api').AgentSSEConnection
@@ -872,6 +878,8 @@ export function useAgentChat(sessionId: string | null, options?: {
       model: opts?.model,
       effort: opts?.effort,
       maxContext: opts?.maxContext,
+      autoCompact: opts?.autoCompact,
+      autoCompactPercent: opts?.autoCompactPercent,
       provider: opts?.provider,
       subagents: opts?.subagents,
       meta: opts?.meta,
@@ -919,6 +927,23 @@ export function useAgentChat(sessionId: string | null, options?: {
           displayType: 'engine_switch',
         }
         setMessages((prev) => [...prev, card, divider])
+      },
+      // 自动压缩回执：与交接卡同款的单行 meta 行。先插 temp 行，轮末
+      // loadMessages 用服务端持久化的同名行替换（不重复）。
+      onAutoCompact: (data) => {
+        const card: AgentMessage = {
+          id: `temp-auto-compact-${Date.now()}`,
+          session_id: sessionId,
+          role: 'system',
+          content: '',
+          created_at: new Date().toISOString(),
+          is_summary: false,
+          is_compressed: false,
+          is_edited: false,
+          displayType: 'auto_compact',
+          autoCompact: data,
+        }
+        setMessages((prev) => [...prev, card])
       },
       onSlashCommands: (data) => {
         setSlashCommands(data.commands ?? [])

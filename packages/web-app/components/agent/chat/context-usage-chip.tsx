@@ -28,21 +28,39 @@ function clampPct(percentage: number): number {
 }
 
 /** 触发器按钮的无障碍名 —— 视觉文本拆成多个行内 span，读屏需要一条连贯的句子。 */
-export function contextUsageAriaLabel(contextUsage: ContextUsageData): string {
-  const pct = clampPct(contextUsage.percentage)
-  return `上下文占用 ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(contextUsage.maxTokens, 0)} · ${contextUsage.estimated ? '~' : ''}${pct.toFixed(1)}%` // fmt-ok: 无障碍名，百分比量纲为 0–100（SDK context_usage）
+export function contextUsageAriaLabel(
+  contextUsage: ContextUsageData,
+  compactionPoint?: number | null,
+): string {
+  const denominator = compactionPoint && compactionPoint > 0 ? compactionPoint : contextUsage.maxTokens
+  const pct = clampPct(
+    compactionPoint && compactionPoint > 0
+      ? (contextUsage.totalTokens / compactionPoint) * 100
+      : contextUsage.percentage,
+  )
+  return `上下文占用 ${formatTokenCount(contextUsage.totalTokens)} / ${formatTokenCount(denominator, 0)} · ${contextUsage.estimated ? '~' : ''}${pct.toFixed(1)}%` // fmt-ok: 无障碍名，百分比量纲为 0–100（SDK context_usage）
 }
 
 export function ContextUsageChip({
   contextUsage,
   expanded,
   className,
+  compactionPoint,
 }: {
   contextUsage: ContextUsageData
   expanded?: boolean
   className?: string
+  /** 设了自动压缩点时，角标分母跟着压缩点走（而不是模型窗口）。 */
+  compactionPoint?: number | null
 }) {
-  const pct = clampPct(contextUsage.percentage)
+  const denominator = compactionPoint && compactionPoint > 0
+    ? compactionPoint
+    : contextUsage.maxTokens
+  const pct = clampPct(
+    compactionPoint && compactionPoint > 0
+      ? (contextUsage.totalTokens / compactionPoint) * 100
+      : contextUsage.percentage,
+  )
   const tone = ctxUsageTone(pct)
   return (
     <span data-ctx-usage={contextUsage.estimated ? 'estimated' : 'exact'} className={cn(CHIP_CLASS, tone.border, className)}>
@@ -53,7 +71,7 @@ export function ContextUsageChip({
         <span className={cn('block h-full', tone.bar)} style={{ width: `${pct}%` }} />
       </span>
       <span className="relative text-pop-dim">
-        {formatTokenCount(contextUsage.totalTokens)} / {formatTokenCount(contextUsage.maxTokens, 0)}
+        {formatTokenCount(contextUsage.totalTokens)} / {formatTokenCount(denominator, 0)}
       </span>
       <span className="relative text-pop-dim/60">{' · '}</span>
       <span className={cn('relative', tone.text)}>

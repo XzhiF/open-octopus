@@ -24,7 +24,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import type { CloneDef } from '@octopus/shared'
-import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from '../agent/composer-options'
+import { contextWindowEnv, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel } from '../agent/composer-options'
 import type { AgentSessionDAO, TaskDAO } from '../../db/dao'
 import { CloneRuntime } from '../../services/agent/clone-runtime'
 import { isBuiltinClone } from '../../services/agent/builtin-clones'
@@ -422,6 +422,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const maxContext = parseComposerContext(body.maxContext)
+    const autoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
     const model = resolveChatModel(body.model, maxContext, org)
 
     // Verify session exists and belongs to clone
@@ -728,7 +729,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
           }
         }
 
-        for await (const chunk of runtime.chat(body.message!, sessionId, providerSessionId, cwd, specUpdateNotice, authoringResourcesContent, abortController.signal, taskHomePath, model, subagents, effort, stableSystemPrompt, turnReminder, maxContext ? contextWindowEnv(maxContext) : undefined)) {
+        for await (const chunk of runtime.chat(body.message!, sessionId, providerSessionId, cwd, specUpdateNotice, authoringResourcesContent, abortController.signal, taskHomePath, model, subagents, effort, stableSystemPrompt, turnReminder, (maxContext || autoCompact != null) ? contextWindowEnv(maxContext, autoCompact) : undefined)) {
           // ONLY the explicit stop endpoint may interrupt the turn.
           // Deliberately NOT checking stream.aborted here: hono's node
           // server sets it when the CLIENT disconnects (closing the dialog),

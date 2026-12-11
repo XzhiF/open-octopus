@@ -540,6 +540,8 @@ export class PiAgentProvider implements IAgentProvider {
     let sessionResult: PiSdk.SessionResult | null = null
     // result 是否已经发过（中断/异常收轮时靠它决定要不要补一笔只带账的 result）
     let resultEmitted = false
+    /** 自动压缩点（token）：resolvedModel 就绪后按窗口百分比算好，事件映射时带上。 */
+    let autoCompactPoint: number | undefined
 
     const bridge = new AsyncEventBridge<any, MessageChunk>((event) => {
       // Track message lifecycle for LLMCallTracker (S19)
@@ -603,6 +605,10 @@ export class PiAgentProvider implements IAgentProvider {
             costUsd: tokenAgg.totalCost() || undefined,
             modelUsages: modelUsages.length > 0 ? modelUsages : undefined,
           }
+        }
+        // 自动压缩回执要显示「压缩点 500K」：按窗口百分比算好的 token 随 chunk 带出。
+        if (chunk.type === 'compaction' && autoCompactPoint != null) {
+          return { ...chunk, point: autoCompactPoint }
         }
         return chunk
       })
@@ -783,6 +789,14 @@ export class PiAgentProvider implements IAgentProvider {
           message: `Model "${options.model}" not found in registry. Check that the provider is registered and the API key is set.`,
         }
         return
+      }
+
+      // 自动压缩点（composer 百分比）→ token，供回执展示与 reserveTokens 换算共用。
+      if (options?.autoCompactPercent != null) {
+        const windowSize = Number((resolvedModel as any)?.contextWindow)
+        if (Number.isFinite(windowSize) && windowSize > 0) {
+          autoCompactPoint = Math.round((windowSize * options.autoCompactPercent) / 100)
+        }
       }
 
       // Skills are handled natively by Pi SDK's resource loader (noSkills: false)
@@ -1123,6 +1137,9 @@ export class PiAgentProvider implements IAgentProvider {
         PiSdk.promptSession(sr.session, prompt, {
           model: resolvedModel,
           thinkingLevel: effortToThinkingLevel(options?.effort),
+          ...(options?.autoCompactPercent != null
+            ? { autoCompactPercent: options.autoCompactPercent }
+            : {}),
         })
 
       const runTurnWithBackgroundJoin = async (firstPrompt: string): Promise<void> => {

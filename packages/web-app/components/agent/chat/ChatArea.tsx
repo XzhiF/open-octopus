@@ -183,6 +183,12 @@ interface ChatAreaProps {
   onEffortChange?: (effort: ComposerEffort) => void
   maxContext?: ComposerContext
   onMaxContextChange?: (context: ComposerContext) => void
+  /** Claude：自动压缩点绝对值；null = 跟随默认。 */
+  autoCompactWindow?: number | null
+  /** Pi：自动压缩点窗口百分比；null = 跟随默认。 */
+  autoCompactPercent?: number | null
+  onAutoCompactWindowChange?: (value: number | null) => void
+  onAutoCompactPercentChange?: (value: number | null) => void
   /** 各模型自己的 effort/context preset（弹层列表里展示）。 */
   modelPresets?: Record<string, ModelPreset>
   /** 新会话（heroEmpty）时可选的运行引擎；挂上后模型弹层里出现「运行引擎」分组。 */
@@ -362,6 +368,7 @@ export function ChatArea({
   modelSupportsEffort, modelContextWindow, modelEfforts, onModelChange,
   showUsagePlaceholders, showComposerAttach,
   effort, onEffortChange, maxContext, onMaxContextChange, modelPresets,
+  autoCompactWindow, autoCompactPercent, onAutoCompactWindowChange, onAutoCompactPercentChange,
   provider, onProviderChange,
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
@@ -372,6 +379,17 @@ export function ChatArea({
   assistantLabel, inlineChrome, indexSlot, attachSlot, chromeHostSelector,
   rewindEnabled = false, onRewind, onUndoRewind,
 }: ChatAreaProps) {
+  // 自动压缩点：设了就把 ctx 角标的分母换成压缩点（原型口径：分母 = 压缩点）。
+  // Claude 是绝对值；Pi 是窗口百分比 → 换算成 token。
+  const autoCompactPoint = useMemo(() => {
+    if (provider === 'pi') {
+      if (autoCompactPercent == null || !modelContextWindow) return null
+      return Math.round((modelContextWindow * autoCompactPercent) / 100)
+    }
+    if ((maxContext ?? '200k') === '1m' && autoCompactWindow != null) return autoCompactWindow
+    return null
+  }, [provider, autoCompactPercent, modelContextWindow, maxContext, autoCompactWindow])
+
   const [input, setInput] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
   const [mentionOpen, setMentionOpen] = useState(false)
@@ -1852,6 +1870,10 @@ export function ChatArea({
                     onEffortChange={onEffortChange ?? (() => {})}
                     context={maxContext ?? '200k'}
                     onContextChange={onMaxContextChange ?? (() => {})}
+                    autoCompactWindow={autoCompactWindow ?? null}
+                    autoCompactPercent={autoCompactPercent ?? null}
+                    onAutoCompactWindowChange={onAutoCompactWindowChange}
+                    onAutoCompactPercentChange={onAutoCompactPercentChange}
                     modelPresets={modelPresets}
                     effectiveModel={contextUsage?.model}
                     showProvider={!!onProviderChange}
@@ -1877,7 +1899,7 @@ export function ChatArea({
                             <button
                               type="button"
                               title={contextUsageTitle}
-                              aria-label={contextUsageAriaLabel(contextUsage)}
+                              aria-label={contextUsageAriaLabel(contextUsage, autoCompactPoint)}
                               className="shrink-0 rounded-full outline-none focus-visible:ring-1 focus-visible:ring-pop-bd"
                               data-tui-ctx
                             >
@@ -1885,6 +1907,7 @@ export function ChatArea({
                               <ContextUsageChip
                                 contextUsage={contextUsage}
                                 expanded={contextExpanded}
+                                compactionPoint={autoCompactPoint}
                                 className={contextExpanded ? 'bg-pop-paper' : undefined}
                               />
                             </button>
@@ -1895,7 +1918,7 @@ export function ChatArea({
                             sideOffset={8}
                             className="w-72 rounded-[14px] border-[1.5px] border-pop-bd bg-pop-paper p-3 shadow-pop"
                           >
-                            <ContextUsagePanel contextUsage={contextUsage} />
+                            <ContextUsagePanel contextUsage={contextUsage} compactionPoint={autoCompactPoint} />
                           </PopoverContent>
                         </Popover>
                     ) : showUsagePlaceholders ? (
@@ -2057,12 +2080,13 @@ export function ChatArea({
                     <button
                       type="button"
                       title={contextUsageTitle}
-                      aria-label={contextUsageAriaLabel(contextUsage)}
+                      aria-label={contextUsageAriaLabel(contextUsage, autoCompactPoint)}
                       className="shrink-0 rounded-full outline-none focus-visible:ring-1 focus-visible:ring-pop-bd"
                     >
                       <ContextUsageChip
                         contextUsage={contextUsage}
                         expanded={contextExpanded}
+                        compactionPoint={autoCompactPoint}
                         className={contextExpanded ? 'bg-pop-paper' : undefined}
                       />
                     </button>
@@ -2073,7 +2097,7 @@ export function ChatArea({
                     sideOffset={8}
                     className="w-72 rounded-[14px] border-[1.5px] border-pop-bd bg-pop-paper p-3 shadow-pop"
                   >
-                    <ContextUsagePanel contextUsage={contextUsage} />
+                    <ContextUsagePanel contextUsage={contextUsage} compactionPoint={autoCompactPoint} />
                   </PopoverContent>
                 </Popover>
               ) : showUsagePlaceholders ? (

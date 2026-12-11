@@ -7,15 +7,28 @@
 import { formatTokenCount } from '@/lib/format'
 import type { ContextUsageData } from '@/lib/agent/types'
 
-export function ContextUsagePanel({ contextUsage }: { contextUsage: ContextUsageData }) {
+export function ContextUsagePanel({ contextUsage, compactionPoint }: {
+  contextUsage: ContextUsageData
+  /** 设了自动压缩点时，分母跟着压缩点走（而不是模型窗口）。 */
+  compactionPoint?: number | null
+}) {
+  const denominator = compactionPoint && compactionPoint > 0 ? compactionPoint : contextUsage.maxTokens
+  const pct = compactionPoint && compactionPoint > 0
+    ? (contextUsage.totalTokens / compactionPoint) * 100
+    : contextUsage.percentage
   return (
     <>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-pop-ink">上下文占用</span>
         <span className="font-mono text-[10px] tabular-nums text-pop-dim">
-          {formatTokenCount(contextUsage.totalTokens)} / {formatTokenCount(contextUsage.maxTokens, 0)} · {contextUsage.percentage.toFixed(1)}%{/* fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率 */}
+          {formatTokenCount(contextUsage.totalTokens)} / {formatTokenCount(denominator, 0)} · {pct.toFixed(1)}%{/* fmt-ok: percentage 量纲为 0–100（SDK context_usage），非 0–1 比率 */}
         </span>
       </div>
+      {compactionPoint && compactionPoint > 0 && (
+        <div className="mb-2 text-[9.5px] leading-relaxed text-pop-dim/70">
+          分母 = 自动压缩点，到点后引擎自动摘要历史。
+        </div>
+      )}
       {contextUsage.estimated && (
         <div className="mb-2 rounded-[7px] border border-dashed border-pop-bd/70 px-2 py-1 text-[10px] leading-relaxed text-pop-dim" data-tui-ctx-estimated>
           估算值：按 chars/4 口径推算（该 provider 未提供逐类精确 token），仅作量级参考。

@@ -106,6 +106,12 @@ export interface SendQueryOptions {
   /** Hard cap on assistant API round-trips — SDK enforces it via `error_max_turns`. */
   maxTurns?: number
   env?: Record<string, string>
+  /**
+   * 自动压缩点（Composer，仅 Pi）：模型窗口百分比 20–80。provider 换算成
+   * compaction.modelOverrides[provider/id].reserveTokens = 窗口 − 压缩点。
+   * 缺省 = 不覆盖（用 pi 默认余量）。
+   */
+  autoCompactPercent?: number
   agent?: string
   skills?: string[]
   tools?: string[]
@@ -333,7 +339,11 @@ export type MessageChunk =
    *  provider transcript was REWRITTEN into a summary. One-shot context the
    *  host sent earlier (role card, task playbook) may be summarized away, so
    *  hosts re-deliver it on the next turn. */
-  | { type: 'compaction'; trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number; droppedTokens?: number; durationMs?: number }
+  | { type: 'compaction'; trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number; droppedTokens?: number; durationMs?: number
+      /** Composer 设的压缩点（token）；Pi 由 provider 按窗口百分比换算后带上。 */
+      point?: number
+      /** 本次摘要调用自身的用量（Pi 的 CompactionResult.usage）；宿主按价表现算回执费用。 */
+      usage?: TokenUsage }
   | { type: 'status'; status: 'compacting' | 'requesting' | null; varsUpdate?: Record<string, unknown> }
   /** 后台任务集合变化（电平信号，REPLACE 语义）：空数组 = 已无后台任务。 */
   | { type: 'background_tasks'; tasks: BackgroundTaskInfo[] }

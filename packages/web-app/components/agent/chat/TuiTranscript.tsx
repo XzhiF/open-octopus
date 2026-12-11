@@ -22,6 +22,7 @@ import { ArchiveSummaryCard } from './archive-summary-card'
 import { AuthorAskCard } from './author-ask-card'
 import { CabinInitGateCard } from '@/components/cabin/CabinInitGateCard'
 import { ChatImages, useChatMediaScope } from './chat-images'
+import { AutoCompactNotice } from './auto-compact-notice'
 import { openDoc } from '@/lib/open-doc'
 
 /** 文档扩展名（与服务端 GET /api/cabins/:id/doc 同一张表）：命中才渲染成可点 chip。 */
@@ -1102,6 +1103,10 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
 
   if (message.displayType === 'handoff' && message.handoff) {
     return <EngineHandoffCard payload={message.handoff} />
+  }
+
+  if (message.displayType === 'auto_compact' && message.autoCompact) {
+    return <AutoCompactNotice payload={message.autoCompact} />
   }
 
   if (message.displayType === 'engine_switch') {

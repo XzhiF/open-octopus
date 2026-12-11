@@ -15,7 +15,7 @@ import type { SSEStreamingApi } from 'hono/streaming'
 import crypto from 'crypto'
 import { getProvider } from '@octopus/providers'
 import type { EffortLevel } from '@octopus/shared'
-import { contextWindowEnv, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
+import { contextWindowEnv, parseAutoCompactPercent, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel } from './composer-options'
 import type { AgentSessionDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
@@ -210,6 +210,8 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
 
     const effort = parseComposerEffort(body.effort)
     const maxContext = parseComposerContext(body.maxContext)
+    const autoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
+    const autoCompactPercent = parseAutoCompactPercent((body as { autoCompactPercent?: unknown }).autoCompactPercent)
     const model = resolveChatModel(body.model, maxContext, org)
 
     // Resolve or create session
@@ -285,7 +287,10 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
           systemPrompt: { type: 'preset', preset: 'claude_code', append: systemPrompt },
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
-          ...(maxContext ? { env: contextWindowEnv(maxContext) } : {}),
+          ...(autoCompactPercent != null ? { autoCompactPercent } : {}),
+          ...((maxContext || autoCompact != null)
+            ? { env: contextWindowEnv(maxContext, autoCompact) }
+            : {}),
           abortSignal: abortController.signal,
           interruptible: true,
           // AskUserQuestion 交互接管（2026-11-02）：与 clone / 主对话路由同构。

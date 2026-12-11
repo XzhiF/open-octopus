@@ -431,7 +431,7 @@ export function ChatPane({
     messages, streaming, streamContent, streamThinking, streamTimeline, isThinking, toolCalls, pendingConfirm,
     error: chatError, statusMessage, backgroundTasks, waitPhase, interject, contextUsage, slashCommands,
     handoffLive,
-    sendMessage, stopGenerate, handleConfirm, loadMessages,
+    sendMessage: rawSendMessage, stopGenerate, handleConfirm, loadMessages,
     hasMoreMessages, loadingOlderMessages, loadOlderMessages,
     hasNewerMessages, backToLatest, loadAround, turnTotal,
     steer, steeringRef, resumeStreaming, checkAndResume, streamingSessionId, turnStartedAt,
@@ -579,8 +579,33 @@ export function ChatPane({
     model, setModel,
     effort, setEffort,
     context: maxContext, setContext: setMaxContext,
+    autoCompactWindow, setAutoCompactWindow,
+    autoCompactPercent, setAutoCompactPercent,
     presets: modelPresets,
   } = useComposerSettings(pickerProvider)
+
+  // 自动压缩点随每次发送带上：Claude 只在 1M 档位且勾选时给绝对值；Pi 勾选时给
+  // 窗口百分比（服务端换算成 reserveTokens）。未设置 = 字段缺省，不覆盖默认。
+  const claudeAutoCompact = pickerProvider === 'claude' && maxContext === '1m'
+    ? (autoCompactWindow ?? undefined)
+    : undefined
+  const piAutoCompactPercent = pickerProvider === 'pi'
+    ? (autoCompactPercent ?? undefined)
+    : undefined
+  // 所有发送路径统一注入自动压缩点（各调用点仍可显式覆盖）。
+  const sendMessage = useCallback(
+    (message: string, opts?: Parameters<typeof rawSendMessage>[1]) =>
+      rawSendMessage(message, {
+        ...opts,
+        autoCompact: opts?.autoCompact !== undefined
+          ? opts.autoCompact
+          : (claudeAutoCompact ?? null),
+        autoCompactPercent: opts?.autoCompactPercent !== undefined
+          ? opts.autoCompactPercent
+          : (piAutoCompactPercent ?? null),
+      }),
+    [rawSendMessage, claudeAutoCompact, piAutoCompactPercent],
+  )
   const displayModel = resolvedTiers[pickerProvider]?.[model] ?? shortModelId(model)
   // 思考强度 / 上下文是模型能力，不是全局开关：pi 模型照 models.yaml 走
   // （reasoning / context_window），claude 仍用 SDK 的 effort 与 200K/1M 变体。
@@ -1692,6 +1717,10 @@ export function ChatPane({
         onEffortChange={setEffort}
         context={maxContext}
         onContextChange={setMaxContext}
+        autoCompactWindow={autoCompactWindow}
+        autoCompactPercent={autoCompactPercent}
+        onAutoCompactWindowChange={setAutoCompactWindow}
+        onAutoCompactPercentChange={setAutoCompactPercent}
         modelPresets={modelPresets}
         showProvider
         provider={provider}
@@ -1999,6 +2028,10 @@ export function ChatPane({
             onEffortChange={setEffort}
             maxContext={maxContext}
             onMaxContextChange={setMaxContext}
+            autoCompactWindow={autoCompactWindow}
+            autoCompactPercent={autoCompactPercent}
+            onAutoCompactWindowChange={setAutoCompactWindow}
+            onAutoCompactPercentChange={setAutoCompactPercent}
             modelPresets={modelPresets}
             showUsagePlaceholders
             showComposerAttach

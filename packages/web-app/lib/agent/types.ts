@@ -153,6 +153,35 @@ export interface MoaRunPayload {
   path_list_markdown?: string
 }
 
+/** 自动压缩回执（displayType='auto_compact'）：与「⇄ 上下文交接」同一套单行
+ *  meta 行样式。是引擎自己触发的压缩（不是用户输入的 /compact）。 */
+export interface AutoCompactMeta {
+  /** 哪个引擎做的压缩：Claude 原生 / Pi 钩子。 */
+  provider: 'claude' | 'pi'
+  /** 压缩前 / 压缩后的上下文 token（before → after）。 */
+  before: number
+  after: number
+  /** 本轮丢掉的 token（Claude 的 cumulative_dropped_tokens；Pi 缺省）。 */
+  dropped?: number | null
+  /** 压缩耗时（ms）。 */
+  durationMs?: number | null
+  /** 摘要调用跑在哪个模型（Claude 通常是 haiku；Pi 是当前模型）。 */
+  model?: string | null
+  /** 摘要调用本身的用量（入 llm_calls 的是同一组数）。 */
+  usage?: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheCreationTokens: number
+  } | null
+  /** 我方价表现算的金额（USD 口径，展示按计价币种换算）；未定价 = null。 */
+  costUsd?: number | null
+  /** 用户设置的压缩点（token）；缺省 = 跟随默认。 */
+  point?: number | null
+  /** native = Claude CLI 原生；hook = Pi provider 钩子。 */
+  mode?: 'native' | 'hook'
+}
+
 export interface AgentMessage {
   id: string
   session_id: string
@@ -169,6 +198,8 @@ export interface AgentMessage {
   displayType?: string
   /** metadata.handoff — 引擎交接卡（displayType='handoff'）的载荷。 */
   handoff?: HandoffMeta
+  /** metadata.autoCompact — 自动压缩回执（displayType='auto_compact'）的载荷。 */
+  autoCompact?: AutoCompactMeta
   /** metadata.via — 'items' = 从「事项」窗投递（来源签据此渲染）。 */
   via?: 'items' | string
   /** metadata.items — 投递的事项 id 列表（舱内事项窗 / 回执卡用）。 */
@@ -466,6 +497,8 @@ export type AgentSSEEvent =
   /** 摘要边压边流（节流后推）：text = 已累计的摘要正文。 */
   | { event: 'handoff_progress'; data: { from: 'claude' | 'pi'; to: 'claude' | 'pi'; text: string } }
   | { event: 'handoff_done'; data: HandoffMeta }
+  /** 引擎自动压缩（不是用户 /compact）：单行回执，落库后刷新也在。 */
+  | { event: 'auto_compact'; data: AutoCompactMeta }
   /** CLI-advertised slash commands for this session (`system:init`). */
   | { event: 'slash_commands'; data: { sessionId?: string; commands: string[] } }
   | { event: 'done'; data: { session_id: string; message_id?: string; session_title?: string; token_usage?: { input: number; output: number }; model?: string } }

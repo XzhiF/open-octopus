@@ -152,10 +152,16 @@ export async function createSession(opts: SessionOptions): Promise<SessionResult
 
   // 3) Create the session. 1.7.0 takes modelRuntime (not modelRegistry) and has
   //    no systemPrompt/extensions options — those live on the resource loader.
+  //
+  //    settingsManager：必须是 **in-memory** 的。不传的话 pi 会读用户本机真实的
+  //    ~/.pi/agent/settings.json（非 hermetic：本机的 compaction / 模型默认值会
+  //    渗进服务端会话）。1.7.0 验证过 SettingsManager.inMemory()。
+  const settingsManager = (pi as any).SettingsManager?.inMemory?.()
   const result = await (pi as any).createAgentSession({
     cwd: opts.cwd,
     modelRuntime: runtime,
     resourceLoader,
+    ...(settingsManager ? { settingsManager } : {}),
     ...(opts.sessionManager ? { sessionManager: opts.sessionManager } : {}),
     ...(opts.customTools ? { customTools: opts.customTools } : {}),
     ...(opts.tools ? { tools: opts.tools } : {}),
@@ -391,6 +397,33 @@ export function subscribeEvents(
 }
 
 /**
+ * 自动压缩点（composer）→ pi 的 compaction.modelOverrides。
+ *
+ * 为什么用 modelOverrides 而不是全局 reserveTokens：换模型时 pi 按
+ * `<provider>/<id>` 各自取余量，天然按新窗口重算；deep merge 也不会冲掉
+ * keepRecentTokens（这里只写 reserveTokens）。压缩点 = 窗口 × 百分比，
+ * 余量 = 窗口 − 压缩点（最低 1K，防 0 余量每轮触发）。
+ */
+export function applyAutoCompactPercent(session: any, model: any, percent: number): void {
+  try {
+    const sm = session?.settingsManager
+    if (!sm?.applyOverrides) return
+    const provider = model?.provider ?? session?.model?.provider
+    const id = model?.id ?? session?.model?.id
+    const windowSize = Number(model?.contextWindow ?? session?.model?.contextWindow)
+    if (!provider || !id || !Number.isFinite(windowSize) || windowSize <= 0) return
+    const pct = Math.min(80, Math.max(20, percent))
+    const point = Math.round((windowSize * pct) / 100)
+    const reserveTokens = Math.max(1_000, windowSize - point)
+    sm.applyOverrides({
+      compaction: { modelOverrides: { [`${provider}/${id}`]: { reserveTokens } } },
+    })
+  } catch {
+    // 设置注入失败不挡本轮（退回 pi 默认余量）
+  }
+}
+
+/**
  * Apply per-prompt model/thinking, then run the prompt.
  *
  * 1.7.0's PromptOptions has no model/thinkingLevel fields — they must be set on
@@ -399,10 +432,13 @@ export function subscribeEvents(
 export async function promptSession(
   session: any,
   prompt: string,
-  options?: { model?: any; thinkingLevel?: string },
+  options?: { model?: any; thinkingLevel?: string; autoCompactPercent?: number },
 ): Promise<void> {
   if (options?.model) {
     await session.setModel(options.model)
+  }
+  if (options?.autoCompactPercent != null) {
+    applyAutoCompactPercent(session, options.model ?? session.model, options.autoCompactPercent)
   }
   if (options?.thinkingLevel) {
     try {

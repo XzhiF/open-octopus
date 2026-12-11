@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { promptSession, ensureCustomProvidersRegistered, getContextBreakdown, listSlashCommands } from '../../pi/pi-sdk-adapter'
+import { promptSession, ensureCustomProvidersRegistered, getContextBreakdown, listSlashCommands, applyAutoCompactPercent } from '../../pi/pi-sdk-adapter'
 import { createOctopusHooks } from '../../pi/extensions/octopus-hooks'
 
 // Regressions for the two pre-existing dead paths fixed during the 1.7.0 upgrade:
@@ -40,6 +40,34 @@ describe('adapter wiring (1.7.0 fixes)', () => {
     }
     await promptSession(sess as any, 'hi', { model: { id: 'm1' } as any, thinkingLevel: 'high' })
     expect(calls).toEqual(['setModel:m1', 'thinking:high', 'prompt:hi'])
+  })
+
+  it('applyAutoCompactPercent 按模型挂 reserveTokens = 窗口 − 压缩点（modelOverrides）', () => {
+    const overrides: any[] = []
+    const sess = { settingsManager: { applyOverrides: (o: any) => overrides.push(o) } }
+    applyAutoCompactPercent(sess as any, { provider: 'gzmiyuan', id: 'deepseek-v4-flash', contextWindow: 1_048_576 }, 40)
+    expect(overrides).toHaveLength(1)
+    expect(overrides[0].compaction.modelOverrides['gzmiyuan/deepseek-v4-flash'])
+      .toEqual({ reserveTokens: 1_048_576 - 419_430 })
+    // 只写 reserveTokens，不动 keepRecentTokens（深合并不冲掉）。
+    expect(overrides[0].compaction.keepRecentTokens).toBeUndefined()
+  })
+
+  it('promptSession 把 autoCompactPercent 应用到当前模型', async () => {
+    const calls: string[] = []
+    const sess = {
+      setModel: async (m: any) => { calls.push('setModel:' + m.id) },
+      prompt: async (p: string) => { calls.push('prompt:' + p) },
+      settingsManager: {
+        applyOverrides: (o: any) => calls.push('reserve:' + o.compaction.modelOverrides['p/m'].reserveTokens),
+      },
+    }
+    await promptSession(sess as any, 'hi', {
+      model: { provider: 'p', id: 'm', contextWindow: 100_000 } as any,
+      autoCompactPercent: 60,
+    })
+    // 100K 窗口：maxPct = (100000−20000)/100000 = 80；60% → 点 60000 → 余量 40000。
+    expect(calls).toEqual(['setModel:m', 'reserve:40000', 'prompt:hi'])
   })
 
   it('getContextBreakdown estimates categories from the live session (chars/4)', () => {
