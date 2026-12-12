@@ -33,11 +33,11 @@ export interface CockpitCrewTileProps {
  *
  * 0.84 之后看得见了，但用户又提「文字跟角色重合时，确保文字看得清晰」——
  * 现在整层走 `mix-blend-mode: screen`（暗部穿透，见 v25-crew.css），所以
- * 这里从 0.84 降到 0.72：人物依旧醒目（亮部在 screen 下更实），
- * 但叠加在正文上时整体更轻。
+ * 这里从 0.84 降到 0.62（2026-12-11 用户定案：0.72 仍偏实，再降一档）：
+ * 亮部在 screen 下依旧实，但叠在正文上整体更轻。
  */
-const ALPHA_DEFAULT = 0.72
-const ALPHA_SOLO = 0.88
+const ALPHA_DEFAULT = 0.62
+const ALPHA_SOLO = 0.82
 /** 角色高度 = 格高的 34%，夹在 140–300px（原型 clamp(140px, 34%, 300px)）。 */
 const HEIGHT_MIN = 140
 const HEIGHT_MAX = 300
