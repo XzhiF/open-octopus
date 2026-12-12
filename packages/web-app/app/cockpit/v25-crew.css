@@ -11,20 +11,30 @@
   /* 实测 2026-12-11：坞内窗 `.ck12-cwin.is-slot` 是 **z-index 132 / fixed**，
      而这里原来是 128（注释写的「高于坞内窗 101+」早就过时了）—— 结果整层被窗
      盖死：真机逐像素 diff 显示「显示 vs 隐藏瓦片」差 0%（纯红底都截不到）。
-     用户「前 3 窗口里会展示不同角色的，这个我看截图没有」就是这个。 
+     用户「前 3 窗口里会展示不同角色的，这个我看截图没有」就是这个。
      140：高于窗 132，低于浮层 / 菜单（160+）。 */
   z-index: 140;
   pointer-events: none;  /* 纯装饰：窗头按钮、正文选区、滚动全都不受影响 */
+
+  /* ── 与正文共存（2026-12-11 用户：「文字跟角色重合时，确保文字看得清晰」）──
+     `screen`：人物暗部（头发暗面 / 衣料 / 投影）直接穿透，只剩亮部叠在字上，
+     文字永远不会被一整块深色盖住，视觉上就是全息投影浮在字面之上。
+     两个必须注意的坑：
+       1) `mix-blend-mode` 只能写在**这一层**，写到子元素（.ck12-wactor / video）
+          上无效 —— 子元素在层叠上下文内部，可混合的 backdrop 是空的；
+       2) `opacity < 1` 会创建层叠上下文，但它与自身的 mix-blend-mode **可以共存**
+          （先与 backdrop 混合，再套 opacity）。所以两个都写在这里。 */
+  mix-blend-mode: screen;
+  /* 强度**不在这里**：容器一旦写 opacity 就整层统一了，放映格（solo）想亮一点
+     就没法单独调。交给每个 .ck12-wactor 自己的 opacity —— 容器的 blend 作用于
+     合成后的结果，两者不冲突。 */
 }
 
 .ck12-wactor {
   position: absolute;
   pointer-events: none;
-  /* 素材是深底透明 alpha 片：提一档亮度 + 对比，压在暗色内容上才浮得起来。
-     drop-shadow 保留（人物边缘有落地感）。 */
-  filter:
-    brightness(1.16) saturate(1.08) contrast(1.04)
-    drop-shadow(0 10px 26px rgba(0, 0, 0, 0.5));
+  /* 这里**不放 filter**：drop-shadow 会在 screen 之前画出一圈黑晕，等于把人物
+     边缘又变回不透明。亮度/饱和挪到内层 video/img 上（见下面）。 */
   /* 底部渐隐：只裁到脚踝以下（82%），原来 64% 等于把人从腰往下全抹掉，
      像素统计里几乎看不到人。 */
   -webkit-mask-image: linear-gradient(180deg, #000 0 82%, rgba(0, 0, 0, 0.55) 94%, transparent 100%);
@@ -40,6 +50,13 @@
   height: 100%;
   object-fit: fill;
   display: block;
+}
+
+/* 亮/纯处理：素材是深底发光片，略提亮度让亮部在 screen 后依旧清楚。
+   注意别提太狠 —— 会把本该穿透的暗部一起抬起来，字就开始糊了。 */
+.ck12-wactor video,
+.ck12-wactor img {
+  filter: brightness(1.06) saturate(1.06);
 }
 
 /* 静帧只在视频起不来时兜底（浏览器不支持 / 解码失败） */
@@ -67,4 +84,40 @@
 @media (prefers-reduced-motion: reduce) {
   .ck12-wactor video { display: none; }
   .ck12-wactor img { display: block; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v25 · 文字与人物重合时的可读性兜底（2026-12-11 用户定案 A）
+
+   人物层是 fixed z-index 140、坞内窗是 z-index 132 —— 物理上人物一定压在正文
+   之上，窗内任何 z-index 都追不过它（要让文字永远在上，只能把人物搬进窗里当
+   背景层，那会推翻「人物挂坞层、跟着格子走」的整套几何）。
+
+   所以走两层保险：
+     1. 整层 `screen` 混合（见上面 .ck12-crewtiles）—— 人物暗部穿透，只有亮部
+        叠在字上，不会出现「一整块深色盖住一行字」；
+     2. 这里给坞内正文加极淡的描边 —— 亮部（眼睛 / 发丝高光 / 衣服亮线）压住
+        个别笔画时，笔画边界依然分得清。三层分别是「贴边 2px / 外扩 5px / 向下
+        1px」，叠起来就是常见的「深色描边 + 轻投影」，不会糊成一片。
+
+   只在坞内窗生效：不分屏时人物在左舷，正文根本不与它重叠，加了只是白费。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.ck12-cwin.is-slot .ck12-tui-msg,
+.ck12-cwin.is-slot .ck12-tui-msg * {
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.85),
+    0 0 5px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(0, 0, 0, 0.75);
+}
+
+/* 代码块 / 表格这类自带底色的块不需要描边，它自己就有对比度 —— 
+   描边只会让等宽字符发胖。 */
+.ck12-cwin.is-slot .ck12-tui-msg pre,
+.ck12-cwin.is-slot .ck12-tui-msg pre *,
+.ck12-cwin.is-slot .ck12-tui-msg code,
+.ck12-cwin.is-slot .ck12-tui-msg table,
+.ck12-cwin.is-slot .ck12-tui-msg table * {
+  text-shadow: none;
 }

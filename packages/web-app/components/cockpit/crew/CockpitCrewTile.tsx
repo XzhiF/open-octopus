@@ -30,10 +30,14 @@ export interface CockpitCrewTileProps {
  * 不透明度：原型 `--alpha .58` 实测太淡 —— 4 列格（~390px）里人物只有 130×195，
  * 再叠 mask 渐隐，截图像素统计里亮像素只有 0~7%（基本看不见）。用户 2026-12-11：
  * 「前 3 窗口里会展示不同角色的，这个我看截图没有」。
- * 现在 0.84：仍然是「压在内容上」的半透明，但一眼能认出是谁。
+ *
+ * 0.84 之后看得见了，但用户又提「文字跟角色重合时，确保文字看得清晰」——
+ * 现在整层走 `mix-blend-mode: screen`（暗部穿透，见 v25-crew.css），所以
+ * 这里从 0.84 降到 0.72：人物依旧醒目（亮部在 screen 下更实），
+ * 但叠加在正文上时整体更轻。
  */
-const ALPHA_DEFAULT = 0.84
-const ALPHA_SOLO = 0.94
+const ALPHA_DEFAULT = 0.72
+const ALPHA_SOLO = 0.88
 /** 角色高度 = 格高的 34%，夹在 140–300px（原型 clamp(140px, 34%, 300px)）。 */
 const HEIGHT_MIN = 140
 const HEIGHT_MAX = 300
