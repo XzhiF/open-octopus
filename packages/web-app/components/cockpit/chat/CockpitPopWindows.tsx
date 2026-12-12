@@ -197,7 +197,7 @@ function CockpitPopWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -691,7 +691,7 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`

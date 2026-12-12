@@ -13,6 +13,8 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
 import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
+import { duoRects } from './duo-layout'
+import { defaultConsoleRect } from './open-fleet-window'
 
 export interface SplitSlot {
   /** 在坞里（含放映中被别扇挤掉的情况）。 */
@@ -42,12 +44,30 @@ export interface SplitSlot {
 }
 
 export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
-  const { split } = useCockpitState()
+  const { split, duo } = useCockpitState()
   const frame = useSplitFrame()
 
   return useMemo<SplitSlot>(() => {
     const index = split.on ? split.slots.indexOf(winId) : -1
     if (index < 0) {
+      /* v25-duo（2026-12-11 用户）：并排态 —— 右栏那扇吃右半，其余在后台（不渲染，
+         只由卡片层代绘）。基线同样取「通讯台默认几何」，跟左栏对齐。 */
+      if (duo.on && !split.on) {
+        const base = defaultConsoleRect()
+        const pair = base ? duoRects({ x: base.x, y: base.y, w: base.w, h: base.h })[1] : freeRect
+        const onPair = duo.withWin === winId
+        return {
+          inDock: false,
+          reel: false,
+          hidden: !onPair,
+          stackParked: false,
+          stackActive: false,
+          slotNo: onPair ? 2 : 0,
+          rect: onPair ? pair : freeRect,
+          tier: splitTier(pair.w, pair.h),
+          draggable: false,
+        }
+      }
       return {
         inDock: false,
         reel: false,
@@ -107,5 +127,5 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
       tier: splitTier(rect.w, rect.h),
       draggable: !reel && fits,
     }
-  }, [split, frame, winId, freeRect])
+  }, [split, duo, frame, winId, freeRect])
 }

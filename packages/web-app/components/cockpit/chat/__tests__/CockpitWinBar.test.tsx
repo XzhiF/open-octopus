@@ -121,6 +121,16 @@ beforeEach(() => {
       clearUnread: vi.fn(),
       bumpUnread: vi.fn(),
     },
+    // v25-duo（2026-12-11）：窗口条要读并排状态（标「2」/「▤」），默认不在并排。
+    duo: {
+      withWin: null as string | null,
+      stack: [] as string[],
+      on: false,
+      place: vi.fn(),
+      swap: vi.fn(),
+      exit: vi.fn(),
+      drop: vi.fn(),
+    },
     layer: { register: () => () => {}, closeTop: () => false },
   }
   mocks.gates.value = [{

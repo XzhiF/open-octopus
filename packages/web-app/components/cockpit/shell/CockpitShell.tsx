@@ -46,6 +46,7 @@ import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
 import { CockpitWinBar } from '../chat/CockpitWinBar'
 import { CockpitSplitDock } from '../chat/CockpitSplitDock'
+import { CockpitDuoStack } from '../chat/CockpitDuoStack'
 import { CockpitThreadActivity } from '../chat/CockpitThreadActivity'
 import { CockpitCrew } from '../crew/CockpitCrew'
 import { CockpitCrewSettingsLayer } from '../crew/CockpitCrewSettings'
@@ -246,6 +247,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitPopWindows />
       {/* v22-split（2026-12-09 用户）：2 / 3 / 4 格会话分屏坞 —— 入口在 WINDOWS 条。 */}
       <CockpitSplitDock />
+      {/* v25-duo（2026-12-11 用户）：双窗并排时右栏顶上的后台卡片（第 3 扇起）。 */}
+      <CockpitDuoStack />
       <CockpitWinBar />
       <CockpitDock />
       <CockpitThreadActivity />

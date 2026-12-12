@@ -32,6 +32,7 @@ import {
   type CockpitRef,
   type CockpitSaid,
   type CockpitSelectSource,
+  type CockpitDuoApi,
   type CockpitSplitApi,
   type CockpitSplitState,
   type CockpitState,
@@ -513,6 +514,68 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     [unread, clearUnread, bumpUnread],
   )
 
+  // ── v25-duo（2026-12-11 用户）：双窗并排 ──────────────────────────────
+  //
+  //   用户口径：「点开一个新窗口（编队 / 时空隧道 / 右栏）默认就左右排列。这跟分屏
+  //   不一样 —— 左边人物和编队还在，只是对话区左右分成两个屏。超过两个对话窗，右边
+  //   那一个就像分屏模式一样做后台切换。只显示两个就够。」
+  //
+  //   duo 只管「哪扇在右栏、哪些在后台」，几何由 duo-layout 算（左右各半，固定不可拖）。
+  /* 一个状态对象，不用两个 useState —— 两个 state 互相依赖时很容易写成
+     「在 setX 的 updater 里调 setY」，updater 必须是纯函数（StrictMode 会双调，
+     实测真机表现为「换栏后两扇窗同时可见」）。 */
+  const [duoState, setDuoState] = useState<{ withWin: string | null; stack: string[] }>({
+    withWin: null,
+    stack: [],
+  })
+
+  /** 放一扇窗进右栏。原来的退后台（保留它在后台里的打开顺序位置）。 */
+  const duoPlace = useCallback((winId: string) => {
+    setDuoState((prev) => {
+      if (prev.withWin === winId) return prev
+      const stack = prev.stack.filter((x) => x !== winId)
+      if (prev.withWin && !stack.includes(prev.withWin)) stack.push(prev.withWin)
+      return { withWin: winId, stack }
+    })
+  }, [])
+
+  /** 从后台换一张上来：当前右栏退后台、被点的从后台摘下 —— 其余卡片顺序不动。 */
+  const duoSwap = useCallback((winId: string) => {
+    setDuoState((prev) => {
+      if (prev.withWin === winId || !prev.stack.includes(winId)) return prev
+      const stack = prev.stack.filter((x) => x !== winId)
+      if (prev.withWin && !stack.includes(prev.withWin)) stack.push(prev.withWin)
+      return { withWin: winId, stack }
+    })
+  }, [])
+
+  const duoExit = useCallback(() => setDuoState({ withWin: null, stack: [] }), [])
+
+  /** 关窗 / 收起时摘掉；右栏空了从后台补位（后台为空 → 回单窗）。 */
+  const duoDrop = useCallback((winId: string) => {
+    setDuoState((prev) => {
+      const inStack = prev.stack.includes(winId)
+      if (prev.withWin !== winId && !inStack) return prev
+      const stack = prev.stack.filter((x) => x !== winId)
+      if (prev.withWin !== winId) return { withWin: prev.withWin, stack }
+      const next = stack.length ? stack[stack.length - 1] : null
+      return { withWin: next, stack: next ? stack.slice(0, -1) : stack }
+    })
+  }, [])
+
+  const duo = useMemo<CockpitDuoApi>(
+    () => ({
+      withWin: duoState.withWin,
+      stack: duoState.stack,
+      on: duoState.withWin !== null,
+      place: duoPlace,
+      swap: duoSwap,
+      exit: duoExit,
+      drop: duoDrop,
+    }),
+    [duoState, duoPlace, duoSwap, duoExit, duoDrop],
+  )
+
   // ── v20 弹出窗（design 29 §4）────────────────────────────────────────
   /** 聚焦一扇已有的窗：恢复最小化 + 广播置顶（z 由窗自己 bump）。 */
   const focusWindow = useCallback((id: string) => {
@@ -539,8 +602,10 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       ? prev
       : [...prev, { id, threadKey, sessionId: null, title: '', rect, min: false }]))
     if (splitOnRef.current) splitPlace(id)
+    // v25-duo：不分屏时新窗默认进右栏并排（第 3 扇起把原右栏挤进后台）。
+    else duoPlace(id)
     return true
-  }, [windows, focusWindow, splitPlace])
+  }, [windows, focusWindow, splitPlace, duoPlace])
 
   /** v23：新会话草稿窗 —— 同时只留一扇没发消息的草稿（再点「新会话」= 聚焦它）。 */
   const openDraftWindow = useCallback((rect: CockpitPopWin['rect']): boolean => {
@@ -556,8 +621,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       ? prev
       : [...prev, { id, threadKey: null, sessionId: null, title: '新会话', rect, min: false }]))
     if (splitOnRef.current) splitPlace(id)
+    else duoPlace(id)
     return true
-  }, [windows, focusWindow, splitPlace])
+  }, [windows, focusWindow, splitPlace, duoPlace])
 
   /** 草稿 → 正式会话：只改数据，不动窗口 id / DOM（ChatPane 原样留在原地）。
    *  编队行由服务端委派账本提供（POST /cabins/:id/delegations/register）。 */
@@ -577,16 +643,19 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     setWindows((prev) => prev.filter((w) => w.id !== id))
     // 关窗顺手把格位让出来（后面的格补位前移）。
     splitPark(id)
-  }, [splitPark])
+    duoDrop(id)
+  }, [splitPark, duoDrop])
 
   const setWindowMin = useCallback((id: string, min: boolean) => {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, min } : w)))
     // 分屏时「收起」= 出坞（坞位给后面的格），进 WINDOWS 条可再点回来。
     if (min) splitPark(id)
+    // 并排时「收起」= 让出右栏，后台补位。
+    if (min) duoDrop(id)
     if (!min && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('octopus:cockpit-win-focus', { detail: { id } }))
     }
-  }, [splitPark])
+  }, [splitPark, duoDrop])
 
   const patchWindowRect = useCallback((id: string, rect: CockpitPopWin['rect']) => {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, rect } : w)))
@@ -834,6 +903,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       threads,
       wins,
       split,
+      duo,
       sceneOpen,
       setSceneOpen,
       panel,
@@ -868,7 +938,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       entryCabinId, selection, tab, detailSource, select, setTab, projectFilter, setProjectFilter,
       chat, reportChat, chatWindow,
       railOpen, setRailOpen,
-      threads, wins, split, sceneOpen, setSceneOpen,
+      threads, wins, split, duo, sceneOpen, setSceneOpen,
       panel, panelArg, openPanel, closePanel, flash, markArrival,
       inboxOpen, inboxSel, openInbox, closeInbox, selectInbox,
       activityOpen, activitySel, openActivity, closeActivity, selectActivity,

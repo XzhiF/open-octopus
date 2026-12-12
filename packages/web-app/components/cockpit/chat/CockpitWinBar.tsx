@@ -158,7 +158,15 @@ function Tail({ item, state }: { item: BarItem; state: BarState }) {
   )
 }
 
-function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo?: number }) {
+function Chip({ item, ping, slotNo = 0, duoNo = 0, duoBack = false }: {
+  item: BarItem
+  ping: boolean
+  slotNo?: number
+  /** v25-duo：在并排右栏 → 2；不在 duo 里 → 0。 */
+  duoNo?: number
+  /** v25-duo：在后台卡片里（点了会换到右栏）。 */
+  duoBack?: boolean
+}) {
   const state = visOf(item)
   const cls = [
     'ck12-wbchip',
@@ -185,6 +193,14 @@ function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo
           {SPLIT_SLOT_MARK[slotNo]}
         </em>
       )}
+      {/* v25-duo（2026-12-11 用户）：并排时标出「在右栏（2）」和「在后台（▤）」，
+          一眼看得出谁在哪 —— 并排和分屏两套同时存在，不能只靠位置猜。 */}
+      {duoNo > 0 && (
+        <em className="ck12-wbchip-duo" title="并排第 2 栏" data-testid={`${item.testId}-duo`}>{duoNo}</em>
+      )}
+      {duoBack && (
+        <em className="ck12-wbchip-duoback" title="在后台卡片里 · 点它换到右栏" data-testid={`${item.testId}-back`}>▤</em>
+      )}
       <span className="ck12-wbchip-name">{item.title}</span>
       <Tail item={item} state={state} />
     </button>
@@ -192,7 +208,7 @@ function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo
 }
 
 export function CockpitWinBar() {
-  const { wins, chatWindow, threads: api, layer, split } = useCockpitState()
+  const { wins, chatWindow, threads: api, layer, split, duo } = useCockpitState()
   const { threads, byKey } = useCockpitThreads()
   const gates = useGateWins()
   const { byId: gateCabins, runningBySession } = useGateCabins()
@@ -476,6 +492,8 @@ export function CockpitWinBar() {
             item={item}
             ping={pings.has(item.id)}
             slotNo={split.slots.indexOf(item.id) + 1}
+            duoNo={duo.withWin === item.id && !split.on ? 2 : 0}
+            duoBack={!split.on && duo.stack.includes(item.id)}
           />
         ))}
         <SplitLayoutPicker />
