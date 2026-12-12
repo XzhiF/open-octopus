@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { duoRects, duoStackShown, DUO_GAP, DUO_STACK_VISIBLE } from '../duo-layout'
+import { duoRects, duoPairRects, duoStackShown, DUO_GAP, DUO_STACK_VISIBLE } from '../duo-layout'
 
 describe('duoRects', () => {
   const area = { x: 625, y: 66, w: 875, h: 828 }
@@ -69,5 +69,30 @@ describe('useSplitSlot · duo', () => {
   it('其它窗在并排态一律 hidden（它们要么在后台卡片里、要么还没分配）', () => {
     const s = slotOf('w2')
     expect(s.hidden).toBe(true)
+  })
+})
+
+describe('duoPairRects · 左右换边', () => {
+  const area = { x: 625, y: 66, w: 875, h: 828 }
+
+  it('默认主台在左、会话窗在右', () => {
+    const [l, r] = duoRects(area)
+    const p = duoPairRects(area)
+    expect(p.main).toEqual(l)
+    expect(p.side).toEqual(r)
+  })
+
+  it('换边后完全对调（用户：「左右换位置，这个能行」）', () => {
+    const p = duoPairRects(area, 'right')
+    const [l, r] = duoRects(area)
+    expect(p.main).toEqual(r)
+    expect(p.side).toEqual(l)
+  })
+
+  it('两栏加起来仍然铺满（换边不动几何）', () => {
+    for (const side of ['left', 'right'] as const) {
+      const p = duoPairRects(area, side)
+      expect(Math.abs(p.main.w + p.side.w + DUO_GAP - area.w)).toBeLessThanOrEqual(1)
+    }
   })
 })

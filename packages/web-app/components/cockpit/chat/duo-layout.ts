@@ -45,6 +45,24 @@ export function duoRects(area: SplitArea): [CockpitRect, CockpitRect] {
   ]
 }
 
+/** 主通讯台在并排里的哪一侧（用户 2026-12-11：「左右换位置，这个能行」）。 */
+export type DuoSide = 'left' | 'right'
+
+/**
+ * 两栏分派：主通讯台一侧 + 会话窗另一侧。
+ *
+ * 用户问「顶掉是什么意思，拖动过来吗？左右换位置吗？我觉得这个能行」—— 所以
+ * duo 支持**整栏互换**：主台在左（默认）或换到右，会话窗跟着到对面。
+ * 注意这是「换边」不是「换内容」：左栏永远是主通讯台，右栏永远是那扇会话窗。
+ */
+export function duoPairRects(
+  area: SplitArea,
+  mainSide: DuoSide = 'left',
+): { main: CockpitRect; side: CockpitRect } {
+  const [l, r] = duoRects(area)
+  return mainSide === 'left' ? { main: l, side: r } : { main: r, side: l }
+}
+
 /**
  * 后台卡片该显示哪几张：按**打开顺序**取最后 N 张（最新的离右栏最近）。
  * 顺序只由「什么时候进的栈」决定，不因点击重排 —— 与 WinBar 那条同一条纪律。

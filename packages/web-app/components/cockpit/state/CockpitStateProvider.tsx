@@ -524,9 +524,15 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   /* 一个状态对象，不用两个 useState —— 两个 state 互相依赖时很容易写成
      「在 setX 的 updater 里调 setY」，updater 必须是纯函数（StrictMode 会双调，
      实测真机表现为「换栏后两扇窗同时可见」）。 */
-  const [duoState, setDuoState] = useState<{ withWin: string | null; stack: string[] }>({
+  const [duoState, setDuoState] = useState<{
+    withWin: string | null
+    stack: string[]
+    /** 主通讯台在哪一侧（用户 2026-12-11：「左右换位置，这个能行」）。 */
+    mainSide: 'left' | 'right'
+  }>({
     withWin: null,
     stack: [],
+    mainSide: 'left',
   })
 
   /** 放一扇窗进右栏。原来的退后台（保留它在后台里的打开顺序位置）。 */
@@ -535,7 +541,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       if (prev.withWin === winId) return prev
       const stack = prev.stack.filter((x) => x !== winId)
       if (prev.withWin && !stack.includes(prev.withWin)) stack.push(prev.withWin)
-      return { withWin: winId, stack }
+      return { ...prev, withWin: winId, stack }
     })
   }, [])
 
@@ -545,11 +551,19 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       if (prev.withWin === winId || !prev.stack.includes(winId)) return prev
       const stack = prev.stack.filter((x) => x !== winId)
       if (prev.withWin && !stack.includes(prev.withWin)) stack.push(prev.withWin)
-      return { withWin: winId, stack }
+      return { ...prev, withWin: winId, stack }
     })
   }, [])
 
-  const duoExit = useCallback(() => setDuoState({ withWin: null, stack: [] }), [])
+  /** 两栏左右互换：主台换边，会话窗到对面。内容不变、后台顺序不变。 */
+  const duoFlipSides = useCallback(() => {
+    setDuoState((prev) => ({ ...prev, mainSide: prev.mainSide === 'left' ? 'right' : 'left' }))
+  }, [])
+
+  const duoExit = useCallback(
+    () => setDuoState({ withWin: null, stack: [], mainSide: 'left' }),
+    [],
+  )
 
   /** 关窗 / 收起时摘掉；右栏空了从后台补位（后台为空 → 回单窗）。 */
   const duoDrop = useCallback((winId: string) => {
@@ -557,9 +571,9 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       const inStack = prev.stack.includes(winId)
       if (prev.withWin !== winId && !inStack) return prev
       const stack = prev.stack.filter((x) => x !== winId)
-      if (prev.withWin !== winId) return { withWin: prev.withWin, stack }
+      if (prev.withWin !== winId) return { ...prev, stack }
       const next = stack.length ? stack[stack.length - 1] : null
-      return { withWin: next, stack: next ? stack.slice(0, -1) : stack }
+      return { ...prev, withWin: next, stack: next ? stack.slice(0, -1) : stack }
     })
   }, [])
 
@@ -568,12 +582,14 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       withWin: duoState.withWin,
       stack: duoState.stack,
       on: duoState.withWin !== null,
+      mainSide: duoState.mainSide,
       place: duoPlace,
       swap: duoSwap,
       exit: duoExit,
       drop: duoDrop,
+      flipSides: duoFlipSides,
     }),
-    [duoState, duoPlace, duoSwap, duoExit, duoDrop],
+    [duoState, duoPlace, duoSwap, duoExit, duoDrop, duoFlipSides],
   )
 
   // ── v20 弹出窗（design 29 §4）────────────────────────────────────────

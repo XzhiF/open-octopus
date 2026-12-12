@@ -73,7 +73,7 @@ function CockpitPopWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, threads: threadApi, select, split } = useCockpitState()
+  const { wins, layer, threads: threadApi, select, split, duo } = useCockpitState()
   const { cabinId, cabin } = useCabinContext()
   const { byKey } = useCockpitThreads()
   // 2026-11-30 用户：会话窗头就地改名（委派线程窗口 / 人自开会话窗口共用同一套）。
@@ -240,6 +240,19 @@ function CockpitPopWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
+        {slot.slotNo === 2 && !slot.inDock && (
+          <button
+            type="button"
+            className="ck12-cwin-btn ck12-cwin-swap"
+            aria-label="左右两栏互换"
+            title="左右两栏互换（主通讯台换到这边）"
+            data-testid={`cockpit-duo-flip-${win.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => duo.flipSides()}
+          >
+            ⇄
+          </button>
+        )}
         {/* 星核（技能 / 分身 / MCP）—— 与主通讯台同位：紧跟 ✕，同 26px 圆形星环。 */}
         <span
           ref={setAttachSlot}
@@ -494,7 +507,7 @@ function CockpitSessionWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, select, entryCabinId, split } = useCockpitState()
+  const { wins, layer, select, entryCabinId, split, duo } = useCockpitState()
   const { cabin } = useCabinContext()
   // 登记委派后立刻刷一次编队，不用等 10s 轮询。
   const { rows: fleetRows, refetch: refetchFleet } = useCockpitFleet()
@@ -733,6 +746,19 @@ function CockpitSessionWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
+        {slot.slotNo === 2 && !slot.inDock && (
+          <button
+            type="button"
+            className="ck12-cwin-btn ck12-cwin-swap"
+            aria-label="左右两栏互换"
+            title="左右两栏互换（主通讯台换到这边）"
+            data-testid={`cockpit-duo-flip-${win.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => duo.flipSides()}
+          >
+            ⇄
+          </button>
+        )}
         {/* 星核（技能 / 分身 / MCP）—— 与其它 chat 窗同位。 */}
         <span
           ref={setAttachSlot}

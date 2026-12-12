@@ -13,7 +13,7 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
 import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
-import { duoRects } from './duo-layout'
+import { duoPairRects } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 
 export interface SplitSlot {
@@ -54,7 +54,9 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
          只由卡片层代绘）。基线同样取「通讯台默认几何」，跟左栏对齐。 */
       if (duo.on && !split.on) {
         const base = defaultConsoleRect()
-        const pair = base ? duoRects({ x: base.x, y: base.y, w: base.w, h: base.h })[1] : freeRect
+        const pair = base
+          ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
+          : freeRect
         const onPair = duo.withWin === winId
         return {
           inDock: false,

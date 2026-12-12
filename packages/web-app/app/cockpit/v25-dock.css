@@ -322,3 +322,42 @@
   color: var(--ck12-metal2, #8D86B8);
   opacity: 0.9;
 }
+
+
+/* ── 并排「⇄ 换边」按钮（v25-duo）──
+   用户 2026-12-11：「左右换位置，这个能行。」两栏整栏互换：主台换边、会话窗到对面。
+   和 ✕ 同规格（同高、同圆角），但用 accent 色，一眼看出是「换」不是「关」。 */
+.ck12-comms-swap,
+.ck12-cwin-swap {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ck12-teal, #2EE6D6);
+  background: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2EE6D6) 34%, transparent);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.ck12-comms-swap:hover,
+.ck12-cwin-swap:hover {
+  background: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 24%, transparent);
+  border-color: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 58%, transparent);
+  transform: scale(1.06);
+}
+
+.ck12-comms-swap:focus-visible,
+.ck12-cwin-swap:focus-visible {
+  outline: 2px solid var(--ck12-teal, #2EE6D6);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck12-comms-swap:hover,
+  .ck12-cwin-swap:hover { transform: none; }
+}

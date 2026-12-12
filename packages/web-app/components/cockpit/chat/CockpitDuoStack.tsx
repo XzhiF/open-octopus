@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
-import { duoRects } from './duo-layout'
+import { duoPairRects } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 
 interface CardItem {
@@ -35,13 +35,13 @@ export function CockpitDuoStack() {
     const measure = () => {
       const base = defaultConsoleRect()
       if (!base) { setRect(null); return }
-      const pair = duoRects({ x: base.x, y: base.y, w: base.w, h: base.h })[1]
+      const pair = duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
       setRect({ x: pair.x, y: pair.y, w: pair.w })
     }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [duo.on, split.on, duo.stack.length])
+  }, [duo.on, duo.mainSide, split.on, duo.stack.length])
 
   const cards = useMemo<CardItem[]>(() => {
     return duo.stack.map((id) => {

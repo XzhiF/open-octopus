@@ -355,6 +355,10 @@ export interface CockpitDuoApi {
   stack: string[]
   /** 是否处于并排态。 */
   on: boolean
+  /** 主通讯台在左栏（默认）还是右栏。 */
+  mainSide: 'left' | 'right'
+  /** 两栏左右互换（主台换边，会话窗跟着到对面）。 */
+  flipSides(): void
   /** 放一扇窗进右栏：原来的退到后台。已在右栏 / 在后台 → 换上来。 */
   place(winId: string): void
   /** 从后台换一张上来：当前右栏退后台，其余卡片顺序不变。 */
