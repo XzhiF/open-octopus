@@ -141,7 +141,7 @@ export interface Clip {
   no: number
   pose: PoseKey
   batch: ClipBatch
-  /** VP9 alpha webm（768×1152，归一化后）。 */
+  /** VP9 alpha webm（640×960；汐音 v22 旧批是 768×1152，同 2:3 归一化，可混用）。 */
   src: string
   /** 图鉴缩略图（320×480 png）。 */
   thumb: string

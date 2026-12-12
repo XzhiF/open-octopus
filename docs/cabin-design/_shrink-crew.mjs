@@ -1,6 +1,11 @@
 // 船员动作二次压缩（入仓前）：768×1152@30fps CRF24（每支 ~6.4MB / 共 201MB）
 //   → 640×960@24fps CRF31（每支 ~0.5MB / 共 ~20MB），alpha 原样保留。
 //
+// ⚠️ 2026-12-11：「alpha 原样保留」当时是假的 —— `-vf` 漏了 `format=yuva420p`，
+// ffmpeg 见 filter 输出 yuv420p 就静默降级，32 支成品全变成无 alpha。
+// 青柠/紫苑的绿/灰底于是整整一块不透明，压在分屏窗上就是「有绿色灰色背景，
+// 不像汐音那种透明的」。现已补上（详见下面 files 处的大段注释）。
+//
 // 为什么能这么压：
 //   · 出厂尺寸是照着 469×703 的左舷立绘定的 2x 余量；瓦片里只显示到 300px 高，
 //     640×960 在 469 宽下仍是 1.36x 缩小，肉眼无差；
@@ -28,6 +33,19 @@ function ff(args) {
 
 fs.mkdirSync(TMP_DIR, { recursive: true })
 
+/**
+ * 2026-12-11 大 bug：这脚本把 alpha 通道压没了。
+ *
+ * 原来 `-vf` 只写 `scale=...,fps=...` + `-pix_fmt yuva420p`。ffmpeg 的行为是：
+ * filter 链输出 yuv420p 时，`-pix_fmt` 会被静默降级 —— 于是 WebM 变成
+ * `yuv420p`（无 alpha），青柠/紫苑的黑/绿底整块不透明，压在分屏窗上就是
+ * 「有绿色灰色背景，不像汐音那种透明的」（用户 2026-12-11）。
+ *
+ * 对照组能确诊：`thumbs/qingning-idle.png`（从**压缩前**的 768 版截的）透明 77%，
+ * 而 crew/motion/qingning-idle.webm（压缩后）透明 0%。
+ *
+ * 修法：filter 链里显式 `format=yuva420p`，别指望 `-pix_fmt` 自己顶住。
+ */
 const files = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.webm')).sort()
 if (files.length === 0) {
   console.error('crew/motion 下没有 webm —— 先跑 node _motion-crew.mjs')
@@ -42,7 +60,7 @@ for (const [i, file] of files.entries()) {
   const b0 = fs.statSync(src).size
   ff([
     '-i', src,
-    '-vf', `scale=${W}:${H}:flags=lanczos,fps=${FPS}`,
+    '-vf', `scale=${W}:${H}:flags=lanczos,fps=${FPS},format=yuva420p`,
     '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0',
     '-crf', CRF, '-b:v', '0', '-row-mt', '1', '-cpu-used', '3',
     '-g', String(FPS * 2), '-an',

@@ -62,12 +62,26 @@ const CLIPS = [
   { out: 'ziyuan-exit.webm',       src: '../crew-sources/mp4/motion-ziyuan-exit_1796898313.mp4',       pose: 'exit',  win: [0, 1.2] },
 ];
 
-const OW = 768, OH = 1152;
-const TARGET_H = 1040;
-const TARGET_BOTTOM = 1105;
-const TARGET_X = 384;
-const FPS = 30;
-const CRF = '24';
+/**
+ * 2026-12-11：本管线直接出 640×960@24fps（原来是 768×1152@30fps CRF24，
+ * 再走 `_shrink-crew.mjs` 二次压缩）。
+ *
+ * 为什么不二次压缩了：ffmpeg 这个版本的 libvpx-vp9 **编码器端留不住 alpha** ——
+ * 拿一支已经带 alpha 的 768 webm 原样重编码（连 scale 都不做），输出 alpha 直接变
+ * 全 255（实测 alphaextract 78% → 0%）。`-pix_fmt yuva420p` / `-auto-alt-ref 0` /
+ * `-b:v 0` / `-row-mt` / 去 CRF 全试过，一律 0%。而本脚本「mp4 → webm」这一趟
+ * 是**从无 alpha 素材生成 alpha**（colorkey 造出来的），所以不受影响。
+ *
+ * 结论：alpha 只能在这一趟里生成，那就把输出尺寸/帧率直接定成终态。
+ * 三常量按 640/768 = 0.8333 同比缩放，人物比例与 768 版完全一致；
+ * Web 侧只依赖 2:3 比例（aspect-ratio: 2 / 3 + object-fit: fill），不认像素。
+ */
+const OW = 640, OH = 960;
+const TARGET_H = 866;      // 1040 × 0.8333
+const TARGET_BOTTOM = 921; // 1105 × 0.8333
+const TARGET_X = 320;      // 384 × 0.8333
+const FPS = 24;
+const CRF = '33';
 const ALPHA_THR = 64;
 const SW = 720, SH = 1280;
 
@@ -169,7 +183,7 @@ for (const clip of CLIPS) {
       `fps=${FPS}`,
     ].join(','),
     '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0',
-    '-crf', CRF, '-b:v', '0', '-row-mt', '1', '-cpu-used', '2', '-g', String(FPS * 2),
+    '-crf', CRF, '-b:v', '0', '-row-mt', '1', '-cpu-used', '4', '-g', String(FPS * 2),
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     out, '-y',
   ]);
