@@ -70,6 +70,7 @@ function setup(overrides: Record<string, unknown> = {}) {
         return () => {}
       },
       closeTop: () => false,
+      peekTop: () => null,
     },
   }
 }

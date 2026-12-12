@@ -211,6 +211,12 @@ export interface CockpitLayerApi {
   register(id: string, priority: number, close: () => void): () => void
   /** 关掉栈顶（priority 大者优先，同 priority 后注册者优先）；栈空返回 false。 */
   closeTop(): boolean
+  /**
+   * 只读栈顶 id，**不摘层**（2026-12-11）。
+   * 用于「Esc 要不要拦」的判断：并排态下 Esc 不能把窗口 minimize 掉把版式拆了，
+   * 但上层真开着菜单/弹窗时必须让行 —— 光靠 closeTop 做不到，它会顺手摘层。
+   */
+  peekTop(): string | null
 }
 
 // ── v20（design 29）：多作战线程 / 弹出窗 / 面板 / 回传 flash ─────────────

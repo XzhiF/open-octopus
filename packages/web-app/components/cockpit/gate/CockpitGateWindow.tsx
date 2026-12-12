@@ -70,7 +70,7 @@ export interface CockpitGateWindowProps {
 export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
   const { byId, loading } = useGateCabins()
   const info = byId.get(gate.cabinId)
-  const { layer, split } = useCockpitState()
+  const { layer, split, duo } = useCockpitState()
   const homeCabin = useCabinOptional()?.cabin ?? null
   const nav = useOptionalAppNavigation()
   const winKey = `gate:${gate.id}`
@@ -307,7 +307,11 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
       style={{
         // 坞内固定 131–134（坞条 140 / 右栏 160 / 面板 201 在其上）；
         // 坞外：分屏中压到 30（不盖住格子），退出分屏走自己的 z。
-        zIndex: slot.inDock ? 130 + slot.slotNo : (split.on ? 30 : z),
+        // v25-duo（2026-12-11）：并排时通道窗不占两栏、是盖在对话区上的自由窗 ——
+        // 它的 z 原本是焦点栈（40 上下），会被右栏窗（130+2=132）整扇压住，
+        // 表现为「从时空隧道点开一个对话没有反应」。这里抬到 136（高于两栏窗、
+        // 低于坞条 140 / 菜单 160+）。
+        zIndex: slot.inDock ? 130 + slot.slotNo : (split.on ? 30 : (duo.on ? 136 : z)),
         left: slot.rect.x,
         top: slot.rect.y,
         width: slot.rect.w,

@@ -11,7 +11,7 @@
 import { useMemo } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
-import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
+import { isGateSlot, splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
 import { duoPairRects } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
@@ -51,8 +51,11 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
     const index = split.on ? split.slots.indexOf(winId) : -1
     if (index < 0) {
       /* v25-duo（2026-12-11 用户）：并排态 —— 右栏那扇吃右半，其余在后台（不渲染，
-         只由卡片层代绘）。基线同样取「通讯台默认几何」，跟左栏对齐。 */
-      if (duo.on && !split.on) {
+         只由卡片层代绘）。基线同样取「通讯台默认几何」，跟左栏对齐。
+         **时空隧道的通道窗（gate:xxx）不参与**：它活在 gate-store 里、不进 wins，
+         永远不可能成为 duo.withWin —— 一刀切 hidden 会把整扇窗关掉（用户 2026-12-11
+         「从时空隧道点开一个对话没有反应」就是这个）。 */
+      if (duo.on && !split.on && !isGateSlot(winId)) {
         const base = defaultConsoleRect()
         const pair = base
           ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side

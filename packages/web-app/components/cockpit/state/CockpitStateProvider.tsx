@@ -891,7 +891,24 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     return true
   }, [])
 
-  const layer = useMemo<CockpitLayerApi>(() => ({ register, closeTop }), [register, closeTop])
+  const peekTop = useCallback(() => {
+    let top: LayerEntry | null = null
+    for (const entry of layersRef.current.values()) {
+      if (
+        !top ||
+        entry.priority > top.priority ||
+        (entry.priority === top.priority && entry.seq > top.seq)
+      ) {
+        top = entry
+      }
+    }
+    return top ? top.id : null
+  }, [])
+
+  const layer = useMemo<CockpitLayerApi>(
+    () => ({ register, closeTop, peekTop }),
+    [register, closeTop, peekTop],
+  )
 
   // 2026-11-30 用户：改名输入框在窗头 / 编队行都可能出现。Esc 在这一栈里是
   // capture 阶段唯一的监听 —— 不压过窗的关闭层，Esc 会顺手把窗关掉。编队

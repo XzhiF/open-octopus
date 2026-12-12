@@ -67,21 +67,38 @@ export function CockpitDuoStack() {
       aria-label={`后台 ${cards.length} 扇 · 点一张换到右栏`}
     >
       {cards.map((card, i) => (
-        <button
-          key={card.id}
-          type="button"
-          className="ck12-duoscard"
-          data-testid={`cockpit-duo-card-${card.id}`}
-          style={{ ['--waccent' as string]: card.accent }}
-          title={`${card.title} · 点这张换到右栏（当前右栏的会退到后台）`}
-          onClick={() => duo.swap(card.id)}
-        >
-          <span className="ck12-duoscard-n">
-            后台 {i + 1}/{cards.length}
-          </span>
-          <span className="ck12-duoscard-t">{card.title}</span>
-          <span className="ck12-duoscard-s">{card.subtitle}</span>
-        </button>
+        <div key={card.id} className="ck12-duoscard-wrap">
+          <button
+            type="button"
+            className="ck12-duoscard"
+            data-testid={`cockpit-duo-card-${card.id}`}
+            style={{ ['--waccent' as string]: card.accent }}
+            title={`${card.title} · 点这张换到右栏（当前右栏的会退到后台）`}
+            onClick={() => duo.swap(card.id)}
+          >
+            <span className="ck12-duoscard-n">
+              后台 {i + 1}/{cards.length}
+            </span>
+            <span className="ck12-duoscard-t">{card.title}</span>
+            <span className="ck12-duoscard-s">{card.subtitle}</span>
+          </button>
+          {/* 用户 2026-12-11：「我关闭不了了，没有设置关闭啊这些按钮」——
+              后台卡片原本只能点上来看，没法直接关掉。这里给一个 ✕，
+              关掉就等于关那扇窗（会话本身仍留在编队里）。 */}
+          <button
+            type="button"
+            className="ck12-duoscard-x"
+            aria-label={`关闭 ${card.title}`}
+            title="关闭这扇窗（会话仍保留在编队）"
+            data-testid={`cockpit-duo-card-close-${card.id}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              wins.closeWindow(card.id)
+            }}
+          >
+            ✕
+          </button>
+        </div>
       ))}
     </div>
   )

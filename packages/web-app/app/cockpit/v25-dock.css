@@ -361,3 +361,47 @@
   .ck12-comms-swap:hover,
   .ck12-cwin-swap:hover { transform: none; }
 }
+
+
+/* 后台卡片外壳 + 关闭按钮（卡片本身是 button，✕ 不能嵌套在里面）。 */
+.ck12-duoscard-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+.ck12-duoscard-wrap .ck12-duoscard {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 20px;   /* 给 ✕ 让位，标题不被压到下面去 */
+}
+
+.ck12-duoscard-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--ck12-metal2, #8D86B8);
+  background: rgba(8, 6, 22, 0.5);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.ck12-duoscard-x:hover {
+  color: #FF5C5C;
+  border-color: rgba(255, 92, 92, 0.5);
+  background: rgba(255, 92, 92, 0.12);
+}
+
+.ck12-duoscard-x:focus-visible {
+  outline: 2px solid #FF5C5C;
+  outline-offset: 1px;
+}
