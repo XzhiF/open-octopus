@@ -11,9 +11,9 @@
 import { useMemo } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
-import { isGateSlot, splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
+import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
-import { duoPairRects } from './duo-layout'
+import { duoPairRects, duoSideBody } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 
 export interface SplitSlot {
@@ -51,15 +51,18 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
     const index = split.on ? split.slots.indexOf(winId) : -1
     if (index < 0) {
       /* v25-duo（2026-12-11 用户）：并排态 —— 右栏那扇吃右半，其余在后台（不渲染，
-         只由卡片层代绘）。基线同样取「通讯台默认几何」，跟左栏对齐。
-         **时空隧道的通道窗（gate:xxx）不参与**：它活在 gate-store 里、不进 wins，
-         永远不可能成为 duo.withWin —— 一刀切 hidden 会把整扇窗关掉（用户 2026-12-11
-         「从时空隧道点开一个对话没有反应」就是这个）。 */
-      if (duo.on && !split.on && !isGateSlot(winId)) {
+         由右栏顶上的 tab 条代管）。基线同样取「通讯台默认几何」，跟左栏对齐。
+
+         时空隧道的通道窗（`gate:xxx`）**现在也进这套**（用户 2026-12-11：「时空隧道
+         如果打开的话也是去他们分屏的第二个栏目那里」）—— duo 的 id 就是普通字符串，
+         `gate:g1` 和 `w1` 一样能被 place/swap/drop，只是渲染时去 gate-store 里找。 */
+      if (duo.on && !split.on) {
         const base = defaultConsoleRect()
-        const pair = base
+        const side = base
           ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
           : freeRect
+        // 有后台才有 tab 条；只有一扇时右栏占满，不白让 30px 给一条空 tab。
+        const sideRect = duoSideBody(side, duo.order.length > 1)
         const onPair = duo.withWin === winId
         return {
           inDock: false,
@@ -68,8 +71,8 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
           stackParked: false,
           stackActive: false,
           slotNo: onPair ? 2 : 0,
-          rect: onPair ? pair : freeRect,
-          tier: splitTier(pair.w, pair.h),
+          rect: onPair ? sideRect : freeRect,
+          tier: splitTier(sideRect.w, sideRect.h),
           draggable: false,
         }
       }

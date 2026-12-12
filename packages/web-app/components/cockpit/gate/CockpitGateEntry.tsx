@@ -24,7 +24,7 @@ import {
   cabinCodeOf, GATE_LIMIT, lastActiveLabel, matchesGateQuery,
 } from './gate-model'
 import {
-  openGateWindow, setGatePickerOpen, useGatePickerOpen, useGateWins,
+  gateWinsSnapshot, openGateWindow, setGatePickerOpen, useGatePickerOpen, useGateWins,
 } from './gate-store'
 
 /** 星门环：三圈椭圆 + 中心星核（原型 #conGate 的 svg 同形）。 */
@@ -81,7 +81,7 @@ function GateRunClock({ start }: { start: number | null }) {
 }
 
 export function CockpitGateEntry() {
-  const { chatWindow } = useCockpitState()
+  const { chatWindow, duo } = useCockpitState()
   const homeCabin = useCabinOptional()?.cabin ?? null
   const { cabins, loading, error, refresh } = useGateCabins()
   const gates = useGateWins()
@@ -126,8 +126,12 @@ export function CockpitGateEntry() {
       toast.error(`时空隧道最多同时开 ${GATE_LIMIT} 扇 —— 先关一扇`)
       return
     }
+    /* 用户 2026-12-11：「时空隧道的话，如果打开的话也是去他们分屏的第二个栏目那里」
+       —— 新开的通道窗直接占 duo 右栏（原来占着的退到 tab 后台）。 */
+    const opened = gateWinsSnapshot().find((gate) => gate.cabinId === cabinId)
+    if (opened) duo.place(`gate:${opened.id}`)
     setGatePickerOpen(false)
-  }, [cabins, chatWindow, gates.length])
+  }, [cabins, chatWindow, gates.length, duo])
 
   const toggle = (next: boolean) => {
     setGatePickerOpen(next)

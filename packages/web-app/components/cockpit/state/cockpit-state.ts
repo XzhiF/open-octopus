@@ -357,8 +357,13 @@ export interface CockpitSceneState {
 export interface CockpitDuoApi {
   /** 右栏是哪扇窗；null = 单窗（现状）。 */
   withWin: string | null
-  /** 后台（按**打开顺序**排，不因点击重排）。 */
+  /** 后台（这些窗现在不在右栏）。 */
   stack: string[]
+  /**
+   * 进 duo 的全部窗按**打开顺序**排（含现在占着右栏的那扇）。
+   * tab 条就照这个排 —— 用户纪律：「谁先打开的就谁在前，点击激活不要改变顺序」。
+   */
+  order: string[]
   /** 是否处于并排态。 */
   on: boolean
   /** 主通讯台在左栏（默认）还是右栏。 */

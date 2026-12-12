@@ -527,11 +527,18 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   const [duoState, setDuoState] = useState<{
     withWin: string | null
     stack: string[]
+    /**
+     * 进 duo 的**原始顺序**（2026-12-11 tab 改版）。
+     * 用户同一条纪律还管 tab：「谁先打开的就谁在前，点击激活不要改变顺序」——
+     * withWin 只是「谁现在在右栏」，不参与排序；order 只在 place 时追加、drop 时移除。
+     */
+    order: string[]
     /** 主通讯台在哪一侧（用户 2026-12-11：「左右换位置，这个能行」）。 */
     mainSide: 'left' | 'right'
   }>({
     withWin: null,
     stack: [],
+    order: [],
     mainSide: 'left',
   })
 
@@ -541,7 +548,8 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       if (prev.withWin === winId) return prev
       const stack = prev.stack.filter((x) => x !== winId)
       if (prev.withWin && !stack.includes(prev.withWin)) stack.push(prev.withWin)
-      return { ...prev, withWin: winId, stack }
+      const order = prev.order.includes(winId) ? prev.order : [...prev.order, winId]
+      return { ...prev, withWin: winId, stack, order }
     })
   }, [])
 
@@ -561,7 +569,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
   }, [])
 
   const duoExit = useCallback(
-    () => setDuoState({ withWin: null, stack: [], mainSide: 'left' }),
+    () => setDuoState({ withWin: null, stack: [], order: [], mainSide: 'left' }),
     [],
   )
 
@@ -571,9 +579,10 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
       const inStack = prev.stack.includes(winId)
       if (prev.withWin !== winId && !inStack) return prev
       const stack = prev.stack.filter((x) => x !== winId)
-      if (prev.withWin !== winId) return { ...prev, stack }
+      const order = prev.order.filter((x) => x !== winId)
+      if (prev.withWin !== winId) return { ...prev, stack, order }
       const next = stack.length ? stack[stack.length - 1] : null
-      return { ...prev, withWin: next, stack: next ? stack.slice(0, -1) : stack }
+      return { ...prev, withWin: next, stack: next ? stack.slice(0, -1) : stack, order }
     })
   }, [])
 
@@ -581,6 +590,7 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     () => ({
       withWin: duoState.withWin,
       stack: duoState.stack,
+      order: duoState.order,
       on: duoState.withWin !== null,
       mainSide: duoState.mainSide,
       place: duoPlace,

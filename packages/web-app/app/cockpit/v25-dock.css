@@ -229,71 +229,112 @@
   border-radius: 14px;
 }
 
-/* ── 后台卡片条（贴在右栏顶上）── */
-.ck12-duostack {
+/* ── 右栏顶部后台 tab 条（2026-12-11 改版）──────────────────────────────
+   原先是几张卡片压在右栏窗顶上 —— 用户：「我在一个浮窗这里看到我不明白当前激活的
+   这个窗口，它像是模型这些信息都看不到」。改成一行 tab：
+     tab 条 → 该窗自己的 header（模型 / 按钮全在）→ 正文。
+   几何：右栏让出 DUO_TAB_H(30)，由 duoSideBody 算，CSS 只管长得像 tab。 */
+
+.ck12-duotabs {
   position: fixed;
-  z-index: 139;              /* 高于窗（132/130+）与坞条，低于浮层菜单 160+ */
+  z-index: 133;
   display: flex;
-  gap: 6px;
-  padding: 0 0 6px;
-  pointer-events: auto;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(180deg, rgba(10, 8, 24, 0.92), rgba(16, 13, 34, 0.86));
+  border: 1px solid rgba(46, 230, 214, 0.16);
+  border-bottom: none;
 }
 
-.ck12-duoscard {
-  flex: 1 1 0;
+.ck12-duotabs::-webkit-scrollbar { display: none; }
+
+.ck12-duotab {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 180px;
+  height: 26px;
+}
+
+.ck12-duotab-btn {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px 9px;
-  border-radius: 10px;
-  text-align: left;
-  background: linear-gradient(180deg, rgba(24, 20, 52, 0.94), rgba(16, 13, 40, 0.97));
-  border: 1px solid rgba(185, 179, 217, 0.3);
-  box-shadow: 0 -3px 14px rgba(0, 0, 0, 0.42);
-  cursor: pointer;
-  transition: border-color 0.16s, transform 0.16s, box-shadow 0.16s;
-}
-
-.ck12-duoscard:hover {
-  border-color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 62%, transparent);
-  transform: translateY(-2px);
-  box-shadow: 0 -5px 18px rgba(0, 0, 0, 0.5);
-}
-
-.ck12-duoscard:focus-visible {
-  outline: 2px solid var(--ck12-teal);
-  outline-offset: 1px;
-}
-
-.ck12-duoscard-n {
-  font-size: 8px;
-  letter-spacing: 0.1em;
-  font-weight: 800;
-  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 82%, white);
-}
-
-.ck12-duoscard-t {
-  font-family: var(--font-ui, inherit);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--ck12-ink, #EDEBFA);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ck12-duoscard-s {
-  font-size: 8.5px;
+  padding: 0 8px;
+  border-radius: 6px 6px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: rgba(255, 255, 255, 0.035);
   color: var(--ck12-metal2, #8D86B8);
-  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.ck12-duotab-btn:hover {
+  color: var(--ck12-ink, #E8E4FF);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ck12-duotab-btn:focus-visible {
+  outline: 2px solid var(--waccent, #2EE6D6);
+  outline-offset: -2px;
+}
+
+.ck12-duotab-t {
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.ck12-duotab.is-active .ck12-duotab-btn {
+  color: var(--ck12-ink, #E8E4FF);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(46, 230, 214, 0.28);
+  box-shadow: inset 0 2px 0 var(--waccent, #2EE6D6);
+}
+
+/* 后台 tab 的 ✕：hover 才露，免得一行全是叉（用户 2026-12-11「关不掉了」）。 */
+.ck12-duotab-x {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: rgba(8, 6, 22, 0.72);
+  color: var(--ck12-metal2, #8D86B8);
+  font-size: 8px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.ck12-duotab:hover .ck12-duotab-x,
+.ck12-duotab-x:focus-visible { opacity: 1; }
+
+.ck12-duotab-x:hover {
+  color: #FF5C5C;
+  border-color: rgba(255, 92, 92, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ck12-duoscard { transition: border-color 0.16s; }
-  .ck12-duoscard:hover { transform: none; }
+  .ck12-duotab-btn, .ck12-duotab-x { transition: none; }
 }
 
 

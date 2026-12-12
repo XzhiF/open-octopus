@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { duoRects, duoPairRects, duoStackShown, DUO_GAP, DUO_STACK_VISIBLE } from '../duo-layout'
+import { duoRects, duoPairRects, duoStackShown, duoTabOrder, DUO_GAP, DUO_STACK_VISIBLE, DUO_TAB_H } from '../duo-layout'
 
 describe('duoRects', () => {
   const area = { x: 625, y: 66, w: 875, h: 828 }
@@ -40,7 +40,7 @@ describe('duoStackShown', () => {
 // ── useSplitSlot 在并排态的分支 ───────────────────────────────────────────
 const state = {
   split: { on: false, pinned: false, layout: '2s' as const, slots: [], full: null, rx: 0.5, ry: 0.5, stackCur: null, stackOpen: null },
-  duo: { withWin: 'w1' as string | null, stack: [] as string[], on: true, place: vi.fn(), swap: vi.fn(), exit: vi.fn(), drop: vi.fn() },
+  duo: { order: [],  withWin: 'w1' as string | null, stack: [] as string[], on: true, place: vi.fn(), swap: vi.fn(), exit: vi.fn(), drop: vi.fn() },
 }
 
 vi.mock('../../state/CockpitStateProvider', () => ({
@@ -94,5 +94,25 @@ describe('duoPairRects · 左右换边', () => {
       const p = duoPairRects(area, side)
       expect(Math.abs(p.main.w + p.side.w + DUO_GAP - area.w)).toBeLessThanOrEqual(1)
     }
+  })
+})
+
+describe('useSplitSlot · duo 的 tab 条让位', () => {
+  it('多一扇在 tab 里 → 右栏整体下移 DUO_TAB_H，高度同减', () => {
+    const solo = slotOf('w1')
+    state.duo.order = ['w1', 'w2']
+    const withTabs = slotOf('w1')
+    state.duo.order = ['w1']
+    expect(solo.hidden).toBe(false)
+    expect(withTabs.hidden).toBe(false)
+    expect(withTabs.rect.y).toBe(solo.rect.y + DUO_TAB_H)
+    expect(withTabs.rect.h).toBe(solo.rect.h - DUO_TAB_H)
+  })
+})
+
+describe('duoTabOrder', () => {
+  it('就是打开顺序，点谁都不重排（用户：「点击激活不要改变顺序」）', () => {
+    expect(duoTabOrder(['w1', 'w2', 'w3'])).toEqual(['w1', 'w2', 'w3'])
+    expect(duoTabOrder([])).toEqual([])
   })
 })

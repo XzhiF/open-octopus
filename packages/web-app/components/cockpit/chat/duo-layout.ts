@@ -71,3 +71,37 @@ export function duoStackShown(stack: readonly string[]): string[] {
   if (stack.length <= DUO_STACK_VISIBLE) return [...stack]
   return stack.slice(stack.length - DUO_STACK_VISIBLE)
 }
+
+/**
+ * 后台切换 tab 条的高度（2026-12-11 用户改版）。
+ *
+ * 用户原话：「这个后台是上面、最右边这个窗，有这个多后台的切换……通过 tab 形式能看到
+ * 吗？这个跟原型差不多，但是它下一行的话，就是他这个窗口正常之前的一个 header。」
+ *
+ * 所以右栏结构变成：**tab 条（一行）→ 该窗自己的 header（模型/按钮/标题）→ 正文**。
+ * tab 只在后台非空时出现（只有一扇就没得切，别白占 30px）。
+ */
+export const DUO_TAB_H = 30
+
+/** 右栏顶部 tab 条占的矩形。 */
+export function duoTabRect(side: CockpitRect): CockpitRect {
+  return { x: side.x, y: side.y, w: side.w, h: DUO_TAB_H }
+}
+
+/**
+ * 右栏窗体的实际几何：有 tab 条时整体下移 30px。
+ * 左栏（主通讯台）不吃这个偏移 —— tab 只属于右栏。
+ */
+export function duoSideBody(side: CockpitRect, hasTabs: boolean): CockpitRect {
+  if (!hasTabs) return side
+  return {
+    ...side,
+    y: side.y + DUO_TAB_H,
+    h: Math.max(1, side.h - DUO_TAB_H),
+  }
+}
+
+/** tab 显示顺序：就是**打开顺序**，点谁都不重排（跟窗口条同一条纪律）。 */
+export function duoTabOrder(order: readonly string[]): string[] {
+  return [...order]
+}
