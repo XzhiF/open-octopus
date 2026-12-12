@@ -269,4 +269,38 @@ describe('CockpitWinBar', () => {
     expect(rows[4].textContent).toContain('支付中台')
     expect(rows[5].textContent).toContain('网关限流评估')
   })
+
+  // 2026-12-11 用户：「点一个激活，它的顺序就变了。让他们保持谁先打开的顺序，
+  // 点击激活不要改变顺序。」—— 激活只能改高亮/徽标，不能挪位置。
+  it('点击激活不改变窗口顺序（激活只改高亮）', () => {
+    // 只比标题顺序，不比徽标 —— 激活本来就应该改徽标（○ → ◉），那不算顺序变化
+    const titles = (root: HTMLElement) =>
+      [...root.querySelectorAll('.ck12-wpop-text b')].map((el) => el.textContent)
+
+    const first = render(<CockpitWinBar />)
+    fireEvent.click(first.getByTestId('cockpit-winbar-more'))
+    const before = titles(first.container)
+    first.unmount()
+
+    // 激活「网关限流评估」—— 它按打开顺序本来就排在后面，旧逻辑会把它顶到前面
+    mocks.activeWin.value = 'w2'
+    const second = render(<CockpitWinBar />)
+    fireEvent.click(second.getByTestId('cockpit-winbar-more'))
+    const after = titles(second.container)
+
+    expect(after).toEqual(before)
+    // 顺带确认激活确实生效了（该行徽标是「在看」），否则这条测试等于没测
+    const activeRow = [...second.container.querySelectorAll('.ck12-wpoprow')]
+      .find((row) => row.getAttribute('title') === '在看')
+    expect(activeRow?.querySelector('.ck12-wpop-text b')?.textContent).toBe('网关限流评估')
+  })
+
+  it('激活不会顶掉「受阻」的优先级：受阻永远在前', () => {
+    mocks.activeWin.value = 'w2'
+    const { container, getByTestId } = render(<CockpitWinBar />)
+    fireEvent.click(getByTestId('cockpit-winbar-more'))
+    const rows = [...container.querySelectorAll('.ck12-wpoprow')]
+    // 主通讯固定首位；其后第一个仍是受阻的「向量索引重建」
+    expect(rows[1].querySelector('.ck12-wpop-text b')?.textContent).toBe('向量索引重建')
+  })
 })

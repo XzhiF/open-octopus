@@ -85,12 +85,32 @@ function visOf(item: BarItem): BarState {
   return 'seen'
 }
 
+/**
+ * 排序键 —— 与 `visOf`（**显示**态）故意分开。
+ *
+ * 用户 2026-12-11：「下面这个窗口条，点一个激活它的顺序就变了。让他们保持谁先打开的
+ * 顺序，点击激活不要改变顺序。」
+ *
+ * 原来排序直接用 `visOf`，`active`（在看）是 RANK 里独立一档（3），比 `seen`（4）靠前
+ * —— 于是点一下窗口，它就顶到前面，整条栏跟着抖。这里把 `active` 从**排序**里摘掉：
+ * 激活只影响高亮和徽标（`visOf`），不影响位置。
+ *
+ * 受阻 / 待看 / 运行中 / 已收起 仍然优先 —— 那些是「需要你注意」的信号，不是点击产生的。
+ */
+function sortKeyOf(item: BarItem): BarState {
+  if (item.blocked) return 'blocked'
+  if (item.unread > 0 || item.finished) return 'done'
+  if (item.running) return 'run'
+  if (item.min) return 'min'
+  return 'seen'
+}
+
 function sortByState(items: readonly BarItem[]): BarItem[] {
   return items
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
-      const ra = RANK[visOf(a.item)]
-      const rb = RANK[visOf(b.item)]
+      const ra = RANK[sortKeyOf(a.item)]
+      const rb = RANK[sortKeyOf(b.item)]
       if (ra !== rb) return ra - rb
       // 运行中按起跑先后，其余保持原序（不抖）。
       if (ra === RANK.run) return (a.item.since ?? 0) - (b.item.since ?? 0)
