@@ -33,8 +33,12 @@ import { SplitLayoutPicker } from './CockpitSplitDock'
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 /** 浮层压过 inbox / activity（120），低于设置类面板。 */
 const WINBAR_POP_LAYER_PRIORITY = 121
-/** 条上除主通讯外最多再放几扇。 */
-const OTHERS_ON_BAR = 2
+/**
+ * 条上除主通讯外最多再放几扇 —— 2026-12-11 用户放开到 4：
+ * 「windows 那个 bar，超过 3 个会话窗会不展示后面的，使用 ...，现在放开到 5 个」
+ * 即主通讯 + 4 = 条上直接可见 5 扇，第 6 扇起才收进「…」浮层。
+ */
+const OTHERS_ON_BAR = 4
 const PING_MS = 1400
 
 type BarKind = 'main' | 'chat' | 'gate'

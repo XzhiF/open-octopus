@@ -1,7 +1,7 @@
 // v22-winbar（2026-12-03 用户）：WINDOWS 条状态标识回归。
 //
 // 断言四条：
-//   1. 条上最多 3 个（主通讯 + 2 扇），其余折进 ＋N；
+//   1. 条上最多 5 个（主通讯 + 4 扇，2026-12-11 用户放开），其余折进 ＋N；
 //   2. 未读 → ✔ 待看，流式会话 → 转字 + 秒表；
 //   3. 2026-12-09 第 3 轮：WINDOWS 这个文字不要了 —— 这条只剩窗口 chip 与分屏选项；
 //      点窗口 chip = 进分屏并落到那一格（原「收起 / 展开」作废，条也不再折叠）；
@@ -151,13 +151,13 @@ beforeEach(() => {
 })
 
 describe('CockpitWinBar', () => {
-  it('条上最多 3 个（主通讯 + 2 扇），其余折进 ＋N', () => {
+  it('条上最多 5 个（主通讯 + 4 扇），其余折进 ＋N', () => {
     const { container } = render(<CockpitWinBar />)
     const chips = container.querySelectorAll('[data-winchip]')
-    expect(chips).toHaveLength(3)
+    expect(chips).toHaveLength(5)
     expect(chips[0].getAttribute('data-winchip')).toBe('main')
-    // 5 扇里放 2 扇 → 其余 3 扇进 ＋N。
-    expect(container.querySelector('[data-testid="cockpit-winbar-more"]')?.textContent).toContain('3')
+    // 4 扇窗 + 1 扇隧道窗 = 5 个 others，条上放 4 → 其余 1 个进 ＋N。
+    expect(container.querySelector('[data-testid="cockpit-winbar-more"]')?.textContent).toContain('1')
   })
 
   it('未读 → ✔ 待看；流式会话 → 转字 + 秒表', () => {
@@ -195,7 +195,7 @@ describe('CockpitWinBar', () => {
     fireEvent.click(chip2)
     expect(mocks.place).toHaveBeenCalledWith(chip2.getAttribute('data-winchip'))
     // chip 一直在条上（条不再有折叠态），也不出现 WINDOWS 字样那条 label。
-    expect(on.container.querySelectorAll('[data-winchip]')).toHaveLength(3)
+    expect(on.container.querySelectorAll('[data-winchip]')).toHaveLength(5)
     expect(on.container.querySelector('[data-testid="cockpit-winbar-toggle"]')).toBeTruthy()
     split.on = false
     split.slots = []
@@ -209,7 +209,7 @@ describe('CockpitWinBar', () => {
     fireEvent.click(btn)
     expect(mocks.splitToggle).toHaveBeenCalledTimes(1)
     // 条不折叠：chip 一个不少
-    expect(container.querySelectorAll('[data-winchip]')).toHaveLength(3)
+    expect(container.querySelectorAll('[data-winchip]')).toHaveLength(5)
   })
 
   it('分屏开着：版式选项就住在这条窗口条里（顶部坞条已退役）', () => {
