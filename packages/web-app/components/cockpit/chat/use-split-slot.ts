@@ -61,8 +61,9 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
         const side = base
           ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
           : freeRect
-        // 有后台才有 tab 条；只有一扇时右栏占满，不白让 30px 给一条空 tab。
-        const sideRect = duoSideBody(side, duo.order.length > 1)
+        // tab 条从窗顶向上凸出，不占右栏高度 —— 左右两栏严格等高
+        //（用户 2026-12-11：「左右两个对话框规格高度是一样的」）。
+        const sideRect = duoSideBody(side)
         const onPair = duo.withWin === winId
         return {
           inDock: false,

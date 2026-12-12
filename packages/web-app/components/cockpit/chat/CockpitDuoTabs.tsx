@@ -26,7 +26,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
-import { DUO_TAB_H, duoPairRects, duoTabOrder } from './duo-layout'
+import { DUO_TAB_H, duoPairRects, duoTabOrder, duoTabRect } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 import { closeGate, useGateWins } from '../gate/gate-store'
 import { useGateCabins } from '../gate/gate-cabins'
@@ -54,12 +54,13 @@ export function CockpitDuoTabs() {
       const base = defaultConsoleRect()
       if (!base) { setRect(null); return }
       const side = duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
-      setRect({ x: side.x, y: side.y, w: side.w })
+      const bar = duoTabRect(side)
+      setRect({ x: bar.x, y: bar.y, w: bar.w })
     }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [duo.on, duo.mainSide, split.on, duo.stack.length])
+  }, [duo.on, duo.mainSide, split.on, duo.order.length])
 
   const tabs = useMemo<TabItem[]>(() => {
     return duoTabOrder(duo.order).map((id) => {

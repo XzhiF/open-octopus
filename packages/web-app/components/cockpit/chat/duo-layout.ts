@@ -73,32 +73,33 @@ export function duoStackShown(stack: readonly string[]): string[] {
 }
 
 /**
- * 后台切换 tab 条的高度（2026-12-11 用户改版）。
+ * 后台切换 tab 条的高度（2026-12-11 用户改版 · 第二版）。
  *
- * 用户原话：「这个后台是上面、最右边这个窗，有这个多后台的切换……通过 tab 形式能看到
- * 吗？这个跟原型差不多，但是它下一行的话，就是他这个窗口正常之前的一个 header。」
+ * 第一版把 tab 放在右栏**内部**顶上，右栏窗因此矮 30px —— 用户：「跟左右两边有点
+ * 不对称，有点违和……做到左右两个对话框规格高度是一样的，就是那个切换太往上挪一点」。
  *
- * 所以右栏结构变成：**tab 条（一行）→ 该窗自己的 header（模型/按钮/标题）→ 正文**。
- * tab 只在后台非空时出现（只有一扇就没得切，别白占 30px）。
+ * 所以 tab 条改成**从右栏窗顶向上凸出**（像浏览器 tab），右栏窗几何原样不动，
+ * 跟左栏严格等高。高度取 24：实测右上角那排状态图标（▤ 22.0M ¥ 3.08 ✎ 便签）
+ * 底部在 y=41，右栏顶在 y=66，向上只有 25px 可用，24 是能塞下且不撞的安全值。
  */
-export const DUO_TAB_H = 30
-
-/** 右栏顶部 tab 条占的矩形。 */
-export function duoTabRect(side: CockpitRect): CockpitRect {
-  return { x: side.x, y: side.y, w: side.w, h: DUO_TAB_H }
-}
+export const DUO_TAB_H = 24
 
 /**
- * 右栏窗体的实际几何：有 tab 条时整体下移 30px。
- * 左栏（主通讯台）不吃这个偏移 —— tab 只属于右栏。
+ * tab 条位置：贴在右栏窗顶**之上**（底部与窗顶齐平，视觉上连成一体）。
+ * 越靠近视口顶时会自动收住，不往 `y<0` 跑。
  */
-export function duoSideBody(side: CockpitRect, hasTabs: boolean): CockpitRect {
-  if (!hasTabs) return side
+export function duoTabRect(side: CockpitRect): CockpitRect {
   return {
-    ...side,
-    y: side.y + DUO_TAB_H,
-    h: Math.max(1, side.h - DUO_TAB_H),
+    x: side.x,
+    y: Math.max(0, side.y - DUO_TAB_H),
+    w: side.w,
+    h: DUO_TAB_H,
   }
+}
+
+/** 右栏窗体几何：与左栏严格等高（tab 已挪到窗顶之外，不再吃高度）。 */
+export function duoSideBody(side: CockpitRect): CockpitRect {
+  return side
 }
 
 /** tab 显示顺序：就是**打开顺序**，点谁都不重排（跟窗口条同一条纪律）。 */

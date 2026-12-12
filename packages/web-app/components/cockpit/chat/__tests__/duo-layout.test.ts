@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { duoRects, duoPairRects, duoStackShown, duoTabOrder, DUO_GAP, DUO_STACK_VISIBLE, DUO_TAB_H } from '../duo-layout'
+import { duoRects, duoPairRects, duoStackShown, duoTabOrder, duoTabRect, DUO_GAP, DUO_STACK_VISIBLE, DUO_TAB_H } from '../duo-layout'
 
 describe('duoRects', () => {
   const area = { x: 625, y: 66, w: 875, h: 828 }
@@ -40,7 +40,19 @@ describe('duoStackShown', () => {
 // ── useSplitSlot 在并排态的分支 ───────────────────────────────────────────
 const state = {
   split: { on: false, pinned: false, layout: '2s' as const, slots: [], full: null, rx: 0.5, ry: 0.5, stackCur: null, stackOpen: null },
-  duo: { order: [],  withWin: 'w1' as string | null, stack: [] as string[], on: true, place: vi.fn(), swap: vi.fn(), exit: vi.fn(), drop: vi.fn() },
+  duo: {
+    withWin: 'w1' as string | null,
+    stack: [] as string[],
+    // 只有一扇 → order 一条 → 不出 tab 条
+    order: ['w1'] as string[],
+    on: true,
+    mainSide: 'left' as const,
+    flipSides: vi.fn(),
+    place: vi.fn(),
+    swap: vi.fn(),
+    exit: vi.fn(),
+    drop: vi.fn(),
+  },
 }
 
 vi.mock('../../state/CockpitStateProvider', () => ({
@@ -97,16 +109,32 @@ describe('duoPairRects · 左右换边', () => {
   })
 })
 
-describe('useSplitSlot · duo 的 tab 条让位', () => {
-  it('多一扇在 tab 里 → 右栏整体下移 DUO_TAB_H，高度同减', () => {
+describe('useSplitSlot · duo 的 tab 条不占高度', () => {
+  it('多一扇只多出 tab，不改变右栏几何（左右两栏严格等高）', () => {
     const solo = slotOf('w1')
-    state.duo.order = ['w1', 'w2']
+    state.duo.order = ['w1', 'w2'] as string[]
     const withTabs = slotOf('w1')
-    state.duo.order = ['w1']
+    state.duo.order = ['w1'] as string[]
     expect(solo.hidden).toBe(false)
     expect(withTabs.hidden).toBe(false)
-    expect(withTabs.rect.y).toBe(solo.rect.y + DUO_TAB_H)
-    expect(withTabs.rect.h).toBe(solo.rect.h - DUO_TAB_H)
+    expect(withTabs.rect.y).toBe(solo.rect.y)
+    expect(withTabs.rect.h).toBe(solo.rect.h)
+  })
+})
+
+describe('duoTabRect', () => {
+  const side = { x: 1068, y: 66, w: 432, h: 828 }
+
+  it('贴在窗顶之上，底边与窗顶齐平（用户：切换太往上挪一点）', () => {
+    const bar = duoTabRect(side)
+    expect(bar.x).toBe(side.x)
+    expect(bar.w).toBe(side.w)
+    expect(bar.h).toBe(DUO_TAB_H)
+    expect(bar.y + bar.h).toBe(side.y)
+  })
+
+  it('顶到视口边上时不跑成负数', () => {
+    expect(duoTabRect({ x: 0, y: 4, w: 100, h: 100 }).y).toBe(0)
   })
 })
 

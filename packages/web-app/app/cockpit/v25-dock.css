@@ -246,7 +246,8 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-radius: 10px 10px 0 0;
+  /* 上圆角、下平边 —— tab 条凸在右栏窗顶之上，底边与窗顶接成一体。 */
+  border-radius: 8px 8px 0 0;
   background: linear-gradient(180deg, rgba(10, 8, 24, 0.92), rgba(16, 13, 34, 0.86));
   border: 1px solid rgba(46, 230, 214, 0.16);
   border-bottom: none;
@@ -261,7 +262,7 @@
   flex: 0 1 auto;
   min-width: 56px;
   max-width: 180px;
-  height: 26px;
+  height: 22px;
 }
 
 .ck12-duotab-btn {
@@ -269,13 +270,13 @@
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 8px;
-  border-radius: 6px 6px 0 0;
+  padding: 0 7px;
+  border-radius: 5px 5px 0 0;
   border: 1px solid transparent;
   border-bottom: none;
   background: rgba(255, 255, 255, 0.035);
   color: var(--ck12-metal2, #8D86B8);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1;
   cursor: pointer;
   transition: color 0.15s, background 0.15s, border-color 0.15s;
@@ -301,7 +302,7 @@
   color: var(--ck12-ink, #E8E4FF);
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(46, 230, 214, 0.28);
-  box-shadow: inset 0 2px 0 var(--waccent, #2EE6D6);
+  box-shadow: inset 0 2px 0 var(--waccent, #2EE6D6), 0 -2px 8px rgba(0, 0, 0, 0.35);
 }
 
 /* 后台 tab 的 ✕：hover 才露，免得一行全是叉（用户 2026-12-11「关不掉了」）。 */
