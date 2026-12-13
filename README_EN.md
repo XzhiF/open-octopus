@@ -81,12 +81,12 @@ cabin), the middle is the main chat, the right is *needs handling*. Open an oper
 detail: Liaison → Runs → Changes → Acceptance → Archive → Files → Debug → Projects → Usage →
 Sub-agents.
 
-<img src="docs/imgs/task-detail.webp" alt="Operation detail · Liaison: you → Xiyin → executor, three-way comms" />
+<img src="docs/imgs/cockpit-tabs.webp" alt="Multi-session tabs · switch at the top of the right column; each window keeps its own model / telemetry header" />
 
 **Cockpit (global)** — a directory-free view: every cabin's operations in one fleet, with the same
 inbox and conversation. Built for seeing everything and deciding in one place.
 
-<img src="docs/imgs/cockpit.webp" alt="Global cockpit" />
+<img src="docs/imgs/cockpit-duo.webp" alt="Global cockpit · side-by-side windows: left rail and crew stay put, the conversation area splits in two" />
 
 When an agent needs an answer, the question appears directly in the chat — pick and submit in place:
 
