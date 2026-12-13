@@ -81,12 +81,20 @@ cabin), the middle is the main chat, the right is *needs handling*. Open an oper
 detail: Liaison → Runs → Changes → Acceptance → Archive → Files → Debug → Projects → Usage →
 Sub-agents.
 
-<img src="docs/imgs/cockpit-tabs.webp" alt="Multi-session tabs · switch at the top of the right column; each window keeps its own model / telemetry header" />
-
 **Cockpit (global)** — a directory-free view: every cabin's operations in one fleet, with the same
 inbox and conversation. Built for seeing everything and deciding in one place.
 
-<img src="docs/imgs/cockpit-duo.webp" alt="Global cockpit · side-by-side windows: left rail and crew stay put, the conversation area splits in two" />
+<img src="docs/imgs/cockpit-crew-split.webp" alt="Global cockpit · three-way split: Xiyin / Qingning / Ziyuan each hold a cell and follow one session" />
+
+<p align="center">
+  <img src="docs/imgs/crew-xiyin.webp" width="230" alt="Cockpit · Xiyin on the left rail while the main console is active" />
+  <img src="docs/imgs/crew-qingning.webp" width="230" alt="Cockpit · Qingning takes over when window #1 is active" />
+  <img src="docs/imgs/crew-ziyuan.webp" width="230" alt="Cockpit · Ziyuan on window #2" />
+</p>
+
+The three crew members rotate on the left rail by **which window is active**: the main console is
+Xiyin, window #1 is Qingning, window #2 is Ziyuan. Switch sessions and the left rail switches with
+you. Enter split mode and each of them holds a cell — nobody sits out.
 
 When an agent needs an answer, the question appears directly in the chat — pick and submit in place:
 
