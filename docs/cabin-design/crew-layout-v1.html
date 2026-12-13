@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>船员排版原型 v1 · 三人同舱怎么排</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════
+   船员排版原型 v1（2026-12-11 · 事项 IT-8）
+   目的：在 1600 / 1366 两个宽度下，看三种「三人同舱」排法能不能站住。
+   几何取自 cockpit-v22.html 的真实常量：
+     --railw:198  --charh:74vh  人物 aspect 2/3  主通讯台左缘 = 人物右缘 - 22
+   三种模式：
+     A 队形纵深 —— 三人前后错位，主通讯台让位收窄
+     B 主位 + 随扈跟窗 —— 主位全尺寸不变，隧道窗里各站一位小号
+     C 底部甲板条 —— 三人半身卡在底部一条甲板上
+   ═══════════════════════════════════════════════════════════════════ */
+:root{
+  --railw:198px;
+  --charh:74vh;
+  --charw:calc(var(--charh)*2/3);
+  --bandw:var(--charw);          /* 立绘带实际占宽（A 模式会变宽） */
+  --charshift:36px;
+  --ink:#edebfa; --ink2:#a49ec9; --ink3:#7c749f;
+  --teal:#2ee6d6; --violet:#a06cff; --gold:#f5c451; --green:#8fe24b; --red:#ff5c70;
+  --edge:rgba(185,179,217,.20);
+  --glass:rgba(19,16,38,.72); --glass2:rgba(24,20,46,.86);
+  --mono:"JetBrains Mono",Consolas,monospace;
+  --ui:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#07060f;color:var(--ink);font-family:var(--ui);overflow:hidden}
+
+/* ── 舞台与背景 ─────────────────────────────────────────────────── */
+.stage{position:relative;height:100vh;width:100vw;overflow:hidden;
+  background:
+    radial-gradient(1200px 620px at 62% 18%, rgba(120,86,255,.20), transparent 70%),
+    radial-gradient(900px 520px at 22% 88%, rgba(46,230,214,.12), transparent 72%),
+    linear-gradient(180deg,#0a0818 0%,#07060f 52%,#050409 100%)}
+.stage::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px)}
+
+/* ── 左编队栏（真实 198px）─────────────────────────────────────── */
+.rail{position:absolute;left:10px;top:64px;bottom:56px;width:var(--railw);z-index:20;
+  border:1px solid var(--edge);border-radius:14px;background:var(--glass);backdrop-filter:blur(10px);
+  padding:8px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.rail h4{margin:2px 4px 4px;font-size:9px;letter-spacing:.16em;color:var(--ink3);font-weight:700}
+.rrow{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:8px;
+  border:1px solid transparent;background:rgba(255,255,255,.03);font-size:11px;color:var(--ink2)}
+.rrow.on{border-color:color-mix(in srgb,var(--teal) 42%,transparent);background:rgba(46,230,214,.10);color:var(--ink)}
+.rrow i{width:5px;height:5px;border-radius:50%;background:var(--ink3);flex:none}
+.rrow.on i{background:var(--teal);box-shadow:0 0 8px var(--teal)}
+
+/* ── 主通讯台（左缘由 --bandw 决定：A 模式会被立绘带挤右）──────── */
+.console{position:absolute;z-index:10;top:66px;bottom:56px;
+  left:calc(var(--railw) + 16px - var(--charshift) + var(--bandw) - 22px);right:14px;
+  border:1px solid var(--edge);border-radius:16px;background:linear-gradient(180deg,rgba(22,18,44,.92),rgba(14,11,32,.94));
+  display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(3,2,10,.6)}
+.chead{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;
+  border-bottom:1px solid var(--edge);font-size:11px;color:var(--ink2)}
+.chead b{color:var(--ink);font-size:12px}
+.chead .sp{flex:1}
+.chead span{font-size:10px;color:var(--ink3)}
+.cbody{flex:1;min-height:0;padding:14px 16px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.msg{max-width:76%;padding:8px 12px;border-radius:12px;font-size:12.5px;line-height:1.65;
+  background:rgba(255,255,255,.045);border:1px solid var(--edge)}
+.msg.me{align-self:flex-end;background:rgba(46,230,214,.10);border-color:rgba(46,230,214,.28)}
+.cfoot{flex:none;padding:9px 12px;border-top:1px solid var(--edge);display:flex;gap:8px;align-items:center;font-size:11px;color:var(--ink3)}
+.cfoot .box{flex:1;height:26px;border-radius:8px;border:1px solid var(--edge);background:rgba(255,255,255,.03)}
+
+/* ── 分屏坞格（示意：隧道窗开几扇就有几格）────────────────────── */
+.dock{position:absolute;z-index:12;top:66px;bottom:56px;right:14px;
+  left:calc(var(--railw) + 16px - var(--charshift) + var(--bandw) - 22px);
+  display:flex;gap:10px;pointer-events:none}
+.cell{flex:1;min-width:0;border:1px dashed color-mix(in srgb,var(--teal) 46%,transparent);border-radius:14px;
+  background:rgba(46,230,214,.045);position:relative;overflow:hidden}
+.dock.float{
+  flex-direction:column;gap:10px;
+  left:auto!important;width:min(44%,540px);
+}
+.dock.float .cell{flex:1;min-height:0;background:rgba(20,17,40,.95);border-style:solid;
+  box-shadow:0 22px 60px rgba(3,2,10,.62)}
+.cell .ch{position:absolute;left:0;right:0;top:0;height:26px;background:rgba(46,230,214,.10);
+  border-bottom:1px solid rgba(46,230,214,.22);font-size:10px;color:var(--teal);display:flex;align-items:center;padding:0 8px;letter-spacing:.1em}
+.cell .cb{position:absolute;left:10px;right:10px;top:40px;display:flex;flex-direction:column;gap:7px;opacity:.5}
+.cell .cb span{height:7px;border-radius:4px;background:rgba(255,255,255,.10)}
+
+/* ── 底部 WINDOWS 条 ─────────────────────────────────────────── */
+.winbar{position:absolute;left:10px;right:10px;bottom:8px;height:34px;z-index:30;
+  border:1px solid var(--edge);border-radius:10px;background:var(--glass2);backdrop-filter:blur(8px);
+  display:flex;align-items:center;gap:6px;padding:0 8px;font-size:10px;color:var(--ink3);letter-spacing:.1em}
+.winbar b{color:var(--ink2);font-size:10px}
+
+/* ── 角色（立绘）──────────────────────────────────────────────────
+   三常量跨角色共享：人物高 1040/1152、脚底 1105/1152、中轴 384/768 ——
+   所以任何位置/缩放都只改外层盒子，内部视频一律 object-fit:fill。 */
+.actor{position:absolute;z-index:6;pointer-events:none;transform-origin:50% 100%}
+.actor .mv,.actor .st{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+.actor .mv{opacity:0;transition:opacity .18s}
+.actor.live .mv{opacity:1}
+.actor .st{opacity:1;transition:opacity .18s}
+.actor.live .st{opacity:0}
+.actor .ground{position:absolute;left:50%;bottom:-4px;width:76%;height:22px;transform:translateX(-50%);
+  border-radius:50%;background:radial-gradient(ellipse,rgba(46,230,214,.34),transparent 70%);filter:blur(3px);pointer-events:none}
+.actor .tag{position:absolute;left:50%;bottom:-22px;transform:translateX(-50%);white-space:nowrap;
+  font-size:9.5px;letter-spacing:.12em;padding:2px 9px;border-radius:999px;
+  border:1px solid var(--edge);background:var(--glass2);color:var(--teal)}
+
+/* 主位 */
+#hero{z-index:7}
+/* A 队形纵深：后排两人更小、脚底更高（站得更远） */
+#hero2,#hero3{opacity:.96}
+/* B 随扈位：站在自己那扇格内的右下角，脚底贴格底（不占坞格、不抢窗头）*/
+.cell .actor{
+  right:12px;bottom:-2px;left:auto;top:auto;
+  height:clamp(190px,36%,330px);aspect-ratio:2/3;width:auto;
+  filter:drop-shadow(0 8px 22px rgba(0,0,0,.55));
+}
+.cell .actor .tag{
+  bottom:2px;font-size:8.5px;padding:1px 7px;
+  background:rgba(10,8,24,.82);
+}
+/* C 甲板条：三人半身 */
+.deck{position:absolute;left:calc(var(--railw) + 16px - var(--charshift));bottom:44px;z-index:14;
+  display:flex;gap:2px;align-items:flex-end;pointer-events:none}
+.deck .slot{width:104px;height:58px;overflow:hidden;position:relative;
+  border-radius:10px 10px 0 0;border:1px solid var(--edge);border-bottom:0;background:linear-gradient(180deg,rgba(46,230,214,.10),rgba(24,20,46,.9))}
+.deck .slot img{position:absolute;left:50%;bottom:0;width:150px;transform:translateX(-50%);opacity:.95}
+.deck .slot.on{border-color:color-mix(in srgb,var(--teal) 60%,transparent)}
+.deck .slot em{position:absolute;left:6px;top:3px;font-style:normal;font-size:8.5px;letter-spacing:.1em;color:var(--teal)}
+
+/* ── 量尺 / 调试 ───────────────────────────────────────────────── */
+.guide{position:absolute;top:0;bottom:0;width:1px;z-index:40;pointer-events:none;
+  background:color-mix(in srgb,var(--gold) 60%,transparent)}
+.guide b{position:absolute;top:6px;left:4px;font:600 9px/1 var(--mono);color:var(--gold);white-space:nowrap;
+  background:rgba(0,0,0,.6);padding:2px 4px;border-radius:3px}
+body:not(.debug) .guide{display:none}
+body.debug .actor{outline:1px dashed rgba(245,196,81,.5)}
+body.debug .console,body.debug .dock{outline:1px dashed rgba(46,230,214,.35)}
+
+/* ── 控制条（原型专用，不属于设计）──────────────────────────────── */
+.panel{position:absolute;left:10px;top:8px;right:10px;z-index:50;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:7px 10px;border-radius:12px;border:1px solid var(--edge);background:rgba(10,8,24,.9);backdrop-filter:blur(10px);
+  font-size:11px;color:var(--ink2)}
+.panel .grp{display:flex;align-items:center;gap:5px}
+.panel .lb{font-size:9px;letter-spacing:.14em;color:var(--ink3)}
+.panel button,.panel select{
+  font:inherit;font-size:11px;color:var(--ink);background:rgba(255,255,255,.06);
+  border:1px solid var(--edge);border-radius:7px;padding:4px 9px;cursor:pointer}
+.panel button.on{border-color:var(--teal);background:rgba(46,230,214,.18);color:#04201e;font-weight:700}
+.panel .sep{width:1px;height:18px;background:var(--edge)}
+.panel .stat{font-family:var(--mono);font-size:10px;color:var(--ink3);margin-left:auto;white-space:nowrap}
+.panel .stat b{color:var(--teal);font-weight:600}
+.note{position:absolute;left:50%;bottom:calc(var(--charh)/2);transform:translateX(-50%);z-index:49;
+  font-size:10px;color:var(--ink3);letter-spacing:.06em}
+.missing{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:49;
+  font-size:9.5px;color:var(--red);letter-spacing:.06em;white-space:nowrap}
+</style>
+</head>
+<body class="mode-b">
+<div class="stage" id="stage">
+
+  <!-- 控制条 -->
+  <div class="panel">
+    <span class="lb">排法</span>
+    <div class="grp" id="modes">
+      <button data-mode="a">A 队形纵深</button>
+      <button data-mode="b" class="on">B 主位+随扈跟窗</button>
+      <button data-mode="c">C 底部甲板条</button>
+    </div>
+    <div class="sep"></div>
+    <span class="lb">隧道窗</span>
+    <div class="grp" id="gates">
+      <button data-gates="0" class="on">0 扇</button>
+      <button data-gates="1">1 扇</button>
+      <button data-gates="2">2 扇</button>
+    </div>
+    <div class="grp" id="dockmode">
+      <button data-dock="0" class="on">浮窗</button>
+      <button data-dock="1">进坞</button>
+    </div>
+    <div class="sep"></div>
+    <span class="lb">主位</span>
+    <select id="who">
+      <option value="xiyin">汐音（紫）</option>
+      <option value="qingning">青柠（绿）</option>
+      <option value="ziyuan">紫苑（紫）</option>
+    </select>
+    <select id="pose"></select>
+    <div class="sep"></div>
+    <button id="event">▶ 事件：青柠派单</button>
+    <button id="dbg">量尺 / 点击区</button>
+    <div class="stat" id="stat"></div>
+  </div>
+
+  <!-- 左编队栏 -->
+  <div class="rail">
+    <h4>编队 FLEET</h4>
+    <div class="rrow on"><i></i>M2 · 结算对账</div>
+    <div class="rrow"><i></i>M1 · 退款链路</div>
+    <div class="rrow"><i></i>边缘节点灰度</div>
+    <div class="rrow"><i></i>归档沉淀 · M2</div>
+  </div>
+
+  <!-- 分屏坞格（隧道窗）-->
+  <div class="dock" id="dock"></div>
+
+  <!-- 主通讯台 -->
+  <div class="console" id="console">
+    <div class="chead"><b>主通讯台</b><span class="sp"></span><span>MODEL claude · sonnet · 高</span><span>CTX 15.0%</span></div>
+    <div class="cbody">
+      <div class="msg">分屏 4 列都验过了，每格窗头 overflow = 0。</div>
+      <div class="msg me">窄窗里也要看得见模型和 CTX。</div>
+      <div class="msg">收到，遥测拆成三块单独收，模型先走、CTX 留到最后。</div>
+    </div>
+    <div class="cfoot"><div class="box"></div><span>⏎</span></div>
+  </div>
+
+  <!-- 底部 WINDOWS 条 -->
+  <div class="winbar"><b>WINDOWS</b><span>💬 主通讯</span><span>⌁ ③ FID-V21 · 编队汇报</span><span>3 格</span><span>⇱ 退出分屏</span></div>
+
+  <!-- 角色：主位 + 两个备用位（A / B 模式复用）-->
+  <div class="actor" id="hero">
+    <video class="mv" id="heroV" muted playsinline autoplay loop></video>
+    <img class="st" id="heroS" alt="">
+    <div class="ground"></div>
+    <div class="tag" id="heroTag"></div>
+  </div>
+  <div class="actor" id="hero2"><img class="st" alt=""><div class="ground"></div></div>
+  <div class="actor" id="hero3"><img class="st" alt=""><div class="ground"></div></div>
+
+  <!-- C 甲板条 -->
+  <div class="deck" id="deck"></div>
+
+  <div class="note" id="note"></div>
+  <div class="missing" id="missing"></div>
+</div>
+
+<script>
+/* ── 素材表 ────────────────────────────────────────────────────────
+   硬约束：轮换只能读归一化成品 crew/motion/*.webm（原始 mp4 取景不齐）。
+   汐音早期 13 支在 assets/v22/；她**没有** cheer / bow / wave 三支（原型里也缺），
+   这里如实标成缺失，方便你决定要不要补。 */
+const CREW = {
+  xiyin: {
+    name: '汐音', color: '#a06cff',
+    poses: {
+      idle: './assets/v22/07-idle.webm',
+      working: './assets/v22/13-working.webm',
+      thinking: './assets/v22/10-thinking.webm',
+      alert: './assets/v22/04-alert.webm',
+      concerned: './assets/v22/05-concerned.webm',
+      smile: './assets/v22/09-smile.webm',
+      wink: './assets/v22/12-wink.webm',
+      ready: './assets/v22/08-ready.webm',
+      command: './assets/v22/06-command.webm',
+      typing: './assets/v22/11-typing.webm',
+    },
+    enter: './crew/motion/xiyin-enter.webm',
+    exit: './crew/motion/xiyin-exit.webm',
+    still: './crew/motion/thumbs/xiyin-enter.png',
+    missing: ['cheer', 'bow', 'wave'],
+  },
+  qingning: {
+    name: '青柠', color: '#8fe24b',
+    poses: {
+      idle: './crew/motion/qingning-idle.webm',
+      smile: './crew/motion/qingning-smile.webm',
+      wink: './crew/motion/qingning-wink.webm',
+      command: './crew/motion/qingning-command.webm',
+      alert: './crew/motion/qingning-alert.webm',
+      concerned: './crew/motion/qingning-concerned.webm',
+      ready: './crew/motion/qingning-ready.webm',
+      working: './crew/motion/qingning-working.webm',
+      bow: './crew/motion/qingning-bow.webm',
+      wave: './crew/motion/qingning-wave.webm',
+      typing: './crew/motion/qingning-typing.webm',
+      thinking: './crew/motion/qingning-thinking.webm',
+      cheer: './crew/motion/qingning-cheer.webm',
+    },
+    enter: './crew/motion/qingning-enter.webm',
+    exit: './crew/motion/qingning-exit.webm',
+    still: './crew/motion/thumbs/qingning-idle.png',
+    missing: [],
+  },
+  ziyuan: {
+    name: '紫苑', color: '#c96cff',
+    poses: {
+      idle: './crew/motion/ziyuan-idle.webm',
+      smile: './crew/motion/ziyuan-smile.webm',
+      wink: './crew/motion/ziyuan-wink.webm',
+      command: './crew/motion/ziyuan-command.webm',
+      alert: './crew/motion/ziyuan-alert.webm',
+      concerned: './crew/motion/ziyuan-concerned.webm',
+      ready: './crew/motion/ziyuan-ready.webm',
+      working: './crew/motion/ziyuan-working.webm',
+      bow: './crew/motion/ziyuan-bow.webm',
+      wave: './crew/motion/ziyuan-wave.webm',
+      typing: './crew/motion/ziyuan-typing.webm',
+      thinking: './crew/motion/ziyuan-thinking.webm',
+      cheer: './crew/motion/ziyuan-cheer.webm',
+    },
+    enter: './crew/motion/ziyuan-enter.webm',
+    exit: './crew/motion/ziyuan-exit.webm',
+    still: './crew/motion/thumbs/ziyuan-idle.png',
+    missing: [],
+  },
+};
+const POSE_CN = {idle:'待命',working:'作业',thinking:'思考',alert:'警觉',concerned:'担忧',smile:'愉悦',
+  cheer:'振奋',wink:'俏皮',ready:'待令',command:'指挥',typing:'键入',bow:'鞠躬',wave:'挥手'};
+const ORDER = ['idle','working','thinking','alert','concerned','smile','cheer','wink','ready','command','typing','bow','wave'];
+
+const S = { mode:'b', gates:0, dock:0, hero:'xiyin', pose:'idle', event:null };
+const $ = (s) => document.querySelector(s);
+const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ── 主位渲染 ─────────────────────────────────────────────────── */
+function renderHero(){
+  const crew = CREW[S.hero];
+  const hero = $('#hero'), v = $('#heroV'), img = $('#heroS');
+  const src = S.event ?? crew.poses[S.pose] ?? crew.poses.idle;
+  const isMissing = !S.event && crew.missing.includes(S.pose);
+  // 缺素材时退回静态首帧（thumbs），并在下方红字说明
+  if (isMissing){
+    v.removeAttribute('src'); v.load(); hero.classList.remove('live');
+    img.src = crew.still;
+    $('#missing').textContent = `${crew.name} 没有 ${POSE_CN[S.pose]}（${S.pose}）这支动作 —— 需要补拍`;
+  } else {
+    if (v.getAttribute('src') !== src){ v.src = src; }
+    v.play().catch(()=>{});
+    hero.classList.add('live');
+    img.src = crew.still;
+    $('#missing').textContent = '';
+  }
+  const h = innerHeight * 0.74;
+  hero.style.height = h + 'px';
+  hero.style.width = (h * 2/3) + 'px';
+  hero.style.left = 'calc(var(--railw) + 16px - var(--charshift))';
+  hero.style.bottom = '2vh';
+  $('#heroTag').textContent = `${crew.name} · ${isMissing ? '缺素材' : POSE_CN[S.pose]}`;
+  document.documentElement.style.setProperty('--heroh', h + 'px');
+  document.documentElement.style.setProperty('--herow', (h*2/3) + 'px');
+}
+
+/* ── 坞格（隧道窗）──────────────────────────────────────────────
+   真口径：分屏坞里「主通讯台」本身就是一个格位 —— 它和隧道窗平分
+   立绘带右侧那块区域（1 : N）。这里照实算，不把格盖在通讯台上。 */
+const GATE_WHO = ['qingning','ziyuan'];
+function layoutSlots(){
+  const consoleLeft = 198 + 16 - 36 + parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bandw')) - 22;
+  const area = innerWidth - 14 - consoleLeft;
+  const n = S.gates + 1;
+  const gap = 10;
+  const cellW = (area - (n-1)*gap) / n;
+  return { consoleLeft, area, n, gap, cellW };
+}
+function renderDock(){
+  const dock = $('#dock'), consoleEl = $('#console');
+  const { cellW, gap } = layoutSlots();
+  dock.innerHTML = '';
+  if (S.gates === 0){
+    dock.style.display = 'none';
+    consoleEl.style.right = '14px';
+    return;
+  }
+  dock.style.display = 'flex';
+  const bandLeft = 198 + 16 - 36 + parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bandw')) - 22;
+  if (S.dock){
+    // 进坞（分屏）：主通讯台让位，格位平分立绘带右侧那片区域
+    dock.classList.remove('float');
+    dock.style.left = (bandLeft + cellW + gap) + 'px';
+    dock.style.right = '14px';
+    consoleEl.style.right = (14 + S.gates * (cellW + gap)) + 'px';
+  } else {
+    // 浮窗：通讯台宽度不动，隧道窗叠在右侧（真实默认：坞不开）
+    dock.classList.add('float');
+    dock.style.left = 'auto';
+    dock.style.right = '14px';
+    consoleEl.style.right = '14px';
+  }
+  for (let i = 0; i < S.gates; i++){
+    const who = GATE_WHO[i % 2];
+    const c = CREW[who];
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.innerHTML = `<div class="ch">⌁ ${c.name} · 目标舱 ${i+1}</div>
+      <div class="cb"><span></span><span style="width:72%"></span><span style="width:88%"></span><span style="width:54%"></span></div>`;
+    if (S.mode === 'b'){
+      const a = document.createElement('div');
+      a.className = 'actor';
+      a.style.zIndex = '6';
+      a.innerHTML = `<img class="st" src="${c.still}" alt="">
+        <div class="ground"></div>
+        <div class="tag">${c.name}</div>`;
+      cell.appendChild(a);
+    }
+    dock.appendChild(cell);
+  }
+}
+
+/* A 队形纵深：主位全尺寸 + 后排两人（0.68 / 0.52），脚底抬高 */
+function renderLineup(){
+  const [h2,h3] = [$('#hero2'), $('#hero3')];
+  const show = S.mode === 'a';
+  const heroH = innerHeight * 0.74, heroW = heroH*2/3;
+  const left = 198 + 16 - 36;
+  if (!show){ h2.style.display='none'; h3.style.display='none'; return; }
+  h2.style.display = h3.style.display = 'block';
+  const whoA = CREW.qingning, whoB = CREW.ziyuan;
+  h2.querySelector('img').src = whoA.still;
+  h3.querySelector('img').src = whoB.still;
+  const s2 = 0.68, s3 = 0.52;
+  h2.style.height = (heroH*s2)+'px'; h2.style.width = (heroW*s2)+'px';
+  h2.style.left = (left + heroW*0.50)+'px'; h2.style.bottom = 'calc(2vh + 34px)';
+  h3.style.height = (heroH*s3)+'px'; h3.style.width = (heroW*s3)+'px';
+  h3.style.left = (left + heroW*0.50 + heroW*s2*0.56)+'px'; h3.style.bottom = 'calc(2vh + 62px)';
+}
+
+/* C 底部甲板条：三人半身卡位 */
+function renderDeck(){
+  const deck = $('#deck');
+  if (S.mode !== 'c'){ deck.style.display='none'; return; }
+  deck.style.display = 'flex';
+  deck.innerHTML = ['xiyin','qingning','ziyuan'].map((k) => {
+    const c = CREW[k];
+    return `<div class="slot ${k===S.hero?'on':''}"><em>${c.name}</em><img src="${c.still}" alt=""></div>`;
+  }).join('');
+}
+
+/* 立绘带占宽（决定主通讯台左缘） */
+function renderBand(){
+  const heroH = innerHeight * 0.74, heroW = heroH*2/3;
+  let band = heroW;
+  if (S.mode === 'a') band = heroW*0.50 + heroW*0.68*0.56 + heroW*0.52;
+  document.documentElement.style.setProperty('--bandw', band + 'px');
+  const { cellW, area } = layoutSlots();
+  const consoleW = S.gates && S.dock ? cellW : area;
+  $('#stat').innerHTML =
+    `主通讯台 <b>${Math.round(consoleW)}</b>px` +
+    (S.gates && S.dock ? ` · ${S.gates} 格各 <b>${Math.round(cellW)}</b>px` : '') +
+    (S.gates && !S.dock ? ` · ${S.gates} 扇浮窗叠右侧` : '') +
+    ` · 立绘带 <b>${Math.round(band)}</b>px` +
+    ` · ${innerWidth}×${innerHeight}`;
+}
+
+function renderAll(){
+  document.body.className = 'mode-' + S.mode + (document.body.classList.contains('debug') ? ' debug' : '');
+  document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.mode));
+  document.querySelectorAll('#gates button').forEach((b) => b.classList.toggle('on', +b.dataset.gates === S.gates));
+  document.querySelectorAll('#dockmode button').forEach((b) => b.classList.toggle('on', +b.dataset.dock === S.dock));
+  renderHero(); renderLineup(); renderBand(); renderDock(); renderDeck();
+  $('#pose').value = S.pose;
+  $('#note').textContent = {
+    a: 'A 队形纵深：主位全尺寸在前，后排 0.68× / 0.52× 抬高脚底；主通讯台让位',
+    b: 'B 主位+随扈跟窗：主位不动，隧道窗内右下角各站一位小号（不占坞格）',
+    c: 'C 底部甲板条：三人半身卡位，主位仍全尺寸 —— 省空间但会裁掉进出场走位',
+  }[S.mode];
+}
+
+/* ── 交互 ───────────────────────────────────────────────────────── */
+document.querySelectorAll('#modes button').forEach((b) => b.onclick = () => { S.mode = b.dataset.mode; renderAll(); });
+document.querySelectorAll('#gates button').forEach((b) => b.onclick = () => { S.gates = +b.dataset.gates; renderAll(); });
+document.querySelectorAll('#dockmode button').forEach((b) => b.onclick = () => { S.dock = +b.dataset.dock; renderAll(); });
+$('#who').onchange = (e) => { S.hero = e.target.value; S.event = null; renderPoseOptions(); renderAll(); };
+$('#pose').onchange = (e) => { S.pose = e.target.value; S.event = null; renderAll(); };
+$('#dbg').onclick = () => { document.body.classList.toggle('debug'); renderGuides(); };
+addEventListener('resize', () => { renderAll(); renderGuides(); });
+
+function renderPoseOptions(){
+  const crew = CREW[S.hero];
+  $('#pose').innerHTML = ORDER.map((p) => {
+    const miss = crew.missing.includes(p);
+    return `<option value="${p}" ${miss?'data-miss="1"':''}>${POSE_CN[p]}${miss?'（缺）':''}</option>`;
+  }).join('');
+  if (crew.missing.includes(S.pose)) S.pose = 'idle';
+  $('#pose').value = S.pose;
+}
+
+/* 事件驱动替换：enter → 演一段 → 停在该动作（单人轮值的核心演示）*/
+const EVENTS = [
+  { label:'▶ 事件：青柠派单', who:'qingning', pose:'command' },
+  { label:'▶ 事件：紫苑验收', who:'ziyuan', pose:'cheer' },
+  { label:'▶ 事件：受阻（汐音）', who:'xiyin', pose:'concerned' },
+  { label:'↩ 回到待命', who:'xiyin', pose:'idle' },
+];
+let evIdx = 0;
+$('#event').onclick = () => {
+  const ev = EVENTS[evIdx % EVENTS.length];
+  const nextBtn = EVENTS[(evIdx+1) % EVENTS.length];
+  evIdx++;
+  $('#event').textContent = nextBtn.label;
+  S.hero = ev.who; $('#who').value = ev.who;
+  renderPoseOptions();
+  const crew = CREW[ev.who];
+  S.event = crew.enter;               // 先播 enter
+  renderAll();
+  const v = $('#heroV');
+  const done = () => { v.removeEventListener('ended', done); S.event = null; S.pose = ev.pose; renderAll(); };
+  v.addEventListener('ended', done);
+  setTimeout(done, 3200);             // 兜底：enter 最长 3.2s
+};
+
+/* 量尺 */
+function renderGuides(){
+  document.querySelectorAll('.guide').forEach((g) => g.remove());
+  if (!document.body.classList.contains('debug')) return;
+  const heroH = innerHeight*0.74, heroW = heroH*2/3, left = 198+16-36;
+  const consoleLeft = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bandw')) + left - 22;
+  const marks = [
+    [198, '左栏 198'],
+    [left, '立绘左缘'],
+    [left + heroW, '立绘右缘'],
+    [consoleLeft, '主通讯台左缘'],
+  ];
+  for (const [x, label] of marks){
+    const g = document.createElement('div');
+    g.className = 'guide';
+    g.style.left = x + 'px';
+    g.innerHTML = `<b>${label} ${Math.round(x)}</b>`;
+    $('#stage').appendChild(g);
+  }
+}
+
+renderPoseOptions();
+renderAll();
+renderGuides();
+$('#event').textContent = EVENTS[1].label;
+</script>
+</body>
+</html>

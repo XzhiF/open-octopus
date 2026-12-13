@@ -100,7 +100,7 @@ export function CockpitPosesPanel() {
         })}
       </div>
       <div className="ck12-ops-foot">
-        {CLIPS.length} 支动作片段（768×1152 VP9 alpha · 旧批次 3 + 新批次 10）· 人物高 / 脚底 / 中轴已统一 ·
+        {CLIPS.length} 支动作片段（VP9 alpha · 汐音 v22 旧批 768×1152，青柠/紫苑 640×960）· 人物高 / 脚底 / 中轴已统一 ·
         悬停预览 · 点击就地演 · 动作由真实状态驱动 · reduced-motion 停在单帧
       </div>
     </CockpitPanelShell>

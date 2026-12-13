@@ -43,9 +43,19 @@ export interface CockpitMenuRailProps {
   activityLive?: number
   /** 更多展开 / 收起 —— 右栏据此参与共享 z 栈（展开时抬到主 chat 之上）。 */
   onFanOpenChange?: (open: boolean) => void
+  /**
+   * 渲染形态（v25 · 2026-12-11 用户「右栏退役，作业坞搬到 HUD 顶栏」）：
+   *   rail = 原来的右栏竖排六角按钮组（默认，兼容既有测试与窄屏降级）；
+   *   dock = HUD 里一枚「▦ 作业坞」药丸，点开才把同一组按钮横排摊出来。
+   */
+  mode?: 'rail' | 'dock'
+  /** dock 形态下作业坞条目数（独立窗 + 主菜单项），显示在药丸徽标里。 */
+  dockCount?: number
 }
 
-export function CockpitMenuRail({ activityLive = 0, onFanOpenChange }: CockpitMenuRailProps) {
+export function CockpitMenuRail({
+  activityLive = 0, onFanOpenChange, mode = 'rail', dockCount = 0,
+}: CockpitMenuRailProps) {
   const {
     chatWindow, openPanel,
     activityOpen, openActivity, closeActivity,
@@ -93,6 +103,20 @@ export function CockpitMenuRail({ activityLive = 0, onFanOpenChange }: CockpitMe
     }
   }, [openPanel, closeActivity])
 
+  // dock 形态：作业坞浮层开合（纯点击，点外面收）。
+  const [dockOpen, setDockOpen] = useState(false)
+  const dockRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!dockOpen || mode !== 'dock') return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && dockRef.current?.contains(target)) return
+      setDockOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [dockOpen, mode])
+
   const openCommand = useCallback(() => {
     chatWindow.openWithFocus()
     // 与 ⌘K 同义：展开后把焦点送进 composer（portal 槽可能在下一帧才落）。
@@ -103,8 +127,8 @@ export function CockpitMenuRail({ activityLive = 0, onFanOpenChange }: CockpitMe
     })
   }, [chatWindow])
 
-  return (
-    <nav className="ck12-rmenu" aria-label="主菜单" data-testid="cockpit-menu-rail">
+  const buttons = (
+    <>
       <button
         type="button"
         className="ck12-rhex is-big"
@@ -221,6 +245,48 @@ export function CockpitMenuRail({ activityLive = 0, onFanOpenChange }: CockpitMe
           </div>
         </div>
       </div>
+    </>
+  )
+
+  // ── dock 形态（v25）：HUD 里一枚「▦ 作业坞」，点开摊出同一组按钮 ──
+  if (mode === 'dock') {
+    return (
+      <div className="ck12-dockwrap" ref={dockRef}>
+        <button
+          type="button"
+          className={`ck12-dockbtn is-work${dockOpen ? ' is-on' : ''}`}
+          aria-expanded={dockOpen}
+          aria-haspopup="dialog"
+          title="作业坞 · 独立窗 / 主菜单 / 分屏"
+          data-testid="cockpit-work-dock"
+          onClick={(event) => {
+            event.stopPropagation()
+            setDockOpen((open) => !open)
+          }}
+        >
+          <span className="ck12-dockbtn-i" aria-hidden="true">▦</span>
+          <span className="ck12-dockbtn-l">作业坞</span>
+          {dockCount > 0 && (
+            <i className="ck12-dockbtn-n" data-testid="cockpit-work-count">{dockCount}</i>
+          )}
+        </button>
+        {dockOpen && (
+          <div className="ck12-workpop" data-testid="cockpit-work-pop">
+            <div className="ck12-workpop-h">
+              <b>作业坞</b><span>WORK · DOCK</span>
+            </div>
+            <nav className="ck12-rmenu is-dock" aria-label="主菜单" data-testid="cockpit-menu-rail">
+              {buttons}
+            </nav>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <nav className="ck12-rmenu" aria-label="主菜单" data-testid="cockpit-menu-rail">
+      {buttons}
     </nav>
   )
 }

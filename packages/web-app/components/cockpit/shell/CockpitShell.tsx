@@ -19,6 +19,7 @@ import { CockpitUrlSync } from '../entry/use-cockpit-url-sync'
 import { CockpitShortcuts } from '../entry/CockpitShortcuts'
 import { CockpitFleetProvider, useCockpitFleet } from '../fleet/CockpitFleetProvider'
 import { CockpitHud } from './CockpitHud'
+import { CockpitRightRail } from '../rail/CockpitRightRail'
 import { CockpitNotesWindow } from './CockpitNotesWindow'
 import { CockpitItemsWindow } from '../items/CockpitItemsWindow'
 import { CockpitSettings } from './CockpitSettings'
@@ -28,7 +29,7 @@ import { CockpitScene } from '../scene/CockpitScene'
 import { AskWindowsProvider, useAskWindows } from '@/components/cabin/asks/ask-windows-provider'
 import { AskWindowLayer } from '@/components/cabin/asks/ask-window-layer'
 import { CockpitFleetRail } from '../rail/CockpitFleetRail'
-import { CockpitRightRail } from '../rail/CockpitRightRail'
+
 import { CockpitActivityProvider } from '../rail/activity-feed'
 import { CockpitActivityWindow } from '../rail/CockpitActivityWindow'
 import { CockpitActivityLogWindow } from '../rail/CockpitActivityLogWindow'
@@ -45,6 +46,7 @@ import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
 import { CockpitWinBar } from '../chat/CockpitWinBar'
 import { CockpitSplitDock } from '../chat/CockpitSplitDock'
+import { CockpitDuoTabs } from '../chat/CockpitDuoTabs'
 import { CockpitThreadActivity } from '../chat/CockpitThreadActivity'
 import { CockpitCrew } from '../crew/CockpitCrew'
 import { CockpitCrewSettingsLayer } from '../crew/CockpitCrewSettings'
@@ -183,8 +185,12 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
 
       <CockpitHud />
       <CockpitStatusBanner cabin={cabin} />
-      {/* v21（design 31 §3.2/§3.3）：右栏紧凑待办 + 主按钮组。 */}
-      <CockpitRightRail />
+      {/* v25（2026-12-11 用户：「右栏退役？？只是分屏的时候吧？不分屏幕保持正常啊！」）：
+          —— 不分屏：右栏照旧站右侧（rail 形态，一切不变）；
+          —— 分屏：右栏才让位，那两件套跟「⬡ 编队 N ▾」排到 HUD 那一行
+             （见 CockpitHud 的 .ck12-hud-center）。
+          两处共用同一个组件，不会同时渲染。 */}
+      {!split.on && <CockpitRightRail />}
 
       <main className="ck12-stage">
         {/* 分屏时左栏整条收起（坞区让宽），编队列表改从 HUD 的「⬡ 编队 N ▾」下拉展开 ——
@@ -195,7 +201,11 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
           className={`ck12-arena${selection ? ' is-open' : ''}`}
           data-testid="cockpit-arena"
         >
-          <CockpitCrew />
+          {/* v25（2026-12-11 用户）：「分屏时候主人物不渲染」——人已经分到前三格里
+              各站一位了，左舷再立一位就是 4 个人在屏幕上，跟「最多 3 人同舱」冲突，
+              也把坞区挤占。分屏时这里整段收掉，人物只由 CockpitSplitDock 里的
+              CockpitCrewTiles 按格位出。不分屏照旧：左舷就是当前激活窗那位。 */}
+          {!split.on && <CockpitCrew />}
         </section>
       </main>
 
@@ -237,6 +247,8 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
       <CockpitPopWindows />
       {/* v22-split（2026-12-09 用户）：2 / 3 / 4 格会话分屏坞 —— 入口在 WINDOWS 条。 */}
       <CockpitSplitDock />
+      {/* v25-duo（2026-12-11 用户）：双窗并排时右栏顶上的后台卡片（第 3 扇起）。 */}
+      <CockpitDuoTabs />
       <CockpitWinBar />
       <CockpitDock />
       <CockpitThreadActivity />

@@ -19,9 +19,20 @@ import { useCockpitActivityFeed } from './activity-feed'
 import { collectInbox, inboxCounts } from './inbox-model'
 import { RIGHT_RAIL_BEHIND_MAX_Z, useAnyWindowMaxed } from '../chat/max-windows'
 
-export function CockpitRightRail() {
+export interface CockpitRightRailProps {
+  /**
+   * v25（2026-12-11 用户「右栏退役」）：
+   *   rail = 右侧竖栏（原始形态，默认 —— 窄屏 / 单测仍可用）；
+   *   hud  = 收进 HUD 顶栏，跟「⬡ 编队 N ▾」排成一行（要我处理 → 作业坞）。
+   * 两种形态共用同一份数据与浮层，只换外套。
+   */
+  mode?: 'rail' | 'hud'
+}
+
+export function CockpitRightRail({ mode = 'rail' }: CockpitRightRailProps = {}) {
+  const hud = mode === 'hud'
   const { rows, refetch } = useCockpitFleet()
-  const { inboxOpen, activityOpen } = useCockpitState()
+  const { inboxOpen, activityOpen, wins } = useCockpitState()
   const activity = useCockpitActivityFeed()
   const entries = useMemo(() => collectInbox(rows), [rows])
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set())
@@ -120,7 +131,7 @@ export function CockpitRightRail() {
 
   return (
     <aside
-      className="ck12-rightrail"
+      className={`ck12-rightrail${hud ? ' is-hud' : ''}`}
       aria-label="待办与主菜单"
       data-testid="cockpit-right-rail"
       style={anyMaxed
@@ -144,7 +155,12 @@ export function CockpitRightRail() {
         />
       )}
       {activityOpen && <CockpitActivityPopover />}
-      <CockpitMenuRail activityLive={activity.liveCount} onFanOpenChange={handleFanOpenChange} />
+      <CockpitMenuRail
+        activityLive={activity.liveCount}
+        onFanOpenChange={handleFanOpenChange}
+        mode={hud ? 'dock' : 'rail'}
+        dockCount={wins.windows.length}
+      />
     </aside>
   )
 }

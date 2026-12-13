@@ -7,7 +7,7 @@
 // 「—（未定价）」，不伪造 ¥0）。
 
 import { useState } from 'react'
-import { formatCost, formatTokenCount } from '@/lib/format'
+import { formatCost, formatDuration, formatTokenCount } from '@/lib/format'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { CLAUDE_AUTO_COMPACT_HEADROOM } from '@/lib/agent/composer-settings'
 import type { AutoCompactMeta } from '@/lib/agent/types'
@@ -51,7 +51,7 @@ export function AutoCompactNotice({ payload }: { payload: AutoCompactMeta }) {
             <>
               <span>·</span>
               <span className="text-pop-pink tabular-nums" data-tui-duration>
-                {(payload.durationMs / 1000).toFixed(1)}s
+                {formatDuration(payload.durationMs, { secondsDigits: 1 })}
               </span>
             </>
           )}

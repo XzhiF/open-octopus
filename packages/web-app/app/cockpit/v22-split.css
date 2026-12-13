@@ -217,20 +217,48 @@
   background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 14%, transparent);
 }
 
-/* 卡片栈点开的那一扇：窗头给「⤺ 后台」，点回卡片栈（第 15 轮） */
+/* 卡片栈点开的那一扇：窗头给「⤺ 后台 N」，点回卡片栈（第 15 轮）
+   2026-12-11 用户：「回后台的按钮样式不明显，所以我以为切不了第 4 格后台了」
+   —— 原来 8.5px + 16% 底色，混在窗头一排小图标里根本看不出它是按钮。
+   现在：实心药丸 + 亮边 + 一次入场呼吸，并把后台扇数写在按钮里（让人知道点下去
+   会看到几张卡，而不是「点一下试试」）。 */
 .ck12-cwin-back {
   flex: none;
+  display: inline-flex; align-items: center; gap: 4px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px; letter-spacing: 0.08em;
-  padding: 2px 7px; border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 46%, transparent);
-  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 16%, transparent);
-  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 90%, #fff);
+  font-size: 10px; letter-spacing: 0.06em; line-height: 1.5;
+  padding: 3px 10px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 78%, #fff);
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 40%, #0b1016);
+  color: #fff;
   cursor: pointer; transition: 0.14s;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 26%, transparent),
+    0 2px 10px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 34%, transparent);
+  animation: ck12-back-in 280ms cubic-bezier(.22,.86,.26,1);
 }
 .ck12-cwin-back:hover {
-  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 34%, transparent);
-  color: #fff;
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 62%, #0b1016);
+  border-color: #fff;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 40%, transparent),
+    0 3px 16px color-mix(in srgb, var(--waccent, var(--ck12-teal)) 54%, transparent);
+}
+.ck12-cwin-back:active { transform: translateY(1px); }
+/* 数量徽标：后台还有几张卡 */
+.ck12-cwin-back b {
+  font-style: normal; font-weight: 600;
+  font-size: 9.5px; line-height: 1;
+  padding: 1px 4px; border-radius: 5px;
+  background: color-mix(in srgb, #0b1016 62%, transparent);
+  color: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 58%, #fff);
+}
+@keyframes ck12-back-in {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ck12-cwin-back { animation: none; }
 }
 
 /* 放映格：吃满坞，边框更亮（其余格收进坞条 chip） */

@@ -60,6 +60,17 @@ function stubLayout(width: number) {
   window.dispatchEvent(new Event('resize'))
 }
 
+describe('收纳优先级口径（2026-12-11 用户：「回后台不明显，以为切不了第 4 格」）', () => {
+  it('⤺ 后台 比 CTX 还晚收 —— 收掉它就等于把用户关死在第 4 格里', () => {
+    expect(FIT_PRIORITY.back).toBeGreaterThan(FIT_PRIORITY.ctx)
+  })
+
+  it('模型先走、CTX 最后（除 back 外）—— 上一轮定下的口径不许回退', () => {
+    expect(FIT_PRIORITY.model).toBeGreaterThan(FIT_PRIORITY.reel)
+    expect(FIT_PRIORITY.ctx).toBeGreaterThan(FIT_PRIORITY.model)
+  })
+})
+
 describe('head-fit · 实测收纳', () => {
   it('够宽时一项都不收，也不出现 ⋯ 计数', async () => {
     render(<Harness width={900} />)

@@ -211,6 +211,12 @@ export interface CockpitLayerApi {
   register(id: string, priority: number, close: () => void): () => void
   /** 关掉栈顶（priority 大者优先，同 priority 后注册者优先）；栈空返回 false。 */
   closeTop(): boolean
+  /**
+   * 只读栈顶 id，**不摘层**（2026-12-11）。
+   * 用于「Esc 要不要拦」的判断：并排态下 Esc 不能把窗口 minimize 掉把版式拆了，
+   * 但上层真开着菜单/弹窗时必须让行 —— 光靠 closeTop 做不到，它会顺手摘层。
+   */
+  peekTop(): string | null
 }
 
 // ── v20（design 29）：多作战线程 / 弹出窗 / 面板 / 回传 flash ─────────────
@@ -339,6 +345,41 @@ export interface CockpitSceneState {
   open: boolean
 }
 
+// ── v25-duo（2026-12-11 用户）：双窗并排 ─────────────────────────────────
+//
+//   用户原文：「我点开了一个新的窗口……默认就会将我的那个窗口左右排列。但这跟分屏
+//   那个是不一样的 —— 我左边还是有人物的、有编队，只是在中间+右边这一块区域，让它
+//   左右分成了两个屏。如果是超过了两个对话窗，那我右边的那一个窗口就是像现在分屏
+//   模式一样的一个后台切换。这个模式我只给他显示两个就可以了。」
+//
+//   与 split 互斥：进 duo 就退坞，进坞就退 duo（两套几何都在抢「对话区」这块地）。
+
+export interface CockpitDuoApi {
+  /** 右栏是哪扇窗；null = 单窗（现状）。 */
+  withWin: string | null
+  /** 后台（这些窗现在不在右栏）。 */
+  stack: string[]
+  /**
+   * 进 duo 的全部窗按**打开顺序**排（含现在占着右栏的那扇）。
+   * tab 条就照这个排 —— 用户纪律：「谁先打开的就谁在前，点击激活不要改变顺序」。
+   */
+  order: string[]
+  /** 是否处于并排态。 */
+  on: boolean
+  /** 主通讯台在左栏（默认）还是右栏。 */
+  mainSide: 'left' | 'right'
+  /** 两栏左右互换（主台换边，会话窗跟着到对面）。 */
+  flipSides(): void
+  /** 放一扇窗进右栏：原来的退到后台。已在右栏 / 在后台 → 换上来。 */
+  place(winId: string): void
+  /** 从后台换一张上来：当前右栏退后台，其余卡片顺序不变。 */
+  swap(winId: string): void
+  /** 退出并排 → 回自由浮窗。 */
+  exit(): void
+  /** 把一扇窗从 duo 里摘掉（关窗 / 收起时调用），右栏空了就从后台补位。 */
+  drop(winId: string): void
+}
+
 export interface CockpitState {
   entryCabinId: string
 
@@ -369,6 +410,8 @@ export interface CockpitState {
 
   /** v22-split：会话分屏坞（2 / 3 / 4 格并排 · 单格放映 · 回格位）。 */
   split: CockpitSplitApi
+  /** v25-duo（2026-12-11 用户）：双窗并排 —— 左舷不动，对话区一分为二，第 3 扇起进后台。 */
+  duo: CockpitDuoApi
 
   /**
    * 分屏时顶部 SCENE 条上「展开编队」浮层开着吗（2026-12-09 第 10 轮）。

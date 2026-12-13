@@ -63,10 +63,10 @@ import {
   doneLine, idlePoseLine, listenLine, waitingLine,
 } from './chat-reactions'
 import {
-  AMBIENT_CLIPS, CHAT_CLIPS, CLIPS, MOOD_POSE, POSE_META, POSE_MOOD, WAITING_OTHERS, WORKING_OTHERS,
-  clipPose, clipVariants, createClipBag, nextFromBag, poseClip, ENTRY_CLIP,
+  CREW_CLIPS, MOOD_POSE, POSE_META, POSE_MOOD, createClipBag, nextFromBag,
   type ClipBag, type PoseKey,
 } from './pose-model'
+import { useActiveCrew } from './use-active-crew'
 import { CockpitPoseSprite, PoseFX } from './CockpitPoseSprite'
 
 const TYPE_MS = 22
@@ -226,6 +226,16 @@ export function CockpitCrew() {
   /** v22：动作姿态 override（派单 command / 图鉴 playClip / 报到 ready），
    *  期间 mood 不覆盖 pose；结束回落 mood pose（design 29 §9.1）。
    *  actionClip 记录图鉴点名的精确片段（同 pose 有多支片段时不合并）。 */
+  /**
+   * v25（2026-12-11 用户定案 A）：左舷这一位是谁。
+   * 不分屏时跟着**激活的窗**走（主通讯台 = 汐音、第 1 扇浮窗 = 青柠、第 2 扇 = 紫苑、
+   * 之后回汐音）；分屏时左舷固定汐音，瓦片那三位各管各的。
+   * `TABLE` = 这位的 13 支动作表 —— 下面所有轮播 / 姿态查找都走它，
+   * 换人就等于换表，索引语义在三张表之间是一致的（同槽序）。
+   */
+  const crew = useActiveCrew()
+  const TABLE = CREW_CLIPS[crew]
+
   const [actionPose, setActionPose] = useState<PoseKey | null>(null)
   const [actionClip, setActionClip] = useState<number | null>(null)
   /** v22.1：待命自走片段 —— 只在「真空闲」时生效，7–12s 换一支日常小动作。 */
@@ -238,12 +248,12 @@ export function CockpitCrew() {
    *  （2026-11-20 用户：原先回复期固定 11-typing，回多久就冻多久，太呆）。 */
   const chatWorking = !actionPose && phase === 'waiting'
   /** 只有当前画面正好是这三支之一才沿用，避免把待命轮播的片段带进回复期。 */
-  const chatClip = chatWorking && ambientClip !== null && CHAT_CLIPS.includes(ambientClip)
+  const chatClip = chatWorking && ambientClip !== null && TABLE.chat.includes(ambientClip)
     ? ambientClip
     : null
   const shownPose: PoseKey = actionPose
     ?? (phase === 'waiting'
-      ? (chatClip !== null ? clipPose(chatClip) : 'typing')
+      ? (chatClip !== null ? (TABLE.clips[chatClip]?.pose ?? 'typing') : 'typing')
       : MOOD_POSE[shownMood])
   /** 待命自走 = 没有动作 override、不在回复或倾听、也不在「待办 / 作业」两种
    *  主拍节奏里。2026-11-20 用户：待机久了最后会一直重复同一支动画 —— 旧条件
@@ -273,16 +283,35 @@ export function CockpitCrew() {
       // 回复中只允许 CHAT_CLIPS（ambientClip 可能还是出场片，不能漏进聊天期）。
       : rotateMode !== null && rotateMode !== 'chat' && ambientClip !== null
         ? ambientClip
-        : poseClip(shownPose)
+        : TABLE.poseClip(shownPose)
   const shownClipRef = useRef(shownClip)
   useEffect(() => { shownClipRef.current = shownClip }, [shownClip])
+
+  /**
+   * v25（2026-12-11 用户定案 A）：换人 = 换一个人站着。
+   * 三位共用同一套槽序下标，但动作 override（图鉴点名的 actionClip）与洗牌袋是
+   * 上一位的进度 —— 不清掉会出现「点到青柠的图鉴第 9 支，切给紫苑还停在 9」。
+   * 换完播对方的出场片段（各表 entry），看着像她刚走过来接岗。
+   */
+  const crewRef = useRef(crew)
+  useEffect(() => {
+    if (crewRef.current === crew) return
+    crewRef.current = crew
+    setActionPose(null)
+    setActionClip(null)
+    ambientBagRef.current = createClipBag()
+    waitingBagRef.current = createClipBag()
+    workingBagRef.current = createClipBag()
+    chatBagRef.current = createClipBag()
+    setAmbientClip(CREW_CLIPS[crew].entry)
+  }, [crew])
   useEffect(() => { reportPose(shownPose, shownClip) }, [shownPose, shownClip, reportPose])
 
   // 出场视频：进舱第一拍播动作 01「眨眼」，不塞任何静止帧；旋转首拍接管。
   useEffect(() => {
     if (entryPlayedRef.current) return
     entryPlayedRef.current = true
-    setAmbientClip(ENTRY_CLIP)
+    setAmbientClip(TABLE.entry)
   }, [])
   // v22.1 待命自走：空闲时换小动作。首支 3.5–6s 就换（进舱后马上能看出她在动），
   // 之后 5.5–8.5s 一换；任何动作 / 对话 / 倾听 / reduced-motion 打断即停。
@@ -310,7 +339,7 @@ export function CockpitCrew() {
       if (speechRef.current !== null) return
       if (now - lastIdleLineRef.current < IDLE_LINE_GAP_MS) return
       lastIdleLineRef.current = now
-      const nextPose = clipPose(clipIndex)
+      const nextPose = TABLE.clips[clipIndex]?.pose ?? 'idle'
       presentRef.current(idlePoseLine(nextPose), POSE_MOOD[nextPose], IDLE_LINE_HOLD_MS, 'idle')
     }
     let first = true
@@ -328,33 +357,33 @@ export function CockpitCrew() {
         if (rotateMode === 'waiting') {
           if (waitingMainRef.current) {
             waitingMainRef.current = false
-            const next = poseClip('alert')
+            const next = TABLE.poseClip('alert')
             setAmbientClip(next)
             narrate(next)
           } else {
             waitingMainRef.current = true
-            const next = draw(waitingBagRef.current, WAITING_OTHERS)
+            const next = draw(waitingBagRef.current, TABLE.waitingOthers)
             setAmbientClip(next)
             narrate(next)
           }
         } else if (rotateMode === 'working') {
           if (workingMainRef.current) {
             workingMainRef.current = false
-            const next = poseClip('working')
+            const next = TABLE.poseClip('working')
             setAmbientClip(next)
             narrate(next)
           } else {
             workingMainRef.current = true
-            const next = draw(workingBagRef.current, WORKING_OTHERS)
+            const next = draw(workingBagRef.current, TABLE.workingOthers)
             setAmbientClip(next)
             narrate(next)
           }
         } else if (rotateMode === 'chat') {
-          const next = draw(chatBagRef.current, CHAT_CLIPS)
+          const next = draw(chatBagRef.current, TABLE.chat)
           setAmbientClip(next)
           narrate(next)
         } else {
-          const next = draw(ambientBagRef.current, AMBIENT_CLIPS)
+          const next = draw(ambientBagRef.current, TABLE.ambient)
           setAmbientClip(next)
           narrate(next)
         }
@@ -363,7 +392,7 @@ export function CockpitCrew() {
     }
     schedule()
     return () => clearTimeout(timer)
-  }, [reduce, rotateMode])
+  }, [reduce, rotateMode, TABLE])
   useEffect(() => () => {
     if (actionTimerRef.current) clearTimeout(actionTimerRef.current)
   }, [])
@@ -709,7 +738,7 @@ export function CockpitCrew() {
     setHeart((n) => n + 1)
     if (heartTimerRef.current) clearTimeout(heartTimerRef.current)
     heartTimerRef.current = setTimeout(() => setHeart(0), 1100)
-  }, [present, setMoodOverride, fx, reduce])
+  }, [present, setMoodOverride, fx, reduce, TABLE])
 
   useEffect(() => subscribeCrewPoke(interact), [interact])
 
@@ -718,7 +747,7 @@ export function CockpitCrew() {
   // 这次播 A、下次播 B），待命自走立即让位。
   const playAction = useCallback((pose: PoseKey, ms = 2600, clip?: number) => {
     if (!(pose in POSE_META)) return
-    const variants = clipVariants(pose)
+    const variants = TABLE.variantsOf(pose)
     const nextVariant = variants[(variants.indexOf(shownClipRef.current) + 1) % variants.length] ?? variants[0]
     setActionPose(pose)
     setActionClip(Number.isInteger(clip) ? (clip as number) : nextVariant)
@@ -733,13 +762,13 @@ export function CockpitCrew() {
     present(meta.line, lineMood, ms, 'poke')
     fx.say(meta.line, lineMood)
     cabinAudio.chime()
-  }, [present, fx])
+  }, [present, fx, TABLE])
 
   useEffect(() => {
     const onPose = (event: Event) => {
       const detail = (event as CustomEvent<{ pose?: PoseKey; ms?: number; clip?: number }>).detail
       const clip = Number.isInteger(detail?.clip) ? (detail?.clip as number) : undefined
-      const pose = detail?.pose ?? (clip !== undefined ? clipPose(clip) : undefined)
+      const pose = detail?.pose ?? (clip !== undefined ? TABLE.clips[clip]?.pose : undefined)
       if (!pose || !(pose in POSE_META)) return
       playAction(pose, detail?.ms ?? 2600, clip)
     }
@@ -770,7 +799,7 @@ export function CockpitCrew() {
   }, [sceneKey, playAction])
 
   return (
-    <div className="ck12-crew" data-testid="cockpit-crew">
+    <div className="ck12-crew" data-testid="cockpit-crew" data-crew={crew}>
       <button
         type="button"
         className="ck12-pod"
@@ -778,12 +807,12 @@ export function CockpitCrew() {
         data-phase={phase}
         data-listening={listening ? 'true' : 'false'}
         data-clip={shownClip}
-        data-clip-no={CLIPS[shownClip]?.no}
+        data-clip-no={TABLE.clips[shownClip]?.no}
         data-testid="cockpit-crew-pod"
         aria-label={`汐音 · ${label} · 点击跟她说话`}
         onClick={talkToXiyin}
       >
-        <CockpitPoseSprite pose={shownPose} clip={shownClip} reduce={reduce} />
+        <CockpitPoseSprite pose={shownPose} clip={shownClip} reduce={reduce} clips={TABLE.clips} />
         <PoseFX pose={shownPose} reduce={reduce} />
         <span className="ck12-pod-scan" aria-hidden="true" />
         <span className="ck12-pod-vg" aria-hidden="true" />
@@ -810,7 +839,7 @@ export function CockpitCrew() {
         <span className="ck12-pod-name">
           汐音 <small>· 全域助理</small>
           <em data-testid="cockpit-crew-mood">
-            {label} · {String(shownClip + 1).padStart(2, '0')}/{CLIPS.length}
+            {label} · {String(shownClip + 1).padStart(2, '0')}/{TABLE.clips.length}
           </em>
         </span>
       </button>

@@ -64,15 +64,21 @@ export function formatTokenCount(n: number | null | undefined, digits = 1): stri
  *
  * `compact: true` = 窄栏用的紧凑档（省略秒、小时按 `2h07m`、超过一天按 `1d2h`），
  * 语义与分档同源，只换刻度表达；编队行 / 作业头第二行走这一档。
+ * `secondsDigits` = 分钟以内保留几位小数秒（默认不保留）。压缩回执这类
+ * 「刚花了几秒」的读数要看到 3.2s 而不是被四舍五入成 3s —— 精度差异属于本函数，
+ * 不要在调用点另拼一份。
  */
 export function formatDuration(
   ms: number | null | undefined,
-  options?: { compact?: boolean },
+  options?: { compact?: boolean; secondsDigits?: number },
 ): string {
   if (ms == null || Number.isNaN(ms) || ms <= 0) return "—"
   if (ms < 1000) return `${Math.round(ms)}ms`
   const totalSec = Math.round(ms / 1000)
-  if (totalSec < 60) return `${totalSec}s`
+  if (totalSec < 60) {
+    const digits = options?.secondsDigits
+    return digits == null ? `${totalSec}s` : `${(ms / 1000).toFixed(digits)}s`
+  }
   const minutes = Math.floor(totalSec / 60)
   if (options?.compact) {
     if (minutes < 60) return `${minutes}m`

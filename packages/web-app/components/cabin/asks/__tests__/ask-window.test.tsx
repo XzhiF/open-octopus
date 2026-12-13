@@ -213,6 +213,7 @@ describe('AskWindowLayer · Esc', () => {
     const escLayer: CockpitLayerApi = {
       register: (_id, p, fn) => { priority = p; close = fn; return () => { close = null } },
       closeTop: () => false,
+      peekTop: () => null,
     }
     render(
       <AskWindowsProvider attention={[attn()]}>

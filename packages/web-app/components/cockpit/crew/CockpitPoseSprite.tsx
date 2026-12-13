@@ -4,7 +4,8 @@
 //
 //   · 片段由 `clip`（图鉴点击精确到段）或 `pose`（mood / 动作姿态）决定；
 //     有 clip 用 clip，否则 poseClip(pose) 取该姿态的首选片段。
-//   · 每个片段都是 768×1152 VP9 alpha WebM（_motion-v22.mjs 统一归一化：
+//   · 每个片段都是 VP9 **alpha** WebM（汐音 v22 旧批 768×1152、青柠/紫苑 640×960，
+//     同一套 2:3 归一化：
 //     人物高 1040 / 脚底 1105 / 躯干中轴 384），所以换段不跳位、比例一致。
 //   · **画面只有视频**：不再垫 docs 里 v21 的整身静图。那批静图与 13 支视频不是
 //     同一套画，cheer 这类没有专属片段的姿态一垫就露馅（2026-11-20 用户：连点她
@@ -25,6 +26,7 @@ import {
   CLIPS,
   POSE_META,
   poseClip,
+  type Clip,
   type PoseKey,
 } from './pose-model'
 import { clipMediaUrl } from './clip-blob'
@@ -37,16 +39,22 @@ interface SpriteProps {
   reduce: boolean
   /** 门禁期的 boot 立绘（CockpitBootLayer）：照常播显影，但不参与交接通知。 */
   boot?: boolean
+  /**
+   * v25：这一位船员的 13 支动作表（`CREW_CLIPS[crew].clips`）。
+   * 不传就是汐音那套（默认保持旧调用点的行为不变）。
+   */
+  clips?: readonly Clip[]
 }
 
 type Slot = 'a' | 'b'
 const flip = (slot: Slot): Slot => (slot === 'a' ? 'b' : 'a')
 
-export function CockpitPoseSprite({ pose, clip, reduce, boot = false }: SpriteProps) {
-  const index = Number.isInteger(clip) && (clip as number) >= 0 && (clip as number) < CLIPS.length
+export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: SpriteProps) {
+  const list = clips ?? CLIPS
+  const index = Number.isInteger(clip) && (clip as number) >= 0 && (clip as number) < list.length
     ? (clip as number)
     : poseClip(pose)
-  const item = CLIPS[index]
+  const item = list[index] ?? list[0]!
   const src = item.src
 
   const aRef = useRef<HTMLVideoElement>(null)

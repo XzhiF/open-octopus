@@ -33,8 +33,12 @@ import { SplitLayoutPicker } from './CockpitSplitDock'
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 /** 浮层压过 inbox / activity（120），低于设置类面板。 */
 const WINBAR_POP_LAYER_PRIORITY = 121
-/** 条上除主通讯外最多再放几扇。 */
-const OTHERS_ON_BAR = 2
+/**
+ * 条上除主通讯外最多再放几扇 —— 2026-12-11 用户放开到 4：
+ * 「windows 那个 bar，超过 3 个会话窗会不展示后面的，使用 ...，现在放开到 5 个」
+ * 即主通讯 + 4 = 条上直接可见 5 扇，第 6 扇起才收进「…」浮层。
+ */
+const OTHERS_ON_BAR = 4
 const PING_MS = 1400
 
 type BarKind = 'main' | 'chat' | 'gate'
@@ -85,12 +89,32 @@ function visOf(item: BarItem): BarState {
   return 'seen'
 }
 
+/**
+ * 排序键 —— 与 `visOf`（**显示**态）故意分开。
+ *
+ * 用户 2026-12-11：「下面这个窗口条，点一个激活它的顺序就变了。让他们保持谁先打开的
+ * 顺序，点击激活不要改变顺序。」
+ *
+ * 原来排序直接用 `visOf`，`active`（在看）是 RANK 里独立一档（3），比 `seen`（4）靠前
+ * —— 于是点一下窗口，它就顶到前面，整条栏跟着抖。这里把 `active` 从**排序**里摘掉：
+ * 激活只影响高亮和徽标（`visOf`），不影响位置。
+ *
+ * 受阻 / 待看 / 运行中 / 已收起 仍然优先 —— 那些是「需要你注意」的信号，不是点击产生的。
+ */
+function sortKeyOf(item: BarItem): BarState {
+  if (item.blocked) return 'blocked'
+  if (item.unread > 0 || item.finished) return 'done'
+  if (item.running) return 'run'
+  if (item.min) return 'min'
+  return 'seen'
+}
+
 function sortByState(items: readonly BarItem[]): BarItem[] {
   return items
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
-      const ra = RANK[visOf(a.item)]
-      const rb = RANK[visOf(b.item)]
+      const ra = RANK[sortKeyOf(a.item)]
+      const rb = RANK[sortKeyOf(b.item)]
       if (ra !== rb) return ra - rb
       // 运行中按起跑先后，其余保持原序（不抖）。
       if (ra === RANK.run) return (a.item.since ?? 0) - (b.item.since ?? 0)
@@ -138,7 +162,15 @@ function Tail({ item, state }: { item: BarItem; state: BarState }) {
   )
 }
 
-function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo?: number }) {
+function Chip({ item, ping, slotNo = 0, duoNo = 0, duoBack = false }: {
+  item: BarItem
+  ping: boolean
+  slotNo?: number
+  /** v25-duo：在并排右栏 → 2；不在 duo 里 → 0。 */
+  duoNo?: number
+  /** v25-duo：在后台卡片里（点了会换到右栏）。 */
+  duoBack?: boolean
+}) {
   const state = visOf(item)
   const cls = [
     'ck12-wbchip',
@@ -165,6 +197,14 @@ function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo
           {SPLIT_SLOT_MARK[slotNo]}
         </em>
       )}
+      {/* v25-duo（2026-12-11 用户）：并排时标出「在右栏（2）」和「在后台（▤）」，
+          一眼看得出谁在哪 —— 并排和分屏两套同时存在，不能只靠位置猜。 */}
+      {duoNo > 0 && (
+        <em className="ck12-wbchip-duo" title="并排第 2 栏" data-testid={`${item.testId}-duo`}>{duoNo}</em>
+      )}
+      {duoBack && (
+        <em className="ck12-wbchip-duoback" title="在后台卡片里 · 点它换到右栏" data-testid={`${item.testId}-back`}>▤</em>
+      )}
       <span className="ck12-wbchip-name">{item.title}</span>
       <Tail item={item} state={state} />
     </button>
@@ -172,7 +212,7 @@ function Chip({ item, ping, slotNo = 0 }: { item: BarItem; ping: boolean; slotNo
 }
 
 export function CockpitWinBar() {
-  const { wins, chatWindow, threads: api, layer, split } = useCockpitState()
+  const { wins, chatWindow, threads: api, layer, split, duo } = useCockpitState()
   const { threads, byKey } = useCockpitThreads()
   const gates = useGateWins()
   const { byId: gateCabins, runningBySession } = useGateCabins()
@@ -456,6 +496,8 @@ export function CockpitWinBar() {
             item={item}
             ping={pings.has(item.id)}
             slotNo={split.slots.indexOf(item.id) + 1}
+            duoNo={duo.withWin === item.id && !split.on ? 2 : 0}
+            duoBack={!split.on && duo.stack.includes(item.id)}
           />
         ))}
         <SplitLayoutPicker />

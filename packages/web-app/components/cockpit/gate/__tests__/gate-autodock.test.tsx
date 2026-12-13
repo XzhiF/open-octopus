@@ -33,6 +33,18 @@ vi.mock('../../state/CockpitStateProvider', () => ({
   useCockpitState: () => ({
     layer: { register: () => () => {} },
     split: splitState,
+    // v25-duo（2026-12-11）：通道窗要读并排状态定 z-index，默认不在并排。
+    duo: {
+      withWin: null as string | null,
+      stack: [] as string[],
+      on: false,
+      mainSide: 'left' as const,
+      place: vi.fn(),
+      swap: vi.fn(),
+      exit: vi.fn(),
+      drop: vi.fn(),
+      flipSides: vi.fn(),
+    },
     setActiveWin: vi.fn(),
     wins: { windows: [] },
   }),

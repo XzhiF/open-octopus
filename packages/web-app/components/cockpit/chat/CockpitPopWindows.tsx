@@ -73,7 +73,7 @@ function CockpitPopWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, threads: threadApi, select, split } = useCockpitState()
+  const { wins, layer, threads: threadApi, select, split, duo } = useCockpitState()
   const { cabinId, cabin } = useCabinContext()
   const { byKey } = useCockpitThreads()
   // 2026-11-30 用户：会话窗头就地改名（委派线程窗口 / 人自开会话窗口共用同一套）。
@@ -197,7 +197,7 @@ function CockpitPopWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -240,6 +240,19 @@ function CockpitPopWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
+        {slot.slotNo === 2 && !slot.inDock && (
+          <button
+            type="button"
+            className="ck12-cwin-btn ck12-cwin-swap"
+            aria-label="左右两栏互换"
+            title="左右两栏互换（主通讯台换到这边）"
+            data-testid={`cockpit-duo-flip-${win.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => duo.flipSides()}
+          >
+            ⇄
+          </button>
+        )}
         {/* 星核（技能 / 分身 / MCP）—— 与主通讯台同位：紧跟 ✕，同 26px 圆形星环。 */}
         <span
           ref={setAttachSlot}
@@ -283,11 +296,13 @@ function CockpitPopWinView({
           <button
             type="button"
             className="ck12-cwin-back"
-            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            title={`收回第 4 格的卡片堆 —— 后台还有 ${Math.max(0, split.slots.length - 4)} 扇，左右箭头 / 拖动切换`}
             data-testid={`cockpit-win-back-${win.id}`}
+            {...fitAttrs('back', FIT_PRIORITY.back, '回后台卡片堆', { glyph: '⤺', hint: '第 4 格 · 手机式卡片' })}
             onClick={() => split.backToCards()}
           >
             ⤺ 后台
+            {split.slots.length > 4 && <b>{split.slots.length - 4}</b>}
           </button>
         )}
         {unread > 0 && (
@@ -492,7 +507,7 @@ function CockpitSessionWinView({
   win: CockpitPopWin
   shared: ReturnType<typeof useCabinChatWiring>['shared']
 }) {
-  const { wins, layer, select, entryCabinId, split } = useCockpitState()
+  const { wins, layer, select, entryCabinId, split, duo } = useCockpitState()
   const { cabin } = useCabinContext()
   // 登记委派后立刻刷一次编队，不用等 10s 轮询。
   const { rows: fleetRows, refetch: refetchFleet } = useCockpitFleet()
@@ -689,7 +704,7 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -731,6 +746,19 @@ function CockpitSessionWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
+        {slot.slotNo === 2 && !slot.inDock && (
+          <button
+            type="button"
+            className="ck12-cwin-btn ck12-cwin-swap"
+            aria-label="左右两栏互换"
+            title="左右两栏互换（主通讯台换到这边）"
+            data-testid={`cockpit-duo-flip-${win.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => duo.flipSides()}
+          >
+            ⇄
+          </button>
+        )}
         {/* 星核（技能 / 分身 / MCP）—— 与其它 chat 窗同位。 */}
         <span
           ref={setAttachSlot}
@@ -774,11 +802,13 @@ function CockpitSessionWinView({
           <button
             type="button"
             className="ck12-cwin-back"
-            title={`收回后台卡片栈（还有 ${Math.max(0, split.slots.length - 4)} 扇在那）`}
+            title={`收回第 4 格的卡片堆 —— 后台还有 ${Math.max(0, split.slots.length - 4)} 扇，左右箭头 / 拖动切换`}
             data-testid={`cockpit-win-back-${win.id}`}
+            {...fitAttrs('back', FIT_PRIORITY.back, '回后台卡片堆', { glyph: '⤺', hint: '第 4 格 · 手机式卡片' })}
             onClick={() => split.backToCards()}
           >
             ⤺ 后台
+            {split.slots.length > 4 && <b>{split.slots.length - 4}</b>}
           </button>
         )}
         <span

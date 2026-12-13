@@ -214,7 +214,7 @@ export function CabinCrew() {
                   left: `${6 + ((i * 37) % 88)}%`,
                   top: `${-6 - ((i * 13) % 20)}px`,
                   background: ['#7EE787', '#FFC857', '#FF855C', '#4FD1D9', '#D2A8FF'][i % 5],
-                  animationDelay: `${(i * 0.11).toFixed(2)}s`,
+                  animationDelay: `${(i * 0.11).toFixed(2)}s`, // fmt-ok: CSS 动画错峰延迟，不是 UI 时长文案
                 }}
               />
             ))}

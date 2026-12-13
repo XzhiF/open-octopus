@@ -11,8 +11,29 @@ import { useEffect, type ReactNode } from 'react'
 import { escapeLayerCount, isRadixLayerOpen } from '@/lib/escape-stack'
 import { useCockpitState } from './CockpitStateProvider'
 
+/**
+ * 并排态（v25-duo）下「Esc 该不该交给层栈」的判据。
+ *
+ * 用户 2026-12-11：「我不停的按 esc，它就退出了这种固定的版式，回到了自由窗口的
+ * 版式 —— 应该是不需要的。」
+ *
+ * 根因：右栏那扇窗注册着 WIN_LAYER_PRIORITY(62)，Esc 的动作是 minimize →
+ * setWindowMin(min=true) → duo.drop → 后台空 → duo.on 变 false → 版式散掉、
+ * 窗回到自由浮窗几何。主通讯台自己那层（60）则是「收起通讯台」，同样拆版式。
+ *
+ * 所以：**栈顶是窗口自己那几层时，Esc 由 duo 接管**（后台有卡片就补位，没卡片就
+ * 什么都不做）；栈顶真开着菜单 / 弹层时照常让 closeTop 处理，不影响原有层级。
+ */
+const DUO_ESC_PASS_PREFIX = 'cockpit-win-'
+const DUO_ESC_SELF_LAYERS = new Set(['cockpit-chat-window', 'cockpit-duo-esc'])
+
+function isDuoOwnedLayer(id: string | null): boolean {
+  if (!id) return true            // 栈里没有别的层 → 也没有可关的东西
+  return DUO_ESC_SELF_LAYERS.has(id) || id.startsWith(DUO_ESC_PASS_PREFIX)
+}
+
 export function CockpitLayerStack({ children }: { children: ReactNode }) {
-  const { layer } = useCockpitState()
+  const { layer, duo, split } = useCockpitState()
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -22,13 +43,22 @@ export function CockpitLayerStack({ children }: { children: ReactNode }) {
       // Radix 的 dialog/popover 自己处理。这里吞掉 Esc 会越过它们直接收作业面/浮窗，
       // 所以有人在上面时直接让行（各自的监听会 close + stopPropagation）。
       if (isRadixLayerOpen() || escapeLayerCount() > 0) return
+
+      // 并排态：Esc 不拆版式（见上面 DUO_ESC 的注释）。
+      if (duo.on && !split.on && isDuoOwnedLayer(layer.peekTop())) {
+        if (duo.withWin && duo.stack.length) duo.drop(duo.withWin)
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+
       if (!layer.closeTop()) return
       event.preventDefault()
       event.stopPropagation()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [layer])
+  }, [layer, duo, split.on])
 
   return <>{children}</>
 }

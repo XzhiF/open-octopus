@@ -167,3 +167,20 @@ pnpm kill:port <n>    # 杀占用端口的进程
 - 此约定只约束面向用户的汇报文本；代码内部引用与 git 操作仍可用相对路径。
 - 舱系原型（cockpit / cabin / classic）为暗色舰桥科幻风，沿用 `docs/cabin-design/` 既有 token 与
   立绘 `crew/`；用户级 memory 中「白色系原型」一条仅适用于 report-web 后台类方案，不适用于舱系原型。
+
+## 推送代码：走 VPN 代理（实测 2026-12-11）
+
+origin 是 SSH（`git@github.com:XzhiF/open-octopus.git`），但**直连 SSH 极慢**（64–123 KiB/s，
+113MB 素材包要 40 分钟以上）。推代码统一走本机 VPN 的 HTTP 代理：
+
+```bash
+git -c http.proxy=http://127.0.0.1:15732 -c http.postBuffer=524288000 \
+  push https://github.com/XzhiF/open-octopus.git <branch>:<branch>
+```
+
+- 实测 **185 MiB/s**（146MB 十几秒传完）。凭据在 `~/.git-credentials`（helper=store）。
+- **必须给 `https://` URL，不能写 `origin`** —— `http.proxy` 只对 HTTPS 生效，SSH 不吃。
+- `127.0.0.1:15721` 端口开着但**不是** HTTP 代理（当代理访问 github 返回 000），**15732** 才是。
+  换端口先探：`curl -x http://127.0.0.1:<port> -s -o /dev/null -w '%{http_code}' https://github.com/`
+- 大包推送用 Python `subprocess.Popen(..., creationflags=0x8|0x200)`（DETACHED_PROCESS）脱离会话，
+  否则会话一关就把 push 杀掉、前功尽弃。

@@ -9,7 +9,7 @@
 
 ## 先看一眼
 
-<img src="docs/imgs/cockpit.webp" alt="全域指挥舱：所有舱汇总成一支编队，任务 / 会话详情以浮动窗口展开" />
+<img src="docs/imgs/cockpit-duo.webp" alt="全域指挥舱 · 双窗并排：左舷人物与编队不动，对话区左右各一窗，右栏顶上叠着多会话 tab" />
 
 <p align="center">
   <img src="docs/imgs/mobile-devices.webp" width="230" alt="手机 · 终端列表：一台 Tailnet 设备，运行中" />
@@ -25,7 +25,7 @@
 - **要我处理** —— 待你定 / 待放行 / 待验收 / 受阻 / 待裁决，统一收口在一个列表里，原地选、填、提交。
 - **两种壳** —— 经典作战舱（左编队 / 中主对话 / 右待办）与全域指挥舱（所有舱汇总成一支编队）。
 
-<img src="docs/imgs/task-detail.webp" alt="指挥舱：一个舱的主对话与右侧编队，运行态、模型 / tok 遥测实时可见" />
+<img src="docs/imgs/cockpit-tabs.webp" alt="多会话切换：右栏顶上 tab 一览，每扇窗自己那一行 header 里模型 / 遥测照旧；时空隧道开的窗同样落进右栏" />
 
 Agent 需要你回答时，问题直接出现在对话里——选完就地提交：
 

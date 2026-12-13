@@ -28,6 +28,8 @@ import { setChatSlot, useChatSlot } from './chat-slots'
 import { setWindowMaxed } from './max-windows'
 import { useSplitFrame } from './split-frame'
 import { SPLIT_MAIN_ID, splitRects, splitTier, type SplitTier } from './split-layout'
+import { duoPairRects } from './duo-layout'
+import { defaultConsoleRect } from './open-fleet-window'
 import { useDockDrag } from './use-dock-drag'
 import type { SplitSlot } from './use-split-slot'
 import {
@@ -68,11 +70,20 @@ interface DragState {
 const COMMS_FOCUS_ID = 'comms'
 
 export function CockpitChatWindow() {
-  const { chatWindow, chat, layer, split } = useCockpitState()
+  const { chatWindow, chat, layer, split, duo } = useCockpitState()
   const {
     open, mini, pinned, alpha, rect, docked,
   } = chatWindow
   const splitFrame = useSplitFrame()
+  /* v25-duo（2026-12-11 用户）：并排时主通讯台吃左半。
+     基线取「通讯台默认几何」而不是它当下的 rect —— 用户拖过大小的话，进并排也要回到
+     统一基线，否则两栏会一宽一窄（用户：位置别变，没有复位功能）。 */
+  const duoRect = useMemo<CockpitRect | null>(() => {
+    if (!duo.on || split.on) return null
+    const base = defaultConsoleRect()
+    if (!base) return null
+    return duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).main
+  }, [duo.on, duo.mainSide, split.on, splitFrame.area])
   /** 主通讯台在坞里的格位（2026-12-09 用户：主对话占最核心那一格）。 */
   const mainIndex = split.on ? split.slots.indexOf(SPLIT_MAIN_ID) : -1
   const inDock = mainIndex >= 0
@@ -354,7 +365,7 @@ export function CockpitChatWindow() {
   return (
     <div
       ref={rootRef}
-      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}${maxed ? ' is-max' : ''}${inDock ? ' is-slot is-slot-main' : ''}${dockReel ? ' is-reel' : ''}${inDock ? ` split-h-${dockTier.head} split-v-${dockTier.body}` : ''}`}
+      className={`ck12-comms${mini ? ' is-mini' : ''}${pinned ? ' is-pinned' : ''}${maxed ? ' is-max' : ''}${inDock ? ' is-slot is-slot-main' : ''}${dockReel ? ' is-reel' : ''}${inDock ? ` split-h-${dockTier.head} split-v-${dockTier.body}` : ''}${duoRect ? ' is-duo is-duo-l' : ''}`}
       data-testid="cockpit-chat-window"
       data-open={open ? 'true' : 'false'}
       data-mini={mini ? 'true' : 'false'}
@@ -362,10 +373,10 @@ export function CockpitChatWindow() {
       data-max={maxed ? 'true' : 'false'}
       style={{
         zIndex: inDock ? 131 : (split.on ? 30 : z),
-        left: (dockRect ?? rect)?.x ?? 0,
-        top: (dockRect ?? rect)?.y ?? 0,
-        width: (dockRect ?? rect)?.w ?? 0,
-        height: (dockRect ?? rect)?.h ?? 0,
+        left: (dockRect ?? duoRect ?? rect)?.x ?? 0,
+        top: (dockRect ?? duoRect ?? rect)?.y ?? 0,
+        width: (dockRect ?? duoRect ?? rect)?.w ?? 0,
+        height: (dockRect ?? duoRect ?? rect)?.h ?? 0,
         display: open && !docked && !dockHidden ? undefined : 'none',
         // 底板透、字不透：--oa 只喂背景/边框，正文用 1 号不透明度。
         ['--oa' as string]: String(alpha),
@@ -390,6 +401,21 @@ export function CockpitChatWindow() {
         >
           <X className="ck12-comms-ico" aria-hidden="true" />
         </button>
+        {/* v25-duo（2026-12-11 用户）：「左右换位置，这个能行」—— 整栏互换。
+            主台换到右边、会话窗到左边；内容不动、后台顺序不动。 */}
+        {duoRect && (
+          <button
+            type="button"
+            className="ck12-comms-swap"
+            aria-label="左右两栏互换"
+            title="左右两栏互换（主通讯台换到另一边）"
+            data-testid="cockpit-duo-flip"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={duo.flipSides}
+          >
+            ⇄
+          </button>
+        )}
         {/* v22 十轮：挂载入口（星核）—— 主线程时它就是原「主对话」标题的位置；
             作业线程仍保留 ▦ 标题。ChatArea portal 真面板进来。 */}
         <span

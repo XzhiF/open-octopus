@@ -1,0 +1,449 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   v25（2026-12-11）· 右栏退役 —— 「✉ 要我处理」「▦ 作业坞」收进 HUD 顶栏
+   口径（用户原话）：「将右侧的 inbox + 下指令这一排……放到上面两个按钮
+   『要我处理』『作业坞』」；编队在它们左边（分屏时才出现）。
+   逐值对照 docs/cabin-design/cockpit-v25.html 的 .hudextra / .scnbar / .ckchip。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. rightrail 在 HUD 里 = 一行（不再是右侧竖栏） ─────────────────
+   `.ck12-hud-center` 是零宽锚点（left:50%），pill 宽的一半写在 --ck12-pillhw，
+   分屏时编队 chip 的宽度写在 --ck12-scnw（CockpitHud 的 ResizeObserver 量）。
+   于是这一行永远贴 pill 右缘外 8px，编队出现时整排自动右移，不挤压 pill。 */
+.ck12-rightrail.is-hud {
+  position: absolute;
+  left: calc(var(--ck12-pillhw, 106px) + 8px + var(--ck12-scnw, 0px));
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateY(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  row-gap: 0;
+  z-index: 161;
+  pointer-events: none;
+}
+.ck12-rightrail.is-hud > * { pointer-events: auto; }
+
+/* ── 2. 「✉ 要我处理」压成同高度药丸（原来右栏是 78 宽竖排大块） ───── */
+.ck12-rightrail.is-hud .ck12-inboxchip {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  row-gap: 0;
+  text-align: left;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-ic {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+  clip-path: none;
+  background: none;
+  color: var(--ck12-hazard);
+}
+.ck12-rightrail.is-hud .ck12-inboxchip.is-zero .ck12-inboxchip-ic {
+  background: none;
+  color: var(--ck12-metal2);
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-t {
+  font-size: 10.5px;
+  gap: 4px;
+  justify-content: flex-start;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip-n {
+  position: static;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--ck12-hazard) 26%, transparent);
+  color: #FFD08A;
+}
+.ck12-rightrail.is-hud .ck12-inboxchip.is-zero .ck12-inboxchip-n {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ck12-metal2);
+}
+
+/* ── 3. 「▦ 作业坞」药丸 + 浮层 ───────────────────────────────────── */
+.ck12-dockwrap { position: relative; display: inline-flex; }
+.ck12-dockbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--ck12-ink);
+  background: var(--ck12-glass2);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--ck12-edge);
+  font-size: 10.5px;
+  font-weight: 600;
+  transition: 0.15s;
+}
+.ck12-dockbtn:hover { border-color: var(--ck12-teal); color: #fff; background: color-mix(in srgb, var(--ck12-teal) 12%, transparent); }
+.ck12-dockbtn.is-on {
+  border-color: var(--ck12-teal);
+  color: var(--ck12-teal);
+  background: color-mix(in srgb, var(--ck12-teal) 16%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ck12-teal) 22%, transparent);
+}
+.ck12-dockbtn-i { font-size: 11px; }
+.ck12-dockbtn-n {
+  min-width: 16px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  font-style: normal;
+  background: color-mix(in srgb, var(--ck12-violet, #7B4DFF) 30%, transparent);
+  color: #C7B2FF;
+}
+
+.ck12-workpop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 46;
+  min-width: 288px;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(20, 16, 48, 0.985), rgba(9, 7, 24, 0.99));
+  border: 1px solid var(--ck12-edge);
+  box-shadow: 0 26px 70px rgba(4, 3, 12, 0.72);
+  animation: ck12-popin 0.18s ease;
+}
+.ck12-workpop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(90deg, var(--ck12-teal), var(--ck12-violet, #7B4DFF));
+  opacity: 0.85;
+}
+.ck12-workpop-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 2px 9px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ck12-metal2);
+}
+.ck12-workpop-h b { color: var(--ck12-teal); }
+.ck12-workpop-h span { margin-left: auto; }
+
+/* 同一组六角按钮在浮层里横排摊开，尺寸压到 50×56 */
+.ck12-rmenu.is-dock {
+  margin: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 264px;
+}
+.ck12-rmenu.is-dock .ck12-rhex { width: 50px; height: 56px; }
+.ck12-rmenu.is-dock .ck12-rhex-i { font-size: 13px; }
+.ck12-rmenu.is-dock .ck12-rhex-l { font-size: 8px; }
+/* 「更多」扇面在浮层里不需要向左横排的空间，改成下挂 */
+.ck12-rmenu.is-dock .ck12-fanwrap { left: 0; right: auto; transform: none; bottom: auto; top: calc(100% + 6px); }
+.ck12-rmenu.is-dock .ck12-fan { flex-wrap: wrap; max-width: 240px; }
+
+/* ── 4. 浮层跟着 chip（不再是「贴视口右边」） ─────────────────────── */
+.ck12-rightrail.is-hud .ck12-inboxpop {
+  position: absolute;
+  right: auto;
+  left: 0;
+  top: calc(100% + 10px);
+  max-height: calc(100vh - 96px);
+}
+.ck12-rightrail.is-hud .ck12-actpop {
+  position: absolute;
+  right: auto;
+  left: auto;
+  top: calc(100% + 10px);
+}
+
+/* ── 5. 右栏退役后：坞区右侧不再让位 ─────────────────────────────────
+   split-layout.ts 的 readSplitFrame() 已改成只认非 hud 形态的 rightrail
+   （`.ck12-rightrail:not(.is-hud)`），量不到就退到视口右边缘 − 12 —— 跟原型一致。
+   这里不再用兄弟选择器改 --ck12-railr（rightrail 在 HUD 里，跟 .ck12-stage 不同层）。 */
+
+/* ── 6. 窄屏：HUD 那一排收缩（只留图标，徽标照留） ───────────────── */
+@media (max-width: 1180px) {
+  .ck12-rightrail.is-hud .ck12-inboxchip-t,
+  .ck12-dockbtn-l { display: none; }
+  .ck12-rightrail.is-hud .ck12-inboxchip { padding: 0 8px; }
+  .ck12-dockbtn { padding: 0 8px; }
+}
+@media (max-width: 980px) {
+  .ck12-rightrail.is-hud { display: none; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v25-duo（2026-12-11 用户）：双窗并排 —— 左舷不动，对话区一分为二。
+
+   用户口径：「点开一个新窗口默认左右排列……左边人物和编队还在，只是中间+右边
+   这一块区域左右分成两个屏。超过两个就右栏做后台切换。这个模式只显示两个。」
+
+   几何由 JS 算（duo-layout.duoRects，左右各半、固定不可拖），这里只管观感：
+   两栏都要有自己的边框和圆角，看上去是「两扇窗」而不是「一个窗被切开」。
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* 左栏（主通讯台）：位置由 JS 给，这里只把宽度相关的观感调好。 */
+.ck12-comms.is-duo {
+  /* 并排时窗口是「固定的两栏之一」，不再是可自由拖拽的浮窗 ——
+     拖拽把手全部收掉，免得用户以为能拖（用户：位置别变，没有复位功能）。 */
+  border-radius: 14px;
+}
+
+.ck12-comms.is-duo-l .ck12-comms-resize,
+.ck12-comms.is-duo-l .ck12-comms-grip-l,
+.ck12-comms.is-duo-l .ck12-comms-grip-t,
+.ck12-cwin.is-duo-pair .ck12-cwin-resize {
+  display: none;
+}
+
+/* 右栏窗口：和左栏同规格的圆角 / 边框，视觉上成对。 */
+.ck12-cwin.is-duo-pair {
+  border-radius: 14px;
+}
+
+/* ── 右栏顶部后台 tab 条（2026-12-11 改版）──────────────────────────────
+   原先是几张卡片压在右栏窗顶上 —— 用户：「我在一个浮窗这里看到我不明白当前激活的
+   这个窗口，它像是模型这些信息都看不到」。改成一行 tab：
+     tab 条 → 该窗自己的 header（模型 / 按钮全在）→ 正文。
+   几何：右栏让出 DUO_TAB_H(30)，由 duoSideBody 算，CSS 只管长得像 tab。 */
+
+.ck12-duotabs {
+  position: fixed;
+  z-index: 133;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* 上圆角、下平边 —— tab 条凸在右栏窗顶之上，底边与窗顶接成一体。 */
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, rgba(10, 8, 24, 0.92), rgba(16, 13, 34, 0.86));
+  border: 1px solid rgba(46, 230, 214, 0.16);
+  border-bottom: none;
+}
+
+.ck12-duotabs::-webkit-scrollbar { display: none; }
+
+.ck12-duotab {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 180px;
+  height: 22px;
+}
+
+.ck12-duotab-btn {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 7px;
+  border-radius: 5px 5px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ck12-metal2, #8D86B8);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.ck12-duotab-btn:hover {
+  color: var(--ck12-ink, #E8E4FF);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ck12-duotab-btn:focus-visible {
+  outline: 2px solid var(--waccent, #2EE6D6);
+  outline-offset: -2px;
+}
+
+.ck12-duotab-t {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ck12-duotab.is-active .ck12-duotab-btn {
+  color: var(--ck12-ink, #E8E4FF);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(46, 230, 214, 0.28);
+  box-shadow: inset 0 2px 0 var(--waccent, #2EE6D6), 0 -2px 8px rgba(0, 0, 0, 0.35);
+}
+
+/* 后台 tab 的 ✕：hover 才露，免得一行全是叉（用户 2026-12-11「关不掉了」）。 */
+.ck12-duotab-x {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: rgba(8, 6, 22, 0.72);
+  color: var(--ck12-metal2, #8D86B8);
+  font-size: 8px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.ck12-duotab:hover .ck12-duotab-x,
+.ck12-duotab-x:focus-visible { opacity: 1; }
+
+.ck12-duotab-x:hover {
+  color: #FF5C5C;
+  border-color: rgba(255, 92, 92, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck12-duotab-btn, .ck12-duotab-x { transition: none; }
+}
+
+
+/* ── 窗口条上的并排标记（v25-duo）──
+   并排与分屏两套同时存在，chip 上要能分清「这扇在右栏」还是「在后台卡片里」。 */
+.ck12-wbchip-duo {
+  flex: none;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 8.5px;
+  font-weight: 800;
+  font-style: normal;
+  color: var(--waccent, var(--ck12-teal));
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--waccent, var(--ck12-teal)) 45%, transparent);
+}
+
+.ck12-wbchip-duoback {
+  flex: none;
+  font-size: 9px;
+  font-style: normal;
+  color: var(--ck12-metal2, #8D86B8);
+  opacity: 0.9;
+}
+
+
+/* ── 并排「⇄ 换边」按钮（v25-duo）──
+   用户 2026-12-11：「左右换位置，这个能行。」两栏整栏互换：主台换边、会话窗到对面。
+   和 ✕ 同规格（同高、同圆角），但用 accent 色，一眼看出是「换」不是「关」。 */
+.ck12-comms-swap,
+.ck12-cwin-swap {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ck12-teal, #2EE6D6);
+  background: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2EE6D6) 34%, transparent);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.ck12-comms-swap:hover,
+.ck12-cwin-swap:hover {
+  background: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 24%, transparent);
+  border-color: color-mix(in srgb, var(--ck12-teal, #2EE6D6) 58%, transparent);
+  transform: scale(1.06);
+}
+
+.ck12-comms-swap:focus-visible,
+.ck12-cwin-swap:focus-visible {
+  outline: 2px solid var(--ck12-teal, #2EE6D6);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck12-comms-swap:hover,
+  .ck12-cwin-swap:hover { transform: none; }
+}
+
+
+/* 后台卡片外壳 + 关闭按钮（卡片本身是 button，✕ 不能嵌套在里面）。 */
+.ck12-duoscard-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+.ck12-duoscard-wrap .ck12-duoscard {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 20px;   /* 给 ✕ 让位，标题不被压到下面去 */
+}
+
+.ck12-duoscard-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--ck12-metal2, #8D86B8);
+  background: rgba(8, 6, 22, 0.5);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.ck12-duoscard-x:hover {
+  color: #FF5C5C;
+  border-color: rgba(255, 92, 92, 0.5);
+  background: rgba(255, 92, 92, 0.12);
+}
+
+.ck12-duoscard-x:focus-visible {
+  outline: 2px solid #FF5C5C;
+  outline-offset: 1px;
+}

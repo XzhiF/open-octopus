@@ -13,6 +13,8 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
 import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
+import { duoPairRects, duoSideBody } from './duo-layout'
+import { defaultConsoleRect } from './open-fleet-window'
 
 export interface SplitSlot {
   /** 在坞里（含放映中被别扇挤掉的情况）。 */
@@ -42,12 +44,39 @@ export interface SplitSlot {
 }
 
 export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
-  const { split } = useCockpitState()
+  const { split, duo } = useCockpitState()
   const frame = useSplitFrame()
 
   return useMemo<SplitSlot>(() => {
     const index = split.on ? split.slots.indexOf(winId) : -1
     if (index < 0) {
+      /* v25-duo（2026-12-11 用户）：并排态 —— 右栏那扇吃右半，其余在后台（不渲染，
+         由右栏顶上的 tab 条代管）。基线同样取「通讯台默认几何」，跟左栏对齐。
+
+         时空隧道的通道窗（`gate:xxx`）**现在也进这套**（用户 2026-12-11：「时空隧道
+         如果打开的话也是去他们分屏的第二个栏目那里」）—— duo 的 id 就是普通字符串，
+         `gate:g1` 和 `w1` 一样能被 place/swap/drop，只是渲染时去 gate-store 里找。 */
+      if (duo.on && !split.on) {
+        const base = defaultConsoleRect()
+        const side = base
+          ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
+          : freeRect
+        // tab 条从窗顶向上凸出，不占右栏高度 —— 左右两栏严格等高
+        //（用户 2026-12-11：「左右两个对话框规格高度是一样的」）。
+        const sideRect = duoSideBody(side)
+        const onPair = duo.withWin === winId
+        return {
+          inDock: false,
+          reel: false,
+          hidden: !onPair,
+          stackParked: false,
+          stackActive: false,
+          slotNo: onPair ? 2 : 0,
+          rect: onPair ? sideRect : freeRect,
+          tier: splitTier(sideRect.w, sideRect.h),
+          draggable: false,
+        }
+      }
       return {
         inDock: false,
         reel: false,
@@ -107,5 +136,5 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
       tier: splitTier(rect.w, rect.h),
       draggable: !reel && fits,
     }
-  }, [split, frame, winId, freeRect])
+  }, [split, duo, frame, winId, freeRect])
 }

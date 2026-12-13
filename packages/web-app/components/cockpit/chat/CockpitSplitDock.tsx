@@ -28,6 +28,7 @@ import {
 import { useDockDragState } from './split-drag'
 import { refreshSplitFrame } from './split-frame'
 import { CockpitSplitStack } from './CockpitSplitStack'
+import { CockpitCrewTiles } from '../crew/CockpitCrewTile'
 
 /** 版式分组（2 / 3 / 4 格），底部一行按组排，一眼扫到该给几格。 */
 const GROUPS = [2, 3, 4] as const
@@ -45,8 +46,20 @@ export function SplitLayoutPicker() {
 
   return (
     <div className="ck12-wbsplit" data-testid="cockpit-split-picker" role="group" aria-label="分屏版式">
-      <span className="ck12-wbsplit-cur" data-testid="cockpit-split-cur" title={cur?.hint}>
-        {split.slots.length} 格
+      <span
+        className="ck12-wbsplit-cur"
+        data-testid="cockpit-split-cur"
+        title={
+          (cur?.hint ?? '')
+          + (split.slots.length > (cur?.n ?? 0)
+            ? ` · 坞内 ${split.slots.length} 扇（超出的进第 4 格卡片堆）`
+            : '')
+        }
+      >
+        {/* 2026-12-11 修：原来写的是 `split.slots.length 格` —— 坞里装 6 扇时
+            显示「6 格」，可版式只有 2/3/4 格，用户会以为有 6 格版式。
+            这里要的是**当前版式几格**；坞里扇数写进 title。 */}
+        {cur?.n ?? split.slots.length} 格
       </span>
       {GROUPS.map((n) => (
         <span key={n} className="ck12-wbsplit-grp">
@@ -224,6 +237,14 @@ export function CockpitSplitDock() {
 
   return (
     <>
+      {/* v25（2026-12-11 用户定案 A）：格 1/2/3 右上角各一位船员，第 4 格不上人。
+          挂在坞层而不是每扇窗里 —— 格几何已经在这里算好，换位 / 换版式时跟着走；
+          `pointer-events:none`，不吃窗头点击。单格放映（split.full）不渲染：
+          那一格已经吃满整坞，几何跟分屏格对不上。 */}
+      {!split.full && (
+        <CockpitCrewTiles count={split.slots.length} rects={rects} />
+      )}
+
       {grips.map((grip) => (
         <div
           key={grip.axis}
