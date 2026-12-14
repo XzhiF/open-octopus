@@ -33,3 +33,22 @@ export function isCabinMainThread(args: CabinThreadArgs): boolean {
   if (!args.sessionId) return false
   return args.sessionId === args.cabinMainSessionId
 }
+
+export interface CabinTaskBarArgs extends CabinThreadArgs {
+  /** 编队独立 chat 窗：这一栏就是跟该 agent 的直聊，不需要「回主对话」条。 */
+  directThreadIdentity?: string | null
+}
+
+/**
+ * 「← 回主对话」条 —— 只在舱内任务线程出现（2026-12-14 用户实机）。
+ *
+ * 它只是导航，不再伴生只读 composer：任务线（含汐音派发的）都有自己的输入框。
+ * 普通会话不是任务线程，也没有这条；编队独立窗本身就是直聊，同样不挂。
+ */
+export function isCabinTaskThread(args: CabinTaskBarArgs): boolean {
+  if (args.directThreadIdentity) return false
+  if (!args.taskThread) return false
+  if (!args.cabinId || !args.cabinMainSessionId) return false
+  if (!args.sessionId || args.sessionId === args.cabinMainSessionId) return false
+  return true
+}

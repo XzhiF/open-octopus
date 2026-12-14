@@ -241,37 +241,23 @@ export function ComposerAttachPopover({
         ) : (
         <button
           type="button"
-          aria-label={identityActive ? `当前身份 ${identity?.label ?? ''}` : '添加'}
-          title={identityActive
-            ? `当前分身身份：${identity?.label}（点击管理）`
-            : '添加：SKILL / 分身（委派或切换身份）'}
+          aria-label="添加"
+          title="添加：SKILL / 分身（委派或切换身份）"
           data-testid="composer-plus"
           className={cn(
             'relative flex shrink-0 items-center justify-center gap-1 transition-colors',
-            identityActive
-              ? 'h-[22px] rounded-[7px] border border-pop-purple/50 bg-pop-purple-soft px-1.5 text-[11px] text-pop-purple'
-              : 'size-[22px] rounded-[7px] border border-pop-bd bg-pop-pink text-pop-bg hover:opacity-90',
-            open && !identityActive && 'opacity-80',
+            'size-[22px] rounded-[7px] border border-pop-bd bg-pop-pink text-pop-bg hover:opacity-90',
+            open && 'opacity-80',
           )}
         >
-          {identityActive ? (
-            <>
-              <Users className="size-3 shrink-0" />
-              <span className="max-w-[130px] truncate">◈ {identity?.label}</span>
-              <span aria-hidden className="text-[8px] opacity-70">▾</span>
-            </>
-          ) : (
-            <>
-              <Plus
-                className={cn('size-3.5 transition-transform', open && 'rotate-45')}
-                strokeWidth={2.4}
-              />
-              {activeCount > 0 && (
-                <span className="absolute -right-1 -top-1 grid size-[13px] place-items-center rounded-full bg-pop-cyan text-[8px] font-black text-pop-bg">
-                  {activeCount}
-                </span>
-              )}
-            </>
+          <Plus
+            className={cn('size-3.5 transition-transform', open && 'rotate-45')}
+            strokeWidth={2.4}
+          />
+          {activeCount > 0 && (
+            <span className="absolute -right-1 -top-1 grid size-[13px] place-items-center rounded-full bg-pop-cyan text-[8px] font-black text-pop-bg">
+              {activeCount}
+            </span>
           )}
         </button>
         )}

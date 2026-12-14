@@ -325,31 +325,44 @@ export class CloneDevService {
 
   // ── install ─────────────────────────────────────────────────────────
 
-  /** 合入时把仓库里的 kit 构建产物装进用户分身目录（合入即安装）。 */
-  installKit(taskId: string): { installed: boolean; target?: string } {
+  /** 合入时把仓库里的 kit 构建产物装进用户分身目录（合入即安装）。
+   *  打包版没有仓库：分身目录里已有 kit 视为已装（幂等），否则 done 会被永久卡住。
+   *  opts.repoRoot 供测试注入。 */
+  installKit(
+    taskId: string,
+    opts: { repoRoot?: string | null } = {},
+  ): { installed: boolean; target?: string } {
     const row = this.task(taskId)
     const name = this.cloneNameOf(row)
     const state = ensureCloneDev(parseSpec(row), name)
     if (!state.kit?.enabled) return { installed: false }
-    const repoRoot = findRepoRoot()
-    if (!repoRoot) throw new CloneDevError(500, "找不到仓库根（packages/clone-kits）")
-    const src = path.join(repoRoot, "packages", "clone-kits", "dist")
-    if (!fs.existsSync(path.join(src, name, "index.js"))) {
+    const cloneKit = path.join(getCloneDir(name), "kit")
+    const installedEntry = [
+      path.join(cloneKit, "dist", name, "index.js"),
+      path.join(cloneKit, "dist", "index.js"),
+      path.join(cloneKit, "index.js"),
+    ].find((p) => fs.existsSync(p))
+    const repoRoot = opts.repoRoot !== undefined ? opts.repoRoot : findRepoRoot()
+    const repoDist = repoRoot ? path.join(repoRoot, "packages", "clone-kits", "dist") : null
+    const repoKit = repoDist && fs.existsSync(path.join(repoDist, name, "index.js")) ? repoDist : null
+    if (repoKit) {
+      const dst = path.join(cloneKit, "dist")
+      fs.rmSync(cloneKit, { recursive: true, force: true })
+      fs.mkdirSync(dst, { recursive: true })
+      fs.cpSync(repoKit, dst, { recursive: true })
+    } else if (!installedEntry) {
+      if (!repoRoot) throw new CloneDevError(500, "找不到仓库根（packages/clone-kits）")
       throw new CloneDevError(409, `kit 尚未构建：packages/clone-kits/dist/${name}/index.js 不存在`)
     }
-    const dst = path.join(getCloneDir(name), "kit", "dist")
-    fs.rmSync(path.join(getCloneDir(name), "kit"), { recursive: true, force: true })
-    fs.mkdirSync(dst, { recursive: true })
-    fs.cpSync(src, dst, { recursive: true })
     fs.writeFileSync(
-      path.join(getCloneDir(name), "kit", "kit.json"),
+      path.join(cloneKit, "kit.json"),
       JSON.stringify(
         {
           name,
           package: state.kit.package,
           tools: state.kit.tools,
           installed_at: new Date().toISOString(),
-          source: src,
+          source: repoKit ?? installedEntry,
         },
         null,
         2,

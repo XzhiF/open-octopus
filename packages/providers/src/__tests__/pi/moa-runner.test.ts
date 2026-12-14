@@ -104,6 +104,27 @@ describe('runMoa', () => {
     expect(result.path_list_markdown).toContain('Qwen3.8 Flash')
   })
 
+  // 2026-12-14 用户：MoA 的专家必须收到完全相同的题目与 system prompt —— 之前
+  // 主 Agent 用 per_model_role 按模型拆章节，变成了分工而不是 MoA。
+  it('every expert gets the identical prompt and system prompt (differs only by work dir)', async () => {
+    const runDir = makeRunDir()
+    const systemPrompts: Array<{ cwd: string; systemPrompt: string }> = []
+    const deps = makeDeps()
+    const realCreate = deps.createSession!
+    deps.createSession = async (o: any) => {
+      systemPrompts.push({ cwd: o.cwd, systemPrompt: o.systemPrompt })
+      return realCreate(o)
+    }
+    await runMoa(baseOpts(runDir, { requirements: '统一约束：只写中文' }), deps)
+
+    expect(deps.calls).toHaveLength(2)
+    expect(new Set(deps.calls.map((c) => c.prompt)).size).toBe(1)
+    expect(deps.calls[0].prompt).toContain('统一约束：只写中文')
+    const normalized = systemPrompts.map((s) => s.systemPrompt.split(s.cwd).join('<DIR>'))
+    expect(new Set(normalized).size).toBe(1)
+    expect(normalized[0]).not.toContain('你的视角')
+  })
+
   it('one failing expert does not take down the others', async () => {
     const runDir = makeRunDir()
     const deps = makeDeps({ failModelContains: 'qwen3.8-flash' })

@@ -79,8 +79,8 @@ export function buildCabinSummaryReminder(
       `${w.handle} ${w.title}  ${workStatusLabel(w.status, w.kind)}`,
     )
 
-    // 人自开的会话（2026-11-27 用户）：与汐音委派同一本账（origin=user），
-    // 单独列给汐音 —— 她可以用 cabin_send_to_session 把活发进这些会话。
+    // 人自开的会话（2026-11-27 用户）与汐音替人开的会话（2026-12-14）同一本账
+    // （origin=user），单独列给汐音 —— 她可以用 cabin_send_to_session 把活发进去。
     const userSessions = works.filter((w) => (
       w.kind === "delegation" && w.origin === "user" && w.status !== "archived"
     ))
@@ -98,7 +98,7 @@ export function buildCabinSummaryReminder(
       ...(fleetLines.length ? fleetLines : ["（本舱还没有工作实体）"]),
       ...(userSessions.length
         ? [
-          "用户自开的会话（把活发进去用 cabin_send_to_session）：",
+          "用户自开的会话（含你替用户开的；把活发进去用 cabin_send_to_session）：",
           ...userSessions.slice(0, 6).map((w) => `${w.id} ${w.title}`),
         ]
         : []),
@@ -239,6 +239,44 @@ export function createCabinToolServer(cabinId: string) {
           delegation_id: row.id, session_id: row.doer_session_id,
           state: row.state, autonomy: row.autonomy, handle: delegationHandle(cabinId, row.id),
         }) }] }
+      },
+    ),
+    tool(
+      "cabin_open_session",
+      "在本舱新开一条**普通会话**（等价于人在编队里点「新会话」）：编队落一行 origin=user 的会话，长期在线；" +
+      "可用 clone 指定一个分身做它的当前身份（角色卡），可用 first_message 带一条首发消息立即开工。" +
+      "**只在用户明确说「开个会话 / 新建会话 / 让某分身开一条会话」时调用**，不要自行扩张编队。" +
+      "开会话不是派活：要跑一件事用 cabin_delegate_task，要立项用 cabin_dispatch_task；也不要拿它重开已归档的会话。",
+      {
+        title: z.string().min(1).optional().describe("会话标题（编队行展示）；缺省取首条消息前 30 字"),
+        clone: z.string().min(1).optional().describe("当前身份（分身 slug，如 kjm-dev）。省略 = 基础身份（主 Agent）"),
+        first_message: z.string().min(1).optional().describe("可选首条消息：给了就立刻唤醒这一轮；不给则建好等用户开口"),
+      },
+      async (input) => {
+        const { delegations } = must()
+        if (!delegations) throw new Error("delegation service not wired")
+        try {
+          const out = delegations.openSession(cabinId, {
+            title: input.title ?? null,
+            clone: input.clone ?? null,
+            firstMessage: input.first_message ?? null,
+          })
+          return { content: [{ type: "text" as const, text: JSON.stringify({
+            status: "opened",
+            session_id: out.sessionId,
+            delegation_id: out.row.id,
+            handle: delegationHandle(cabinId, out.row.id),
+            title: out.row.title,
+            clone: input.clone ?? null,
+            started: !!(input.first_message ?? "").trim(),
+          }) }] }
+        } catch (err) {
+          return { content: [{ type: "text" as const, text: JSON.stringify({
+            status: "rejected",
+            error: err instanceof Error ? err.message : String(err),
+            message: "会话没有建成：按 error 处理，不要假装已经开了。",
+          }) }] }
+        }
       },
     ),
     tool(
@@ -576,7 +614,7 @@ export function createCabinToolServer(cabinId: string) {
     name: "octopus-cabin",
     version: "1.1.0",
     instructions:
-      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_update_item：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改状态，投递后只是处理完、用户还没表态就先汇报，等人确认；回写正文（贴「待确认方案：」「已做：」，mode=append）不走这个限制。",
+      "舱主的调度工具集（自己动手用通用的 Read/Edit/Bash，不在这里）。派发=建真实任务（执行在 doer/worktree）；轻活=独立委派（无 phase/验收、有归档闸）；用户自己开的会话（origin=user，与你的委派同一本账、同一套状态机）要派活时，用 cabin_send_to_session 发进那条已有会话（会话里多一轮、用户可见），不要为它另开委派。用户明确要「开一条新会话（可指定分身）」时用 cabin_open_session —— 等价于用户自己点新会话：可带分身身份与首条消息，给了首条消息就立即开工。决策用 cabin_relay_decision 代述，逐字不改。监督读派生视图；一次只问人一个结构化问题。会话跑完只是「待命」，归档由你管：用户说归档（或你判断该收口）时，可先通读会话做反思、用 octo-wiki 技能落沉淀，再调 cabin_delegation_archive；不沉淀也能直接归档。直接改了任务 home 或范围变更后，用 cabin_note_job 留痕，不要让它只存在于主对话。事项投递的正文若被截断或需要逐字原文，用 cabin_list_items / cabin_get_item 回读，不要凭标题猜需求。事项关项 / 重开用 cabin_update_item：用户明确说「关掉 / 完成 / 搁置 / 重开」时才改状态，投递后只是处理完、用户还没表态就先汇报，等人确认；回写正文（贴「待确认方案：」「已做：」，mode=append）不走这个限制。",
     tools,
     alwaysLoad: true,
   })

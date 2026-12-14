@@ -1,4 +1,5 @@
 import type { MessageChunk } from '../types'
+import { classifyProviderError, sanitizeErrorMessage } from '../errors'
 import { randomUUID } from 'crypto'
 
 type MC = MessageChunk
@@ -104,8 +105,26 @@ export function buildContextUsageChunk(
   }
 }
 
+const QUOTA_ERROR_PATTERN =
+  /insufficient_quota|quota exceeded|GoUsageLimitError|FreeUsageLimitError|monthly usage limit|available balance|out of budget|余额|额度|使用上限/i
+
+/**
+ * pi 的 agent 级失败（重试耗尽 / 不可重试）→ 宿主的一枚 error chunk。
+ * pi 只把原因放在 assistant.errorMessage 上、不抛错；不收口成 error 会被
+ * 宿主当成正常轮（空回复或半截回复伪装成成功，2026-12-14）。
+ */
+export function classifyPiAgentFailure(rawMessage: string | undefined): { code: string; message: string } {
+  const text = (rawMessage ?? '').trim() || '模型请求失败（未返回原因）'
+  const message = sanitizeErrorMessage(text)
+  if (QUOTA_ERROR_PATTERN.test(text)) return { code: 'QUOTA_EXCEEDED', message }
+  // 429 / 超时 / 传输类沿用共享分类器（其 code 与宿主可重试码表对齐）。
+  return { code: classifyProviderError(new Error(text), { provider: 'pi' }).code, message }
+}
+
 export class MapperState {
   messageId = ''
+  /** auto_retry_start 已报到宿主：下一次 agent_start 负责撤掉那行状态。 */
+  retryAnnounced = false
   /** Last resolved model name — stamped onto context_usage chunks. */
   model?: string
   /**
@@ -214,7 +233,17 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
 
   agent_end: (e, ctx) => {
     ctx.ensureMsgId()
-    const lastMsg = e.messages?.[e.messages.length - 1]
+    // 可重试失败后 SDK 还会再跑一轮：此刻收 result 会让宿主把仍在重试的一轮
+    // 当成成功（willRetry 由 pi 在 agent_end 上标注，2026-12-14）。
+    if (e.willRetry) return null
+    const messages: any[] = Array.isArray(e.messages) ? e.messages : []
+    const lastMsg =
+      [...messages].reverse().find((m) => m?.role === 'assistant') ?? messages[messages.length - 1]
+    // 重试耗尽 / 不可重试（配额等）：pi 不抛错，只把 stopReason 置 error。
+    if (lastMsg?.stopReason === 'error') {
+      const failure = classifyPiAgentFailure(lastMsg.errorMessage)
+      return { type: 'error', code: failure.code, message: failure.message }
+    }
     const textParts = lastMsg?.content?.filter((c: any) => c.type === 'text') ?? []
     const finalText = textParts.map((c: any) => c.text).join('')
     return [
@@ -254,10 +283,30 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
     return out
   },
 
-  auto_retry_start: () => ({ type: 'status', status: 'requesting' as const }),
-  auto_retry_end: () => ({ type: 'status', status: null }),
+  auto_retry_start: (e, ctx) => {
+    ctx.retryAnnounced = true
+    return {
+      type: 'status',
+      status: 'requesting' as const,
+      retry: {
+        attempt: Number(e?.attempt) || 0,
+        maxAttempts: Number(e?.maxAttempts) || 0,
+        delayMs: Number(e?.delayMs) || 0,
+        ...(typeof e?.errorMessage === 'string' && e.errorMessage ? { errorMessage: e.errorMessage } : {}),
+      },
+    }
+  },
+  auto_retry_end: (_e, ctx) => {
+    ctx.retryAnnounced = false
+    return { type: 'status', status: null }
+  },
 
-  agent_start: () => null,
+  agent_start: (_e, ctx) => {
+    // 重试真的开跑了：撤掉「Xs 后重试」那行，否则成功重试的整段输出都挂着旧文案。
+    if (!ctx.retryAnnounced) return null
+    ctx.retryAnnounced = false
+    return { type: 'status', status: null }
+  },
   turn_start: () => null,
   turn_end: () => null,
   queue_update: () => null,

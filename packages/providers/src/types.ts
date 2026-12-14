@@ -79,6 +79,12 @@ export interface SendQueryOptions {
   /** 等后台任务时的看门狗预算（默认 60min）；普通流的 300s 会误杀长构建。 */
   backgroundWaitTimeoutMs?: number
   /**
+   * 前台工具执行时（Bash / git push / 构建）的默认静默预算，默认 15min。
+   * 工具自报 timeout 时改用「timeout + 60s」；两者都不超过 1h。
+   * 模型在工具执行期间本就没有事件，300s 会把它误判成死流（2026-12-14）。
+   */
+  toolWaitTimeoutMs?: number
+  /**
    * 流式输入模式的「追加输入」通道（2026-11-23 用户 #8）：
    * 首条消息送出后输入流保持打开，宿主可再 push 用户消息 —— SDK 把每条当
    * 新的一轮处理，后台任务跑完的唤醒轮照常到达（真机 SDK 0.3.318 实测）。
@@ -344,7 +350,14 @@ export type MessageChunk =
       point?: number
       /** 本次摘要调用自身的用量（Pi 的 CompactionResult.usage）；宿主按价表现算回执费用。 */
       usage?: TokenUsage }
-  | { type: 'status'; status: 'compacting' | 'requesting' | null; varsUpdate?: Record<string, unknown> }
+  | {
+      type: 'status'
+      status: 'compacting' | 'requesting' | null
+      varsUpdate?: Record<string, unknown>
+      /** Provider-level auto-retry (pi agent retry) in backoff: hosts render a
+       *  "retrying N/M in Xs" line instead of a silent turn (2026-12-14). */
+      retry?: { attempt: number; maxAttempts: number; delayMs: number; errorMessage?: string }
+    }
   /** 后台任务集合变化（电平信号，REPLACE 语义）：空数组 = 已无后台任务。 */
   | { type: 'background_tasks'; tasks: BackgroundTaskInfo[] }
   /** 单个后台作业结束（`task_notification`）：最终状态 / 摘要 / 输出文件。 */

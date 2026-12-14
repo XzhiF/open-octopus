@@ -42,7 +42,10 @@ export function CompileDiffCard({ event, ctx, archive }: KcCardViewProps & { arc
       : d.revert.status === 'failed'
         ? `回滚失败 ${d.revert.error?.code ?? ''}`
         : kcTaskStateLabel({ status: d.revert.status, position: d.revert.position, verb: 'revert' })
-    : kcTaskStateLabel({ status: d.status, position: d.position, hash: d.commit })
+    : d.status === 'committed'
+      // 「已提交」在中文里可读成「任务刚提交」，终态要说清楚是编译完成（用户 2026-12-14）。
+      ? `✓ 编译完成${d.commit ? ` ${shortHash(d.commit)}` : ''}`
+      : kcTaskStateLabel({ status: d.status, position: d.position })
 
   return (
     <CardShell

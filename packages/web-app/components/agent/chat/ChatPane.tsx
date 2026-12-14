@@ -31,7 +31,7 @@ import { CwdPicker, type CwdChoice } from './cwd-picker'
 import { ChatArea, type ChatComposerBridge } from './ChatArea'
 import { ComposerModelPopover } from './composer-model-popover'
 import { ComposerIdentityPicker } from './composer-identity-picker'
-import { isCabinMainThread } from '@/lib/agent/cabin-thread'
+import { isCabinMainThread, isCabinTaskThread } from '@/lib/agent/cabin-thread'
 import { TaskModulesLayer } from '@/components/chat-workbench/task-modules-layer'
 import { TriggerDialog } from '@/components/tasks/trigger-dialog'
 import type { RunTarget, SubagentTarget, TaskModule, TaskWindowMap, YamlTarget } from '@/components/chat-workbench/task-window-types'
@@ -167,7 +167,8 @@ export interface ChatPaneProps {
   dockFilesLabel?: string
   /** 舱壳：坞层级压在舱浮窗层之上（舱内任何线程都成立，与坞内容无关）。 */
   dockElevated?: boolean
-  /** 舱壳注入（Cabin P3）：舱内新建任务绑 cabin_id + 复用舱 workspace。 */
+  /** 舱壳注入：舱上下文（items 回执 / 舱主判定 / SSE 订阅兜底）。
+   *  2026-12-14 起**不参与**任务创建绑定 —— 菜单建任务一律舱外，舱内归属只由汐音建立。 */
   cabinId?: string | null
   cabinWorkspaceId?: string | null
   /** 全域座舱（S5）：composer 搬到全域底栏时的 portal 目标；缺省 = 行内 composer。 */
@@ -251,6 +252,26 @@ function modelForProvider(
   const proShort = tiers[provider]?.pro
   const preferred = proShort ? options.find((o) => shortModelId(o.id) === proShort) : undefined
   return (preferred ?? options[0]).id
+}
+
+/** 抓取卡的编译镜像按终态 diff 快照回填 —— 入投喂消息里的卡否则永远停在「排队中」。 */
+function hydrateLaneAIngestCompile(
+  event: KcCardEvent,
+  latestDiffByTask: ReadonlyMap<string, KcCompileDiffCardData>,
+): KcCardEvent {
+  if (event.kind !== 'ingest') return event
+  const d = event.data as KcIngestCardData
+  if (!d.compile) return event
+  const diff = latestDiffByTask.get(d.compile.taskId)
+  if (!diff) return event
+  const compile: NonNullable<KcIngestCardData['compile']> = {
+    ...d.compile,
+    status: diff.status,
+    position: diff.position ?? null,
+  }
+  if (diff.error) compile.error = diff.error
+  else delete compile.error
+  return { ...event, data: { ...d, compile } }
 }
 
 export function ChatPane({
@@ -400,6 +421,11 @@ export function ChatPane({
   // 会话长期身份（v59 分身）：主对话用 agent 作用域，交给 ChatArea 的 ＋ 面板。
   // 任务线程的基础身份由服务端按任务状态派生（角色卡），这里只保留手动分身切换。
   const identity = useSessionIdentity({ kind: 'agent', sessionId })
+  // 新建会话的身份是「建会话后才写卡」：写卡完补读一次，输入框下方贴纸
+  // 才不会停在「主 Agent」。identity 每次渲染换引用，进 effect deps 会让
+  // 首发消息重复触发，所以走 ref。
+  const identityRefreshRef = useRef(identity.refresh)
+  identityRefreshRef.current = identity.refresh
   // 停靠态只在「工作区不是默认 main-agent」时显示名字；默认值整个 chip 不渲染。
   const sessionWorkspace = activeSession?.workspace_id && Array.isArray(workspaces)
     ? workspaces.find((ws) => ws.id === activeSession.workspace_id)
@@ -761,20 +787,45 @@ export function ChatPane({
   )
 
   const { viewMessages, laneAByMsgId, laneAIds, laneAIngestById } = useMemo(() => {
+    // 服务端「同 id 重发终态卡」（入队快照 queued → 落定终态）会在转录里留两份同 id
+    // 快照 —— 只在最后出现的消息上渲染；否则前面那张「排队中 #1」永远不变状态。
+    const parsed = messages.map((m) => {
+      const stats = turnStatsByMessage.get(m.id)
+      const base: AgentMessage = stats ? { ...m, turnStats: stats } : m
+      if (!m.content || !m.content.includes('kc-card')) {
+        return { msg: m, base, events: [] as KcCardEvent[], rest: m.content }
+      }
+      const { events, rest } = parseKcCardBlocks(m.content)
+      return { msg: m, base, events, rest }
+    })
+    const lastAtIndex = new Map<string, number>()
+    const latestDiffByTask = new Map<string, KcCompileDiffCardData>()
+    parsed.forEach(({ events }, i) => {
+      for (const e of events) {
+        lastAtIndex.set(e.id, i)
+        if (e.kind === 'compile-diff') {
+          const d = e.data as KcCompileDiffCardData
+          if (d.taskId) latestDiffByTask.set(d.taskId, d)
+        }
+      }
+    })
     const byMsgId = new Map<string, KcCardEvent[]>()
     const ids = new Set<string>()
     const ingestById = new Map<string, KcCardEvent>()
-    const vm = messages.map((m): AgentMessage => {
-      const stats = turnStatsByMessage.get(m.id)
-      const base: AgentMessage = stats ? { ...m, turnStats: stats } : m
-      if (!m.content || !m.content.includes('kc-card')) return base
-      const { events, rest } = parseKcCardBlocks(m.content)
+    const vm = parsed.map(({ msg, base, events, rest }, i): AgentMessage => {
       if (events.length === 0) return base
-      byMsgId.set(m.id, events)
-      for (const e of events) {
-        ids.add(e.id)
-        if (e.kind === 'ingest') ingestById.set(e.id, e)
+      for (const e of events) ids.add(e.id)
+      const kept: KcCardEvent[] = []
+      const seen = new Set<string>()
+      for (let k = events.length - 1; k >= 0; k -= 1) {
+        const e = events[k]
+        if (lastAtIndex.get(e.id) !== i || seen.has(e.id)) continue
+        seen.add(e.id)
+        kept.unshift(hydrateLaneAIngestCompile(e, latestDiffByTask))
       }
+      if (kept.length === 0) return { ...base, content: rest }
+      byMsgId.set(msg.id, kept)
+      for (const e of kept) if (e.kind === 'ingest') ingestById.set(e.id, e)
       return { ...base, content: rest }
     })
     return { viewMessages: vm, laneAByMsgId: byMsgId, laneAIds: ids, laneAIngestById: ingestById }
@@ -935,9 +986,13 @@ export function ChatPane({
       return
     }
     // 角色卡写失败不挡首发消息（错误提示由 useSessionIdentity 统一出）。
+    // 写卡成功后补读一次身份：hook 的首次 GET 可能先于这次 PUT 返回 null。
     void agentApi.setSessionRole(sessionId, identityToApply.name)
       .catch(() => {})
-      .finally(fire)
+      .finally(() => {
+        void identityRefreshRef.current()
+        fire()
+      })
   }, [sessionId, sendMessage, model, effort, maxContext])
 
   // Task first message: fires in the render that already sees the created
@@ -1035,9 +1090,10 @@ export function ChatPane({
               : {}),
           },
           project_ids: session.projectIds,
-          ...(cabinId ? { cabin_id: cabinId } : {}),
+          // 菜单建任务一律舱外（2026-12-14 用户口径）：舱内归属只由汐音派发建立。
+          // 也不能借用舱 workspace —— 同舱不变量会把它认领回舱（tasks-service.bindWorkspaceCabin）。
           ...(taskCwd.kind === 'default'
-            ? (cabinWorkspaceId ? { workspace_id: cabinWorkspaceId } : {})
+            ? {}
             : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path }),
         })
         // The org this task landed in is the user's working org — reuse it for
@@ -1065,7 +1121,7 @@ export function ChatPane({
     pendingTaskSession, creatingTask, sessionId, setSessionId, sendMessage, createNewSession,
     model, effort, maxContext, pendingProvider, currentProvider,
     refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
-    cabinId, cabinWorkspaceId, onSessionCreated,
+    onSessionCreated,
   ])
 
   const handleSelectSession = useCallback((id: string) => {
@@ -1858,15 +1914,19 @@ export function ChatPane({
   // 任务线程 → 主对话：直接可见的回头路（2026-11-16 用户反馈：从任务对话里
   // 答完题后没有入口回汐音）。缺省回调时退回作业面同一条事件。
   // v22 #5：编队独立窗里不存在「回主对话」—— 这扇窗就是跟该 agent 的直聊。
-  const showBackToMain = !directThreadIdentity && !!cabinMainSessionId && !!sessionId && sessionId !== cabinMainSessionId
+  // 2026-12-14 用户实机：这条**只是导航**，不再把 composer 收成只读 ——
+  // 任务线（含汐音派发的）与舱内普通会话都有自己的输入框。
+  const showTaskBackBar = isCabinTaskThread({
+    cabinId,
+    cabinMainSessionId,
+    sessionId,
+    taskThread,
+    directThreadIdentity,
+  })
   const backToMain = () => {
     if (onBackToCabinMain) onBackToCabinMain()
     else window.dispatchEvent(new CustomEvent('octopus:cabin-main-chat'))
   }
-  // design 25 §5.5：任务线程默认只读 —— 决定都在主对话做；「在此处回答」是
-  // 显式打开的兜底路径（例外，不是主路径）。切会话时复位。
-  const [threadComposerEnabled, setThreadComposerEnabled] = useState(false)
-  useEffect(() => { setThreadComposerEnabled(false) }, [sessionId])
 
   return (
     <div
@@ -1952,15 +2012,15 @@ export function ChatPane({
       </button>
 
       <div className={cn('flex min-h-0 flex-1 flex-col', split && 'pt-[34px]')}>
-        {showBackToMain && (
+        {showTaskBackBar && (
           <div
             data-testid="chat-back-main-bar"
             className="flex shrink-0 items-center gap-2 border-b border-pop-bd/60 bg-pop-amber-soft/60 px-3 py-1.5 text-[11px]"
           >
             <span className="min-w-0 truncate font-semibold text-pop-ink">{paneTitle}</span>
-            <span className="shrink-0 text-pop-dim/70">任务线程 · 证据面</span>
+            <span className="shrink-0 text-pop-dim/70">任务线程</span>
             <span className="hidden min-w-0 flex-1 truncate text-[10.5px] text-pop-dim/60 sm:block">
-              汐音代你在与作者对话 · 你的决定都在主对话
+              也可以在这里直接对话
             </span>
             <span className="flex-1 sm:hidden" />
             <button
@@ -2053,10 +2113,6 @@ export function ChatPane({
             })}
             steerActiveRef={steeringRef}
             resumeTailing={resumeStreaming}
-            composerHidden={showBackToMain && !threadComposerEnabled}
-            composerHiddenHint="汐音代你在与作者对话 · 你的决定都在主对话"
-            composerEnableLabel="在此处回答（兜底）"
-            onEnableComposer={() => setThreadComposerEnabled(true)}
             emptyStateTitle={
               draftScope
                 ? workflowDraft

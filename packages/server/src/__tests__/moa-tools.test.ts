@@ -41,7 +41,7 @@ const configFull = ModelAliasConfigSchema.parse({
     models: [
       { id: 'miyuanai/deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
       { id: 'miyuanai/qwen3.8-flash', label: 'Qwen3.8 Flash' },
-      { id: 'miyuanai/ZHIPU/GLM-5.3-Flash', label: 'GLM-5.3 Flash', role: '中文/工程实现视角', effort: 'high' },
+      { id: 'miyuanai/ZHIPU/GLM-5.3-Flash', label: 'GLM-5.3 Flash', effort: 'high' },
     ],
     presets: [
       {
@@ -62,7 +62,6 @@ const FAKE_RESULT: MoaRunResult = {
       index: 1,
       model: 'miyuanai/deepseek-v4-flash',
       label: 'DeepSeek V4 Flash',
-      role: null,
       status: 'completed',
       summary: 'deepseek 摘要',
       artifacts: ['/tmp/run-1/01-miyuanai-deepseek-v4-flash/artifacts/report.md'],
@@ -75,7 +74,6 @@ const FAKE_RESULT: MoaRunResult = {
       index: 2,
       model: 'miyuanai/qwen3.8-flash',
       label: 'Qwen3.8 Flash',
-      role: null,
       status: 'completed',
       summary: 'qwen 摘要',
       artifacts: ['/tmp/run-1/02-miyuanai-qwen3.8-flash/artifacts/report.md'],
@@ -136,8 +134,8 @@ describe('resolveMoaCandidates', () => {
       'miyuanai/qwen3.8-flash',
       'miyuanai/ZHIPU/GLM-5.3-Flash',
     ])
-    expect(available[2].role).toBe('中文/工程实现视角')
     expect(available[2].effort).toBe('high')
+    expect('role' in available[2]).toBe(false)
     expect(unavailable).toEqual([])
   })
 
@@ -218,6 +216,27 @@ describe('moa tools', () => {
     expect(h.onComplete).toHaveBeenCalledWith(FAKE_RESULT)
     expect(h.onFinished).toHaveBeenCalledWith(FAKE_RESULT, undefined)
     expect(h.tokenUsageDao.insertLlmCall).toHaveBeenCalledTimes(2)
+  })
+
+  it('same-prompt invariant: every expert gets the shared topic/requirements/contract and no per-model role', async () => {
+    const h = harness({ pending: { modelsConfirmed: false, userTurns: 1 } })
+    const res: any = await h.byName('moa_run').handler({
+      models: ['miyuanai/deepseek-v4-flash', 'qwen3.8-flash'],
+      requirements: '统一约束：中文回答',
+      artifact_contract: 'report.md',
+      // 老调用方可能还带 per_model_role：必须被忽略，不能写进专家（2026-12-14）。
+      per_model_role: { 'miyuanai/deepseek-v4-flash': '只写文献章节' },
+    })
+    expect(res.isError).toBeUndefined()
+    const call = h.runMoaImpl.mock.calls[0][0] as any
+    expect(call.topic).toBe('设计离线优先的笔记同步方案')
+    expect(call.requirements).toBe('统一约束：中文回答')
+    expect(call.artifactContract).toBe('report.md')
+    expect(call.experts).toHaveLength(2)
+    for (const expert of call.experts) expect('role' in expert).toBe(false)
+    const body = JSON.parse(res.content[0].text)
+    for (const expert of body.experts) expect('role' in expert).toBe(false)
+    await h.settled
   })
 
   it('rejects unknown models and count mismatches', async () => {

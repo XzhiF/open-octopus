@@ -145,6 +145,14 @@ function isRetryableErrorCode(code: string | undefined): boolean {
   return RETRYABLE_ERROR_CODES.has(code) || RETRYABLE_ERROR_CODES.has(code.toLowerCase())
 }
 
+/** 状态行里的退避时长：「2s」「1.5s」；异常值兜底成「稍」。 */
+function formatRetryDelay(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '稍'
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  const seconds = ms / 1000
+  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`
+}
+
 /** Debug inspector identity for this turn (base / legacy expert / clone). */
 function turnDebugIdentity(
   session: { clone_name?: string | null },
@@ -1777,6 +1785,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     extra?.onAssistantMessageId?.(assistantMsgId)
     let partialRowId: string | null = null
     let rotateBeforeNextMessage = false
+    /** 尾缘补刷定时器：模型停在半句转入后台等待 / 长工具时不再来 chunk，
+     *  只在下个 chunk 检查节流会让 DB 里的 partial 永远缺最后一截正文
+     *  （2026-12-14 用户：切回 / 刷新会话看到「…尤其看值」就断在半句）。 */
+    let partialFlushTimer: ReturnType<typeof setTimeout> | undefined
+    /** 本行已收口 —— 迟到的补刷不得把它改写回 streaming。 */
+    let partialSettled = false
+    const clearPartialFlushTimer = () => {
+      if (partialFlushTimer) { clearTimeout(partialFlushTimer); partialFlushTimer = undefined }
+    }
     // Wrapper for the messages.tool_calls column. Write null when there is
     // nothing to keep — JSON.stringify of all-undefined fields persists "{}",
     // a truthy non-iterable that readers can hand to the transcript UI (which
@@ -1794,6 +1811,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 首次 flush 之前就被停掉时行还没插过 —— 这里补插，内容一点不丢。
     // error 存在时同样必须留痕（即使没有正文）：刷新后仍能看到「本轮运行失败」。
     const finalizePartial = (interrupted: boolean, error?: TurnErrorInfo) => {
+      partialSettled = true
+      clearPartialFlushTimer()
       const hasPayload = !!partialRowId || !!fullContent || !!fullThinking || currentToolCalls.length > 0 || !!error
       // 非中断路径（错误收尾）没内容就没有可收的；中断路径必须留痕 —— 模型还没
       // 吐第一个字就被停时，这一行空的「本轮被截断」就是用户要的中断状态。
@@ -1851,9 +1870,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       if (partialRowId || fullContent || fullThinking || currentToolCalls.length > 0 || turnTimeline.length > 0) {
         finalizePartial(false)
       }
+      clearPartialFlushTimer()
       assistantMsgId = crypto.randomUUID()
       extra?.onAssistantMessageId?.(assistantMsgId)
       partialRowId = null
+      // 新行未收口：尾缘补刷重新生效。
+      partialSettled = false
       fullContent = ''
       fullThinking = ''
       currentToolCalls.length = 0
@@ -1875,9 +1897,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       let lastFlushAt = 0
       const partialFlushMs = 500
       const partialToolCalls = () => serializeTurnExtras(fullThinking, currentToolCalls)
-      const maybeFlushPartial = () => {
+      const flushPartialNow = () => {
         try {
-          if (Date.now() - lastFlushAt < partialFlushMs) return
           if (!fullContent && !fullThinking && currentToolCalls.length === 0) return
           lastFlushAt = Date.now()
           const toolCallsJson = partialToolCalls()
@@ -1902,6 +1923,20 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
             err instanceof Error ? err.message : String(err),
           )
         }
+      }
+      const maybeFlushPartial = () => {
+        if (partialSettled) return
+        const wait = partialFlushMs - (Date.now() - lastFlushAt)
+        if (wait > 0) {
+          if (partialFlushTimer) return
+          partialFlushTimer = setTimeout(() => {
+            partialFlushTimer = undefined
+            if (!partialSettled && !stopped) flushPartialNow()
+          }, wait)
+          ;(partialFlushTimer as unknown as { unref?: () => void }).unref?.()
+          return
+        }
+        flushPartialNow()
       }
 
       // 中断收尾（2026-10-31）：停止后不再推流、不再追加正文（partial 冻结在
@@ -2153,7 +2188,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               // 压缩阶段要看得见（2026-12-01 用户：后台等待期发 /compact，
               // 压缩跑了几十秒对话里没有任何反馈）。完成回执走
               // local_command_output；这里只给「进行中」的状态行。
-              const message = chunk.status === 'compacting' ? '上下文压缩中…' : ''
+              // pi 的 agent 级限流重试同理：重试期间只剩状态行（2026-12-14）。
+              const retry = chunk.retry
+              const message = chunk.status === 'compacting'
+                ? '上下文压缩中…'
+                : retry
+                  ? `模型繁忙或限流，${formatRetryDelay(retry.delayMs)}后重试（${retry.attempt}/${retry.maxAttempts}）`
+                  : ''
               await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status, message }) })
               break
             }
@@ -2425,6 +2466,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       }
 
       if (generated && fullContent) {
+        // 终稿写入：先封掉尾缘补刷，否则迟到的 partial 回写会把 streaming 标志带回来。
+        partialSettled = true
+        clearPartialFlushTimer()
         const assistantNow = new Date().toISOString()
         const toolCallsJson = serializeTurnExtras(fullThinking, currentToolCalls)
         if (partialRowId) {

@@ -166,6 +166,30 @@ describe("useAgentChat stream-resume", () => {
     expect(rows[0].pendingSend).toBeFalsy()
   })
 
+  // 2026-12-14：传输层判死（60s 无字节 / 静默 EOF）不等于回合死了 —— 窗口被
+  // 收进托盘、渲染长任务都会让浏览器一段时间处理不到帧，而服务端回合照跑。
+  // 先问服务端真相；还在跑就转尾随，不弹错误横幅。
+  it("R8: transport stall while the server turn is alive → resume tailing, no error banner", { timeout: 15000 }, async () => {
+    const { api, state, chatStream } = makeHarness({ running: false })
+    chatStream.mockImplementationOnce(() => ({
+      reader: {
+        read: () => Promise.reject(
+          Object.assign(new Error("超过 60s 没有收到任何事件"), { code: "STREAM_STALL" }),
+        ),
+      } as unknown as ReadableStreamDefaultReader<Uint8Array>,
+      abort: vi.fn(),
+    } as unknown as AgentSSEConnection))
+
+    const { result } = renderHook(() => useAgentChat(SESSION_ID, { api }))
+    await new Promise((r) => setTimeout(r, 50)) // 让 mount 探测（running=false）落定
+
+    state.running = true
+    act(() => { void result.current.sendMessage("还在吗") })
+
+    await waitFor(() => expect(result.current.resumeStreaming).toBe(true))
+    expect(result.current.error).toBeNull()
+  })
+
   // 2026-11-10 用户事故：后台程序（dev-up.sh）跑着时在输入框回车 → steer 先
   // 调 stop，把服务端回合和它的后台进程一起掐掉，然后 resume 分支直接 return，
   // 消息也被吞掉。本实例没拥有那条流时，steer 必须什么都不做。

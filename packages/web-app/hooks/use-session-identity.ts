@@ -6,7 +6,7 @@
 // （task 会话）。切换是 append-only 角色卡：对后续每一轮生效。
 // 与 @ 委派（一次性子代理会诊）是两件事，别混。
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as agentApi from '@/lib/agent/api'
 import { getTaskChatRole, setTaskChatRole } from '@/lib/tasks-api'
@@ -31,11 +31,15 @@ export interface SessionIdentity {
   loaded: boolean
   /** 切换长期身份（null = 恢复基础）。成功返回 true。 */
   switchTo: (cloneName: string | null) => Promise<boolean>
+  /** 重新读一次服务端身份。新建会话是「建会话后才写卡」，写卡完要补读，
+   *  否则输入框下方贴纸会停在「主 Agent」（2026-12-14 用户实机）。 */
+  refresh: () => Promise<void>
 }
 
 export function useSessionIdentity(scope: IdentityScope): SessionIdentity {
   const [role, setRole] = useState<RoleState | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const seqRef = useRef(0)
 
   // 依赖只取原始值：调用方每轮都会新建 scope 对象，用对象进 deps 会无限重取。
   const kind = scope.kind
@@ -45,6 +49,8 @@ export function useSessionIdentity(scope: IdentityScope): SessionIdentity {
   const enabled = kind === 'task' ? !!taskId : !!sessionId
 
   const load = useCallback(async () => {
+    // 序号守卫：切会话 / 建会话后补读会并发，旧的响应不许覆盖新的。
+    const seq = ++seqRef.current
     setLoaded(false)
     if (!enabled) {
       setRole(null)
@@ -57,11 +63,11 @@ export function useSessionIdentity(scope: IdentityScope): SessionIdentity {
         : kind === 'clone'
           ? await agentApi.getCloneSessionRole(cloneName!, sessionId!)
           : await agentApi.getSessionRole(sessionId!)
-      setRole(next as RoleState)
+      if (seq === seqRef.current) setRole(next as RoleState)
     } catch {
-      setRole(null)
+      if (seq === seqRef.current) setRole(null)
     } finally {
-      setLoaded(true)
+      if (seq === seqRef.current) setLoaded(true)
     }
   }, [enabled, kind, taskId, cloneName, sessionId])
 
@@ -91,5 +97,6 @@ export function useSessionIdentity(scope: IdentityScope): SessionIdentity {
     label: role?.clone?.display_name ?? role?.expert?.name ?? null,
     loaded,
     switchTo,
-  }), [role?.active_expert, role?.clone?.display_name, role?.expert?.name, loaded, switchTo])
+    refresh: load,
+  }), [role?.active_expert, role?.clone?.display_name, role?.expert?.name, loaded, switchTo, load])
 }

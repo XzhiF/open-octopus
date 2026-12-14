@@ -10,6 +10,8 @@ import {
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   IdleTimeoutError,
   guardIdle,
+  resolveToolWaitMs,
+  ToolActivityTracker,
   withSoftTimeout,
 } from '../idle-watchdog'
 import { getPluginSdkConfigs, loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
@@ -80,6 +82,11 @@ export function buildToolCaptureHooks(
   pendingQuestions: PendingQuestion[],
   pendingCompletions: PendingCompletion[],
   onBeforeToolCall?: (toolName: string, input: unknown) => Promise<{ allow: boolean; reason?: string } | undefined>,
+  /** 在途工具登记：工具执行期间看门狗改用工具预算（模型此时没有事件）。 */
+  toolActivity?: {
+    start(id: string | undefined, toolName: string, input: unknown): void
+    end(id: string | undefined): void
+  },
 ): Options['hooks'] {
   return {
     PreToolUse: [{
@@ -128,12 +135,14 @@ export function buildToolCaptureHooks(
             permissionDecisionReason: 'Interaction completion captured and forwarded to workflow engine. The interaction is now complete. Do not output anything else.',
           }
         }
+        toolActivity?.start(inp.tool_use_id as string | undefined, toolName, toolInput)
         return { continue: true }
       }],
     }],
     PostToolUse: [{
       hooks: [async (input: unknown) => {
         const inp = input as Record<string, unknown>
+        toolActivity?.end(inp.tool_use_id as string | undefined)
         // 子代理内部的工具结果不进主对话队列（2026-11-04）：它们由带
         // parent_tool_use_id 的消息带给「子代理」时间线，混入主队列会污染主对话。
         if (typeof inp.agent_id === 'string' && inp.agent_id) return { continue: true }
@@ -150,6 +159,7 @@ export function buildToolCaptureHooks(
     PostToolUseFailure: [{
       hooks: [async (input: unknown) => {
         const inp = input as Record<string, unknown>
+        toolActivity?.end(inp.tool_use_id as string | undefined)
         if (inp.tool_name === 'AskUserQuestion' || inp.tool_name === 'complete_interaction') {
           return { continue: true }
         }
@@ -164,6 +174,13 @@ export function buildToolCaptureHooks(
       }],
     }],
   }
+}
+
+/** Bash 自报 timeout 是毫秒（Claude Code 语义）；其它工具不声明。 */
+function declaredBashTimeoutMs(toolName: string, input: unknown): number | undefined {
+  if (toolName !== 'Bash') return undefined
+  const raw = (input as { timeout?: unknown } | null)?.timeout
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined
 }
 
 function resolvePlugins(
@@ -447,6 +464,17 @@ export class ClaudeSDKProvider implements IAgentProvider {
     // 继续消费 query（`awaitBackgroundTasks`）。description 同时给 header/chat
     // 显示「在跑什么」。
     const backgroundTasks = new Map<string, BackgroundTaskInfo>()
+    // 前台工具在途登记（2026-12-14）：执行期间模型没有事件，看门狗按工具预算放行。
+    const toolActivity = new ToolActivityTracker()
+    const toolActivityHooks = {
+      start: (id: string | undefined, toolName: string, input: unknown) => {
+        toolActivity.start(id, resolveToolWaitMs(declaredBashTimeoutMs(toolName, input), {
+          defaultMs: options?.toolWaitTimeoutMs,
+          floorMs: options?.streamIdleTimeoutMs,
+        }))
+      },
+      end: (id: string | undefined) => toolActivity.end(id),
+    }
     // 子代理（SDK Task/Agent 工具）—— 作业坞「子代理」入口的数据源（2026-11-04）。
     // 真机验证：子代理消息以 `parent_tool_use_id` 指回主 Agent 的 Agent 调用，
     // `task_started.tool_use_id` 是同一个 id；`task_id` 则是 transcript 的 agentId。
@@ -485,6 +513,8 @@ export class ClaudeSDKProvider implements IAgentProvider {
       if (options?.onBeforeToolCall) {
         const decision = await options.onBeforeToolCall(toolName, input)
         if (decision && decision.allow === false) {
+          // 被拦下的工具不会执行，也不会走 Post 钩子 —— 这里注销在途登记。
+          toolActivityHooks.end(cbOptions.toolUseID)
           return {
             behavior: 'deny' as const,
             message: decision.reason ?? 'Tool call blocked by safety guard.',
@@ -496,6 +526,7 @@ export class ClaudeSDKProvider implements IAgentProvider {
       // 2. Interaction session controls
       if (options?.interactionSession) {
         if (toolName === 'AskUserQuestion') {
+          toolActivityHooks.end(cbOptions.toolUseID)
           return {
             behavior: 'deny' as const,
             message: 'STOP. Question sent to user. User has NOT answered yet. Do NOT output any text. Do NOT guess any answer. Wait for the next user message.',
@@ -503,6 +534,7 @@ export class ClaudeSDKProvider implements IAgentProvider {
           }
         }
         if (toolName === 'complete_interaction') {
+          toolActivityHooks.end(cbOptions.toolUseID)
           return {
             behavior: 'deny' as const,
             message: 'Interaction completion has been captured and forwarded to the workflow engine. The interaction is now complete. Do not output anything else.',
@@ -533,7 +565,13 @@ export class ClaudeSDKProvider implements IAgentProvider {
       // 子代理的完整对话（thinking / text / tool_use / tool_result）—— 作业坞要
       // 显示「像 chat 一样」的操作日志（2026-11-04）。默认只转发工具块。
       forwardSubagentText: true,
-      hooks: buildToolCaptureHooks(toolResultQueue, pendingQuestions, pendingCompletions, options?.onBeforeToolCall),
+      hooks: buildToolCaptureHooks(
+        toolResultQueue,
+        pendingQuestions,
+        pendingCompletions,
+        options?.onBeforeToolCall,
+        toolActivityHooks,
+      ),
       env: buildSubprocessEnv(options?.env as Record<string, string> | undefined),
       agent: options?.agent,
       skills: options?.skills,
@@ -728,11 +766,14 @@ export class ClaudeSDKProvider implements IAgentProvider {
     // then we surface a structured IDLE_TIMEOUT chunk below.
     const guarded = guardIdle(q, {
       firstEventMs: options?.firstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
-      // 后台任务在跑时的静默是合法的（Maven/docker 构建）：用后台等待预算，
-      // 普通流仍用 300s。函数形式每次等待前重读，任务结束立刻收回普通预算。
-      idleMs: () => backgroundTasks.size > 0
-        ? (options?.backgroundWaitTimeoutMs ?? DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS)
-        : (options?.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS),
+      // 前台工具在跑时的静默是合法的（git push / 构建几分钟不出事件）：
+      // 用工具预算；后台任务同理。函数形式每次等待前重读，预算随状态切换。
+      idleMs: () => {
+        if (toolActivity.running) return toolActivity.budgetMs
+        return backgroundTasks.size > 0
+          ? (options?.backgroundWaitTimeoutMs ?? DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS)
+          : (options?.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS)
+      },
       onTimeout: () => {
         try { sdkAbort.abort() } catch { /* already closed */ }
       },

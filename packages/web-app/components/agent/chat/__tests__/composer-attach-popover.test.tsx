@@ -202,7 +202,7 @@ describe("composer ＋ 面板（技能 / 分身分层）", () => {
     expect(screen.queryByTestId("switch-identity-dev-clone")).toBeNull()
   })
 
-  it("身份：＋ 显示当前身份，分身页「切换」调 onSwitch（再点恢复基础身份）", async () => {
+  it("身份：＋ 始终是加号（身份贴纸在控件条最右），分身页「切换」调 onSwitch（再点恢复基础身份）", async () => {
     const onSwitch = vi.fn()
     const { rerender } = render(
       <ChatArea
@@ -220,7 +220,7 @@ describe("composer ＋ 面板（技能 / 分身分层）", () => {
     fireEvent.click(await screen.findByTestId("switch-identity-dev-clone"))
     expect(onSwitch).toHaveBeenCalledWith("dev-clone", "开发分身")
 
-    // 外层把角色状态回灌后，＋ 原地变成紫色身份 chip（仍是同一个控件）
+    // 外层把角色状态回灌后，＋ 仍是加号 —— 身份只由右侧贴纸展示，不重复（2026-12-14 用户实机）
     rerender(
       <ChatArea
         {...baseProps}
@@ -228,8 +228,8 @@ describe("composer ＋ 面板（技能 / 分身分层）", () => {
       />,
     )
     const trigger = screen.getByTestId("composer-plus")
-    expect(trigger.textContent).toContain("开发分身")
-    expect(trigger.getAttribute("aria-label")).toContain("开发分身")
+    expect(trigger.textContent).not.toContain("开发分身")
+    expect(trigger.getAttribute("aria-label")).toBe("添加")
 
     // 基础身份行可直接切回 null（面板切换后保持打开）
     fireEvent.click(await screen.findByTestId("switch-identity-base"))

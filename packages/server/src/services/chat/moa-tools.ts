@@ -48,7 +48,6 @@ interface CandidateModel {
   /** provider/model 全称。 */
   id: string
   label: string
-  role?: string
   effort?: string
 }
 
@@ -137,7 +136,6 @@ export function resolveMoaCandidates(config: MoaConfig, full: ModelAliasConfig):
       available.push({
         id: hit.id,
         label: ref.label ?? hit.label,
-        ...(ref.role ? { role: ref.role } : {}),
         ...(ref.effort ? { effort: ref.effort } : {}),
       })
     }
@@ -242,7 +240,6 @@ function listModels(opts: MoaToolOptions) {
     models: available.map((c) => ({
       id: c.id,
       label: c.label,
-      role: c.role ?? null,
       ...(c.effort ? { effort: c.effort } : {}),
     })),
     presets: opts.config.presets,
@@ -301,6 +298,7 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
       'moa_run',
       [
         'Run MoA: spawn 2–5 independent Pi expert sessions on the same topic, each in its own isolated directory.',
+        'Every expert receives the EXACT same topic + requirements + artifact_contract — do NOT split the task into per-model roles/chapters/focuses; diversity comes only from the different models.',
         'Returns IMMEDIATELY with status="started" and the expert list — the experts keep running in the background.',
         'After this tool returns, do NOT wait or poll: reply to the user that the experts are running, and END your turn.',
         'When the run finishes the server wakes you with a summary; then summarize consensus / disagreements / risks and list every absolute artifact path.',
@@ -311,11 +309,9 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
         models: z.array(z.string().min(1)).min(2).max(5)
           .describe('Pi model ids or labels confirmed by the user. Must be distinct.'),
         artifact_contract: z.string().optional()
-          .describe('Required artifact structure/sections; default: report.md with conclusion/plan/tradeoffs/risks/steps.'),
+          .describe('Required artifact structure/sections shared verbatim by ALL experts; default: report.md with conclusion/plan/tradeoffs/risks/steps.'),
         requirements: z.string().optional()
-          .describe('Extra spec/constraints from the main agent. Do NOT include other experts’ conclusions.'),
-        per_model_role: z.record(z.string(), z.string()).optional()
-          .describe('Optional per-model perspective hint, keyed by model id/label.'),
+          .describe('Extra spec/constraints shared verbatim by ALL experts. Do NOT include other experts’ conclusions or assign different focuses per model.'),
       },
       async (args: any) => {
         const registry = opts.runs ?? moaRuns
@@ -343,7 +339,6 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
         const experts = picked.map((r) => ({
           model: r.id,
           label: r.label,
-          role: args.per_model_role?.[r.id] ?? args.per_model_role?.[r.label] ?? r.role,
           effort: r.effort as any,
         }))
 
@@ -440,7 +435,6 @@ export function buildMoaTools(opts: MoaToolOptions): any[] {
             index: i + 1,
             model: e.model,
             label: e.label,
-            role: e.role ?? null,
           })),
           message:
             'MoA 已开始：专家在后台并行作答。本轮可以直接结束；运行中用户随时可以说话，' +

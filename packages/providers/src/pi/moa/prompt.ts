@@ -3,6 +3,9 @@
  *
  * 设计原则（docs/specs/moa-chat-design.md §5.3）：
  * - 提示里**不出现其他模型、不出现汇总结构**，避免专家互相污染判断；
+ * - **所有专家收到完全相同的需求与产物契约**（同一 topic、同一 requirements、
+ *   同一 artifact_contract）：不按模型分配角色/章节/侧重点 —— 专家间唯一的
+ *   差异是模型本身（2026-12-14 用户定，这才是 MoA）；
  * - 产物契约由主 Agent 传入，缺省给一份通用结构；
  * - 最终回复只要 3–8 行摘要，不要把产物全文贴回（控制主 Agent 上下文）。
  */
@@ -13,7 +16,6 @@ export const DEFAULT_ARTIFACT_CONTRACT =
 export function buildExpertSystemPrompt(input: {
   dir: string
   artifactContract: string
-  role?: string
 }): string {
   return [
     '你是 Octopus MoA 的独立专家之一。你只负责从自己的模型视角，对给定需求给出完整、可执行的方案。',
@@ -32,7 +34,6 @@ export function buildExpertSystemPrompt(input: {
     '4. 产物要求：',
     input.artifactContract,
     '5. 最终回复只给 3–8 行摘要：核心结论、关键理由、主要风险、产物路径。不要把产物全文贴回。',
-    input.role ? `\n你的视角：${input.role}` : '',
   ].filter(Boolean).join('\n')
 }
 

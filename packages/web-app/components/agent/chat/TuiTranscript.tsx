@@ -6,10 +6,8 @@
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AgentMessage, HandoffLive, HandoffMeta, MessageTimelineEntry, MoaRunPayload, ToolCallRecord } from '@/lib/agent/types'
-import type { ChatMessage } from '@/lib/types'
 import type { StreamTimelineItem } from '@/hooks/useAgentChat'
 import { displayContentFor, showsAllTimelineTexts, proxyTurnOf } from '@/lib/agent/display-content'
-import { AskUserQuestionCard } from '@/components/workspace/chat/ask-user-question-card'
 import { formatCost, formatDuration, formatTokenCount } from '@/lib/format'
 import { useBillingCurrency } from '@/lib/billing-currency'
 import { THINKING_TONE, TOOL_TONE } from '@/lib/agent/chat-colors'
@@ -872,50 +870,6 @@ export function EngineSwitchLine({ content }: { content: string }) {
   )
 }
 
-/** 一条消息里最后一个 AskUserQuestion 调用 —— 就是这张待答卡的原问题体。
- *  持久化的提问只落在 tool_calls 里（metadata 不一定带 displayType），
- *  而作者可能在一轮里问过多次，取最后一次才是还挂着的那张。 */
-export function lastAskCallOf(message: AgentMessage): ToolCallRecord | null {
-  const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
-  for (let i = calls.length - 1; i >= 0; i -= 1) {
-    const call = calls[i]
-    if (call?.name === 'AskUserQuestion' && call.input) return call
-  }
-  return null
-}
-
-/** 原问题体里的第一题（已答态用一行字回显）。 */
-export function firstAskQuestionOf(input: unknown): string {
-  const list = (input as { questions?: unknown } | null)?.questions
-  const first = Array.isArray(list) ? list[0] as { question?: unknown } | undefined : undefined
-  return typeof first?.question === 'string' ? first.question : ''
-}
-
-/** 答题绑定由宿主给（TuiMessage 只负责画）：宿主用 useAskSubmit 接决策管线。 */
-export interface TuiAskBinding {
-  onAnswer: (content: string) => void
-  busy?: boolean
-  /** 记录里后面已经有人回话：只留一行 ✓ 已答，不再铺可交互卡片。 */
-  answered?: boolean
-  error?: string | null
-}
-
-/** 把持久化消息里的 AskUserQuestion 调用翻成卡组件要的 ChatMessage。 */
-function askCardMessage(message: AgentMessage, call: ToolCallRecord): ChatMessage {
-  return {
-    id: `${message.id}::ask`,
-    sessionId: message.session_id,
-    role: 'assistant',
-    displayType: 'ask_user_question',
-    content: '',
-    timestamp: message.created_at,
-    toolCallId: call.id,
-    toolName: 'AskUserQuestion',
-    toolInput: call.input,
-    toolStatus: 'done',
-  }
-}
-
 /** design 38 · 转录里的「收口计划卡」（displayType='compact_plan_done'）。
  *  2026-12-05 用户：计划开始时不在转录里展示计划卡（进度只看输入框上方）；
  *  全部步骤收口后，由服务端补一条完整计划卡作为回执 —— 三步全 ✓。 */
@@ -1069,11 +1023,9 @@ function CompactPlanMarker({ message }: { message: AgentMessage }) {
   )
 }
 
-export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead, trail, userLead }: {
+export function TuiMessage({ message, compactEvent, docLinks = false, lead, trail, userLead }: {
   message: AgentMessage
   compactEvent?: boolean
-  /** 传了才把消息里的 AskUserQuestion 画成可答卡片（详情/线程宿主接管线）。 */
-  ask?: TuiAskBinding
   /** 正文里的产物绝对路径渲染成可点文档 chip（全舱 / 桌面 / 经典舱都传 true）。 */
   docLinks?: boolean
   /** 助手行头（全域座舱的 `✦ 汐音`）：与统计行同一行，不单独占行。 */
@@ -1095,7 +1047,6 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
   // hook order (React: "Rendered fewer hooks than expected").
   const textsInBody = showsAllTimelineTexts(message)
   const displayContent = useMemo(() => displayContentFor(message), [message])
-  const askCall = useMemo(() => lastAskCallOf(message), [message])
 
   if (message.roleSwitch) {
     return <RoleSwitchCard payload={message.roleSwitch} />
@@ -1206,27 +1157,6 @@ export function TuiMessage({ message, compactEvent, ask, docLinks = false, lead,
         )
         : metaCount > 0 && <div className="text-pop-dim"><TuiMark />（未生成文本回复）</div>}
       {displayContent && <ChatImages text={displayContent} />}
-      {ask && askCall && (
-        ask.answered ? (
-          <div
-            className="mt-2 rounded-md border border-pop-bd/40 px-3 py-1.5 text-[11.5px] text-pop-dim"
-            data-tui-ask="answered"
-          >
-            <span className="font-bold text-pop-green">✓ 已回答</span>
-            {firstAskQuestionOf(askCall.input) && <span> · {firstAskQuestionOf(askCall.input)}</span>}
-          </div>
-        ) : (
-          <div className="mt-2" data-tui-ask="open">
-            <AskUserQuestionCard
-              message={askCardMessage(message, askCall)}
-              onAnswer={ask.onAnswer}
-              disabled={!!ask.busy}
-              hideChatAbout
-            />
-            {ask.error && <div className="text-[11px] text-pop-red">{ask.error}</div>}
-          </div>
-        )
-      )}
       {message.interrupted && (
         <div className="text-pop-red" data-tui-interrupted>（本轮被截断）</div>
       )}

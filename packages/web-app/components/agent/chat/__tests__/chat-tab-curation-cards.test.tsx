@@ -217,9 +217,11 @@ describe("票10 S4：普通会话跨会话卡片渲染（注册表复用，零�
 
     const ing = await screen.findByTestId("kc-card-ingest")
     expect(ing.textContent).toContain(RAW_PATH)
-    expect(ing.textContent).toContain("排队中 #2") // 编译镜像位次单源进卡面
+    // 抓取卡编译镜像是入队快照；同 taskId 的终态 diff 卡在同消息里 ⇒ 按终态回填，不再残留排队中
+    expect(ing.textContent).toContain("已落 raw（不可变）")
+    expect(ing.textContent).not.toContain("排队中")
     const dif = screen.getByTestId("kc-card-compile-diff")
-    expect(dif.textContent).toContain("已提交 abc1234") // committed 短 hash 口径（排队/已提交文案单源）
+    expect(dif.textContent).toContain("编译完成 abc1234") // committed 短 hash 口径（排队/完成文案单源）
     fireEvent.click(screen.getByTestId("kc-diff-expand")) // 展开触及页明细
     expect(screen.getByTestId("kc-diff-pages").textContent).toContain("concepts/kc-sample.md")
     // Lane A 剥块：正文不露 fenced 协议原文
@@ -227,6 +229,84 @@ describe("票10 S4：普通会话跨会话卡片渲染（注册表复用，零�
     expect(document.body.textContent).not.toContain("未注册卡类") // 注册表既有件生效——零新卡类
     // header 人话保留
     expect(document.body.textContent).toContain("📥 会话投喂入库：知识策展样例")
+  })
+
+  // 2026-12-14 用户：「编译 DIFF 卡 排队中 #1 不会变状态」。服务端同 id 重发终态卡
+  // （入队快照 → 落定重发）在转录里留两份同 id 快照，前端只在最后一份上渲染。
+  it("同 id 重发终态卡：排队快照不再画，只留终态卡；抓取卡的编译镜像回填为完成", async () => {
+    const QUEUED_DIFF_EV: KcCardEvent = {
+      id: DIFF_EV.id,
+      kind: "compile-diff",
+      ts: "2026-10-15T09:00:01Z",
+      data: {
+        taskId: "crt-20261015T0900-001",
+        status: "queued",
+        position: 1,
+        rawPath: RAW_PATH,
+        rawTitle: "知识策展样例",
+        touched: [],
+      },
+    }
+    chatBox.messages = [
+      MSG("m1", "assistant", `📥 会话投喂入库：知识策展样例\n\n${serializeKcCardBlock(INGEST_EV)}\n\n${serializeKcCardBlock(QUEUED_DIFF_EV)}\n`),
+      MSG("m2", "assistant", `✅ 会话投喂编译完成 · commit abc1234\n\n${serializeKcCardBlock(DIFF_EV)}\n`),
+    ]
+    render(<ChatTab />)
+
+    const dif = await screen.findByTestId("kc-card-compile-diff")
+    expect(screen.getAllByTestId("kc-card-compile-diff")).toHaveLength(1)
+    expect(dif.textContent).toContain("编译完成 abc1234")
+    // 入投喂消息里的抓取卡不再停在「排队中 #1」（按终态 diff 快照回填）
+    expect(screen.getByTestId("kc-card-ingest").textContent).not.toContain("排队中")
+    expect(document.body.textContent).not.toContain("排队中")
+  })
+
+  it("同 id 终态失败：只留失败卡；抓取卡回填失败并出重试钮", async () => {
+    const TASK = "crt-20261015T0900-009"
+    const ING: KcCardEvent = {
+      id: "ing-009",
+      kind: "ingest",
+      ts: "2026-10-15T09:00:00Z",
+      data: {
+        status: "done",
+        rawPath: RAW_PATH,
+        bytes: 1024,
+        hash: "cafe1234".padEnd(64, "0"),
+        title: "失败样例",
+        compile: { taskId: TASK, status: "queued", position: 1 },
+      },
+    }
+    const QUEUED: KcCardEvent = {
+      id: `dif-${TASK}`,
+      kind: "compile-diff",
+      ts: "2026-10-15T09:00:01Z",
+      data: { taskId: TASK, status: "queued", position: 1, rawPath: RAW_PATH, touched: [] },
+    }
+    const FAILED: KcCardEvent = {
+      id: `dif-${TASK}`,
+      kind: "compile-diff",
+      ts: "2026-10-15T09:00:30Z",
+      data: {
+        taskId: TASK,
+        status: "failed",
+        rawPath: RAW_PATH,
+        touched: [],
+        error: { code: "LLM_UNAVAILABLE", message: "策展 LLM 不可达" },
+      },
+    }
+    chatBox.messages = [
+      MSG("m1", "assistant", `📥 会话投喂入库：失败样例\n\n${serializeKcCardBlock(ING)}\n\n${serializeKcCardBlock(QUEUED)}\n`),
+      MSG("m2", "assistant", `✕ 会话投喂编译失败：LLM_UNAVAILABLE\n\n${serializeKcCardBlock(FAILED)}\n`),
+    ]
+    render(<ChatTab />)
+
+    const dif = await screen.findByTestId("kc-card-compile-diff")
+    expect(screen.getAllByTestId("kc-card-compile-diff")).toHaveLength(1)
+    expect(dif.textContent).toContain("编译失败")
+    const ing = screen.getByTestId("kc-card-ingest")
+    expect(ing.textContent).toContain("编译失败")
+    expect(screen.getByTestId("kc-ingest-retry-compile")).toBeTruthy()
+    expect(document.body.textContent).not.toContain("排队中")
   })
 
   it("未注册 kind ⇒ 通用兜底显形不炸流（同一注册表分发面）", async () => {

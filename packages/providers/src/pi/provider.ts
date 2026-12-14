@@ -25,7 +25,9 @@ import {
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   IdleTimeoutError,
   guardIdle,
+  ToolActivityTracker,
 } from '../idle-watchdog'
+import { trackPiToolEvent } from './tool-activity'
 import * as PiSdk from './pi-sdk-adapter'
 import { formatCompactTokens } from '../compact-format'
 
@@ -606,6 +608,23 @@ export class PiAgentProvider implements IAgentProvider {
             modelUsages: modelUsages.length > 0 ? modelUsages : undefined,
           }
         }
+        // pi 的失败收口（agent_end stopReason=error）也走 error chunk：把本轮已
+        // 完成的模型调用用量带上，否则这轮的账随着 error 收口一起丢（2026-12-14）。
+        if (chunk.type === 'error') {
+          const tokenUsage = tokenAgg.toTokenUsage()
+          const billed =
+            tokenUsage.inputTokens + tokenUsage.outputTokens + tokenUsage.cacheReadTokens + tokenUsage.cacheCreationTokens
+          if (billed > 0) {
+            const modelUsages = tokenAgg.toModelUsages()
+            return {
+              ...chunk,
+              usage: tokenUsage,
+              costUsd: tokenAgg.totalCost() || undefined,
+              modelUsages: modelUsages.length > 0 ? modelUsages : undefined,
+            }
+          }
+          return chunk
+        }
         // 自动压缩回执要显示「压缩点 500K」：按窗口百分比算好的 token 随 chunk 带出。
         if (chunk.type === 'compaction' && autoCompactPoint != null) {
           return { ...chunk, point: autoCompactPoint }
@@ -818,8 +837,14 @@ export class PiAgentProvider implements IAgentProvider {
       let turnEndHook: (() => void) | null = null
       /** 注入的本地命令（/compact）：每轮结束/注入时尝试执行，见 runPendingCompact。 */
       let runPendingCompact: (() => void) | null = null
+      /** 前台工具在途：执行期间模型没有事件，看门狗按工具预算放行（2026-12-14）。 */
+      const toolActivity = new ToolActivityTracker()
       const unsub = PiSdk.subscribeEvents(sr.session, (event: any) => {
         if (budgetExceeded) return // stop processing after budget limit
+        trackPiToolEvent(event, toolActivity, {
+          defaultMs: options?.toolWaitTimeoutMs,
+          floorMs: options?.streamIdleTimeoutMs,
+        })
         bridge.push(event)
 
         if (event.type === 'agent_start') turnActive = true
@@ -1169,6 +1194,8 @@ export class PiAgentProvider implements IAgentProvider {
       const guarded = guardIdle(bridge.generator(), {
         firstEventMs: options?.firstEventTimeoutMs ?? DEFAULT_FIRST_EVENT_TIMEOUT_MS,
         idleMs: () => {
+          // 前台工具在跑：模型此时本就不会有事件（git push / 构建 / sleep）。
+          if (toolActivity.running) return toolActivity.budgetMs
           if (turnActive || (sr.session as any)?.isStreaming || localCommandRunning || injectionsPending > 0) {
             return options?.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
           }

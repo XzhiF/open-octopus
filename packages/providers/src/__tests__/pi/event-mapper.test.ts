@@ -214,4 +214,64 @@ describe('EventMapper', () => {
     expect(stringifyToolOutput({ content: [{ type: 'text', text: 'x' }, { type: 'image' }] })).toBe('x\n[image]')
     expect(stringifyToolOutput({ foo: 1 })).toBe('{"foo":1}')
   })
+
+  // ── 2026-12-14：429 重试期间界面静默 / 重试耗尽伪装成正常空轮 ──────────
+
+  it('auto_retry_start announces attempt/delay; agent_start clears the line', () => {
+    const ctx = new MapperState()
+    const start = mapPiEventToChunks({
+      type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2000,
+      errorMessage: '429 Too Many Requests',
+    }, ctx) as any
+    expect(start).toMatchObject({
+      type: 'status',
+      status: 'requesting',
+      retry: { attempt: 1, maxAttempts: 3, delayMs: 2000, errorMessage: '429 Too Many Requests' },
+    })
+    // 重试真的开跑：同一条状态行收掉；没有在重试时 agent_start 仍是 null。
+    expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toMatchObject({ type: 'status', status: null })
+    expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toBeNull()
+  })
+
+  it('auto_retry_end clears the retry line', () => {
+    const ctx = new MapperState()
+    mapPiEventToChunks({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2000 }, ctx)
+    expect(mapPiEventToChunks({ type: 'auto_retry_end', success: true, attempt: 1 }, ctx))
+      .toMatchObject({ type: 'status', status: null })
+  })
+
+  it('agent_end with willRetry is not a terminal result', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'agent_end',
+      willRetry: true,
+      messages: [{ role: 'assistant', stopReason: 'error', errorMessage: '429 Too Many Requests', content: [] }],
+    }, ctx)
+    expect(chunks).toBeNull()
+  })
+
+  it('agent_end after exhausted retries yields an error chunk (rate limit)', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'agent_end',
+      willRetry: false,
+      messages: [
+        { role: 'user', content: [] },
+        { role: 'assistant', stopReason: 'error', errorMessage: '429 Too Many Requests: rate limit exceeded', content: [] },
+      ],
+    }, ctx) as any
+    expect(chunks.type).toBe('error')
+    expect(chunks.code).toBe('rate_limited')
+    expect(chunks.message).toContain('429')
+    expect(chunks.message.toLowerCase()).not.toContain('will retry')
+  })
+
+  it('quota failures classify as QUOTA_EXCEEDED (not retryable)', () => {
+    const ctx = new MapperState()
+    const chunks = mapPiEventToChunks({
+      type: 'agent_end',
+      messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'insufficient_quota: account is out of budget', content: [] }],
+    }, ctx) as any
+    expect(chunks).toMatchObject({ type: 'error', code: 'QUOTA_EXCEEDED' })
+  })
 })

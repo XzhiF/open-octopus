@@ -4808,7 +4808,15 @@ export class TasksService {
       // it together with the planning home.
       if (existing.workspace_id) {
         try {
-          if (typeof this.workspaceService?.deleteShell === "function") {
+          // 2026-12-14 用户：只删任务自己的 shell（workspaces.task_id = 本任务）。
+          // 舱工作区 / 用户已有工作区绝不跟着任务走 —— deleteShell 会 rm 整个目录。
+          const ws = typeof this.workspaceService?.getById === "function"
+            ? this.workspaceService.getById(existing.workspace_id)
+            : undefined
+          if (
+            ws && ws.task_id === id && !ws.cabin_id &&
+            typeof this.workspaceService?.deleteShell === "function"
+          ) {
             this.workspaceService.deleteShell(existing.workspace_id)
           }
         } catch (err: unknown) {

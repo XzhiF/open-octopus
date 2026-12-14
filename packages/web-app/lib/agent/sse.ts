@@ -86,12 +86,19 @@ function parseSSEChunk(chunk: string): Array<{ event: string; data: string }> {
 export function useSSEConnection(options?: SSEConnectionOptions) {
   const connectionRef = useRef<AgentSSEConnection | null>(null)
   const activeRef = useRef(false)
+  // 连接代数：新一轮 connect 让旧流的 finally / 看门狗全部作废 —— 旧流收尾
+  // 不许关掉新流的 activeRef，旧看门狗也不许被新回合「唤醒」误报 STREAM_STALL。
+  const genRef = useRef(0)
   // Options live in a ref so `connect` keeps a stable identity for callers
   // (useAgentChat puts it in a useCallback dependency list).
   const optionsRef = useRef(options)
   optionsRef.current = options
 
   const connect = useCallback((connection: AgentSSEConnection, handlers: SSEHandlers) => {
+    // 上一条没关完的连接先掐掉：它的看门狗若留着，下一次发送会把它唤醒误报。
+    connectionRef.current?.abort()
+    const gen = ++genRef.current
+    const isCurrent = (): boolean => genRef.current === gen
     connectionRef.current = connection
     activeRef.current = true
 
@@ -107,16 +114,23 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
     const settle = (code: string, message: string) => {
       if (sawTerminal) return
       sawTerminal = true
-      activeRef.current = false
+      if (isCurrent()) activeRef.current = false
       handlers.onError?.({ code, message })
     }
+
+    const isHidden = (): boolean => typeof document !== 'undefined' && !!document.hidden
+    // 隐藏页（收进托盘 / 最小化 / 锁屏）不判死：Chromium 会节流定时器与帧投递，
+    // 回来时定时器常先于排队的网络回调触发 —— 按 60s 一算就是误报。
+    const onVisibility = (): void => { if (!isHidden()) lastEventAt = Date.now() }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
 
     const processStream = async () => {
       const decoder = new TextDecoder()
       let buffer = ''
 
       watchdog = setInterval(() => {
-        if (!activeRef.current || sawTerminal) return
+        if (!isCurrent() || !activeRef.current || sawTerminal) return
+        if (isHidden()) { lastEventAt = Date.now(); return }
         if (Date.now() - lastEventAt < stallMs) return
         // Abort the transport first, then settle — the abort's rejection is
         // ignored in the catch below because `sawTerminal` is already true.
@@ -126,7 +140,7 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
       ;(watchdog as unknown as { unref?: () => void }).unref?.()
 
       try {
-        while (activeRef.current) {
+        while (activeRef.current && isCurrent()) {
           const { done, value } = await connection.reader.read()
           if (done) break
           // Any bytes at all mean the transport is alive (chunks may hold
@@ -227,12 +241,12 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
 
         // EOF without a terminal frame: the server (or a proxy) closed the
         // socket mid-turn. Settle instead of leaving the UI spinning.
-        if (activeRef.current && !sawTerminal) {
+        if (isCurrent() && activeRef.current && !sawTerminal) {
           settle('STREAM_EOF', '连接已结束，但服务端未发送结束帧')
         }
       } catch (err) {
         const e = err as Error & { code?: string; details?: unknown }
-        if (e.name !== 'AbortError' && !sawTerminal) {
+        if (e.name !== 'AbortError' && !sawTerminal && isCurrent()) {
           // Pass through the server's structured code when the transport
           // layer attached one (e.g. STREAM_IN_PROGRESS from the 409 guard) —
           // callers branch on it (resume-polling instead of a dead error).
@@ -245,8 +259,11 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
         }
       } finally {
         if (watchdog) clearInterval(watchdog)
-        connectionRef.current = null
-        activeRef.current = false
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+        if (isCurrent()) {
+          connectionRef.current = null
+          activeRef.current = false
+        }
       }
     }
 
@@ -255,6 +272,8 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
 
   const disconnect = useCallback(() => {
     activeRef.current = false
+    // 作废旧连接：它的 finally 不许再动下一条流的引用。
+    genRef.current += 1
     if (connectionRef.current) {
       connectionRef.current.abort()
       connectionRef.current = null
@@ -264,6 +283,7 @@ export function useSSEConnection(options?: SSEConnectionOptions) {
   useEffect(() => {
     return () => {
       activeRef.current = false
+      genRef.current += 1
       connectionRef.current?.abort()
     }
   }, [])

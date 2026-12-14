@@ -5,7 +5,7 @@
 // streaming 状态后卡片随 timeline 卸载 —— 用户从没机会作答。现在回合结束
 // 后由本判据从消息尾部恢复卡片（含刷新/重开弹窗后的持久化行恢复）。
 import { describe, it, expect } from "vitest"
-import { findUnansweredAsk } from "../ChatArea"
+import { findUnansweredAsk, mirroredAskMessageIds } from "../ChatArea"
 import type { AgentMessage, ToolCallRecord } from "@/lib/agent/types"
 
 function msg(partial: Partial<AgentMessage> & { id: string; role: AgentMessage["role"] }): AgentMessage {
@@ -104,5 +104,36 @@ describe("findUnansweredAsk", () => {
       msg({ id: "ev1", role: "user", content: "[事件] 后台任务完成", displayType: "event" }),
       msg({ id: "u2", role: "user", content: "我自己答" }),
     ])).toBeNull()
+  })
+
+  // 2026-12-14：design 41 把作者提问卡（镜像卡）放进提问者自己的会话。
+  // 同一提问既有 assistant 的 tool_calls 又有镜像卡 → 底部恢复卡不该再画。
+  it("转录里有同一提问的镜像卡 → null（由 AuthorAskCard 呈现）", () => {
+    const mirror = msg({
+      id: "mirror-1", role: "user", displayType: "event",
+      content: "[任务提问 · 待回答] 可用工具一览 在问你",
+      activity: { payload: { authorAsk: true, askMessageId: "a1" } },
+    })
+    const messages = [
+      msg({ id: "a1", role: "assistant", tool_calls: [askTc] }),
+      mirror,
+    ]
+    const ids = mirroredAskMessageIds(messages)
+    expect([...ids]).toEqual(["a1"])
+    expect(findUnansweredAsk(messages, ids)).toBeNull()
+    // 不传镜像集合（非 TUI 宿主）时仍走旧恢复逻辑。
+    expect(findUnansweredAsk(messages)?.key).toBe("a1:tu-1")
+  })
+
+  it("镜像卡指向别的消息 → 不影响本条提问", () => {
+    const mirror = msg({
+      id: "mirror-2", role: "user", displayType: "event",
+      activity: { payload: { authorAsk: true, askMessageId: "a-other" } },
+    })
+    const messages = [
+      msg({ id: "a1", role: "assistant", tool_calls: [askTc] }),
+      mirror,
+    ]
+    expect(findUnansweredAsk(messages, mirroredAskMessageIds(messages))?.key).toBe("a1:tu-1")
   })
 })

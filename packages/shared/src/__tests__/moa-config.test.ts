@@ -34,15 +34,17 @@ describe('MoaConfigSchema', () => {
     }).success).toBe(false)
   })
 
-  it('accepts the real config shape (moa.models with role/effort)', () => {
+  it('accepts the real config shape (moa.models with effort; legacy role is dropped)', () => {
     const cfg = MoaConfigSchema.parse({
       models: [
         { id: 'miyuanai/deepseek-v4-flash', label: 'DeepSeek V4 Flash' },
+        // 旧 yaml 可能还写着 role：专家不再分角色（同一题目），解析时静默丢弃。
         { id: 'miyuanai/ZHIPU/GLM-5.3-Flash', label: 'GLM-5.3 Flash', role: '中文视角', effort: 'high' },
       ],
     })
     expect(cfg.models).toHaveLength(2)
     expect(cfg.models[1].effort).toBe('high')
+    expect('role' in cfg.models[1]).toBe(false)
   })
 })
 

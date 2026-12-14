@@ -281,7 +281,7 @@ export class SubagentRunService {
           id,
           session_id: sessionId,
           agent_type: 'moa',
-          description: `${event.label}${event.role ? ` · ${event.role}` : ''}`,
+          description: event.label,
           prompt: event.prompt ?? null,
           status: 'running',
           started_at: now,

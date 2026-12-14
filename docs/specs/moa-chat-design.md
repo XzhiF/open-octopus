@@ -179,8 +179,9 @@ moa:
       label: Qwen3.8 Flash
     - id: miyuanai/ZHIPU/GLM-5.3-Flash
       label: GLM-5.3 Flash
-      role: 中文/工程实现视角      # 可选：给这个专家一个视角提示
       effort: high               # 可选：思考强度
+    # 2026-12-14 用户定：不再支持每模型 role —— MoA 是同一题目多模型独立作答，
+    # 不能按模型拆章节/侧重点（旧 yaml 写了 role 会被静默忽略）。
 
   # AskUserQuestion 的预设组合（可选；不写则由代码生成「全部 / 前 N / 自定义」）
   presets:
@@ -282,7 +283,6 @@ custom_providers:
 export const MoaModelRefSchema = z.object({
   id: z.string().min(1),
   label: z.string().optional(),
-  role: z.string().optional(),
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 })
 
@@ -462,7 +462,8 @@ export function createMoaIsolationGuard(root: string): ExtensionFactory {
   artifacts/report.md 必须包含：结论 / 方案 / 关键权衡 / 风险 / 落地步骤。
   中文书写，结构清晰。
   ```
-- 如果配置了 `role`，追加一行 `你的视角：<role>`。
+- **所有专家收到完全相同的 topic、requirements 与 artifact_contract**（2026-12-14
+  用户定）：不按模型分配角色 / 章节 / 侧重点，专家的唯一差异是模型本身。
 - 注意 prompt 里**不出现其他模型、不出现 MoA 汇总结构**，避免专家互相污染。
 
 ---
@@ -480,9 +481,9 @@ export function createMoaIsolationGuard(root: string): ExtensionFactory {
   "max_models": 5,
   "default_count": 3,
   "models": [
-    { "id": "miyuanai/deepseek-v4-flash", "label": "DeepSeek V4 Flash", "role": null },
-    { "id": "miyuanai/qwen3.8-flash", "label": "Qwen3.8 Flash", "role": null },
-    { "id": "miyuanai/ZHIPU/GLM-5.3-Flash", "label": "GLM-5.3 Flash", "role": "中文/工程实现视角" }
+    { "id": "miyuanai/deepseek-v4-flash", "label": "DeepSeek V4 Flash" },
+    { "id": "miyuanai/qwen3.8-flash", "label": "Qwen3.8 Flash" },
+    { "id": "miyuanai/ZHIPU/GLM-5.3-Flash", "label": "GLM-5.3 Flash" }
   ],
   "presets": [
     { "label": "推荐 3 模型", "models": ["miyuanai/deepseek-v4-flash", "miyuanai/qwen3.8-flash", "miyuanai/ZHIPU/GLM-5.3-Flash"] }
@@ -501,15 +502,13 @@ export function createMoaIsolationGuard(root: string): ExtensionFactory {
   models: z.array(z.string()).min(2).max(5)
     .describe('Pi model ids or labels chosen by the user. Must be distinct.'),
   artifact_contract: z.string().optional()
-    .describe('What each expert must write, e.g. required sections / html prototype.'),
+    .describe('What each expert must write, shared verbatim by ALL experts.'),
   requirements: z.string().optional()
-    .describe('Extra spec/constraints from the main agent. Do NOT include other experts’ conclusions.'),
-  per_model_role: z.record(z.string()).optional()
-    .describe('Optional per-model perspective hint, keyed by model id/label.'),
+    .describe('Extra spec/constraints shared verbatim by ALL experts. Do NOT assign per-model focuses.'),
 }
 ```
 
-注意：**topic 不从入参传**。服务端 pending 状态里保存原始需求，`moa_run` 直接读取，避免主 Agent 转述走样。`requirements` 只允许追加约束/规格。
+注意：**topic 不从入参传**。服务端 pending 状态里保存原始需求，`moa_run` 直接读取，避免主 Agent 转述走样。`requirements` 只允许追加对全部专家都适用的约束/规格；**没有 `per_model_role`**（2026-12-14 移除：按模型拆章节不是 MoA）。
 
 行为：
 
@@ -988,7 +987,7 @@ const results = await Promise.all(experts.map((e, i) => runOne(e, i)))
 2. **产物落在用户目录里**：MoA run 目录跟随发起空间，可能出现在一个 git 仓库的 `.octopus/moa/` 下。工作区/舱的 `.octopus/` 本来就是运行时目录，通常已被忽略；如果发起目录是普通项目仓库，建议在 `.gitignore` 里加 `.octopus/moa/`。清理空间时整目录一起删，不留孤儿。
 3. **主 Agent 偷看产物**：工具只回摘要 + 路径，但主 Agent 仍有 `read`。提示层禁止；若必须硬约束，可给主 Agent 的 `read` 加一层「禁止读 moa run 目录」的 per-turn guard（`onBeforeToolCall` 已在 Claude 侧可用，Pi 侧需要类似扩展）。
 4. **成本**：5 个模型并行 = 5 份完整上下文 + 输出。v1 靠用户选择控制；后续可在 AskUserQuestion 的描述里展示粗估成本，或加 `max_budget_usd`。
-5. **模型同质化**：如果候选里是同一底座的不同网关，结果会很像。配置层建议列真正不同的模型；`role` 只能补视角，不能替代模型差异。
+5. **模型同质化**：如果候选里是同一底座的不同网关，结果会很像。配置层建议列真正不同的模型；2026-12-14 起专家不再接受 per-model `role`（按模型拆视角/章节不是 MoA）。
 6. **上下文缺失**：专家只拿到 `/moa` 的需求，拿不到本轮之前的聊天历史。需要历史时，由主 Agent 在 `requirements` 里显式带上相关上下文（并提醒用户这会进入每个专家的输入）。
 7. **长时间工具调用**：一次 run 可能 5–15 分钟。主对话 SSE 有 15s heartbeat，Pi provider 无 idle watchdog，不会被误杀；但浏览器/代理的超时策略需要在真机验证。若公司代理会断长连接，可把 `moa_run` 改成"先返回 run_id，后台跑，完成后系统行 + 用户再问"的异步模式（v2）。
 8. **工作流引擎 MoA 的关系**：引擎的 `swarm mode=moa` 有 experts / aggregator / rounds，是工作流节点；本设计的对话 MoA 是「主 Agent 即聚合器」的一次性咨询。两者共享 `resolveMoaModel` 的别名解析思路，但不共享执行代码。若以后要统一，可把 `runMoa` 作为引擎 MoA 的一个 executor 实现。
