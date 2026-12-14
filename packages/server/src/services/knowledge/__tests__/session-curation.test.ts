@@ -162,6 +162,9 @@ describe("curate：url 形态——复用既有抓取/编译链 + 卡片回流�
     // 卡片回流：恰一次 announce，目标 = 发起会话，两张卡（抓取卡 + diff 卡）
     expect(announces).toHaveLength(1)
     expect(announces[0].sessionId).toBe(SESSION)
+    // 入队回执不说「排队中」（那句在不可变消息里会永远停在旧态），改说已入队列 + 完成后另发回执
+    expect(announces[0].header).toContain("已入编译队列 #1")
+    expect(announces[0].header).toContain("另发回执")
     const [ing, dif] = announces[0].events
     // 抓取卡：Lane A 沉淀形态 id 锚 hash 前 8 位（协议 id 约定逐字）
     expect(ing.id).toBe(`ing-${receipt.raw.hash.slice(0, 8)}`)
@@ -199,7 +202,7 @@ describe("curate：url 形态——复用既有抓取/编译链 + 卡片回流�
       contradictions: 0,
       ftsOk: true,
     })
-    expect(announces[1].header).toContain("已提交")
+    expect(announces[1].header).toContain("编译完成")
   })
 
   it("编译终态带 finding ⇒ 冲突卡随 diff 卡回流发起会话（裁决留在主对话）", async () => {

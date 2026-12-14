@@ -157,7 +157,7 @@ export class SessionCurationService {
     try {
       const out = this.announce(
         input.sessionId,
-        `📥 会话投喂入库：${result.title || result.raw.path}（已落 raw · 编译排队中${position != null ? ` #${position}` : ""}）`,
+        `📥 会话投喂入库：${result.title || result.raw.path}（已落 raw · 已入编译队列${position != null ? ` #${position}` : ""}，编译完成后会另发回执）`,
         events,
       )
       cardsPosted = out.posted
@@ -207,7 +207,7 @@ export class SessionCurationService {
       ? this.findingsFor?.(rec.result!.findingIds) ?? []
       : []
     const header = rec.status === "committed"
-      ? `⚙️ 会话投喂编译已提交 ${shortHash(rec.result?.commit ?? null)}（新 ${rec.result?.created ?? 0} 页 / 触及 ${rec.result?.touched.length ?? 0} 页 · 卡上可回滚${findingEvents.length > 0 ? ` · ${findingEvents.length} 处冲突待你在对话里裁决` : ""}）`
+      ? `✅ 会话投喂编译完成 · commit ${shortHash(rec.result?.commit ?? null)}（新增 ${rec.result?.created ?? 0} 页 / 触及 ${rec.result?.touched.length ?? 0} 页 · 下方 diff 卡可展开明细或回滚${findingEvents.length > 0 ? ` · ${findingEvents.length} 处冲突待你在对话里裁决` : ""}）`
       : `✕ 会话投喂编译失败：${rec.error?.code ?? "COMPILE_FAILED"}（重试=卡上重试编译钮，同 ingest-compile 队列通道）`
     const event: KcCardEvent = { id: `dif-${rec.id}`, kind: "compile-diff", ts: this.now().toISOString(), data }
     try {

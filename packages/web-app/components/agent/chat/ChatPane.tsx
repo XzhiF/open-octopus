@@ -254,6 +254,26 @@ function modelForProvider(
   return (preferred ?? options[0]).id
 }
 
+/** 抓取卡的编译镜像按终态 diff 快照回填 —— 入投喂消息里的卡否则永远停在「排队中」。 */
+function hydrateLaneAIngestCompile(
+  event: KcCardEvent,
+  latestDiffByTask: ReadonlyMap<string, KcCompileDiffCardData>,
+): KcCardEvent {
+  if (event.kind !== 'ingest') return event
+  const d = event.data as KcIngestCardData
+  if (!d.compile) return event
+  const diff = latestDiffByTask.get(d.compile.taskId)
+  if (!diff) return event
+  const compile: NonNullable<KcIngestCardData['compile']> = {
+    ...d.compile,
+    status: diff.status,
+    position: diff.position ?? null,
+  }
+  if (diff.error) compile.error = diff.error
+  else delete compile.error
+  return { ...event, data: { ...d, compile } }
+}
+
 export function ChatPane({
   pane,
   split,
@@ -401,6 +421,11 @@ export function ChatPane({
   // 会话长期身份（v59 分身）：主对话用 agent 作用域，交给 ChatArea 的 ＋ 面板。
   // 任务线程的基础身份由服务端按任务状态派生（角色卡），这里只保留手动分身切换。
   const identity = useSessionIdentity({ kind: 'agent', sessionId })
+  // 新建会话的身份是「建会话后才写卡」：写卡完补读一次，输入框下方贴纸
+  // 才不会停在「主 Agent」。identity 每次渲染换引用，进 effect deps 会让
+  // 首发消息重复触发，所以走 ref。
+  const identityRefreshRef = useRef(identity.refresh)
+  identityRefreshRef.current = identity.refresh
   // 停靠态只在「工作区不是默认 main-agent」时显示名字；默认值整个 chip 不渲染。
   const sessionWorkspace = activeSession?.workspace_id && Array.isArray(workspaces)
     ? workspaces.find((ws) => ws.id === activeSession.workspace_id)
@@ -762,20 +787,45 @@ export function ChatPane({
   )
 
   const { viewMessages, laneAByMsgId, laneAIds, laneAIngestById } = useMemo(() => {
+    // 服务端「同 id 重发终态卡」（入队快照 queued → 落定终态）会在转录里留两份同 id
+    // 快照 —— 只在最后出现的消息上渲染；否则前面那张「排队中 #1」永远不变状态。
+    const parsed = messages.map((m) => {
+      const stats = turnStatsByMessage.get(m.id)
+      const base: AgentMessage = stats ? { ...m, turnStats: stats } : m
+      if (!m.content || !m.content.includes('kc-card')) {
+        return { msg: m, base, events: [] as KcCardEvent[], rest: m.content }
+      }
+      const { events, rest } = parseKcCardBlocks(m.content)
+      return { msg: m, base, events, rest }
+    })
+    const lastAtIndex = new Map<string, number>()
+    const latestDiffByTask = new Map<string, KcCompileDiffCardData>()
+    parsed.forEach(({ events }, i) => {
+      for (const e of events) {
+        lastAtIndex.set(e.id, i)
+        if (e.kind === 'compile-diff') {
+          const d = e.data as KcCompileDiffCardData
+          if (d.taskId) latestDiffByTask.set(d.taskId, d)
+        }
+      }
+    })
     const byMsgId = new Map<string, KcCardEvent[]>()
     const ids = new Set<string>()
     const ingestById = new Map<string, KcCardEvent>()
-    const vm = messages.map((m): AgentMessage => {
-      const stats = turnStatsByMessage.get(m.id)
-      const base: AgentMessage = stats ? { ...m, turnStats: stats } : m
-      if (!m.content || !m.content.includes('kc-card')) return base
-      const { events, rest } = parseKcCardBlocks(m.content)
+    const vm = parsed.map(({ msg, base, events, rest }, i): AgentMessage => {
       if (events.length === 0) return base
-      byMsgId.set(m.id, events)
-      for (const e of events) {
-        ids.add(e.id)
-        if (e.kind === 'ingest') ingestById.set(e.id, e)
+      for (const e of events) ids.add(e.id)
+      const kept: KcCardEvent[] = []
+      const seen = new Set<string>()
+      for (let k = events.length - 1; k >= 0; k -= 1) {
+        const e = events[k]
+        if (lastAtIndex.get(e.id) !== i || seen.has(e.id)) continue
+        seen.add(e.id)
+        kept.unshift(hydrateLaneAIngestCompile(e, latestDiffByTask))
       }
+      if (kept.length === 0) return { ...base, content: rest }
+      byMsgId.set(msg.id, kept)
+      for (const e of kept) if (e.kind === 'ingest') ingestById.set(e.id, e)
       return { ...base, content: rest }
     })
     return { viewMessages: vm, laneAByMsgId: byMsgId, laneAIds: ids, laneAIngestById: ingestById }
@@ -936,9 +986,13 @@ export function ChatPane({
       return
     }
     // 角色卡写失败不挡首发消息（错误提示由 useSessionIdentity 统一出）。
+    // 写卡成功后补读一次身份：hook 的首次 GET 可能先于这次 PUT 返回 null。
     void agentApi.setSessionRole(sessionId, identityToApply.name)
       .catch(() => {})
-      .finally(fire)
+      .finally(() => {
+        void identityRefreshRef.current()
+        fire()
+      })
   }, [sessionId, sendMessage, model, effort, maxContext])
 
   // Task first message: fires in the render that already sees the created
