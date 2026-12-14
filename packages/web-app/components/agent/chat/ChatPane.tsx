@@ -31,7 +31,7 @@ import { CwdPicker, type CwdChoice } from './cwd-picker'
 import { ChatArea, type ChatComposerBridge } from './ChatArea'
 import { ComposerModelPopover } from './composer-model-popover'
 import { ComposerIdentityPicker } from './composer-identity-picker'
-import { isCabinMainThread } from '@/lib/agent/cabin-thread'
+import { isCabinMainThread, isCabinTaskThread } from '@/lib/agent/cabin-thread'
 import { TaskModulesLayer } from '@/components/chat-workbench/task-modules-layer'
 import { TriggerDialog } from '@/components/tasks/trigger-dialog'
 import type { RunTarget, SubagentTarget, TaskModule, TaskWindowMap, YamlTarget } from '@/components/chat-workbench/task-window-types'
@@ -1860,15 +1860,19 @@ export function ChatPane({
   // 任务线程 → 主对话：直接可见的回头路（2026-11-16 用户反馈：从任务对话里
   // 答完题后没有入口回汐音）。缺省回调时退回作业面同一条事件。
   // v22 #5：编队独立窗里不存在「回主对话」—— 这扇窗就是跟该 agent 的直聊。
-  const showBackToMain = !directThreadIdentity && !!cabinMainSessionId && !!sessionId && sessionId !== cabinMainSessionId
+  // 2026-12-14 用户实机：这条**只是导航**，不再把 composer 收成只读 ——
+  // 任务线（含汐音派发的）与舱内普通会话都有自己的输入框。
+  const showTaskBackBar = isCabinTaskThread({
+    cabinId,
+    cabinMainSessionId,
+    sessionId,
+    taskThread,
+    directThreadIdentity,
+  })
   const backToMain = () => {
     if (onBackToCabinMain) onBackToCabinMain()
     else window.dispatchEvent(new CustomEvent('octopus:cabin-main-chat'))
   }
-  // design 25 §5.5：任务线程默认只读 —— 决定都在主对话做；「在此处回答」是
-  // 显式打开的兜底路径（例外，不是主路径）。切会话时复位。
-  const [threadComposerEnabled, setThreadComposerEnabled] = useState(false)
-  useEffect(() => { setThreadComposerEnabled(false) }, [sessionId])
 
   return (
     <div
@@ -1954,15 +1958,15 @@ export function ChatPane({
       </button>
 
       <div className={cn('flex min-h-0 flex-1 flex-col', split && 'pt-[34px]')}>
-        {showBackToMain && (
+        {showTaskBackBar && (
           <div
             data-testid="chat-back-main-bar"
             className="flex shrink-0 items-center gap-2 border-b border-pop-bd/60 bg-pop-amber-soft/60 px-3 py-1.5 text-[11px]"
           >
             <span className="min-w-0 truncate font-semibold text-pop-ink">{paneTitle}</span>
-            <span className="shrink-0 text-pop-dim/70">任务线程 · 证据面</span>
+            <span className="shrink-0 text-pop-dim/70">任务线程</span>
             <span className="hidden min-w-0 flex-1 truncate text-[10.5px] text-pop-dim/60 sm:block">
-              汐音代你在与作者对话 · 你的决定都在主对话
+              也可以在这里直接对话
             </span>
             <span className="flex-1 sm:hidden" />
             <button
@@ -2055,10 +2059,6 @@ export function ChatPane({
             })}
             steerActiveRef={steeringRef}
             resumeTailing={resumeStreaming}
-            composerHidden={showBackToMain && !threadComposerEnabled}
-            composerHiddenHint="汐音代你在与作者对话 · 你的决定都在主对话"
-            composerEnableLabel="在此处回答（兜底）"
-            onEnableComposer={() => setThreadComposerEnabled(true)}
             emptyStateTitle={
               draftScope
                 ? workflowDraft
