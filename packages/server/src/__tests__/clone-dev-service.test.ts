@@ -161,3 +161,47 @@ describe("CloneDevService", () => {
     expect(() => svc.getState("t9")).toThrow(/not a clone-dev task/)
   })
 })
+
+// 2026-12-14：安装版桌面端没有仓库（resources/server/dist），旧逻辑到 done 时
+// 找不到 packages/clone-kits 就抛错 → 任务永远停在 archiving。已装在分身目录的
+// kit 就该幂等放行。
+describe("CloneDevService.installKit（合入即安装）", () => {
+  it("仓库有构建产物：复制进分身目录并置 merged", () => {
+    cloneDevTask("t10")
+    const { svc } = newService()
+    svc.setMeta("t10", { clone_name: "kitrepo", kit_enabled: true, tools: ["ping"] })
+    const repo = path.join(tmpHome, "repo")
+    fs.mkdirSync(path.join(repo, "packages", "clone-kits", "dist", "kitrepo"), { recursive: true })
+    fs.writeFileSync(path.join(repo, "packages", "clone-kits", "dist", "kitrepo", "index.js"), "module.exports = {}", "utf-8")
+
+    const out = svc.installKit("t10", { repoRoot: repo })
+    expect(out.installed).toBe(true)
+    expect(
+      fs.existsSync(path.join(tmpHome, "agent", "clones", "kitrepo", "kit", "dist", "kitrepo", "index.js")),
+    ).toBe(true)
+    expect(svc.getState("t10").state.stage).toBe("merged")
+  })
+
+  it("无仓库但分身目录已有 kit（安装版）：幂等视为已装，不卡 done", () => {
+    cloneDevTask("t11")
+    const { svc } = newService()
+    svc.setMeta("t11", { clone_name: "kitpreinstalled", kit_enabled: true, tools: ["ping"] })
+    const kitDist = path.join(tmpHome, "agent", "clones", "kitpreinstalled", "kit", "dist")
+    fs.mkdirSync(kitDist, { recursive: true })
+    fs.writeFileSync(path.join(kitDist, "index.js"), "module.exports = {}", "utf-8")
+
+    const out = svc.installKit("t11", { repoRoot: null })
+    expect(out.installed).toBe(true)
+    expect(svc.getState("t11").state.stage).toBe("merged")
+    expect(
+      fs.existsSync(path.join(tmpHome, "agent", "clones", "kitpreinstalled", "kit", "kit.json")),
+    ).toBe(true)
+  })
+
+  it("两边都没有：报错（真正没装）", () => {
+    cloneDevTask("t12")
+    const { svc } = newService()
+    svc.setMeta("t12", { clone_name: "kitmissing", kit_enabled: true })
+    expect(() => svc.installKit("t12", { repoRoot: null })).toThrow(/找不到仓库根/)
+  })
+})
