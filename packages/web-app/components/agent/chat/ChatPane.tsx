@@ -167,7 +167,8 @@ export interface ChatPaneProps {
   dockFilesLabel?: string
   /** 舱壳：坞层级压在舱浮窗层之上（舱内任何线程都成立，与坞内容无关）。 */
   dockElevated?: boolean
-  /** 舱壳注入（Cabin P3）：舱内新建任务绑 cabin_id + 复用舱 workspace。 */
+  /** 舱壳注入：舱上下文（items 回执 / 舱主判定 / SSE 订阅兜底）。
+   *  2026-12-14 起**不参与**任务创建绑定 —— 菜单建任务一律舱外，舱内归属只由汐音建立。 */
   cabinId?: string | null
   cabinWorkspaceId?: string | null
   /** 全域座舱（S5）：composer 搬到全域底栏时的 portal 目标；缺省 = 行内 composer。 */
@@ -1035,9 +1036,10 @@ export function ChatPane({
               : {}),
           },
           project_ids: session.projectIds,
-          ...(cabinId ? { cabin_id: cabinId } : {}),
+          // 菜单建任务一律舱外（2026-12-14 用户口径）：舱内归属只由汐音派发建立。
+          // 也不能借用舱 workspace —— 同舱不变量会把它认领回舱（tasks-service.bindWorkspaceCabin）。
           ...(taskCwd.kind === 'default'
-            ? (cabinWorkspaceId ? { workspace_id: cabinWorkspaceId } : {})
+            ? {}
             : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path }),
         })
         // The org this task landed in is the user's working org — reuse it for
@@ -1065,7 +1067,7 @@ export function ChatPane({
     pendingTaskSession, creatingTask, sessionId, setSessionId, sendMessage, createNewSession,
     model, effort, maxContext, pendingProvider, currentProvider,
     refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
-    cabinId, cabinWorkspaceId, onSessionCreated,
+    onSessionCreated,
   ])
 
   const handleSelectSession = useCallback((id: string) => {
