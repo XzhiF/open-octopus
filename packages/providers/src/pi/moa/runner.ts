@@ -29,7 +29,6 @@ export interface MoaExpertSpec {
   /** 已解析的真实 id（provider/model）。 */
   model: string
   label: string
-  role?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 }
 
@@ -46,7 +45,6 @@ export type MoaExpertEvent =
       expertIndex: number
       model: string
       label: string
-      role?: string | null
       /** 专家隔离目录（落 subagent_runs.cwd，产物相对它的绝对路径已在 artifacts 里）。 */
       dir?: string
       /** 专家收到的需求正文（详情窗「主 Agent 的指令」）。 */
@@ -112,7 +110,6 @@ export interface MoaExpertResult {
   index: number
   model: string
   label: string
-  role: string | null
   status: MoaExpertStatus
   summary: string
   artifacts: string[]
@@ -215,7 +212,6 @@ function writeExpertMeta(dir: string, result: MoaExpertResult): void {
       JSON.stringify({
         model: result.model,
         label: result.label,
-        role: result.role,
         status: result.status,
         startedAt: result.startedAt,
         endedAt: new Date().toISOString(),
@@ -376,7 +372,6 @@ async function runOne(
     index: index + 1,
     model: spec.model,
     label: spec.label,
-    role: spec.role ?? null,
     status,
     summary,
     artifacts,
@@ -430,7 +425,6 @@ async function runOne(
     expertIndex: index + 1,
     model: spec.model,
     label: spec.label,
-    role: spec.role ?? null,
     dir,
     prompt: expertPrompt,
   })
@@ -480,7 +474,6 @@ async function runOne(
       systemPrompt: buildExpertSystemPrompt({
         dir,
         artifactContract: opts.artifactContract,
-        role: spec.role,
       }),
       extensions: [hooksOf(), createMoaIsolationGuard(dir)],
       tools: ['read', 'write', 'edit', 'ls'],

@@ -83,8 +83,6 @@ export const MoaModelRefSchema = z.object({
   id: z.string().min(1),
   /** 展示名；缺省用 custom_providers 里的 name。 */
   label: z.string().optional(),
-  /** 可选视角提示，拼进该专家的 system prompt。 */
-  role: z.string().optional(),
   /** 可选思考强度；缺省不设置（用模型默认）。 */
   effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 })

@@ -133,7 +133,8 @@ export interface MoaExpertPayload {
   index: number
   model: string
   label: string
-  role: string | null
+  /** @deprecated 旧 run 的每模型视角；2026-12-14 起所有专家同一题目，新数据不再带。 */
+  role?: string | null
   status: string
   summary: string
   artifacts: string[]
