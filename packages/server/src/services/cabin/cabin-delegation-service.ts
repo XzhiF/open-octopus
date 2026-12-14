@@ -17,6 +17,8 @@ import type { CabinService } from "./cabin-service"
 import type { CabinCommService } from "./cabin-comm-service"
 import { getSessionService } from "../agent/session-service"
 import { isStreamActive } from "../agent/agent-service"
+import { SessionCacheContextDAO } from "../../db/dao/session-cache-context-dao"
+import { listConsultableClones, resolveCloneHomeDir, resolveCloneRolePack } from "../agent/clone-resolver"
 import { briefLines, normalizeBrief, type CabinBriefInput, type NormalizedBrief } from "./cabin-brief"
 
 const now = () => new Date().toISOString()
@@ -44,6 +46,15 @@ export interface DelegateInput {
   noWake?: boolean
   /** 缺省 xiyin；用户自开会话走 registerUserSession。 */
   origin?: CabinDelegationOrigin
+}
+
+export interface OpenSessionInput {
+  /** 编队行标题；缺省取首条消息前 30 字，再缺省「会话」。 */
+  title?: string | null
+  /** 当前身份（分身 slug）；缺省 = 基础身份（主 Agent）。 */
+  clone?: string | null
+  /** 可选首条消息：给了就唤醒这一轮。 */
+  firstMessage?: string | null
 }
 
 export class CabinDelegationService {
@@ -193,6 +204,41 @@ export class CabinDelegationService {
     this.appendAudit(cabinId, row, "register", { origin: "user" })
     try { this.deps.service.notifyViewChanged(cabinId) } catch { /* view hook optional */ }
     return row
+  }
+
+  /**
+   * 汐音开一条普通会话（2026-12-14 用户）：等价于人在编队里点「新会话」再选分身 ——
+   * 走同一本账（origin=user），不建任务、不挂 doer 工具；分身身份写成会话角色卡。
+   */
+  openSession(cabinId: string, input: OpenSessionInput): { row: CabinDelegationRow; sessionId: string } {
+    const cabin = this.mustCabin(cabinId)
+    const clone = (input.clone ?? "").trim() || null
+    if (clone && !resolveCloneRolePack(clone)) {
+      const known = listConsultableClones().map((c) => c.name)
+      throw new Error(`未知分身：${clone}${known.length ? `（可用：${known.join(" / ")}）` : ""}`)
+    }
+    const session = getSessionService().createSession({
+      // 与前端「新会话选分身」同源：没手动挑目录时落在分身自己的工作区。
+      cwd: (clone ? resolveCloneHomeDir(clone) : null) ?? cabin.path,
+      cabin_id: cabinId,
+    })
+    if (clone) {
+      new SessionCacheContextDAO(this.deps.cabin.getDb()).setActiveExpert(session.id, clone, "clone")
+    }
+    const firstMessage = (input.firstMessage ?? "").trim() || null
+    const row = this.registerUserSession(cabinId, {
+      sessionId: session.id,
+      title: (input.title ?? "").trim() || firstMessage?.slice(0, 30) || null,
+      intent: firstMessage,
+    })
+    if (firstMessage) {
+      void this.deps.comm.wakeSessionPublic(
+        session.id,
+        cabin.org ?? "",
+        `[汐音 · 新会话] ${firstMessage}\n\n这是用户让汐音新开的一条会话；按上面的内容开始，做完在会话里给结论。`,
+      )
+    }
+    return { row, sessionId: session.id }
   }
 
   private wakeMessage(row: CabinDelegationRow, brief: NormalizedBrief | null, intent: string): string {

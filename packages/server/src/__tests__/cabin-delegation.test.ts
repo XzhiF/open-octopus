@@ -24,6 +24,7 @@ let db: Database.Database
 let dao: CabinDAO
 let delegations: CabinDelegationService
 let service: CabinService
+let delegationDAO: CabinDelegationDAO
 const appended: Array<{ sessionId: string; workspaceId: string | null }> = []
 
 beforeAll(() => {
@@ -43,7 +44,7 @@ beforeAll(() => {
   initSessionService(sessionDAO)
   service = new CabinService(dao)
 
-  const delegationDAO = new CabinDelegationDAO(db)
+  delegationDAO = new CabinDelegationDAO(db)
   service.bindInfra({
     agentSessionDAO: sessionDAO,
     taskDAO: new TaskDAO(db),
@@ -64,6 +65,7 @@ afterAll(() => db.close())
 beforeEach(() => {
   db.prepare("DELETE FROM cabin_delegations").run()
   db.prepare("DELETE FROM messages").run()
+  db.prepare("DELETE FROM session_role_states").run()
   appended.length = 0
 })
 
@@ -343,5 +345,51 @@ describe("用户自开会话（origin=user）：同一种会话，只差谁开�
     expect(delegations.get(row.id)?.state).toBe("running")
     delegations.reconcileRunning()
     expect(delegations.get(row.id)?.state).toBe("done")
+  })
+})
+
+// 2026-12-14 用户：汐音也能开普通会话（原先只有人能在编队里点「新会话」）。
+// 语义与用户自开完全一致（origin=user），只多两件事：可选分身身份、可选首条消息。
+describe("openSession：汐音开一条普通会话（可指定分身 / 可带首条消息）", () => {
+  const openWith = (wakes: string[]) => new CabinDelegationService({
+    cabin: dao,
+    delegations: delegationDAO,
+    service,
+    comm: {
+      wakeSessionPublic: async (_id: string, _org: string, message: string) => { wakes.push(message) },
+    } as unknown as CabinCommService,
+  })
+
+  it("建会话 + 登记 origin=user + 分身写入角色卡（不唤醒）", () => {
+    const out = delegations.openSession(CABIN, { title: "让分身看方案", clone: "workspace" })
+    expect(out.row.origin).toBe("user")
+    expect(out.row.doer_session_id).toBe(out.sessionId)
+    expect(out.row.title).toBe("让分身看方案")
+
+    const session = db.prepare("SELECT cabin_id, title FROM sessions WHERE id = ?")
+      .get(out.sessionId) as { cabin_id: string; title: string }
+    expect(session.cabin_id).toBe(CABIN)
+    // 会话标题仍归 chat 路由自动起（登记不写会话标题）。
+    expect(session.title).toBe("新会话")
+
+    const role = db.prepare(
+      "SELECT active_expert, expert_kind FROM session_role_states WHERE session_id = ?",
+    ).get(out.sessionId) as { active_expert: string; expert_kind: string }
+    expect(role).toMatchObject({ active_expert: "workspace", expert_kind: "clone" })
+  })
+
+  it("first_message：登记 intent 并唤醒一轮（带出处抬头）", () => {
+    const wakes: string[] = []
+    const out = openWith(wakes).openSession(CABIN, { firstMessage: "先把限流阈值整理出来" })
+    expect(out.row.origin).toBe("user")
+    expect(out.row.intent_text).toBe("先把限流阈值整理出来")
+    expect(out.row.title).toBe("先把限流阈值整理出来")
+    expect(wakes).toHaveLength(1)
+    expect(wakes[0]).toContain("[汐音 · 新会话] 先把限流阈值整理出来")
+  })
+
+  it("未知分身被拒（不建会话、不落账）", () => {
+    expect(() => delegations.openSession(CABIN, { clone: "no-such-clone" })).toThrow(/未知分身/)
+    expect(delegations.list(CABIN)).toHaveLength(0)
   })
 })
