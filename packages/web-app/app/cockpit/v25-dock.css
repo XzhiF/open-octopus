@@ -229,6 +229,37 @@
   border-radius: 14px;
 }
 
+/* duo 切 tab 时 header 不跳：标题吃掉余量（起点定住、左对齐），
+   表情 / 身份 / 遥测数值占固定槽；改名有无、标题长短都不再挤动左边那排。 */
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-sp { display: none; }
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title-in {
+  flex: 1 1 48px;
+  min-width: 48px;
+  max-width: none;
+  text-align: left;
+}
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-emo {
+  flex: 0 0 16px;
+  width: 16px;
+  display: inline-grid;
+  place-items: center;
+}
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-id {
+  flex: 0 0 104px;
+  width: 104px;
+  max-width: none;
+}
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-model { min-width: 122px; }
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-ctx { min-width: 112px; }
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight] .ck12-tc.is-model { min-width: 108px; }
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight] .ck12-tc.is-ctx { min-width: 44px; }
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-comms-act:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
 /* ── 右栏顶部后台 tab 条（2026-12-11 改版）──────────────────────────────
    原先是几张卡片压在右栏窗顶上 —— 用户：「我在一个浮窗这里看到我不明白当前激活的
    这个窗口，它像是模型这些信息都看不到」。改成一行 tab：
@@ -240,102 +271,127 @@
   z-index: 133;
   display: flex;
   align-items: flex-end;
-  gap: 2px;
-  padding: 0 4px;
+  gap: 1px;
+  padding: 0 6px;
   box-sizing: border-box;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  /* 上圆角、下平边 —— tab 条凸在右栏窗顶之上，底边与窗顶接成一体。 */
-  border-radius: 8px 8px 0 0;
-  background: linear-gradient(180deg, rgba(10, 8, 24, 0.92), rgba(16, 13, 34, 0.86));
-  border: 1px solid rgba(46, 230, 214, 0.16);
-  border-bottom: none;
+  /* 方案 C 切角舰桥签（2026-12-14 用户选定）：不要整条黑底，tab 自己切角；
+     底线是一条渐隐导轨。 */
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+.ck12-duotabs::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(185, 179, 217, 0.35), transparent);
 }
 
 .ck12-duotabs::-webkit-scrollbar { display: none; }
 
+/* 整块 tab 就是按钮：可点区域 = 看得见的整片，指针始终是手形；不带 ✕（关窗在窗头）。
+   长度上限 156px：标题再长也只省略，不把右栏 tab 条撑坏。 */
 .ck12-duotab {
   position: relative;
   display: flex;
-  align-items: stretch;
-  flex: 0 1 auto;
-  min-width: 56px;
-  max-width: 180px;
-  height: 22px;
-}
-
-.ck12-duotab-btn {
-  display: flex;
   align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0 7px;
-  border-radius: 5px 5px 0 0;
-  border: 1px solid transparent;
-  border-bottom: none;
-  background: rgba(255, 255, 255, 0.035);
-  color: var(--ck12-metal2, #8D86B8);
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 64px;
+  max-width: 156px;
+  height: 22px;
+  padding: 0 9px;
   font-size: 10px;
   line-height: 1;
+  font-weight: 600;
+  color: rgba(232, 228, 255, 0.78);
+  background: linear-gradient(180deg, rgba(185, 179, 217, 0.30), rgba(185, 179, 217, 0.15));
+  clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%);
   cursor: pointer;
-  transition: color 0.15s, background 0.15s, border-color 0.15s;
+  transition: color 0.15s, background 0.15s, filter 0.15s;
 }
 
-.ck12-duotab-btn:hover {
-  color: var(--ck12-ink, #E8E4FF);
-  background: rgba(255, 255, 255, 0.07);
+.ck12-duotab:hover {
+  color: #fff;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--waccent, #2EE6D6) 30%, rgba(185, 179, 217, 0.30)),
+    color-mix(in srgb, var(--waccent, #2EE6D6) 12%, rgba(185, 179, 217, 0.15))
+  );
 }
 
-.ck12-duotab-btn:focus-visible {
+.ck12-duotab:focus-visible {
   outline: 2px solid var(--waccent, #2EE6D6);
   outline-offset: -2px;
 }
 
+.ck12-duotab.is-active {
+  color: #fff;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--waccent, #2EE6D6) 40%, rgba(22, 18, 52, 0.9)),
+    color-mix(in srgb, var(--waccent, #2EE6D6) 14%, rgba(12, 10, 30, 0.9))
+  );
+  filter: drop-shadow(0 -3px 10px color-mix(in srgb, var(--waccent, #2EE6D6) 40%, transparent));
+}
+
+/* 激活签顶缘 2px 项目色亮条 + 底缘与窗顶接缝的微光。 */
+.ck12-duotab.is-active::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--waccent, #2EE6D6);
+  box-shadow: 0 0 10px var(--waccent, #2EE6D6);
+}
+
+.ck12-duotab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--waccent, #2EE6D6) 55%, transparent));
+}
+
+.ck12-duotab-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--waccent, #2EE6D6);
+  box-shadow: 0 0 7px var(--waccent, #2EE6D6);
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+
+.ck12-duotab.is-active .ck12-duotab-dot { opacity: 1; }
+
 .ck12-duotab-t {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.ck12-duotab.is-active .ck12-duotab-btn {
-  color: var(--ck12-ink, #E8E4FF);
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(46, 230, 214, 0.28);
-  box-shadow: inset 0 2px 0 var(--waccent, #2EE6D6), 0 -2px 8px rgba(0, 0, 0, 0.35);
-}
-
-/* 后台 tab 的 ✕：hover 才露，免得一行全是叉（用户 2026-12-11「关不掉了」）。 */
-.ck12-duotab-x {
-  position: absolute;
-  top: 50%;
-  right: 2px;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  background: rgba(8, 6, 22, 0.72);
-  color: var(--ck12-metal2, #8D86B8);
-  font-size: 8px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.14s, color 0.14s, border-color 0.14s;
-}
-
-.ck12-duotab:hover .ck12-duotab-x,
-.ck12-duotab-x:focus-visible { opacity: 1; }
-
-.ck12-duotab-x:hover {
-  color: #FF5C5C;
-  border-color: rgba(255, 92, 92, 0.5);
-}
+/* HUD 整条 z-210、54px 盒压住凸在窗顶的 duo tab 条上半截：空盒不吃指针，按钮各自吃。 */
+.ck12-hud { pointer-events: none; }
+.ck12-hud > * { pointer-events: auto; }
+.ck12-hud > .ck12-hud-center { pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ck12-duotab-btn, .ck12-duotab-x { transition: none; }
+  .ck12-duotab { transition: none; }
 }
 
 

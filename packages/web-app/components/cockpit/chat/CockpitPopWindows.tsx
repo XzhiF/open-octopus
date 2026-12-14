@@ -354,14 +354,17 @@ function CockpitPopWinView({
         ) : (
           <span className="ck12-cwin-title">{thread.title}</span>
         )}
-        {renameable && !renamingThis && (
+        {!renamingThis && (
           <button
             type="button"
             className="ck12-comms-act"
-            aria-label="改名"
-            title="改名 · 重命名这条会话"
+            aria-label={renameable ? '改名' : '不可改名'}
+            title={renameable
+              ? '改名 · 重命名这条会话'
+              : '任务线程名由任务决定，不能在这里改名'}
+            disabled={!renameable}
             data-testid={`cockpit-win-rename-${win.id}`}
-            onClick={() => wins.beginRename(thread.sessionId!)}
+            onClick={() => { if (renameable) wins.beginRename(thread.sessionId!) }}
             {...fitAttrs('rename', FIT_PRIORITY.rename, '改名', { glyph: '✎', hint: '重命名这条会话' })}
           >
             ✎ 改名

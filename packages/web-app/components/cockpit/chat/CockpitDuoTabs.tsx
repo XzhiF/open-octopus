@@ -19,16 +19,17 @@
 //
 // 关键点：
 //   · tab 列表 = 右栏当前那扇 + 全部后台，**当前那扇排第一**（点谁谁上来，其余顺序不动）；
+//   · tab 只负责切换（整块是按钮，无 ✕；关窗在窗头）；
 //   · 隧道窗（`gate:g1`）和本地编队窗（`w3`）混在同一个列表里 —— duo 的 id 本来就是
 //     字符串，只是这里渲染时要去两套 store 分别找标题；
-//   · tab 只占 30px（DUO_TAB_H），几何由 duoSideBody 从右栏让出来，左栏不受影响。
+//   · tab 条向上凸在右栏窗顶之外（DUO_TAB_H），不占右栏高度，左右两栏严格等高。
 
 import { useEffect, useMemo, useState } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
 import { DUO_TAB_H, duoPairRects, duoTabOrder, duoTabRect } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
-import { closeGate, useGateWins } from '../gate/gate-store'
+import { useGateWins } from '../gate/gate-store'
 import { useGateCabins } from '../gate/gate-cabins'
 import { GATE_SLOT_PREFIX } from './split-layout'
 
@@ -36,8 +37,6 @@ interface TabItem {
   id: string
   title: string
   accent: string
-  /** 时空隧道的通道窗（关闭要走 closeGate，不能走 wins.closeWindow）。 */
-  gateId: string | null
 }
 
 export function CockpitDuoTabs() {
@@ -73,7 +72,6 @@ export function CockpitDuoTabs() {
           id,
           title: info?.cabin.name ?? (gate ? '通道' : '（已关闭）'),
           accent: info?.color ?? 'var(--ck12-sky)',
-          gateId,
         }
       }
       // ── 本地编队窗 ──
@@ -83,12 +81,11 @@ export function CockpitDuoTabs() {
         id,
         title: win?.title || thread?.title || '新会话',
         accent: thread?.accent ?? 'var(--ck12-sky)',
-        gateId: null,
       }
     })
   }, [duo.order, wins.windows, byKey, gates, cabins])
 
-  // 只有一扇窗时没什么可切 —— 不出现，右栏也就不用让这 30px。
+  // 只有一扇窗时没什么可切 —— 不出现。
   if (!duo.on || split.on || !rect || tabs.length < 2) return null
 
   return (
@@ -102,45 +99,23 @@ export function CockpitDuoTabs() {
       {tabs.map((tab) => {
         const active = tab.id === duo.withWin
         return (
-          <div key={tab.id} className={`ck12-duotab${active ? ' is-active' : ''}`} style={{ ['--waccent' as string]: tab.accent }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className="ck12-duotab-btn"
-              data-testid={`cockpit-duo-tab-${tab.id}`}
-              title={`${tab.title}${active ? ' · 当前' : ' · 点这张换到右栏'}`}
-              onClick={() => { if (!active) duo.swap(tab.id) }}
-            >
-              <span className="ck12-duotab-t">{tab.title}</span>
-            </button>
-            {/* 后台的 tab 给一个 hover 才露出来的 ✕ —— 用户 2026-12-11「关不掉了」。
-                关隧道窗走 closeGate（它自己会 duo.drop），本地窗走 closeWindow。 */}
-            {!active && (
-              <button
-                type="button"
-                className="ck12-duotab-x"
-                aria-label={`关闭 ${tab.title}`}
-                title="关闭这扇窗（会话仍保留）"
-                data-testid={`cockpit-duo-tab-close-${tab.id}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  if (tab.gateId) closeTunnel(tab.gateId, duo)
-                  else wins.closeWindow(tab.id)
-                }}
-              >
-                ✕
-              </button>
-            )}
-          </div>
+          // tab 本身就是整块按钮：整片可点、指针一直是小手；不带 ✕（关窗在窗头）。
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`ck12-duotab${active ? ' is-active' : ''}`}
+            style={{ ['--waccent' as string]: tab.accent }}
+            data-testid={`cockpit-duo-tab-${tab.id}`}
+            title={`${tab.title}${active ? ' · 当前' : ' · 点这张换到右栏'}`}
+            onClick={() => { if (!active) duo.swap(tab.id) }}
+          >
+            <i className="ck12-duotab-dot" aria-hidden="true" />
+            <span className="ck12-duotab-t">{tab.title}</span>
+          </button>
         )
       })}
     </div>
   )
-}
-
-/** 关隧道窗：gate-store 那边管渲染，duo 这边要一起摘（否则 tab 留下死项）。 */
-function closeTunnel(gateId: string, duo: { drop: (id: string) => void }): void {
-  duo.drop(`${GATE_SLOT_PREFIX}${gateId}`)
-  closeGate(gateId)
 }
