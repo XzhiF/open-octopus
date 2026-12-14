@@ -79,3 +79,58 @@ describe("ChatArea — 未答提问卡的边界（2026-12-04）", () => {
     expect(screen.getByText("ags_ 表怎么处理？")).toBeInTheDocument()
   })
 })
+
+// design 41 把作者提问卡（镜像卡）落到提问者自己的会话 —— 同一提问在转录里
+// 已有 AuthorAskCard，底部恢复卡不能再画一张（2026-12-14 用户实机：两张卡）。
+const mirrorMsg: AgentMessage = {
+  id: "mirror-1",
+  session_id: "s1",
+  role: "user",
+  content: "[任务提问 · 待回答] 可用工具一览 在问你",
+  created_at: "2026-12-04T05:33:15.000Z",
+  is_summary: false,
+  is_compressed: false,
+  is_edited: false,
+  displayType: "event",
+  activity: {
+    status: "awaiting_input",
+    payload: {
+      authorAsk: true,
+      authorSessionId: "s1",
+      askMessageId: "a-ask",
+      taskName: "可用工具一览",
+      questions: QUESTIONS,
+    },
+  },
+} as AgentMessage
+
+describe("ChatArea — 镜像提问卡去重（2026-12-14）", () => {
+  it("转录里已有镜像卡 → 底部恢复卡不再画（只留 AuthorAskCard 一张）", () => {
+    const { container } = render(
+      <ChatArea {...baseProps} tui messages={[askMsg, mirrorMsg]} />,
+    )
+    expect(container.querySelectorAll('[data-testid="author-ask-card"]')).toHaveLength(1)
+    expect(screen.getAllByText("ags_ 表怎么处理？")).toHaveLength(1)
+  })
+
+  it("没有镜像卡 → 照旧由底部恢复卡兜底", () => {
+    const { container } = render(<ChatArea {...baseProps} tui messages={[askMsg]} />)
+    expect(container.querySelectorAll('[data-testid="author-ask-card"]')).toHaveLength(0)
+    expect(screen.getAllByText("ags_ 表怎么处理？")).toHaveLength(1)
+  })
+
+  it("流式期已落镜像卡 → timeline 里的 disabled 预览卡不再重复", () => {
+    const { container } = render(
+      <ChatArea
+        {...baseProps}
+        tui
+        streaming
+        messages={[mirrorMsg]}
+        toolCalls={[{ id: "ask-1", name: "AskUserQuestion", input: QUESTIONS, status: "start" } as ToolCallRecord]}
+        streamTimeline={[{ kind: "tool", id: "ask-1" }]}
+      />,
+    )
+    expect(container.querySelectorAll('[data-testid="author-ask-card"]')).toHaveLength(1)
+    expect(screen.getAllByText("ags_ 表怎么处理？")).toHaveLength(1)
+  })
+})

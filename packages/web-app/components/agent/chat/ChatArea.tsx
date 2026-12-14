@@ -203,7 +203,8 @@ interface ChatAreaProps {
   heroEmpty?: boolean
   /** hero 态输入框下方的第二行（工作区选择等）；身份 chip 由 ChatArea 自绘。 */
   composerHeroFooter?: ReactNode
-  /** 会话长期身份（v59 分身）：＋ 按钮展示当前身份，面板里可委派 / 切换。 */
+  /** 会话长期身份（v59 分身）：面板里可委派 / 切换；＋ 按钮本身始终是加号，
+   *  当前身份只由右侧 identityDisplay 贴纸展示（2026-12-14 用户实机：两处重复）。 */
   identity?: ComposerIdentityControls
   /** 控件条「当前身份」贴纸：任务线程只读，普通会话悬停 ✕ 清除回主身份。
    *  缺省 = 该宿主不展示身份贴纸（hero 新会话由下方选择器承担）。 */
@@ -465,7 +466,26 @@ export function ChatArea({
     scrollObserverRef.current?.disconnect()
     scrollObserverRef.current = null
   }, [])
-  const unansweredAsk = useMemo(() => findUnansweredAsk(messages), [messages])
+  // design 41 起作者提问卡落在提问者自己的会话里（转录里的 AuthorAskCard）。
+  // 同一提问不再由底部 QuestionCard 恢复卡重复画一遍。
+  const askMirrorIds = useMemo(
+    () => (tui ? mirroredAskMessageIds(messages) : null),
+    [messages, tui],
+  )
+  const unansweredAsk = useMemo(
+    () => findUnansweredAsk(messages, askMirrorIds ?? undefined),
+    [messages, askMirrorIds],
+  )
+  // 本轮已落了镜像卡 → 流式 timeline 里的 disabled AskUserQuestion 预览也不再画。
+  const liveAskMirrored = useMemo(() => {
+    if (!tui) return false
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i]
+      if (isAuthorAskMirror(m)) return true
+      if (m.role === 'user' && m.displayType !== 'event') return false
+    }
+    return false
+  }, [messages, tui])
 
   // 直播区已经按到达位置画了注入行（streamTimeline kind='inject'，2026-12-01）：
   // 历史区那条同 id 的乐观行在直播期不再重复画 —— 它会被本轮已很高的直播块
@@ -1351,6 +1371,7 @@ export function ChatArea({
                     // QuestionCard (reused) — the answer is sent as the next
                     // user message, which resumes the provider session.
                     if (tc.name === 'AskUserQuestion') {
+                      if (liveAskMirrored) return null
                       return (
                         <QuestionCard
                           key={item.id}
@@ -1467,7 +1488,8 @@ export function ChatArea({
                 成为下一条 user 消息，clone 会话 resume 续流；用户一旦发言，
                 findUnansweredAsk 反向扫描先见 user → 卡片自动消失。
                 也覆盖重开弹窗/刷新后的恢复：持久化行 metadata.tool_calls。
-                队列非空 = 收轮后马上自动发出（2026-12-04）：先不画，避免闪一帧。 */}
+                队列非空 = 收轮后马上自动发出（2026-12-04）：先不画，避免闪一帧。
+                转录里已有 design 41 的作者提问卡（镜像卡）时不画 —— 否则同一提问两张卡。 */}
             {!streaming && queue.length === 0 && unansweredAsk && (
               <QuestionCard
                 key={unansweredAsk.key}
@@ -2169,12 +2191,32 @@ function AutoFollowPre({ text }: { text: string }) {
 }
 
 
+/** 作者提问镜像卡（design 41：卡片落在提问者自己的会话）判定。 */
+export function isAuthorAskMirror(message: AgentMessage): boolean {
+  if (message.displayType !== 'event') return false
+  const payload = message.activity?.payload as { authorAsk?: unknown } | undefined
+  return payload?.authorAsk === true
+}
+
+/** 转录里已有镜像卡渲染的提问（= 原 assistant 消息 id）。 */
+export function mirroredAskMessageIds(messages: AgentMessage[]): ReadonlySet<string> {
+  const ids = new Set<string>()
+  for (const m of messages) {
+    if (!isAuthorAskMirror(m)) continue
+    const id = (m.activity?.payload as { askMessageId?: unknown } | undefined)?.askMessageId
+    if (typeof id === 'string' && id) ids.add(id)
+  }
+  return ids
+}
+
 /** AskUserQuestion 恢复判据（纯函数，单测覆盖）：从尾部反向找「未回答的
  *  问题」—— 遇 user 消息即停（用户已作答 = 问题被消费）。input 缺失时回退
  *  result 自带的 {questions}（interactionSession 上线前的旧回显行同样能恢复
- *  成可点卡片）；解析不出非空 questions 数组 → 视为无问题。 */
+ *  成可点卡片）；解析不出非空 questions 数组 → 视为无问题。
+ *  `mirrored` = 已由镜像卡渲染的原消息 id：命中即返回 null（不复画恢复卡）。 */
 export function findUnansweredAsk(
   messages: AgentMessage[],
+  mirrored?: ReadonlySet<string>,
 ): { key: string; input: unknown } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -2188,6 +2230,7 @@ export function findUnansweredAsk(
     // 同一行可能问过多次（模型常在收尾再问一遍）：答案对应最后一次。
     const ask = m.tool_calls.findLast((tc) => tc.name === 'AskUserQuestion')
     if (!ask) continue
+    if (mirrored?.has(m.id)) return null
     let raw: unknown = ask.input ?? ask.result
     if (typeof raw === 'string') {
       try { raw = JSON.parse(raw) } catch { raw = null }

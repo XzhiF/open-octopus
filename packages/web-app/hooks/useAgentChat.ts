@@ -1209,27 +1209,53 @@ export function useAgentChat(sessionId: string | null, options?: {
           return
         }
         inflightSendRef.current = null
-        setError(data.message)
-        setStreaming(false)
-        setStreamingSessionId(null)
-        setTurnStartedAt(null)
-        streamingRef.current = false
-        streamingSessionRef.current = null
-        setBackgroundTasks([])
-        setWaitPhase(null)
-        setHandoffLive(null)
-        setStatusMessage('')
-        // Transport died without a terminal frame: the server may still have
-        // finalized a partial row before the socket dropped. Re-read once so a
-        // reload-after-crash shows whatever was actually produced (and the
-        // persisted error row, when the server survived long enough to write it).
-        if (data.code === 'STREAM_EOF' || data.code === 'STREAM_STALL') {
-          // A failed reload must not replace the more specific transport error
-          // with the generic 「Failed to load messages」 banner.
-          void loadMessages({ onlyWhenIdle: true }).then(() => {
-            setError((prev) => (prev === LOAD_MESSAGES_ERROR ? data.message : prev))
-          })
+        const settleTransportError = (transport: boolean) => {
+          setError(data.message)
+          setStreaming(false)
+          setStreamingSessionId(null)
+          setTurnStartedAt(null)
+          streamingRef.current = false
+          streamingSessionRef.current = null
+          setBackgroundTasks([])
+          setWaitPhase(null)
+          setHandoffLive(null)
+          setStatusMessage('')
+          // Transport died without a terminal frame: the server may still have
+          // finalized a partial row before the socket dropped. Re-read once so a
+          // reload-after-crash shows whatever was actually produced (and the
+          // persisted error row, when the server survived long enough to write it).
+          if (transport) {
+            // A failed reload must not replace the more specific transport error
+            // with the generic 「Failed to load messages」 banner.
+            void loadMessages({ onlyWhenIdle: true }).then(() => {
+              setError((prev) => (prev === LOAD_MESSAGES_ERROR ? data.message : prev))
+            })
+          }
         }
+        // 传输层判死（60s 无字节 / 静默 EOF）≠ 回合已死：窗口收进托盘、渲染长
+        // 任务都会让浏览器一段时间处理不到帧，而服务端回合照跑。先问服务端真相，
+        // 还在跑就转尾随，不拿误报打断用户。
+        if (
+          (data.code === 'STREAM_EOF' || data.code === 'STREAM_STALL') &&
+          apiOverrideRef.current?.checkRunning
+        ) {
+          const requestedSessionId = sessionId
+          apiOverrideRef.current.checkRunning(sessionId)
+            .then((r) => {
+              if (sessionIdRef.current !== requestedSessionId) return
+              if (r.running) {
+                startResumePolling(requestedSessionId)
+                return
+              }
+              settleTransportError(true)
+            })
+            .catch(() => {
+              if (sessionIdRef.current !== requestedSessionId) return
+              settleTransportError(true)
+            })
+          return
+        }
+        settleTransportError(data.code === 'STREAM_EOF' || data.code === 'STREAM_STALL')
       },
     }
 

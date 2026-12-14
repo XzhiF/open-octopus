@@ -122,6 +122,54 @@ describe('useSSEConnection terminal guarantee', () => {
     expect(handlers.onError).not.toHaveBeenCalled()
   })
 
+  // 2026-12-14：connect() 优先掐掉上一条没关完的连接 —— 旧看门狗的 lastEventAt
+  // 是老的，下一次发送把 activeRef 置回 true 时会被"唤醒"立刻误报 STREAM_STALL。
+  it('a new connect aborts the previous transport; the old stream cannot settle the new one', async () => {
+    const oldHandlers = { onError: vi.fn(), onDone: vi.fn() }
+    const newHandlers = { onError: vi.fn(), onDone: vi.fn() }
+    const { result } = renderHook(() => useSSEConnection({ stallMs: 5_000, watchdogIntervalMs: 20 }))
+    const oldConn = makeConnection()
+    const newConn = makeConnection()
+
+    act(() => { result.current.connect(oldConn.connection, oldHandlers) })
+    act(() => { result.current.connect(newConn.connection, newHandlers) })
+    expect(oldConn.abort).toHaveBeenCalled()
+
+    await sleep(60)
+    expect(oldHandlers.onError).not.toHaveBeenCalled() // abort 不是错误
+    expect(newHandlers.onError).not.toHaveBeenCalled()
+
+    act(() => { newConn.push(`event: done\ndata: ${JSON.stringify({ session_id: 's-2' })}\n\n`) })
+    await waitFor(() => expect(newHandlers.onDone).toHaveBeenCalledTimes(1))
+    expect(newHandlers.onError).not.toHaveBeenCalled()
+  })
+
+  // 2026-12-14：窗口收进托盘/最小化时 Chromium 会节流帧投递，60s 无字节是误报；
+  // 回到可见时把静默计时清零。
+  it('a hidden page does not trip the stall watchdog; returning resets the clock', async () => {
+    const hidden = { value: true }
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden.value })
+    try {
+      const handlers = { onError: vi.fn(), onDone: vi.fn() }
+      const { result } = renderHook(() => useSSEConnection({ stallMs: 60, watchdogIntervalMs: 10 }))
+      const conn = makeConnection()
+
+      act(() => { result.current.connect(conn.connection, handlers) })
+      await sleep(150) // 远超 60ms，但页面隐藏 → 不算静默
+      expect(handlers.onError).not.toHaveBeenCalled()
+
+      hidden.value = false
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      await sleep(30)
+      expect(handlers.onError).not.toHaveBeenCalled()
+
+      act(() => { conn.push(`event: done\ndata: ${JSON.stringify({ session_id: 's-h' })}\n\n`) })
+      await waitFor(() => expect(handlers.onDone).toHaveBeenCalledTimes(1))
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden
+    }
+  })
+
   // 2026-11-04：后台任务电平帧 → useAgentChat 的「后台运行中」工作行。
   it('parses background_tasks level frames', async () => {
     const tasks = [{ id: 'bg-1', description: 'mvn spring-boot:run', taskType: 'local_bash' }]
