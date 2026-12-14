@@ -426,6 +426,10 @@ export function useAgentChat(sessionId: string | null, options?: {
    *  the user left behind (growing text, in-flow thinking/tool cards). */
   const hydrateFromPartial = useCallback((partial: AgentMessage) => {
     const content = partial.content ?? ''
+    // 本地实时流自己就是权威：中途补拉的 partial 受 500ms 节流，通常更短 ——
+    // 拿它回填会把已收到的正文吞掉（后半段再不来，收口就成半截）。
+    // 尾随他端（resume）没有本地流，这里的 partial 是唯一来源，照常回填。
+    if (streamingRef.current && !resumeModeRef.current) return
     const thinking = partial.thinking ?? ''
     const tools = partial.tool_calls ?? []
     const timeline = streamTimelineFromPartial(partial)

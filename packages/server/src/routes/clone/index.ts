@@ -670,6 +670,14 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
       const assistantMsgId = crypto.randomUUID()
       let partialRowId: string | null = null
       let lastFlushAt = 0
+      /** 尾缘补刷：模型停在半句（后台等待 / 长工具）时不再来 chunk，
+       *  只在下个 chunk 检查节流会让 DB 里的 partial 永远缺最后一截正文。 */
+      let partialFlushTimer: ReturnType<typeof setTimeout> | undefined
+      /** 本行已收口 —— 迟到的补刷不得把它改写回 streaming。 */
+      let partialSettled = false
+      const clearPartialFlushTimer = () => {
+        if (partialFlushTimer) { clearTimeout(partialFlushTimer); partialFlushTimer = undefined }
+      }
 
       try {
         let fullContent = ''
@@ -700,9 +708,8 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
         // as-is here (a live 'start' should keep spinning in the UI); the
         // fail-normalization happens at finalization. Non-fatal: a DB hiccup
         // must never kill the turn.
-        const maybeFlushPartial = () => {
+        const flushPartialNow = () => {
           try {
-            if (Date.now() - lastFlushAt < partialFlushMs) return
             if (!fullContent && !fullThinking && toolCalls.length === 0) return
             lastFlushAt = Date.now()
             const metadata = JSON.stringify({
@@ -727,6 +734,20 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
               err instanceof Error ? err.message : String(err),
             )
           }
+        }
+        const maybeFlushPartial = () => {
+          if (partialSettled) return
+          const wait = partialFlushMs - (Date.now() - lastFlushAt)
+          if (wait > 0) {
+            if (partialFlushTimer) return
+            partialFlushTimer = setTimeout(() => {
+              partialFlushTimer = undefined
+              if (!partialSettled && !aborted) flushPartialNow()
+            }, wait)
+            ;(partialFlushTimer as unknown as { unref?: () => void }).unref?.()
+            return
+          }
+          flushPartialNow()
         }
 
         for await (const chunk of runtime.chat(body.message!, sessionId, providerSessionId, cwd, specUpdateNotice, authoringResourcesContent, abortController.signal, taskHomePath, model, subagents, effort, stableSystemPrompt, turnReminder, (maxContext || autoCompact != null) ? contextWindowEnv(maxContext, autoCompact) : undefined)) {
@@ -908,6 +929,9 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
         // delta) were silently lost on restart.
         const hasAnyContent = fullContent || toolCalls.length > 0 || fullThinking
         if (hasAnyContent) {
+          // 终稿写入：先封掉尾缘补刷，迟到的 partial 回写会把 streaming 带回来。
+          partialSettled = true
+          clearPartialFlushTimer()
           const assistantNow = new Date().toISOString()
 
           const metadata = JSON.stringify({
@@ -1014,6 +1038,8 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
           })
         }
       } catch (err: unknown) {
+        partialSettled = true
+        clearPartialFlushTimer()
         const msg = err instanceof Error ? err.message : String(err)
         // "关闭不丢失": the turn died mid-stream — finalize any partial row
         // so it doesn't linger with streaming:true (a resuming client polls
@@ -1027,6 +1053,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
         }
         await stream.writeSSE({ event: 'error', data: JSON.stringify({ code: 'STREAM_ERROR', message: msg }) })
       } finally {
+        clearPartialFlushTimer()
         unregisterActiveStream(sessionId, streamId)
       }
     })

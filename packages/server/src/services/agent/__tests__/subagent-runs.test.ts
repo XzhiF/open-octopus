@@ -167,7 +167,7 @@ describe("SubagentRunService", () => {
     const service = new SubagentRunService(db)
     service.applyMoaEvent(SESSION, "run-1", {
       phase: "started", expertIndex: 1, model: "miyuanai/deepseek-v4-flash",
-      label: "DeepSeek V4 Flash", role: "工程实现视角", dir: "/run/01", prompt: "需求正文",
+      label: "DeepSeek V4 Flash", dir: "/run/01", prompt: "需求正文",
     })
     service.applyMoaEvent(SESSION, "run-1", { phase: "progress", expertIndex: 1, model: "miyuanai/deepseek-v4-flash", toolUses: 3, lastToolName: "Write" })
     service.applyMoaEvent(SESSION, "run-1", {
@@ -188,7 +188,7 @@ describe("SubagentRunService", () => {
     const row = service.find(SESSION, "moa:run-1:1")!
     expect(row).toMatchObject({
       agent_type: "moa",
-      description: "DeepSeek V4 Flash · 工程实现视角",
+      description: "DeepSeek V4 Flash",
       prompt: "需求正文",
       status: "completed",
       model: "miyuanai/deepseek-v4-flash",
