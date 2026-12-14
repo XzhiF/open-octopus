@@ -219,4 +219,69 @@ describe('ClaudeSDKProvider idle watchdog', () => {
       expect(last.message).toContain('40ms')
     }
   })
+
+  // 2026-12-14 用户事故：前台 `git push` / `sleep 420` 跑了 300s 没有事件，
+  // 看门狗把它当成死流 abort —— 连带杀掉还在跑的后台任务。工具执行期间的
+  // 静默必须按工具预算放行（Bash 自报 timeout + 宽限）。
+  it('前台工具执行期间的静默按工具预算放行', async () => {
+    mockQuery.mockImplementation(({ options }: any) => makeQuery((async function* () {
+      yield {
+        type: 'stream_event',
+        event: { type: 'message_start', message: { id: 'm-1', model: 'test-model' } },
+      }
+      const pre = options.hooks.PreToolUse[0].hooks[0]
+      const post = options.hooks.PostToolUse[0].hooks[0]
+      await pre({
+        tool_name: 'Bash',
+        tool_input: { command: 'git push origin main', timeout: 600_000 },
+        tool_use_id: 't-1',
+      })
+      // 远超 streamIdleTimeoutMs(40ms)，但远小于工具预算
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await post({ tool_name: 'Bash', tool_use_id: 't-1', tool_response: 'done' })
+      yield {
+        type: 'result', subtype: 'success', session_id: 's-1',
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }
+    })()))
+
+    const provider = new ClaudeSDKProvider()
+    const chunks = await drain(provider.sendQuery('hi', '/tmp', undefined, {
+      firstEventTimeoutMs: 1_000,
+      streamIdleTimeoutMs: 40,
+    }))
+
+    expect(chunks.some((c) => c.type === 'error' && c.code === 'IDLE_TIMEOUT')).toBe(false)
+    expect(chunks.at(-1)?.type).toBe('result')
+  })
+
+  it('工具结束后预算收回：继续静默仍按普通预算判死', async () => {
+    mockQuery.mockImplementation(({ options }: any) => makeQuery((async function* () {
+      yield {
+        type: 'stream_event',
+        event: { type: 'message_start', message: { id: 'm-1', model: 'test-model' } },
+      }
+      const pre = options.hooks.PreToolUse[0].hooks[0]
+      const post = options.hooks.PostToolUse[0].hooks[0]
+      await pre({ tool_name: 'Bash', tool_input: { command: 'echo ok' }, tool_use_id: 't-2' })
+      await post({ tool_name: 'Bash', tool_use_id: 't-2', tool_response: 'ok' })
+      // 工具结束后还有一个事件（真实流里就是 tool_result）—— 下一个 demand
+      // 必须回到普通预算，不能在工具预算上继续挂 15min。
+      yield { type: 'stream_event', event: { type: 'message_stop' } }
+      await new Promise(() => {})
+    })()))
+
+    const provider = new ClaudeSDKProvider()
+    const chunks = await drain(provider.sendQuery('hi', '/tmp', undefined, {
+      firstEventTimeoutMs: 1_000,
+      streamIdleTimeoutMs: 40,
+    }))
+
+    const last = chunks.at(-1)
+    expect(last?.type).toBe('error')
+    if (last?.type === 'error') {
+      expect(last.code).toBe('IDLE_TIMEOUT')
+      expect(last.message).toContain('40ms')
+    }
+  })
 })

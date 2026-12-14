@@ -34,6 +34,60 @@ export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
  */
 export const DEFAULT_BACKGROUND_WAIT_TIMEOUT_MS = 60 * 60_000
 
+/** 前台工具执行期间的默认静默预算（工具没有自报 timeout 时）。 */
+export const DEFAULT_TOOL_WAIT_TIMEOUT_MS = 15 * 60_000
+
+/** 单个前台工具的静默预算硬上限。 */
+export const TOOL_WAIT_MAX_MS = 60 * 60_000
+
+/** 工具自报 timeout 之外再给的宽限（进程退出/结果回传的尾巴）。 */
+const TOOL_WAIT_GRACE_MS = 60_000
+
+/**
+ * 工具执行期间允许的静默：工具自报 timeout + 宽限，否则默认值。
+ * 下限是普通流预算（别把既有 300s 收窄），上限 1h。
+ */
+export function resolveToolWaitMs(
+  declaredMs: number | undefined,
+  opts: { defaultMs?: number; floorMs?: number } = {},
+): number {
+  const fallback = opts.defaultMs ?? DEFAULT_TOOL_WAIT_TIMEOUT_MS
+  const candidate = declaredMs !== undefined && Number.isFinite(declaredMs) && declaredMs > 0
+    ? declaredMs + TOOL_WAIT_GRACE_MS
+    : fallback
+  return Math.min(Math.max(candidate, opts.floorMs ?? 0), TOOL_WAIT_MAX_MS)
+}
+
+/**
+ * 在途工具登记表。模型在工具执行期间本来就不产出事件 —— 看门狗据此把
+ * 预算切到「工具预算」，而不是把「正在干活」误判成「流死了」。
+ * （2026-12-14：git push / sleep 等前台命令 300s 无事件被误杀。）
+ */
+export class ToolActivityTracker {
+  private readonly budgets = new Map<string, number>()
+  private anon = 0
+
+  start(id: string | undefined, budgetMs: number): void {
+    this.budgets.set(id ?? `anon-${++this.anon}`, budgetMs)
+  }
+
+  /** 幂等：重复 end / end 未登记的 id 不影响其它在途工具。 */
+  end(id: string | undefined): void {
+    if (id) this.budgets.delete(id)
+  }
+
+  get running(): boolean {
+    return this.budgets.size > 0
+  }
+
+  /** 在途工具里最大的静默预算。 */
+  get budgetMs(): number {
+    let max = 0
+    for (const b of this.budgets.values()) if (b > max) max = b
+    return max
+  }
+}
+
 export class IdleTimeoutError extends Error {
   readonly code = IDLE_TIMEOUT_CODE
 
@@ -66,6 +120,9 @@ export interface GuardIdleOptions {
 
 const TIMEOUT = Symbol('idle-timeout')
 
+/** 等待中复查预算的间隔（工具开始/结束要能中途改变预算）。 */
+const RECHECK_INTERVAL_MS = 250
+
 function assertPositive(value: number, name: string): void {
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`${name} must be a positive finite number`)
@@ -83,14 +140,33 @@ function armTimer(ms: number): { promise: Promise<typeof TIMEOUT>; clear: () => 
 
 function nextWithTimeout<T>(
   iterator: AsyncIterator<T>,
-  ms: number,
+  budget: () => number,
 ): Promise<IteratorResult<T> | typeof TIMEOUT> {
   const pending = iterator.next()
   // The timeout may win this race. The abandoned read must never surface as an
   // unhandled rejection when the transport eventually errors out.
   pending.catch(() => undefined)
-  const timer = armTimer(ms)
-  return Promise.race([pending, timer.promise]).finally(timer.clear)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const startedAt = Date.now()
+  let deadline = startedAt + budget()
+  const timeout = new Promise<typeof TIMEOUT>((resolve) => {
+    const tick = (): void => {
+      // 预算可以在等待中途变大（前台工具开始执行）—— 每拍重读，只放宽不收紧。
+      try {
+        const widened = startedAt + budget()
+        if (widened > deadline) deadline = widened
+      } catch {
+        // 非法预算忽略，保持当前 deadline。
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) { resolve(TIMEOUT); return }
+      timer = setTimeout(tick, Math.min(remaining, RECHECK_INTERVAL_MS))
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+    }
+    timer = setTimeout(tick, Math.min(deadline - startedAt, RECHECK_INTERVAL_MS))
+    ;(timer as unknown as { unref?: () => void }).unref?.()
+  })
+  return Promise.race([pending, timeout]).finally(() => { if (timer) clearTimeout(timer) })
 }
 
 /**
@@ -117,12 +193,15 @@ export async function* guardIdle<T>(
   try {
     for (;;) {
       // A function form is re-read on every demand so the provider can switch
-      // budgets mid-stream (background task started/finished).
-      const budget = waitingForFirst ? options.firstEventMs : idleBudget()
+      // budgets mid-stream (background task started/finished, or a foreground
+      // tool began executing).
+      const first = waitingForFirst
+      const budget = (): number => (first ? options.firstEventMs : idleBudget())
       const result = await nextWithTimeout(iterator, budget)
 
       if (result === TIMEOUT) {
-        const error = new IdleTimeoutError(waitingForFirst ? 'first-event' : 'idle', budget)
+        const timeoutMs = first ? options.firstEventMs : idleBudget()
+        const error = new IdleTimeoutError(first ? 'first-event' : 'idle', timeoutMs)
         try {
           options.onTimeout?.(error)
         } catch {
