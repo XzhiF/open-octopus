@@ -27,6 +27,7 @@ import { cockpitMaxRect, moveCockpitRect, resizeCockpitRect, type Viewport } fro
 import { setWindowMaxed } from '../chat/max-windows'
 import { CockpitConsoleTelemetry, TELEMETRY_FIT } from '../chat/CockpitConsoleTelemetry'
 import { setActiveWin, useActiveWin } from '../chat/active-win'
+import { setWinStreaming } from '../chat/win-streaming'
 import { useSplitSlot } from '../chat/use-split-slot'
 import { useDockDrag } from '../chat/use-dock-drag'
 import { SPLIT_SLOT_MARK } from '../chat/split-layout'
@@ -227,11 +228,14 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
   }, [gate.id, gate.min, maxed])
 
   // 目标舱汐音回话（流式开始）时，若人正在本舱别处，记一个未读。
+  // 同时上报 win-streaming：分屏瓦片按本窗 streaming 换动作。
   const onStreamingChange = useCallback((sid: string | null) => {
+    setWinStreaming(winKey, sid !== null)
     if (!sid) return
     if (activeRef.current === winKey) return
     bumpGateUnread(gate.id)
   }, [gate.id, winKey])
+  useEffect(() => () => setWinStreaming(winKey, false), [winKey])
 
   const land = useCallback(() => {
     if (!info || !nav) return

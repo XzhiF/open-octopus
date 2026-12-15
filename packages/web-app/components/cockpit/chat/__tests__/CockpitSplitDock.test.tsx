@@ -22,6 +22,10 @@ vi.mock('../../state/CockpitStateProvider', () => ({
   useCockpitState: () => mocks.cockpit.value,
 }))
 
+vi.mock('@/components/cabin/CockpitProvider', () => ({
+  useCockpit: () => ({ mood: 'idle' }),
+}))
+
 vi.mock('../use-cockpit-threads', () => ({
   useCockpitThreads: () => ({ byKey: new Map() }),
 }))
