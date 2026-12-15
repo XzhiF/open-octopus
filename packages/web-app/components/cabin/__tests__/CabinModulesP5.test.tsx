@@ -282,14 +282,35 @@ describe('CabinCrew（汐音浮舱）', () => {
   })
 
   // classic-v8：浮舱优先用动态 webp；动图加载失败（打包缺文件 / 老容器）回落静态 PNG。
-  it('动图加载失败 → 回落静态 PNG，不影响下一步切状态', () => {
+  it('动图加载失败 → 回落静态 PNG，不影响下一步切状态', async () => {
     renderCabin(<CabinCrew />, makeView())
     const pod = screen.getByTestId('cabin-crew-pod')
     const img = pod.querySelector('img') as HTMLImageElement
     expect(img.getAttribute('src')).toBe('/cabin/classic/xiyin-idle.webp')
+    // 主图真失败：complete 且 naturalWidth 0；回落判定延后一拍，等它。
+    Object.defineProperty(img, 'complete', { configurable: true, value: true })
+    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 0 })
     fireEvent.error(img)
+    await waitFor(() => {
+      expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
+        .toBe('/cabin/xiyin-idle.png')
+    })
+    // 下一状态仍先试动图（broken 按 src 记，不粘住）
+    fireEvent.click(screen.getByTestId('cabin-crew-frame'))
+    fireEvent.click(screen.getByTestId('cabin-crew-frame'))
     expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
-      .toBe('/cabin/xiyin-idle.png')
+      .toBe('/cabin/classic/xiyin-working.webp')
+  })
+  // 2026-12-15 用户：客户端点汐音气泡变了但立绘退回不动的静图 —— 切 src 打断旧请求
+  // 时浏览器也会给 <img> 派发 error；还在加载（complete=false）的新图不能算坏图。
+  it('切状态打断旧动图请求触发的 error 不回落静图', async () => {
+    renderCabin(<CabinCrew />, makeView())
+    const img = screen.getByTestId('cabin-crew-pod').querySelector('img') as HTMLImageElement
+    expect(img.getAttribute('src')).toBe('/cabin/classic/xiyin-idle.webp')
+    fireEvent.error(img) // jsdom 里没加载完：complete=false
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.getByTestId('cabin-crew-pod').querySelector('img')?.getAttribute('src'))
+      .toBe('/cabin/classic/xiyin-idle.webp')
   })
   it('点击立绘 → 互动对白显示', () => {
     renderCabin(<CabinCrew />, makeView())

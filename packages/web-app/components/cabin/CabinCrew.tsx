@@ -18,6 +18,32 @@ import {
 
 interface Spark { id: number; left: number; top: number; dx: number; dy: number }
 
+// 立绘动图预取成 blob URL：桌面端静态与 API 同源，6 条连接和事件循环会被 SSE /
+// 轮询挤占，换 mood 时再让 `<img src>` 发请求会被排队（连点还会被 abort）；
+// 换成本地 blob 后切状态零请求、毫秒级。
+const animBlobUrls = new Map<string, string>()
+const animBlobPending = new Map<string, Promise<void>>()
+
+function prefetchAnimBlob(mood: MoodKey): Promise<void> {
+  const url = moodPortraitAnim(mood)
+  if (animBlobUrls.has(url)) return Promise.resolve()
+  const pending = animBlobPending.get(url)
+  if (pending) return pending
+  const task = (async () => {
+    try {
+      const res = await fetch(url)
+      if (!res.ok) return
+      animBlobUrls.set(url, URL.createObjectURL(await res.blob()))
+    } catch {
+      // 预取失败就退回直链，靠 onError 回落静态 PNG
+    } finally {
+      animBlobPending.delete(url)
+    }
+  })()
+  animBlobPending.set(url, task)
+  return task
+}
+
 /** 对话可能来自点立绘 / 回流提醒 / 在场（主动搭话）。主动态多一个动作行。 */
 interface CrewDialog {
   text: string
@@ -182,19 +208,37 @@ export function CabinCrew() {
   const meta = CREW[mood] ?? CREW.idle
   const portrait = moodPortrait(mood)
 
-  // 动态立绘（classic-v8）：优先 webp 动图；加载失败回落静态 PNG。
+  // 动态立绘（classic-v8）：优先 webp 动图（blob）；加载失败回落静态 PNG。
   // 切状态时**只改 src、不重建节点** —— 重建会让动图从头下载（原型里会闪白）。
   const animSrc = moodPortraitAnim(mood)
-  const [animBroken, setAnimBroken] = useState(false)
-  const src = animBroken ? portrait : animSrc
-  useEffect(() => { setAnimBroken(false) }, [animSrc])
+  const blobSrc = animBlobUrls.get(animSrc)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const animSrcRef = useRef(animSrc)
+  animSrcRef.current = animSrc
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const src = brokenSrc === animSrc ? portrait : (blobSrc ?? animSrc)
 
-  // 全量预加载：避免切状态那一刻才去下载（1MB 级动图会白一瞬）。
+  // 切 src 打断上一张动图时，浏览器也会给 <img> 派发 error（Electron 里连点汐音必现）。
+  // 不能立刻当成坏图退回静态 PNG —— 等一拍，当前这张真失败（complete 且没像素）才算。
+  const handleImgError = useCallback(() => {
+    const failed = animSrcRef.current
+    window.setTimeout(() => {
+      if (animSrcRef.current !== failed) return
+      const el = imgRef.current
+      if (el && el.complete && el.naturalWidth === 0) setBrokenSrc(failed)
+    }, 0)
+  }, [])
+
+  // blob 预取完成一张就重渲染一次（当前 mood 还没预取完时先用直链顶着）。
+  const [, setBlobTick] = useState(0)
   useEffect(() => {
+    let alive = true
     for (const m of XY_ANIM_MOODS) {
-      const img = new window.Image()
-      img.src = moodPortraitAnim(m)
+      void prefetchAnimBlob(m).then(() => {
+        if (alive) setBlobTick((n) => n + 1)
+      })
     }
+    return () => { alive = false }
   }, [])
 
   // 状态专属叠加物（原型 stateFeedback）：低频、低幅度，不做持续脉动。
@@ -257,7 +301,7 @@ export function CabinCrew() {
           onClick={interact}
           data-testid="cabin-crew-frame"
         >
-          <img src={src} alt="汐音" onError={() => setAnimBroken(true)} draggable={false} />
+          <img ref={imgRef} src={src} alt="汐音" onError={handleImgError} draggable={false} />
           <span className="xy-scan" /><span className="xy-sweep" /><span className="xy-glow" />
           {feedback && <span className="xy-fb" aria-hidden>{feedback}</span>}
           {sparks.map((s) => (
@@ -321,7 +365,8 @@ export function CabinCrew() {
 
       <div className={`crew-hub${hubOpen ? ' open' : ''}`} data-testid="cabin-crew-hub">
         <div className="ch-h">
-          <span className="ch-av"><img src={portrait} alt="汐音" /></span>
+          {/* 头像随 mood 换（2.4MB PNG）：菜单没开不挂载，别跟立绘动图抢连接/事件循环 */}
+          <span className="ch-av">{hubOpen && <img src={portrait} alt="汐音" />}</span>
           <span className="ch-id"><b>汐音</b><span>助理 · 舱灵 · {meta.label}</span></span>
           <button type="button" className="ch-close" title="关闭" onClick={toggleHub}><X className="size-3" /></button>
         </div>
