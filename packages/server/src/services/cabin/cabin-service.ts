@@ -402,6 +402,8 @@ export interface CreateCabinInput {
   path?: string
   requirements?: string
   org?: string | null
+  /** 主会话运行引擎：'claude'（缺省）/ 'pi'。 */
+  provider?: "claude" | "pi"
   /** 老调用方：单 org + 仓库名列表（与 projects 二选一，projects 优先）。 */
   repos?: string[]
   /** 项目关联：ORG（org+repo）/ 本地（localPath，舱内相对）/ 外部（absolutePath + external）。 */
@@ -526,6 +528,7 @@ export class CabinService {
       if (repoEntries.length > 0) writeCabinConfigRepos(cabinPath, repoEntries)
       const session = getSessionService().createSession({
         cwd: cabinPath, workspace_id: ws.id, cabin_id: id,
+        provider: input.provider === "pi" ? "pi" : "claude",
       })
       this.infra.agentSessionDAO.updateSession(session.id, {
         cabin_id: id, title: `${name} · 舱主对话`,

@@ -664,7 +664,7 @@ export function ChatTab({ cabinBridge }: { cabinBridge?: ChatTabCabinBridge } = 
   }, [leftSession, rightSession, focus, issueCommand])
 
   const sidebarProps = {
-    // 桌面内的作战舱段（原型三段左栏：作战舱 · 任务 · 会话）。
+    // 桌面内的左栏（统一父子树：作战舱 · 舱外 · 全局）。
     ...(cabinBridge
       ? {
           cabins: cabinBridge.cabins,

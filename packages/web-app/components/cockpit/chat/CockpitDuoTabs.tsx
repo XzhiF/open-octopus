@@ -32,6 +32,7 @@ import { defaultConsoleRect } from './open-fleet-window'
 import { useGateWins } from '../gate/gate-store'
 import { useGateCabins } from '../gate/gate-cabins'
 import { GATE_SLOT_PREFIX } from './split-layout'
+import { setActiveWin } from './active-win'
 
 interface TabItem {
   id: string
@@ -109,7 +110,11 @@ export function CockpitDuoTabs() {
             style={{ ['--waccent' as string]: tab.accent }}
             data-testid={`cockpit-duo-tab-${tab.id}`}
             title={`${tab.title}${active ? ' · 当前' : ' · 点这张换到右栏'}`}
-            onClick={() => { if (!active) duo.swap(tab.id) }}
+            // 切 tab 同时把激活窗指到它 —— 左舷角色/焦点环跟着走（不用再点窗内正文）。
+            onClick={() => {
+              setActiveWin(tab.id)
+              if (!active) duo.swap(tab.id)
+            }}
           >
             <i className="ck12-duotab-dot" aria-hidden="true" />
             <span className="ck12-duotab-t">{tab.title}</span>

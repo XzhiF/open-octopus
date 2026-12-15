@@ -67,7 +67,6 @@ function renderTree(extra: Record<string, unknown> = {}) {
       activeSessionId="s1"
       sessions={sessions}
       tasks={tasks}
-      cabinTree
       onSelectCabin={vi.fn()}
       onCreateCabin={vi.fn()}
       {...extra}
@@ -189,8 +188,7 @@ describe('ChatSidebar — 左栏父子树（classic-v8）', () => {
         activeCabinId="c1"
         sessions={[session('s1', '调研', 'c1')]}
         tasks={[task('t1', '重构侧栏', 'c1')]}
-        cabinTree
-        onSelectCabin={vi.fn()}
+          onSelectCabin={vi.fn()}
       />,
     )
     expect(screen.queryByTestId('cabin-tree-global')).toBeNull()

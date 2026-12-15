@@ -120,6 +120,8 @@ const createBodySchema = z.object({
   /** 可省略 = 新建工作空间（服务端生成 ~/.octopus/workspaces/cabin-…）。 */
   path: z.string().min(1).optional(),
   requirements: z.string().optional(),
+  /** 主会话运行引擎；缺省 claude。 */
+  provider: z.enum(["claude", "pi"]).optional(),
   org: z.string().nullable().optional(),
   repos: z.array(z.string().min(1)).optional(),
   /** 项目关联；优先于 org+repos。ORG（org+repo）/ 本地（localPath）/ 舱外（absolutePath+external）。 */

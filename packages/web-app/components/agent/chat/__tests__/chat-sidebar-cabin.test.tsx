@@ -30,8 +30,8 @@ const baseProps = {
   onSearchOpenChange: vi.fn(),
 }
 
-describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
-  it('keeps task/session sections and prepends the 作战舱 section', () => {
+describe('ChatSidebar — cabin tree (统一左栏)', () => {
+  it('uses the unified tree: 作战舱 section only, old flat sections and scope switch are gone', () => {
     render(
       <ChatSidebar
         {...baseProps}
@@ -41,27 +41,33 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
         onCreateCabin={vi.fn()}
       />,
     )
-    expect(screen.getByTestId('cabin-section')).toBeInTheDocument()
-    expect(screen.getByTestId('task-session-section')).toBeInTheDocument()
+    expect(screen.getByTestId('cabin-tree')).toBeInTheDocument()
+    expect(screen.queryByTestId('task-session-section')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('chat-scope-switch')).not.toBeInTheDocument()
     expect(screen.getByText('作战舱')).toBeInTheDocument()
-    expect(screen.getByText('任务')).toBeInTheDocument()
-    expect(screen.getByText('会话')).toBeInTheDocument()
     expect(screen.getByText('Aurora')).toBeInTheDocument()
     expect(screen.getByText('Hermes')).toBeInTheDocument()
-    expect(screen.getByTestId('cabin-section').querySelector('[data-cabin-row="c1"]')?.getAttribute('aria-current')).toBe('page')
+    expect(screen.getByTestId('cabin-tree').querySelector('[data-cabin-row="c1"]')?.getAttribute('aria-current')).toBe('page')
   })
 
-  it('clicking a cabin row routes to that cabin', () => {
+  it('clicking a cabin row toggles it; clicking 汐音舰长 enters that cabin', () => {
     const onSelectCabin = vi.fn()
     render(
       <ChatSidebar
         {...baseProps}
-        cabins={[cabin('c1', 'Aurora', 'active'), cabin('c2', 'Hermes', 'dormant')]}
+        cabins={[
+          cabin('c1', 'Aurora', 'active', 'main-1'),
+          cabin('c2', 'Hermes', 'dormant', 'main-2'),
+        ]}
         activeCabinId="c1"
         onSelectCabin={onSelectCabin}
       />,
     )
+    // 舱行整行 = 展开/折叠，不再直接切舱。
     fireEvent.click(screen.getByText('Hermes'))
+    expect(onSelectCabin).not.toHaveBeenCalled()
+    // 跨舱：点另一间舱的主对话叶子 → 进那间舱。
+    fireEvent.click(document.querySelector('[data-main-session="main-2"]') as HTMLElement)
     expect(onSelectCabin).toHaveBeenCalledWith('c2')
   })
 
@@ -94,9 +100,9 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
     expect(screen.queryByTestId('cabin-section-exit')).toBeNull()
   })
 
-  it('desktop rendering without cabin props stays two-section (no cabin entry)', async () => {
+  it('desktop rendering without cabin props still uses the unified tree (no cabin entry)', async () => {
     render(<ChatSidebar {...baseProps} />)
-    expect(screen.queryByTestId('cabin-section')).not.toBeInTheDocument()
+    expect(screen.getByTestId('cabin-tree')).toBeInTheDocument()
     await userEvent.click(screen.getByText('开启新对话'))
     expect(screen.queryByTestId('sidebar-new-cabin')).not.toBeInTheDocument()
   })
@@ -119,8 +125,8 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
     expect(row).toHaveAttribute('aria-current', 'page')
     expect(row).toHaveTextContent('未命名舱')
     expect(row).toHaveTextContent('草稿中')
-    // 计数 = 已有舱 1 + 草稿 1
-    expect(screen.getByTestId('cabin-section')).toHaveTextContent('2')
+    // 计数 = 已有舱 1 + 草稿 1（草稿行在统一树里）
+    expect(screen.getByTestId('cabin-tree')).toHaveTextContent('2')
     fireEvent.click(row)
     expect(onOpenDraft).toHaveBeenCalled()
   })
@@ -138,8 +144,8 @@ describe('ChatSidebar — cabin section (prototype 三段左栏)', () => {
         runningSessionIds={new Set(['sess-a'])}
       />,
     )
-    const running = screen.getByTestId('cabin-section').querySelector('[data-cabin-row="c1"]') as HTMLElement
-    const idle = screen.getByTestId('cabin-section').querySelector('[data-cabin-row="c2"]') as HTMLElement
+    const running = screen.getByTestId('cabin-tree').querySelector('[data-cabin-row="c1"]') as HTMLElement
+    const idle = screen.getByTestId('cabin-tree').querySelector('[data-cabin-row="c2"]') as HTMLElement
     expect(running).toHaveAttribute('data-running-cabin', 'true')
     expect(running).toHaveTextContent('运行中')
     expect(running).toHaveAttribute('title', 'Aurora · 主对话运行中')

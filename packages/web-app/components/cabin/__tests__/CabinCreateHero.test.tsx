@@ -97,6 +97,23 @@ describe('CabinCreateHero — 一屏说完，直接进初始化', () => {
     await waitFor(() => expect(initCabin).toHaveBeenCalledWith('c9'))
   })
 
+  it('模型可选：新建页有模型控件；选 Pi 引擎时创建请求带上 provider', async () => {
+    window.localStorage.setItem('octopus.composer.provider.v1', 'pi')
+    vi.mocked(createCabinWithResult).mockResolvedValue({
+      cabin: cabin('c9', '小卖部', '/tmp/cabin'),
+      created: true,
+    })
+    vi.mocked(initCabin).mockResolvedValue(cabin('c9', '小卖部', '/tmp/cabin'))
+    render(<Harness initial={{ ...base, requirements: '做一个电商后台' }} />)
+    expect(screen.getByTestId('cabin-model-chip')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('cabin-create-submit'))
+    await waitFor(() => expect(createCabinWithResult).toHaveBeenCalledWith({
+      requirements: '做一个电商后台',
+      provider: 'pi',
+    }))
+  })
+
   it('填了舱名 → create 带上它', async () => {
     vi.mocked(createCabinWithResult).mockResolvedValue({
       cabin: cabin('c9', '小卖部', '/tmp/cabin'),
