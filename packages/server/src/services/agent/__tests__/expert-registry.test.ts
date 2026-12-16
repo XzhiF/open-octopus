@@ -54,7 +54,7 @@ afterAll(() => {
 })
 
 describe('resolveExpertSubagents', () => {
-  it('resolves an agency-agents-zh agent file: body → prompt, frontmatter description, read-only default tools', () => {
+  it('resolves an agency-agents-zh agent file: body → prompt, frontmatter description, full coding tools by default', () => {
     const dir = path.join(AGENCY, 'engineering-rapid-prototyper')
     mkdirSync(dir, { recursive: true })
     writeFileSync(path.join(dir, 'engineering-rapid-prototyper.md'), SAMPLE_MD, 'utf-8')
@@ -67,8 +67,8 @@ describe('resolveExpertSubagents', () => {
     expect(def.prompt).toContain('你是快速原型师')
     expect(def.prompt).not.toContain('emoji')
     expect(def.prompt).not.toContain('color')
-    // Consultation semantics: read-only tools by default.
-    expect(def.tools).toEqual(['Read', 'Grep', 'Glob'])
+    // Subagents get full coding tools by default (2026-12-16 用户：放开只读).
+    expect(def.tools).toEqual(['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'])
   })
 
   it('falls back to core-pack/{id}.md when the agency dir is missing', () => {
@@ -78,7 +78,7 @@ describe('resolveExpertSubagents', () => {
     expect(result).toBeDefined()
     const def = result!['engineering-frontend-developer']
     expect(def.prompt).toContain('前端开发者')
-    // Frontmatter-declared tools are respected (not forced read-only).
+    // Frontmatter-declared tools are respected (not overwritten by the default).
     expect(def.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash'])
   })
 
@@ -88,7 +88,7 @@ describe('resolveExpertSubagents', () => {
     const def = result!['ghost-expert']
     expect(def.description).toBe('幽灵专家')
     expect(def.prompt).toContain('幽灵专家')
-    expect(def.tools).toEqual(['Read', 'Grep', 'Glob'])
+    expect(def.tools).toEqual(['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'])
   })
 
   it('returns undefined for an empty or whitespace-only list', () => {

@@ -24,11 +24,9 @@ export interface OctopusAgentDef {
   /**
    * 子代理是否有写权（write / edit / bash）。
    *
-   * 2026-12-08 P1：分身的 consult 工具集一直是只读的（Read/Grep/Glob），
-   * 所以「共享主 cwd」今天是安全的；但 workspace / task-doer 这类岗位
-   * 一旦被授予写工具，共享 cwd 就会污染主仓、并行时互相踩文件。
-   * 显式声明 writable 的分身会被强制隔离到独立 git worktree 里跑，
-   * 产出以 patch 形式回传，不自动合入。
+   * 2026-12-08 P1：子代理默认拿全套编码工具（2026-12-16 用户放开只读），
+   * 共享主 cwd 时并行写会互相踩文件。显式声明 writable 的分身会被强制隔离到
+   * 独立 git worktree 里跑，产出以 patch 形式回传，不自动合入。
    */
   writable?: boolean
 }
