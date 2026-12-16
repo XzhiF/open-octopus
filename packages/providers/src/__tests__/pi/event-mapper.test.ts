@@ -217,19 +217,32 @@ describe('EventMapper', () => {
 
   // ── 2026-12-14：429 重试期间界面静默 / 重试耗尽伪装成正常空轮 ──────────
 
-  it('auto_retry_start announces attempt/delay; agent_start clears the line', () => {
+  it('auto_retry_start announces attempt/delay; agent_start keeps line as 正在重试 until content', () => {
     const ctx = new MapperState()
     const start = mapPiEventToChunks({
       type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2000,
-      errorMessage: '429 Too Many Requests',
+      errorMessage: '502 Bad Gateway',
     }, ctx) as any
     expect(start).toMatchObject({
       type: 'status',
       status: 'requesting',
-      retry: { attempt: 1, maxAttempts: 3, delayMs: 2000, errorMessage: '429 Too Many Requests' },
+      retry: { attempt: 1, maxAttempts: 3, delayMs: 2000, errorMessage: '502 Bad Gateway' },
     })
-    // 重试真的开跑：同一条状态行收掉；没有在重试时 agent_start 仍是 null。
-    expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toMatchObject({ type: 'status', status: null })
+    // 退避结束、重试请求开跑：不撤行，改标「正在重试」（delayMs=0），原因/次数沿用。
+    expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toMatchObject({
+      type: 'status',
+      status: 'requesting',
+      retry: { attempt: 1, maxAttempts: 3, delayMs: 0, errorMessage: '502 Bad Gateway' },
+    })
+    // 重试失败的空消息（无 text_delta）不误清状态行；重试成功出正文才收掉。
+    mapPiEventToChunks({ type: 'message_start' }, ctx)
+    mapPiEventToChunks({ type: 'message_end' }, ctx)
+    const delta = mapPiEventToChunks({
+      type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'hi' },
+    }, ctx) as any[]
+    expect(delta[0]).toMatchObject({ type: 'status', status: null })
+    expect(delta[1]).toMatchObject({ type: 'text_delta', content: 'hi' })
+    // 没有在重试时 agent_start 仍是 null。
     expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toBeNull()
   })
 
@@ -238,6 +251,35 @@ describe('EventMapper', () => {
     mapPiEventToChunks({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2000 }, ctx)
     expect(mapPiEventToChunks({ type: 'auto_retry_end', success: true, attempt: 1 }, ctx))
       .toMatchObject({ type: 'status', status: null })
+    expect(mapPiEventToChunks({ type: 'agent_start' }, ctx)).toBeNull()
+  })
+
+  it('summarization_retry_scheduled surfaces compacting status with retry info', () => {
+    const ctx = new MapperState()
+    const scheduled = mapPiEventToChunks({
+      type: 'summarization_retry_scheduled', attempt: 2, maxAttempts: 3, delayMs: 4000,
+      errorMessage: '500 Internal Server Error',
+    }, ctx) as any
+    expect(scheduled).toMatchObject({
+      type: 'status',
+      status: 'compacting',
+      retry: { attempt: 2, maxAttempts: 3, delayMs: 4000, errorMessage: '500 Internal Server Error' },
+    })
+    // 摘要重试开跑：回到「压缩中」，旧倒计时收掉。
+    expect(mapPiEventToChunks({
+      type: 'summarization_retry_attempt_start', source: 'compaction', reason: 'auto',
+    }, ctx)).toMatchObject({ type: 'status', status: 'compacting' })
+    expect((mapPiEventToChunks({ type: 'summarization_retry_attempt_start', source: 'compaction' }, ctx) as any).retry).toBeUndefined()
+    expect(mapPiEventToChunks({ type: 'summarization_retry_finished' }, ctx))
+      .toMatchObject({ type: 'status', status: null })
+  })
+
+  it('text_delta during retry does not clear an unrelated status (no retry in flight)', () => {
+    const ctx = new MapperState()
+    const delta = mapPiEventToChunks({
+      type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'x' },
+    }, ctx)
+    expect(delta).toMatchObject({ type: 'text_delta', content: 'x' })
   })
 
   it('agent_end with willRetry is not a terminal result', () => {

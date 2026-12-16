@@ -123,8 +123,12 @@ export function classifyPiAgentFailure(rawMessage: string | undefined): { code: 
 
 export class MapperState {
   messageId = ''
-  /** auto_retry_start 已报到宿主：下一次 agent_start 负责撤掉那行状态。 */
-  retryAnnounced = false
+  /**
+   * pi agent 级自动重试在途（auto_retry_start 已报到，尚未出正文 / auto_retry_end）。
+   * 退避睡眠中由 auto_retry_start 发一次带 delayMs 的状态；agent_start 后改发
+   * delayMs=0 的「正在重试」；text/thinking 增量或 auto_retry_end 才收掉。
+   */
+  retryInFlight: { attempt: number; maxAttempts: number; errorMessage?: string } | null = null
   /** Last resolved model name — stamped onto context_usage chunks. */
   model?: string
   /**
@@ -184,7 +188,15 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
     ctx.ensureMsgId()
     const sub = e.assistantMessageEvent
     if (!sub) return null
-    return mapAssistantEvent(sub, ctx)
+    const mapped = mapAssistantEvent(sub, ctx)
+    // 重试真的出正文/思考了：立刻收掉「正在重试」状态行。pi 的 auto_retry_end
+    // 要等成功消息的 message_end 才来，不能挂着状态行陪跑整段输出。
+    if (ctx.retryInFlight && (sub.type === 'text_delta' || sub.type === 'thinking_delta')) {
+      ctx.retryInFlight = null
+      const cleared: MC = { type: 'status', status: null }
+      return mapped ? [cleared, ...(Array.isArray(mapped) ? mapped : [mapped])] : cleared
+    }
+    return mapped
   },
 
   message_end: (_e, ctx) => {
@@ -284,27 +296,63 @@ const EVENT_MAP: Record<string, (e: any, ctx: MapperState) => MC | MC[] | null> 
   },
 
   auto_retry_start: (e, ctx) => {
-    ctx.retryAnnounced = true
+    const reason = typeof e?.errorMessage === 'string' && e.errorMessage ? e.errorMessage : undefined
+    const attempt = Number(e?.attempt) || 0
+    const maxAttempts = Number(e?.maxAttempts) || 0
+    const delayMs = Number(e?.delayMs) || 0
+    ctx.retryInFlight = {
+      attempt,
+      maxAttempts,
+      ...(reason ? { errorMessage: reason } : {}),
+    }
     return {
       type: 'status',
       status: 'requesting' as const,
-      retry: {
-        attempt: Number(e?.attempt) || 0,
-        maxAttempts: Number(e?.maxAttempts) || 0,
-        delayMs: Number(e?.delayMs) || 0,
-        ...(typeof e?.errorMessage === 'string' && e.errorMessage ? { errorMessage: e.errorMessage } : {}),
-      },
+      retry: { attempt, maxAttempts, delayMs, ...(reason ? { errorMessage: reason } : {}) },
     }
   },
   auto_retry_end: (_e, ctx) => {
-    ctx.retryAnnounced = false
+    ctx.retryInFlight = null
     return { type: 'status', status: null }
   },
 
   agent_start: (_e, ctx) => {
-    // 重试真的开跑了：撤掉「Xs 后重试」那行，否则成功重试的整段输出都挂着旧文案。
-    if (!ctx.retryAnnounced) return null
-    ctx.retryAnnounced = false
+    // 退避结束、重试请求开跑：不撤行，改标「正在重试（N/M）」（delayMs=0），
+    // 让重试中可能较长的请求也有可见状态；出正文 / auto_retry_end 才收掉。
+    if (!ctx.retryInFlight) return null
+    return {
+      type: 'status',
+      status: 'requesting' as const,
+      retry: { ...ctx.retryInFlight, delayMs: 0 },
+    }
+  },
+
+  // ── 自动压缩 / 分支摘要的重试（同 settings.retry 预算） ─────────────
+  // pi 的 summarization_retry_* 不经过 auto_retry_*，此前被 EVENT_MAP 丢弃：
+  // 自动压缩期间遇到 502/429 整段静默。统一透成「上下文压缩」状态行。
+  summarization_retry_scheduled: (e, ctx) => {
+    const reason = typeof e?.errorMessage === 'string' && e.errorMessage ? e.errorMessage : undefined
+    const attempt = Number(e?.attempt) || 0
+    const maxAttempts = Number(e?.maxAttempts) || 0
+    const delayMs = Number(e?.delayMs) || 0
+    ctx.retryInFlight = {
+      attempt,
+      maxAttempts,
+      ...(reason ? { errorMessage: reason } : {}),
+    }
+    return {
+      type: 'status',
+      status: 'compacting' as const,
+      retry: { attempt, maxAttempts, delayMs, ...(reason ? { errorMessage: reason } : {}) },
+    }
+  },
+  summarization_retry_attempt_start: (_e, ctx) => {
+    // 摘要重试请求开跑：保持「上下文压缩中」，结构化 retry 收掉（避免挂旧倒计时）。
+    ctx.retryInFlight = null
+    return { type: 'status', status: 'compacting' as const }
+  },
+  summarization_retry_finished: (_e, ctx) => {
+    ctx.retryInFlight = null
     return { type: 'status', status: null }
   },
   turn_start: () => null,

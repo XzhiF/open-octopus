@@ -1451,9 +1451,18 @@ export function ChatArea({
               </div>
             )}
 
-            {/* Status message */}
+            {/* Status message：压缩 / 模型重试（pi agent 级 auto-retry）等“在干活”行。
+                2026-12-16：以前是 muted 灰斜体一行，重试时几乎看不见；改成醒目提示 + 脉冲点。 */}
             {streaming && statusMessage && (
-              <div className="text-xs text-muted-foreground italic">{statusMessage}</div>
+              <div
+                className="flex items-center gap-1.5 text-xs text-pop-amber"
+                data-testid="chat-status-message"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-pop-amber" aria-hidden />
+                <span>{statusMessage}</span>
+              </div>
             )}
 
             {/* 流尾常驻工作行：思考 / 执行工具 / 输出 全程可见，回合结束才消失。
