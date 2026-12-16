@@ -59,6 +59,7 @@ import {
   type SplitLayoutId,
 } from '../chat/split-layout'
 import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
+import { duoPanes } from '../chat/duo-layout'
 import { GATE_SLOT_PREFIX, isGateSlot } from '../chat/split-layout'
 import { gateWinsSnapshot, setGateMin } from '../gate/gate-store'
 
@@ -586,21 +587,29 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     })
   }, [])
 
-  const duo = useMemo<CockpitDuoApi>(
-    () => ({
+  const duo = useMemo<CockpitDuoApi>(() => {
+    const mainVisible = chatWindowState.open && !chatWindowState.mini && !chatWindowState.docked
+    const panes = duoPanes({
+      mainVisible,
+      mainSide: duoState.mainSide,
+      withWin: duoState.withWin,
+      stack: duoState.stack,
+    })
+    return {
       withWin: duoState.withWin,
       stack: duoState.stack,
       order: duoState.order,
       on: duoState.withWin !== null,
+      mainVisible,
+      panes,
       mainSide: duoState.mainSide,
       place: duoPlace,
       swap: duoSwap,
       exit: duoExit,
       drop: duoDrop,
       flipSides: duoFlipSides,
-    }),
-    [duoState, duoPlace, duoSwap, duoExit, duoDrop, duoFlipSides],
-  )
+    }
+  }, [duoState, chatWindowState.open, chatWindowState.mini, chatWindowState.docked, duoPlace, duoSwap, duoExit, duoDrop, duoFlipSides])
 
   // ── v20 弹出窗（design 29 §4）────────────────────────────────────────
   /** 聚焦一扇已有的窗：恢复最小化 + 广播置顶（z 由窗自己 bump）。 */

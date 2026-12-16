@@ -145,7 +145,7 @@ describe('CockpitChatHost / CockpitChatWindow — 全程挂载', () => {
     expect(screen.getByTestId('cockpit-composer-slot').getAttribute('data-has-composer')).toBe('true')
   })
 
-  it('Esc 收起 = 停靠（data-docked），与 ✕ / ⌄ 同义 —— 底栏一定有 pill 能展开回来', async () => {
+  it('Esc 收起 = 停靠（data-docked），与 ✕ / ⌄ 同义 —— 下指令 / ⌘K 展开回来', async () => {
     renderShell()
     await waitFor(() => expect(screen.getByTestId('chat-pane-mock')).toBeTruthy())
     const win = screen.getByTestId('cockpit-chat-window')
@@ -156,7 +156,7 @@ describe('CockpitChatHost / CockpitChatWindow — 全程挂载', () => {
     // 不是只藏起来（open:false 且 docked:false 的样子）。
     expect(win.getAttribute('data-open')).toBe('true')
 
-    // 从停靠回来：openWithFocus 清 docked（停靠 pill 的点击）。
+    // 从停靠回来：openWithFocus 清 docked（下指令 / ⌘K 的路径）。
     fireEvent.click(screen.getByText('openFocus'))
     await waitFor(() => expect(win.getAttribute('data-docked')).toBe('false'))
   })

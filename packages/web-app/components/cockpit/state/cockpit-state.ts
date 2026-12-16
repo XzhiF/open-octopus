@@ -12,6 +12,7 @@ import type { ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/t
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
 import type { MoodKey } from '@/components/cabin/cockpit'
 import type { SplitLayoutId } from '../chat/split-layout'
+import type { DuoPanes } from '../chat/duo-layout'
 
 /** 面上要显示哪一条：job / task / delegation / attention / project。
  *  全域只含入口舱（2026-11-15），cabinId 恒 = 入口舱；保留字段是为了 ref 形状稳定。
@@ -366,6 +367,10 @@ export interface CockpitDuoApi {
   order: string[]
   /** 是否处于并排态。 */
   on: boolean
+  /** 主通讯台此刻可见（2026-12-16：收起 / 停靠后两栏让给非主对话）。 */
+  mainVisible: boolean
+  /** 此刻占着两栏的窗（主对话默认在左；只剩一扇时 single 吃满）。 */
+  panes: DuoPanes
   /** 主通讯台在左栏（默认）还是右栏。 */
   mainSide: 'left' | 'right'
   /** 两栏左右互换（主台换边，会话窗跟着到对面）。 */

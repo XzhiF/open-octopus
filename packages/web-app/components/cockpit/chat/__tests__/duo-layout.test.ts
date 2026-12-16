@@ -7,7 +7,20 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { duoRects, duoPairRects, duoStackShown, duoTabOrder, duoTabRect, DUO_GAP, DUO_STACK_VISIBLE, DUO_TAB_H } from '../duo-layout'
+import {
+  duoRects,
+  duoPairRects,
+  duoPanes,
+  duoPaneNo,
+  duoRectOf,
+  duoStackShown,
+  duoTabOrder,
+  duoTabRect,
+  DUO_GAP,
+  DUO_STACK_VISIBLE,
+  DUO_TAB_H,
+  type DuoPanes,
+} from '../duo-layout'
 
 describe('duoRects', () => {
   const area = { x: 625, y: 66, w: 875, h: 828 }
@@ -46,6 +59,8 @@ const state = {
     // 只有一扇 → order 一条 → 不出 tab 条
     order: ['w1'] as string[],
     on: true,
+    mainVisible: true,
+    panes: { left: 'main', right: 'w1', single: false } as DuoPanes,
     mainSide: 'left' as const,
     flipSides: vi.fn(),
     place: vi.fn(),
@@ -142,5 +157,95 @@ describe('duoTabOrder', () => {
   it('就是打开顺序，点谁都不重排（用户：「点击激活不要改变顺序」）', () => {
     expect(duoTabOrder(['w1', 'w2', 'w3'])).toEqual(['w1', 'w2', 'w3'])
     expect(duoTabOrder([])).toEqual([])
+  })
+})
+
+// ── 2026-12-16 用户：主对话默认在左；收起后两栏可给两条非主对话；剩一扇吃满 ──
+describe('duoPanes — 谁能占两栏', () => {
+  const base = { mainSide: 'left' as const, withWin: null as string | null, stack: [] as string[] }
+
+  it('主对话可见 + 一扇非主对话：主对话默认在左，非主在右', () => {
+    expect(duoPanes({ ...base, mainVisible: true, withWin: 'w1' }))
+      .toEqual({ left: 'main', right: 'w1', single: false })
+    // 换边后仍是对调
+    expect(duoPanes({ ...base, mainVisible: true, withWin: 'w1', mainSide: 'right' }))
+      .toEqual({ left: 'w1', right: 'main', single: false })
+  })
+
+  it('主对话可见、没有非主对话：主对话独享（single）', () => {
+    expect(duoPanes({ ...base, mainVisible: true }))
+      .toEqual({ left: 'main', right: null, single: true })
+  })
+
+  it('主对话收起后只剩一扇非主对话：自动吃满（single）', () => {
+    expect(duoPanes({ ...base, mainVisible: false, withWin: 'w1' }))
+      .toEqual({ left: 'w1', right: null, single: true })
+  })
+
+  it('主对话收起 + 两扇非主对话：后台最后一扇补左栏，当前的那扇在右栏', () => {
+    expect(duoPanes({
+      ...base, mainVisible: false, withWin: 'w2', stack: ['w1'],
+    })).toEqual({ left: 'w1', right: 'w2', single: false })
+    expect(duoPanes({
+      ...base, mainVisible: false, withWin: 'w3', stack: ['w1', 'w2'],
+    })).toEqual({ left: 'w2', right: 'w3', single: false })
+  })
+
+  it('主对话收起且没有非主对话：两栏都空', () => {
+    expect(duoPanes({ ...base, mainVisible: false }))
+      .toEqual({ left: null, right: null, single: false })
+  })
+})
+
+describe('duoRectOf / duoPaneNo', () => {
+  const area = { x: 625, y: 66, w: 875, h: 828 }
+  const [l, r] = duoRects(area)
+
+  it('单扇吃满整块对话区，其它窗返回 null', () => {
+    const panes: DuoPanes = { left: 'w1', right: null, single: true }
+    expect(duoRectOf(area, panes, 'w1')).toEqual(area)
+    expect(duoRectOf(area, panes, 'w2')).toBeNull()
+  })
+
+  it('两栏各回自己的格位；栏号 1 / 2', () => {
+    const panes: DuoPanes = { left: 'main', right: 'w1', single: false }
+    expect(duoRectOf(area, panes, 'main')).toEqual(l)
+    expect(duoRectOf(area, panes, 'w1')).toEqual(r)
+    expect(duoPaneNo(panes, 'main')).toBe(1)
+    expect(duoPaneNo(panes, 'w1')).toBe(2)
+    expect(duoPaneNo(panes, 'w2')).toBe(0)
+  })
+})
+
+describe('useSplitSlot · 主对话收起后的自动扩大 / 双非主对话', () => {
+  it('只剩一扇非主对话时吃满整块（比并排时的半宽明显变宽）', () => {
+    const paired = slotOf('w1')
+    state.duo.mainVisible = false
+    state.duo.panes = { left: 'w1', right: null, single: true }
+    const solo = slotOf('w1')
+    state.duo.mainVisible = true
+    state.duo.panes = { left: 'main', right: 'w1', single: false }
+    expect(solo.hidden).toBe(false)
+    expect(solo.rect.w).toBeGreaterThan(paired.rect.w * 1.5)
+    expect(solo.rect.x).toBeLessThan(paired.rect.x)
+  })
+
+  it('两扇非主对话左右并排：左 1 / 右 2，其余 hidden', () => {
+    state.duo.mainVisible = false
+    state.duo.panes = { left: 'w2', right: 'w1', single: false }
+    state.duo.withWin = 'w1'
+    const left = slotOf('w2')
+    const right = slotOf('w1')
+    const rest = slotOf('w3')
+    state.duo.mainVisible = true
+    state.duo.panes = { left: 'main', right: 'w1', single: false }
+    state.duo.withWin = 'w1'
+    expect(left.hidden).toBe(false)
+    expect(right.hidden).toBe(false)
+    expect(rest.hidden).toBe(true)
+    expect(left.slotNo).toBe(1)
+    expect(right.slotNo).toBe(2)
+    expect(right.rect.x).toBeGreaterThan(left.rect.x)
+    expect(Math.abs(left.rect.w - right.rect.w)).toBeLessThanOrEqual(1)
   })
 })

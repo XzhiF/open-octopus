@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   state: {
     duo: {
       on: true,
+      mainVisible: true,
+      panes: { left: 'main', right: 'w1', single: false } as {
+        left: string | null; right: string | null; single: boolean
+      },
       mainSide: 'left' as const,
       withWin: 'w1' as string | null,
       stack: ['w2', 'w3'] as string[],

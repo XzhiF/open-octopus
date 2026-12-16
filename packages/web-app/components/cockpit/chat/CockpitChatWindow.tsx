@@ -28,7 +28,7 @@ import { setChatSlot, useChatSlot } from './chat-slots'
 import { setWindowMaxed } from './max-windows'
 import { useSplitFrame } from './split-frame'
 import { SPLIT_MAIN_ID, splitRects, splitTier, type SplitTier } from './split-layout'
-import { duoPairRects } from './duo-layout'
+import { duoRectOf } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 import { useDockDrag } from './use-dock-drag'
 import type { SplitSlot } from './use-split-slot'
@@ -75,15 +75,15 @@ export function CockpitChatWindow() {
     open, mini, pinned, alpha, rect, docked,
   } = chatWindow
   const splitFrame = useSplitFrame()
-  /* v25-duo（2026-12-11 用户）：并排时主通讯台吃左半。
-     基线取「通讯台默认几何」而不是它当下的 rect —— 用户拖过大小的话，进并排也要回到
-     统一基线，否则两栏会一宽一窄（用户：位置别变，没有复位功能）。 */
+  /* v25-duo（2026-12-11 用户）：并排时主通讯台默认吃左半（2026-12-16：收起后
+     让出整块，只剩一扇非主窗时它吃满）。基线取「通讯台默认几何」而不是当下的 rect ——
+     用户拖过大小的话，进并排也要回到统一基线。 */
   const duoRect = useMemo<CockpitRect | null>(() => {
     if (!duo.on || split.on) return null
     const base = defaultConsoleRect()
     if (!base) return null
-    return duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).main
-  }, [duo.on, duo.mainSide, split.on, splitFrame.area])
+    return duoRectOf(base, duo.panes, SPLIT_MAIN_ID)
+  }, [duo.on, duo.panes, split.on, splitFrame.area])
   /** 主通讯台在坞里的格位（2026-12-09 用户：主对话占最核心那一格）。 */
   const mainIndex = split.on ? split.slots.indexOf(SPLIT_MAIN_ID) : -1
   const inDock = mainIndex >= 0
@@ -395,7 +395,7 @@ export function CockpitChatWindow() {
           type="button"
           className="ck12-comms-close"
           aria-label="收起通讯台"
-          title="收起通讯台（停靠 pill 点击展开）"
+          title="收起通讯台（下指令 / ⌘K 可展开）"
           data-testid="cockpit-comms-close"
           onClick={() => setRef.current({ docked: true })}
         >

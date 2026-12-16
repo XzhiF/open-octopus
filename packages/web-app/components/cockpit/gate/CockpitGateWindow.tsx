@@ -319,9 +319,11 @@ export function CockpitGateWindow({ gate, shared }: CockpitGateWindowProps) {
         // 表现为「从时空隧道点开一个对话没有反应」。这里抬到 136（高于两栏窗、
         // 低于坞条 140 / 菜单 160+）。
         // duo 右栏那一扇跟右栏窗同层（131）；不在右栏的都是后台 tab，hidden 挡着。
+        // 并排的两栏（含主对话收起时的两条非主对话）跟右栏窗同层（131）；
+        // 不在两栏里的都是后台 tab，hidden 挡着。
         zIndex: slot.inDock
           ? 130 + slot.slotNo
-          : (split.on ? 30 : (duo.on ? (slot.slotNo === 2 ? 131 : 136) : z)),
+          : (split.on ? 30 : (duo.on ? (slot.slotNo > 0 ? 131 : 136) : z)),
         left: slot.rect.x,
         top: slot.rect.y,
         width: slot.rect.w,

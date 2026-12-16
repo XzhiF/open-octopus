@@ -221,12 +221,11 @@ test.describe("全局座舱 · 真数据 E2E", () => {
       })
       .toBeLessThan(60)
 
-    // ── ✕ 停靠：整台收起成 pill；点 pill 再展开（原型 #conDock）────────
+    // ── ✕ 收起：整台停靠；⌘K 再展开（2026-12-16 用户：停靠 pill 去掉）────────
     await page.getByTestId("cockpit-comms-close").click()
     await expect(win).toHaveAttribute("data-docked", "true")
-    const dock = page.getByTestId("cockpit-con-dock")
-    await expect(dock).toBeVisible()
-    await dock.click()
+    await expect(page.getByTestId("cockpit-con-dock")).toHaveCount(0)
+    await page.keyboard.press("Meta+k")
     await expect(win).toHaveAttribute("data-docked", "false")
     await expect(win).toHaveAttribute("data-open", "true")
 
