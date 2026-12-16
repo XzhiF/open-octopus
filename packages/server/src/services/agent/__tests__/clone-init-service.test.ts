@@ -514,7 +514,9 @@ describe('task-author fork — shape of the shipped source', () => {
     expect(requirement).toContain('你的活到此为止')
 
     const persona = fs.readFileSync(path.join(realFork, 'persona.md'), 'utf-8')
-    expect(persona).toContain('禁止执行开发')
+    // 2026-12-16 用户：子代理不再受只读 / 禁止执行开发约束
+    expect(persona).not.toContain('禁止执行开发')
+    expect(persona).toContain('执行与交付')
     // ...and the retired endpoint it used to teach is gone
     expect(persona).not.toContain('/jobs/:id/enqueue')
   })

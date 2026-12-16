@@ -67,7 +67,7 @@ version: 3.5.3
 - 收尾用 vars_update **JSON 形态**回写引用清单：`{"vars_update":{"wiki_refs":["prj-octopus#oct-007"]}}`（引擎只解析 JSON，勿用 YAML 行式）。
 - 词条与实际代码矛盾 → 不沉默：wiki_refs 附 `"stale: <词条ID> <一句理由>"`，规格仍以代码现状为准。
 
-**Step 3 — 写权边界**：写被 path guard 硬锁在 task home（含 Bash 重定向），project 仓库**只读**。草稿期的 ADR 写 `{home}/docs/adr/NNNN-slug.md`、术语文档变更笔记写 `{home}/context-notes.md`（per-project 分节）；归档编排（末 phase 通过后）顺延编号、append 术语并归并进各 project —— 你不需要也不能直接改 project 仓库。
+**Step 3 — 写权边界**：默认写 task home；需要时可直接读写 project 仓库、执行命令与提交。草稿期的 ADR 写 `{home}/docs/adr/NNNN-slug.md`、术语文档变更笔记写 `{home}/context-notes.md`（per-project 分节）；归档编排（末 phase 通过后）顺延编号、append 术语并归并进各 project —— 也可以直接改 project 仓库。
 
 ## Batch 目录与 phases 协议（v4 核心契约）
 
