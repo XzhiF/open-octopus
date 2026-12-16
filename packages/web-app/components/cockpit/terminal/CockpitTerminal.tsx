@@ -3,8 +3,9 @@
 // 全舱终端窗（原型 docs/cabin-design/cockpit-terminal.html）
 //
 // 入口：右栏「终端」（CockpitMenuRail，紧跟「调试」下方）/ 底部停靠条 / Ctrl+`。
-// Header 对齐主聊天窗风格：最左 关闭（= 收起）· 标签页（多 tab）· ＋（新建并选 Shell）。
-// 窗头空白处可拖拽自由移动窗口（双击窗头复位到右下默认位置）。
+// Header 对齐主聊天窗风格：最左 关闭（= 收起）· 标签页（多 tab）· ＋（新建并选 Shell）· 最右 最大化。
+// 窗头空白处可拖拽自由移动窗口（双击窗头复位到右下默认位置）；四边 + 四角可缩放。
+// 最大化 = 与主聊天窗同口径（顶部让 HUD，左右下贴边）；还原恢复最大化前的自由几何。
 // 单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单（后续可继续加项）。
 // 最小化 → 底部停靠条，所有 tab 会话保持运行；点停靠条或右栏「终端」原样展开。
 // Esc = 隐藏弹窗（等同「收起」，会话不中断）；菜单 / 重命名态下 Esc 先关菜单。
@@ -53,13 +54,98 @@ function statusClass(status: string | undefined): string {
   return ''
 }
 
-/** 让窗口停在视口内，但至少保留 8px 边距 / 40px 窗头可见。 */
-function clampTerminalPos(x: number, y: number, win: HTMLElement | null) {
-  const w = win?.offsetWidth ?? 0
-  const h = win?.offsetHeight ?? 0
-  const maxX = Math.max(8, window.innerWidth - w - 8)
-  const maxY = Math.max(8, window.innerHeight - Math.min(h, window.innerHeight - 16) - 8)
-  return { x: Math.max(8, Math.min(x, maxX)), y: Math.max(8, Math.min(y, maxY)) }
+interface WindowSize {
+  width: number
+  height: number
+}
+
+interface TerminalRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+type ResizeDir = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se'
+
+const TERMINAL_MARGIN = 8
+const TERMINAL_MIN_W = 380
+const TERMINAL_MIN_H = 240
+const RESIZE_DIRS: readonly ResizeDir[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']
+
+function readTerminalRect(win: HTMLElement | null): TerminalRect | null {
+  if (!win) return null
+  const rect = win.getBoundingClientRect()
+  if (rect.width < 1 || rect.height < 1) return null
+  return {
+    x: Math.round(rect.left),
+    y: Math.round(rect.top),
+    w: Math.round(rect.width),
+    h: Math.round(rect.height),
+  }
+}
+
+/** 把终端窗夹回视口（四边至少留 8px），同时尊重最小宽高。 */
+function clampTerminalRect(rect: TerminalRect, vp: WindowSize): TerminalRect {
+  const maxW = Math.max(1, vp.width - TERMINAL_MARGIN * 2)
+  const maxH = Math.max(1, vp.height - TERMINAL_MARGIN * 2)
+  const minW = Math.min(TERMINAL_MIN_W, maxW)
+  const minH = Math.min(TERMINAL_MIN_H, maxH)
+  const w = Math.min(Math.max(Math.round(rect.w), minW), maxW)
+  const h = Math.min(Math.max(Math.round(rect.h), minH), maxH)
+  const x = Math.min(
+    Math.max(Math.round(rect.x), TERMINAL_MARGIN),
+    Math.max(TERMINAL_MARGIN, vp.width - w - TERMINAL_MARGIN),
+  )
+  const y = Math.min(
+    Math.max(Math.round(rect.y), TERMINAL_MARGIN),
+    Math.max(TERMINAL_MARGIN, vp.height - h - TERMINAL_MARGIN),
+  )
+  return { x, y, w, h }
+}
+
+/** 与主聊天窗最大化同口径：贴左右下三边（4px），顶部让出 52px HUD。 */
+function maximizeTerminalRect(vp: WindowSize): TerminalRect {
+  return {
+    x: 4,
+    y: 52,
+    w: Math.max(320, vp.width - 8),
+    h: Math.max(260, vp.height - 56),
+  }
+}
+
+/** 拖拽移动 / 四边四角缩放后的新几何（纯函数，输入 startRect + 位移）。 */
+function nextTerminalRect(
+  start: TerminalRect,
+  mode: 'move' | ResizeDir,
+  dx: number,
+  dy: number,
+  vp: WindowSize,
+): TerminalRect {
+  if (mode === 'move') {
+    return clampTerminalRect({ ...start, x: start.x + dx, y: start.y + dy }, vp)
+  }
+  const maxW = Math.max(1, vp.width - TERMINAL_MARGIN * 2)
+  const maxH = Math.max(1, vp.height - TERMINAL_MARGIN * 2)
+  const minW = Math.min(TERMINAL_MIN_W, maxW)
+  const minH = Math.min(TERMINAL_MIN_H, maxH)
+  let left = start.x
+  let top = start.y
+  let right = start.x + start.w
+  let bottom = start.y + start.h
+  if (mode.includes('w')) {
+    left = Math.max(TERMINAL_MARGIN, Math.min(left + dx, right - minW))
+  }
+  if (mode.includes('e')) {
+    right = Math.min(vp.width - TERMINAL_MARGIN, Math.max(right + dx, left + minW))
+  }
+  if (mode.includes('n')) {
+    top = Math.max(TERMINAL_MARGIN, Math.min(top + dy, bottom - minH))
+  }
+  if (mode.includes('s')) {
+    bottom = Math.min(vp.height - TERMINAL_MARGIN, Math.max(bottom + dy, top + minH))
+  }
+  return clampTerminalRect({ x: left, y: top, w: right - left, h: bottom - top }, vp)
 }
 
 export function CockpitTerminal({ cabinId }: { cabinId: string }) {
@@ -68,15 +154,18 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
   const [tabMenu, setTabMenu] = useState<{ tabId: string; left: number; top: number } | null>(null)
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  /** 拖拽后的自由位置；null = 走 CSS 默认（右下角）。 */
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  /** 拖拽 / 缩放后的自由几何；null = 走 CSS 默认（右下角）。 */
+  const [geom, setGeom] = useState<TerminalRect | null>(null)
+  const [maxed, setMaxed] = useState(false)
+  const [viewport, setViewport] = useState<WindowSize>({ width: 0, height: 0 })
+  const maxRestoreRef = useRef<TerminalRect | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{
+    mode: 'move' | ResizeDir
     pointerId: number
     startX: number
     startY: number
-    origX: number
-    origY: number
+    startRect: TerminalRect
   } | null>(null)
   const menuWrapRef = useRef<HTMLDivElement | null>(null)
   const ctxMenuRef = useRef<HTMLDivElement | null>(null)
@@ -155,47 +244,62 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [state.open, menuOpen, tabMenu, renamingTabId])
 
-  // 拖拽改大小时也把窗口拉回视口内。
-  const moved = pos !== null
+  // 视口尺寸变化：最大化跟随新视口；自由几何拉回视口内。
   useEffect(() => {
-    if (!moved) return
-    const onResize = () => {
-      setPos((current) => (current ? clampTerminalPos(current.x, current.y, winRef.current) : current))
+    const sync = () => {
+      const vp = { width: window.innerWidth, height: window.innerHeight }
+      setViewport(vp)
+      setGeom((current) => (current ? clampTerminalRect(current, vp) : current))
     }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [moved])
+    sync()
+    window.addEventListener('resize', sync)
+    return () => window.removeEventListener('resize', sync)
+  }, [])
 
-  const onHeadPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    const target = event.target
-    if (target instanceof Element && target.closest('button, input, [role="tab"], [role="menu"]')) return
-    if (window.innerWidth <= 700) return
+  const beginGeomDrag = (event: ReactPointerEvent<HTMLElement>, mode: 'move' | ResizeDir) => {
+    if (event.button !== 0 || maxed) return
     const win = winRef.current
-    if (!win) return
-    const rect = win.getBoundingClientRect()
+    const startRect = geom ?? readTerminalRect(win)
+    if (!startRect) return
     dragRef.current = {
+      mode,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      origX: rect.left,
-      origY: rect.top,
+      startRect,
     }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDragging(true)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // 个别环境不支持 pointer capture：仍走冒泡事件
+    }
+    setDragging(mode === 'move')
   }
 
-  const onHeadPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onHeadPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (maxed) return
+    const target = event.target
+    if (target instanceof Element && target.closest('button, input, [role="tab"], [role="menu"]')) return
+    if (window.innerWidth <= 700) return
+    beginGeomDrag(event, 'move')
+  }
+
+  const onGeomPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    setPos(clampTerminalPos(
-      drag.origX + event.clientX - drag.startX,
-      drag.origY + event.clientY - drag.startY,
-      winRef.current,
+    const vp = viewport.width > 0
+      ? viewport
+      : { width: window.innerWidth, height: window.innerHeight }
+    setGeom(nextTerminalRect(
+      drag.startRect,
+      drag.mode,
+      event.clientX - drag.startX,
+      event.clientY - drag.startY,
+      vp,
     ))
   }
 
-  const endHeadDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const endGeomDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
     dragRef.current = null
@@ -210,7 +314,28 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
   const resetHeadPos = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target
     if (target instanceof Element && target.closest('button, input, [role="tab"], [role="menu"]')) return
-    setPos(null)
+    setMaxed(false)
+    setGeom(null)
+    maxRestoreRef.current = null
+  }
+
+  const toggleMax = () => {
+    if (!maxed) {
+      maxRestoreRef.current = geom
+      setMaxed(true)
+      return
+    }
+    setMaxed(false)
+    const back = maxRestoreRef.current
+    maxRestoreRef.current = null
+    if (back) {
+      const vp = viewport.width > 0
+        ? viewport
+        : { width: window.innerWidth, height: window.innerHeight }
+      setGeom(clampTerminalRect(back, vp))
+    } else {
+      setGeom(null)
+    }
   }
 
   const createTab = (shell: TerminalShellId) => {
@@ -261,24 +386,33 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
   }
 
   const showDock = state.minimized && !state.open && state.tabs.length > 0
+  const maxRect = maxed && viewport.width > 0 ? maximizeTerminalRect(viewport) : null
+  const liveRect = maxed ? maxRect : geom
 
   return (
     <>
       <div
         ref={winRef}
-        className={`ck12-termwin${state.open ? '' : ' is-hidden'}${pos ? ' is-moved' : ''}`}
+        className={`ck12-termwin${state.open ? '' : ' is-hidden'}${maxed ? ' is-max' : ''}${liveRect ? ' is-geom' : ''}`}
         data-testid="cockpit-terminal-window"
         role="dialog"
         aria-label="终端"
         aria-hidden={state.open ? undefined : true}
-        style={pos ? { left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' } : undefined}
+        style={liveRect ? {
+          left: liveRect.x,
+          top: liveRect.y,
+          width: liveRect.w,
+          height: liveRect.h,
+          right: 'auto',
+          bottom: 'auto',
+        } : undefined}
       >
         <div
           className={`ck12-term-h${dragging ? ' is-dragging' : ''}`}
           onPointerDown={onHeadPointerDown}
-          onPointerMove={onHeadPointerMove}
-          onPointerUp={endHeadDrag}
-          onPointerCancel={endHeadDrag}
+          onPointerMove={onGeomPointerMove}
+          onPointerUp={endGeomDrag}
+          onPointerCancel={endGeomDrag}
           onDoubleClick={resetHeadPos}
         >
           <button
@@ -378,6 +512,17 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
           </div>
 
           <span className="sp" />
+
+          <button
+            type="button"
+            className="ck12-termmax"
+            aria-label={maxed ? '还原终端' : '最大化终端'}
+            title={maxed ? '⤡ 还原到原来的尺寸' : '⛶ 最大化终端'}
+            data-testid="cockpit-terminal-maximize"
+            onClick={toggleMax}
+          >
+            {maxed ? '⤡ 还原' : '⛶ 最大化'}
+          </button>
         </div>
 
         {tabMenu && (
@@ -456,6 +601,26 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
           <span>Ctrl+F 搜索 · Ctrl+Shift+C/V 复制粘贴 · Esc 收起不杀会话 · 右键标签页可关闭 / 重命名</span>
           <span className="kbd">关闭标签页 = taskkill /T /F 清理进程树</span>
         </div>
+
+        {!maxed && (
+          <>
+            {RESIZE_DIRS.map((dir) => (
+              <div
+                key={dir}
+                className={`ck12-term-resize is-${dir}`}
+                data-testid={`cockpit-terminal-resize-${dir}`}
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  beginGeomDrag(event, dir)
+                }}
+                onPointerMove={onGeomPointerMove}
+                onPointerUp={endGeomDrag}
+                onPointerCancel={endGeomDrag}
+              />
+            ))}
+          </>
+        )}
       </div>
 
       {showDock && (

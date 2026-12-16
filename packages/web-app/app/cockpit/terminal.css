@@ -88,6 +88,32 @@
   border-color: var(--ck12-red, #ff3b5c);
 }
 
+/* 最右：最大化 / 还原（同主聊天窗口文本 chip 造型） */
+.ck12-termmax {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 24px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-size: 9.5px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  white-space: nowrap;
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termmax:hover {
+  color: #fff;
+  border-color: var(--ck12-teal, #2ee6d6);
+  background: rgba(46, 230, 214, 0.15);
+}
+
 /* 标签页（同款平行四边形文本 chip） */
 .ck12-termtabs {
   display: flex;
@@ -379,6 +405,33 @@
   pointer-events: none;
 }
 
+/* ── 四边 / 四角缩放柄（最外侧 6px；角 14px） ── */
+.ck12-term-resize {
+  position: absolute;
+  z-index: 12;
+  touch-action: none;
+}
+.ck12-term-resize:hover {
+  background: color-mix(in srgb, var(--ck12-teal, #2ee6d6) 28%, transparent);
+}
+.ck12-term-resize.is-n { top: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.ck12-term-resize.is-s { bottom: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.ck12-term-resize.is-w { left: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.ck12-term-resize.is-e { right: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.ck12-term-resize.is-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 14; }
+.ck12-term-resize.is-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; z-index: 14; }
+.ck12-term-resize.is-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; z-index: 14; }
+.ck12-term-resize.is-se {
+  bottom: 0; right: 0; width: 16px; height: 16px; z-index: 14;
+  cursor: nwse-resize;
+  opacity: 0.55;
+  background:
+    linear-gradient(135deg, transparent 44%, var(--ck12-faint, #6c6a85) 46%, var(--ck12-faint, #6c6a85) 52%, transparent 54%),
+    linear-gradient(135deg, transparent 64%, var(--ck12-faint, #6c6a85) 66%, var(--ck12-faint, #6c6a85) 72%, transparent 74%);
+}
+.ck12-term-resize.is-se:hover { opacity: 1; background-color: transparent; }
+.ck12-termwin.is-max .ck12-term-h { cursor: default; }
+
 /* ── 底栏 ── */
 .ck12-term-foot {
   flex: none;
@@ -469,13 +522,6 @@
     bottom: 60px;
     width: auto;
     height: min(420px, 60vh);
-  }
-  .ck12-termwin.is-moved {
-    left: 8px !important;
-    right: 8px !important;
-    top: auto !important;
-    bottom: 60px !important;
-    width: auto !important;
   }
   .ck12-term-foot .kbd { display: none; }
 }
