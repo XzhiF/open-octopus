@@ -1,9 +1,10 @@
 /* ═══ 全舱终端（v26 · 2026-12-16）══════════════════════════════════════════
    原型：docs/cabin-design/cockpit-terminal.html
    · 入口：右栏「终端」（紧跟「调试」下方）/ 底部停靠条 / Ctrl+`
-   · Header：标签页（多 tab）· ＋（选 Shell 新建）… 最右 — 收起；
+   · Header 按用户要求对齐主聊天窗：最左 ✕ 关闭（= 收起，会话保持运行）· 标签页 · ＋；
+     窗头空白处可拖拽自由移动，双击窗头复位；
      单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单
-   · 几何与原型一致：右下角浮窗，右侧让出右栏（128px），底边让出桌面底部
+   · 几何与原型一致：默认右下角浮窗，右侧让出右栏（128px），底边让出桌面底部
    · 最小化只隐藏窗口 + 出底部停靠条；xterm 实例始终挂载，输出缓冲不丢
    ═══════════════════════════════════════════════════════════════════════ */
 
@@ -18,12 +19,15 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-radius: 10px;
+  border-radius: 16px;
   overflow: hidden;
-  background: rgba(12, 11, 28, 0.96);
-  backdrop-filter: blur(14px) saturate(1.25);
-  border: 1px solid rgba(46, 230, 214, 0.32);
-  box-shadow: 0 24px 70px rgba(5, 4, 16, 0.7), 0 0 24px rgba(46, 230, 214, 0.12);
+  /* 与主聊天窗同款底板 / 边框 / 光晕（2026-12-16 用户：header 风格对齐聊天窗） */
+  background: linear-gradient(180deg, rgba(17, 21, 30, 0.96), rgba(9, 11, 17, 0.96));
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2ee6d6) 30%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 22px 60px rgba(0, 0, 0, 0.55),
+    0 0 44px color-mix(in srgb, var(--ck12-teal, #2ee6d6) 8%, transparent);
   animation: ck12-term-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ck12-term-in {
@@ -31,37 +35,60 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .ck12-termwin.is-hidden { display: none; }
-.ck12-termwin::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  z-index: 4;
-  pointer-events: none;
-  background: linear-gradient(90deg, var(--ck12-teal, #2ee6d6), var(--ck12-sky, #35c7f0), var(--ck12-violet, #7b4dff));
-}
 
-/* ── Header ── */
+/* ── Header（对齐主聊天窗 .ck12-comms-head · 48px 渐变头 + 左侧关闭灯） ── */
 .ck12-term-h {
   position: relative;
   z-index: 6;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 10px;
-  background: linear-gradient(180deg, rgba(22, 20, 44, 0.96), rgba(14, 13, 28, 0.96));
-  border-bottom: 1px solid rgba(46, 230, 214, 0.22);
+  gap: 9px;
+  height: 48px;
+  padding: 9px 14px 7px;
+  background: linear-gradient(180deg, rgba(46, 230, 214, 0.055), transparent);
+  border-bottom: 1px solid rgba(46, 230, 214, 0.2);
   font-family: var(--font-ui, system-ui, sans-serif);
   overflow: visible;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
+.ck12-term-h.is-dragging { cursor: grabbing; }
+.ck12-term-h button,
+.ck12-term-h input { cursor: pointer; }
+.ck12-term-h input { cursor: text; }
 .ck12-term-h .sp,
-.ck12-term-foot .sp { flex: 1; }
+.ck12-term-foot .sp { flex: 1; min-width: 6px; }
 
-/* 标签页 */
+/* 最左：关闭（= 收起到底部停靠条，会话保持运行）；造型同主聊天窗 ✕ 文本按钮 */
+.ck12-termclose {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  height: 24px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-size: 9.5px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termclose-ico { width: 11px; height: 11px; }
+.ck12-termclose:hover {
+  color: #fff;
+  background: var(--ck12-red, #ff3b5c);
+  border-color: var(--ck12-red, #ff3b5c);
+}
+
+/* 标签页（同款平行四边形文本 chip） */
 .ck12-termtabs {
   display: flex;
   align-items: center;
@@ -76,16 +103,17 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
   font-size: 10.5px;
-  color: #a9a7bf;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-family: var(--font-ui, system-ui, sans-serif);
   white-space: nowrap;
-  transition: 0.14s;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
   cursor: pointer;
 }
 .ck12-termtab .ledot {
@@ -94,7 +122,11 @@
   border-radius: 50%;
   background: #6c6a85;
 }
-.ck12-termtab:hover { background: rgba(255, 255, 255, 0.08); color: #e6e4f5; }
+.ck12-termtab:hover {
+  color: #fff;
+  border-color: var(--ck12-teal, #2ee6d6);
+  background: rgba(46, 230, 214, 0.15);
+}
 .ck12-termtab.is-active {
   background: rgba(46, 230, 214, 0.12);
   border-color: rgba(46, 230, 214, 0.42);
@@ -151,18 +183,20 @@
 /* ＋ 与 Shell 菜单 */
 .ck12-termnewwrap { position: relative; flex: none; }
 .ck12-termadd {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 28px;
+  height: 24px;
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
   display: grid;
   place-items: center;
-  background: rgba(46, 230, 214, 0.1);
-  border: 1px solid rgba(46, 230, 214, 0.34);
-  color: var(--ck12-teal, #2ee6d6);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-family: var(--font-ui, system-ui, sans-serif);
   font-size: 14px;
   font-weight: 700;
   line-height: 1;
-  transition: 0.14s;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
   cursor: pointer;
 }
 .ck12-termadd:hover { background: rgba(46, 230, 214, 0.22); border-color: var(--ck12-teal, #2ee6d6); color: #fff; }
@@ -204,22 +238,6 @@
   text-align: center;
 }
 
-/* 最右：收起 */
-.ck12-termmin {
-  flex: none;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 10px;
-  color: #c4c2d8;
-  font-family: var(--font-ui, system-ui, sans-serif);
-  white-space: nowrap;
-  transition: 0.14s;
-  cursor: pointer;
-}
-.ck12-termmin:hover { background: rgba(46, 230, 214, 0.12); border-color: rgba(46, 230, 214, 0.42); color: #d8fbf6; }
 
 /* ── 终端主体 ── */
 .ck12-term-body {
@@ -451,6 +469,13 @@
     bottom: 60px;
     width: auto;
     height: min(420px, 60vh);
+  }
+  .ck12-termwin.is-moved {
+    left: 8px !important;
+    right: 8px !important;
+    top: auto !important;
+    bottom: 60px !important;
+    width: auto !important;
   }
   .ck12-term-foot .kbd { display: none; }
 }

@@ -9,6 +9,7 @@
 
 import { useEffect, type ReactNode } from 'react'
 import { escapeLayerCount, isRadixLayerOpen } from '@/lib/escape-stack'
+import { getTerminalState } from '../terminal/terminal-controller'
 import { useCockpitState } from './CockpitStateProvider'
 
 /**
@@ -45,6 +46,10 @@ export function CockpitLayerStack({ children }: { children: ReactNode }) {
       // Radix 的 dialog/popover 自己处理。这里吞掉 Esc 会越过它们直接收作业面/浮窗，
       // 所以有人在上面时直接让行（各自的监听会 close + stopPropagation）。
       if (isRadixLayerOpen() || escapeLayerCount() > 0) return
+      // 终端窗打开时 Esc 归终端（收起终端 / 先关它的菜单或搜索），不要继续
+      // 去收主 chat 或其它层。终端自己也在 window capture 上监听；两个同目标
+      // 监听的执行顺序不稳定，曾导致「按 Esc 有概率把主 chat 一起收起」。
+      if (getTerminalState().open) return
 
       // 并排态：Esc 不拆版式（见上面 DUO_ESC 的注释）。
       if (duo.on && !split.on && isDuoOwnedLayer(layer.peekTop())) {

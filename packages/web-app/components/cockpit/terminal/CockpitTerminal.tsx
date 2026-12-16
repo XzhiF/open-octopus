@@ -3,7 +3,8 @@
 // 全舱终端窗（原型 docs/cabin-design/cockpit-terminal.html）
 //
 // 入口：右栏「终端」（CockpitMenuRail，紧跟「调试」下方）/ 底部停靠条 / Ctrl+`。
-// Header 按用户要求简化：标签页（多 tab）· ＋（新建并选 Shell）… 最右 「— 收起」
+// Header 对齐主聊天窗风格：最左 关闭（= 收起）· 标签页（多 tab）· ＋（新建并选 Shell）。
+// 窗头空白处可拖拽自由移动窗口（双击窗头复位到右下默认位置）。
 // 单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单（后续可继续加项）。
 // 最小化 → 底部停靠条，所有 tab 会话保持运行；点停靠条或右栏「终端」原样展开。
 // Esc = 隐藏弹窗（等同「收起」，会话不中断）；菜单 / 重命名态下 Esc 先关菜单。
@@ -15,7 +16,9 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
+import { X } from 'lucide-react'
 import {
   TERMINAL_SHELL_OPTIONS,
   type TerminalShellId,
@@ -50,12 +53,31 @@ function statusClass(status: string | undefined): string {
   return ''
 }
 
+/** 让窗口停在视口内，但至少保留 8px 边距 / 40px 窗头可见。 */
+function clampTerminalPos(x: number, y: number, win: HTMLElement | null) {
+  const w = win?.offsetWidth ?? 0
+  const h = win?.offsetHeight ?? 0
+  const maxX = Math.max(8, window.innerWidth - w - 8)
+  const maxY = Math.max(8, window.innerHeight - Math.min(h, window.innerHeight - 16) - 8)
+  return { x: Math.max(8, Math.min(x, maxX)), y: Math.max(8, Math.min(y, maxY)) }
+}
+
 export function CockpitTerminal({ cabinId }: { cabinId: string }) {
   const state = useTerminalState()
   const [menuOpen, setMenuOpen] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ tabId: string; left: number; top: number } | null>(null)
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  /** 拖拽后的自由位置；null = 走 CSS 默认（右下角）。 */
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+  } | null>(null)
   const menuWrapRef = useRef<HTMLDivElement | null>(null)
   const ctxMenuRef = useRef<HTMLDivElement | null>(null)
   const winRef = useRef<HTMLDivElement | null>(null)
@@ -115,6 +137,9 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
   // Esc 隐藏终端弹窗（= 收起，会话保持运行）。
   // capture 阶段拦截，避免 xterm 把 Esc 当成终端输入，也避免违反「按 Esc 收起」的预期；
   // 菜单 / 重命名态下不接入，Esc 先由它们的逻辑关闭菜单 / 取消重命名。
+  // 注意：CockpitLayerStack 也监听 window capture；同目标 stopPropagation 拦不住它，
+  // 所以 LayerStack 另外用 getTerminalState().open 让行，这里再 stopImmediatePropagation
+  // 防止同一 window 上的其它 capture 监听把主 chat 一起收起（2026-12-16）。
   useEffect(() => {
     if (!state.open || menuOpen || tabMenu || renamingTabId) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -123,11 +148,70 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
       if (event.target instanceof Element && event.target.closest('[data-escape-stop]')) return
       event.preventDefault()
       event.stopPropagation()
+      event.stopImmediatePropagation()
       minimizeTerminal()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [state.open, menuOpen, tabMenu, renamingTabId])
+
+  // 拖拽改大小时也把窗口拉回视口内。
+  const moved = pos !== null
+  useEffect(() => {
+    if (!moved) return
+    const onResize = () => {
+      setPos((current) => (current ? clampTerminalPos(current.x, current.y, winRef.current) : current))
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [moved])
+
+  const onHeadPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    const target = event.target
+    if (target instanceof Element && target.closest('button, input, [role="tab"], [role="menu"]')) return
+    if (window.innerWidth <= 700) return
+    const win = winRef.current
+    if (!win) return
+    const rect = win.getBoundingClientRect()
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragging(true)
+  }
+
+  const onHeadPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setPos(clampTerminalPos(
+      drag.origX + event.clientX - drag.startX,
+      drag.origY + event.clientY - drag.startY,
+      winRef.current,
+    ))
+  }
+
+  const endHeadDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch {
+      // pointer capture 已随元素失焦释放
+    }
+  }
+
+  const resetHeadPos = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target
+    if (target instanceof Element && target.closest('button, input, [role="tab"], [role="menu"]')) return
+    setPos(null)
+  }
 
   const createTab = (shell: TerminalShellId) => {
     setMenuOpen(false)
@@ -182,13 +266,31 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
     <>
       <div
         ref={winRef}
-        className={`ck12-termwin${state.open ? '' : ' is-hidden'}`}
+        className={`ck12-termwin${state.open ? '' : ' is-hidden'}${pos ? ' is-moved' : ''}`}
         data-testid="cockpit-terminal-window"
         role="dialog"
         aria-label="终端"
         aria-hidden={state.open ? undefined : true}
+        style={pos ? { left: pos.x, top: pos.y, right: 'auto', bottom: 'auto' } : undefined}
       >
-        <div className="ck12-term-h">
+        <div
+          className={`ck12-term-h${dragging ? ' is-dragging' : ''}`}
+          onPointerDown={onHeadPointerDown}
+          onPointerMove={onHeadPointerMove}
+          onPointerUp={endHeadDrag}
+          onPointerCancel={endHeadDrag}
+          onDoubleClick={resetHeadPos}
+        >
+          <button
+            type="button"
+            className="ck12-termclose"
+            aria-label="收起终端"
+            title="收起终端窗口 · 所有会话保持运行（Ctrl+` / Esc）"
+            data-testid="cockpit-terminal-minimize"
+            onClick={minimizeTerminal}
+          >
+            <X className="ck12-termclose-ico" aria-hidden="true" />
+          </button>
           <div className="ck12-termtabs" role="tablist" aria-label="终端标签页">
             {state.tabs.map((tab) => {
               const isActive = tab.id === state.activeId
@@ -276,16 +378,6 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
           </div>
 
           <span className="sp" />
-
-          <button
-            type="button"
-            className="ck12-termmin"
-            title="缩小到底部停靠条 · 所有会话保持运行（Ctrl+` / Esc）"
-            data-testid="cockpit-terminal-minimize"
-            onClick={minimizeTerminal}
-          >
-            — 收起
-          </button>
         </div>
 
         {tabMenu && (

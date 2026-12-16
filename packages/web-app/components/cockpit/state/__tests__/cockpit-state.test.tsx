@@ -1,13 +1,18 @@
 // S1 状态层契约测试：URL parse/serialize、默认选中、Esc 栈顺序、fx nonce 递增。
 // 不测渲染细节 —— 星野/布局由后续 Step 的 RTL 覆盖。
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { act, fireEvent, render, renderHook } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
 import { matchAppRoute } from '@/lib/routes'
 import { CockpitStateProvider, useCockpitState } from '../CockpitStateProvider'
 import { CockpitLayerStack } from '../CockpitLayerStack'
 import { SCENE_COUNT } from '../../scene/scene-model'
+import {
+  bindTerminalCabin,
+  createTerminalTab,
+  resetTerminalOnUnmount,
+} from '../../terminal/terminal-controller'
 import {
   cockpitHrefPreserving,
   parseCockpitUrl,
@@ -265,6 +270,33 @@ describe('CockpitLayerStack', () => {
     expect(closes).toEqual([])
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(closes).toEqual(['chat'])
+  })
+
+  it('终端窗打开时 Esc 由终端接管，不连主聊天一起收起', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      session: {
+        id: 's1', cabinId: 'c1', shell: 'cmd', shellName: 'cmd.exe',
+        cwd: 'C:\\Users', cols: 80, rows: 24, alive: true, exitCode: null, createdAt: 1,
+      },
+    }), { status: 201, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const closes: string[] = []
+    try {
+      bindTerminalCabin('c1')
+      await act(async () => { await createTerminalTab('cmd') })
+      render(
+        <CockpitStateProvider entryCabinId="c1">
+          <CockpitLayerStack>
+            <Layer id="chat" priority={20} onClose={() => closes.push('chat')} />
+          </CockpitLayerStack>
+        </CockpitStateProvider>,
+      )
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(closes).toEqual([])
+    } finally {
+      resetTerminalOnUnmount()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('closeTop 在空栈返回 false', () => {
