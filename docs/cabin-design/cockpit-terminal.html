@@ -196,7 +196,7 @@
   .termwin.is-hidden{opacity:0;transform:translateY(14px) scale(.985);pointer-events:none}
   .term-h{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;
     background:linear-gradient(180deg,rgba(22,20,44,.96),rgba(14,13,28,.96));
-    border-bottom:1px solid rgba(46,230,214,.22);font-family:var(--font-ui)}
+    border-bottom:1px solid rgba(46,230,214,.22);font-family:var(--font-ui);overflow:hidden}
   .term-h .tt{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:#f2f1fb}
   .term-h .tt .led{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
   .term-h .tt em{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.1em;color:var(--metal2)}
@@ -205,8 +205,9 @@
     background:rgba(46,230,214,.12);border:1px solid rgba(46,230,214,.3);border-bottom-color:transparent;
     font-size:10px;color:#d5fbf6;font-family:var(--font-mono)}
   .term-h .cwd{margin-left:4px;font-size:10px;color:var(--dim);font-family:var(--font-mono);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;min-width:0;flex-shrink:1}
   .term-h .sp{flex:1}
+  .term-h .thsep{flex:none;width:1px;height:18px;background:rgba(255,255,255,.14);margin:0 2px}
   .term-h select{height:24px;border-radius:5px;background:rgba(255,255,255,.06);color:#e9e7f7;
     border:1px solid rgba(255,255,255,.14);font-size:10px;padding:0 4px;outline:none;cursor:pointer;font-family:var(--font-ui)}
   .term-h select option{background:#14122a;color:#e9e7f7}
@@ -406,6 +407,9 @@
   <!-- 终端窗口 -->
   <section class="termwin is-hidden" id="termWin" aria-label="终端" role="dialog">
     <div class="term-h">
+      <button class="tbtn danger" id="btnKill" title="结束终端会话并清理进程树">✕ 结束</button>
+      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 会话保持运行（⌥T）">— 收起</button>
+      <span class="thsep"></span>
       <span class="tt"><span class="led"></span>终端 <em id="termModeTag">POWERSHELL</em></span>
       <span class="tabs">
         <span class="ttab"><span style="color:var(--teal)">●</span> 终端 1</span>
@@ -418,8 +422,6 @@
         <option value="cmd">cmd.exe</option>
         <option value="bash">Git Bash</option>
       </select>
-      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 会话保持运行（⌥T）">— 收起</button>
-      <button class="tbtn danger" id="btnKill" title="结束终端会话并清理进程树">✕ 结束</button>
     </div>
     <div class="term-body" id="termBody" tabindex="0">
       <div id="termOut"></div>
@@ -459,6 +461,7 @@
     <h4>原型 · 交互说明 <span class="x" id="legendHide">✕</span></h4>
     <ul>
       <li>入口：右栏「<b>调试</b>」下方新增「<b>终端</b>」</li>
+      <li>窗口按钮按习惯排在<b>最左</b>：✕ 结束 · — 收起</li>
       <li>点它 → 打开终端小窗（真 PTY 语义：<b>缩小不杀会话</b>）</li>
       <li>窗口「<b>— 收起</b>」→ 缩成底部停靠条，终端仍在跑</li>
       <li>点停靠条 / 右栏「终端」→ 原样展开（画面保留）</li>
