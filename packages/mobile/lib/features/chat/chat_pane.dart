@@ -476,29 +476,39 @@ class ChatPaneState extends ConsumerState<ChatPane>
     final running =
         ((live.started && !live.done) || chat.remoteRunning) &&
         chat.handoffLive == null;
-    Widget panel = showEmpty
+    final panel = showEmpty
         ? _emptyPanel(videoEnabled)
         : _transcriptPanel(chat, messages, live);
-    if (running) {
-      final statusLive =
-          (live.started && !live.done) ? live : chat.remoteStatusTurn();
-      final bgTasks = chat.remoteBackgroundTasks;
-      panel = Column(
-        children: [
-          Expanded(child: panel),
-          WorkStatusLine(
-            live: statusLive,
-            backgroundTasks: bgTasks,
-            canSpeak: chat.remoteBackgroundWait,
-            onActivityTap: bgTasks.isEmpty ? null : openActivitySheet,
-          ),
-        ],
-      );
-    }
+    final statusLive =
+        (live.started && !live.done) ? live : chat.remoteStatusTurn();
+    final bgTasks = chat.remoteBackgroundTasks;
 
+    // 树形必须恒定：之前 running 时才把 panel 包进 Column、回合结束又换回
+    // 裸 LayoutBuilder —— 同一位置 widget 类型从 Column 变 LayoutBuilder，
+    // Flutter 无法复用 Element，整棵转录子树（含 SingleChildScrollView 及
+    // 其 ScrollPosition）被卸载重建，滚动位置归 0。用户上滑 / 摊开过程行
+    // （_follow=false）时回合结束就被弹回顶部，排在末尾的结果与图片全在
+    // 视口外，直到再次发消息 _stickToBottom 才看见。
+    // 现在工作行永远占最后一格（不跑时是 SizedBox.shrink），滚动位置跨
+    // 运行态切换保持不动。
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-      child: _ChatPanel(child: panel),
+      child: _ChatPanel(
+        child: Column(
+          children: [
+            Expanded(child: panel),
+            if (running)
+              WorkStatusLine(
+                live: statusLive,
+                backgroundTasks: bgTasks,
+                canSpeak: chat.remoteBackgroundWait,
+                onActivityTap: bgTasks.isEmpty ? null : openActivitySheet,
+              )
+            else
+              const SizedBox.shrink(),
+          ],
+        ),
+      ),
     );
   }
 

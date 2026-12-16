@@ -51,6 +51,20 @@ void main() {
       final paths = extractChatMedia(text);
       expect(paths.images, hasLength(maxChatImages));
       expect(paths.files, hasLength(maxChatFiles));
+      // 被截掉的唯一路径数要报出来（界面提示「还有 N 张」）。
+      expect(paths.moreImages, 8 - maxChatImages);
+      expect(paths.moreFiles, 8 - maxChatFiles);
+    });
+
+    test('同一张图在 markdown 与裸路径里重复出现，截断计数不重复', () {
+      final text = [
+        for (var i = 0; i < 6; i++)
+          '![shot$i](/tmp/md$i.png) 和 /tmp/md$i.png',
+      ].join('\n');
+      final paths = extractChatMedia(text);
+      expect(paths.images, hasLength(maxChatImages));
+      expect(paths.moreImages, 6 - maxChatImages);
+      expect(paths.moreFiles, 0);
     });
 
     test('同一路径去重', () {

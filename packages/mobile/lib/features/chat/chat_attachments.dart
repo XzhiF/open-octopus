@@ -48,7 +48,13 @@ class _ChatAttachmentsState extends State<ChatAttachments> {
   Widget build(BuildContext context) {
     final paths = extractChatMedia(widget.text);
     final images = paths.images.where((p) => !_failed.contains(p)).toList();
-    if (images.isEmpty && paths.files.isEmpty) return const SizedBox.shrink();
+    final overflowNote = [
+      if (paths.moreImages > 0) '还有 ${paths.moreImages} 张图片',
+      if (paths.moreFiles > 0) '还有 ${paths.moreFiles} 个文件',
+    ].join(' · ');
+    if (images.isEmpty && paths.files.isEmpty && overflowNote.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,6 +106,20 @@ class _ChatAttachmentsState extends State<ChatAttachments> {
                     onCopyName: () => _copy(mediaBasename(path)),
                   ),
               ],
+            ),
+          ),
+        // 超出上限的部分不静默吞掉：告诉人还有几张（路径本身都在正文里）。
+        if (overflowNote.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '$overflowNote 未展开（路径见正文）',
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 10,
+                height: 1.6,
+                color: Octo.faint,
+              ),
             ),
           ),
       ],

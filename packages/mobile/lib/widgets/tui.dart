@@ -887,6 +887,12 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
     }).toList(growable: false);
 
     final liveRows = <Widget>[];
+    void addLiveAttachments(String text) {
+      final api = widget.api;
+      final sessionId = widget.sessionId;
+      if (api == null || sessionId == null || text.trim().isEmpty) return;
+      liveRows.add(ChatAttachments(text: text, api: api, sessionId: sessionId));
+    }
     for (var i = 0; i < visible.length; i++) {
       final row = visible[i];
       final last = streaming && i == visible.length - 1;
@@ -925,6 +931,7 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
                 child: _TuiAssistantText(text: row.content),
               ),
             );
+            addLiveAttachments(row.content);
           }
           final card = askCardFor(row);
           if (card != null) liveRows.add(card);
@@ -935,6 +942,9 @@ class _AssistantBlockViewState extends State<_AssistantBlockView> {
               child: _TuiAssistantText(text: row.content, live: last),
             ),
           );
+          // 尾随期也照样出产物：图片路径一出现在正文里就显示缩略图，
+          // 不必等回合结束换成正式快照（原来 streaming 分支只有正文）。
+          addLiveAttachments(row.content);
       }
     }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octopus_mobile/app/theme.dart';
+import 'package:octopus_mobile/core/api.dart';
 import 'package:octopus_mobile/core/models/chat.dart';
 import 'package:octopus_mobile/core/models/telemetry.dart';
 import 'package:octopus_mobile/core/ask_question.dart';
@@ -465,5 +466,45 @@ void main() {
 
     await tester.pumpWidget(bar(engine: '⇄ →CLAUDE', pending: true));
     expect(find.text('⇄ →CLAUDE'), findsOneWidget);
+  });
+
+  testWidgets('远端尾随：正文里的图片路径立刻出缩略图，不等收口', (tester) async {
+    final api = OctopusApi('http://127.0.0.1:1');
+    final streamingRows = [
+      _row(
+        id: 'a1-tx-0',
+        role: 'assistant',
+        displayType: 'text',
+        content: '结果见图 /tmp/shot.png',
+        sourceId: 'a1',
+        extra: {'streaming': true, 'textFragment': true},
+      ),
+      _row(
+        id: 'a1',
+        role: 'assistant',
+        displayType: 'text',
+        content: '',
+        sourceId: 'a1',
+        extra: {'streaming': true},
+      ),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: TuiTranscript(
+            messages: streamingRows,
+            api: api,
+            sessionId: 's1',
+          ),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('进行中', findRichText: true), findsOneWidget);
+    expect(find.textContaining('结果见图'), findsOneWidget);
+    expect(find.text('放大'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
