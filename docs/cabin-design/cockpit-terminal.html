@@ -418,7 +418,7 @@
       </button>
 
       <!-- ★ 新增：在「调试」下方 -->
-      <button class="rhex is-term" id="railTerm" title="终端 · 打开 / 展开终端小窗（⌥T）" aria-expanded="false">
+      <button class="rhex is-term" id="railTerm" title="终端 · 打开 / 展开终端小窗（Ctrl+`）" aria-expanded="false">
         <span class="ri">&gt;_</span><span class="rl">终端</span>
         <span class="newbadge" id="termNewBadge">新</span>
         <span class="runbadge" id="termRunBadge" hidden>1</span>
@@ -449,7 +449,7 @@
         </div>
       </div>
       <span class="sp"></span>
-      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 所有会话保持运行（⌥T）">— 收起</button>
+      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 所有会话保持运行（Ctrl+`）">— 收起</button>
     </div>
     <div class="term-body" id="termBody" tabindex="0">
       <div id="termOut"></div>
@@ -846,7 +846,8 @@
   })
 
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && (e.key === 't' || e.key === 'T')) {
+    // 实现里用 Ctrl+`：⌥T 已被「时空隧道」占用
+    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')) {
       e.preventDefault()
       if (open) minimize()
       else openOrExpand()

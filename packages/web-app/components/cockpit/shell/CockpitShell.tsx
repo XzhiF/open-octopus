@@ -36,6 +36,7 @@ import { CockpitActivityLogWindow } from '../rail/CockpitActivityLogWindow'
 import { CockpitFace } from '../face/CockpitFace'
 import { CockpitCabinTree } from '../face/CockpitCabinTree'
 import { CockpitCabinChanges } from '../face/CockpitCabinChanges'
+import { CockpitTerminal } from '../terminal/CockpitTerminal'
 import { CockpitDocWindow } from '../face/CockpitDocWindow'
 import { CockpitKnowledgeWindow } from '../face/CockpitKnowledgeWindow'
 import { CockpitChatHost } from '../chat/CockpitChatHost'
@@ -218,6 +219,9 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
 
       {/* v22 十三轮（问题 #1）：右栏「变更」= 本舱 cwd 的工作区改动（只读）。 */}
       <CockpitCabinChanges cabinId={entryCabinId} />
+
+      {/* v26（2026-12-16）：右栏「终端」—— 多标签 PTY 小窗（node-pty · 收起保持会话）。 */}
+      <CockpitTerminal cabinId={entryCabinId} />
 
       {/* v22 十四轮：右栏「活动」二级大窗（贴在一级浮层左侧，只读）。 */}
       <CockpitActivityWindow />

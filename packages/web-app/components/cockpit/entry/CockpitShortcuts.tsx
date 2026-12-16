@@ -29,6 +29,7 @@ import { toggleCrewSettings } from '../crew/crew-settings'
 import { toggleCabinTree } from '../face/cabin-tree-store'
 import { toggleChanges } from '../face/changes-store'
 import { toggleGatePicker } from '../gate/gate-store'
+import { toggleTerminal } from '../terminal/terminal-controller'
 import { candidatesOf } from './cockpit-candidates'
 import { resolveDefaultRef } from './cockpit-url'
 import { useOptionalIsActiveRoute } from './safe-navigation'
@@ -101,6 +102,17 @@ export function CockpitShortcuts() {
             ?.querySelector<HTMLTextAreaElement>('textarea')
             ?.focus()
         })
+        return
+      }
+
+      // v26（2026-12-16）：Ctrl+` 开合终端（输入框 / 终端里也生效，与 ⌘K 同口径）。
+      // （⌥T 已被「时空隧道」占用，不抢它。）
+      if (
+        event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        (event.code === 'Backquote' || event.key === '`')
+      ) {
+        event.preventDefault()
+        toggleTerminal()
         return
       }
 

@@ -1,0 +1,89 @@
+// 终端 API client（全舱 · 右栏「终端」）
+//
+// 服务端：packages/server/src/routes/terminal.ts
+//   POST   /api/terminal/sessions        → 新建 PTY 会话
+//   DELETE /api/terminal/sessions/:id    → 结束会话
+//   WS     /api/terminal/ws/:sessionId   → 输出/输入/resize
+//
+// 鉴权走全局 device-auth 中间件（本机直连免令牌；远程需要设备令牌，与 yjs 同口径）。
+
+import { getServerUrl } from '@/lib/server-config'
+
+export type TerminalShellId = 'powershell' | 'pwsh' | 'cmd' | 'bash'
+
+export interface TerminalShellOption {
+  id: TerminalShellId
+  label: string
+  hint: string
+}
+
+export const TERMINAL_SHELL_OPTIONS: readonly TerminalShellOption[] = [
+  { id: 'powershell', label: 'PowerShell 5.1', hint: 'PS' },
+  { id: 'pwsh', label: 'PowerShell 7', hint: 'P7' },
+  { id: 'cmd', label: 'cmd.exe', hint: '>_' },
+  { id: 'bash', label: 'Git Bash', hint: '⌘' },
+]
+
+export interface TerminalSessionMeta {
+  id: string
+  cabinId: string
+  shell: TerminalShellId
+  shellName: string
+  cwd: string
+  cols: number
+  rows: number
+  alive: boolean
+  exitCode: number | null
+  createdAt: number
+}
+
+export interface CreateTerminalSessionInput {
+  cabinId: string
+  shell?: TerminalShellId
+  cols?: number
+  rows?: number
+}
+
+export async function createTerminalSession(
+  input: CreateTerminalSessionInput,
+): Promise<TerminalSessionMeta> {
+  const res = await fetch(`${getServerUrl()}/api/terminal/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) {
+    let message = `创建终端会话失败（HTTP ${res.status}）`
+    try {
+      const data = await res.json() as { message?: string; error?: string }
+      if (data?.message) message = data.message
+      else if (data?.error) message = data.error
+    } catch {
+      // 非 JSON 响应：保留默认文案
+    }
+    throw new Error(message)
+  }
+  const data = await res.json() as { session: TerminalSessionMeta }
+  return data.session
+}
+
+export async function deleteTerminalSession(
+  id: string,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  try {
+    await fetch(`${getServerUrl()}/api/terminal/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      keepalive: options?.keepalive === true,
+    })
+  } catch {
+    // 结束会话是尽力而为：服务端有 30 分钟空闲 TTL 兜底
+  }
+}
+
+export function terminalWsUrl(sessionId: string): string {
+  const serverUrl = getServerUrl()
+  const protocol = serverUrl.startsWith('https') ? 'wss' : 'ws'
+  const base = serverUrl.replace(/^https?/, protocol)
+  return `${base}/api/terminal/ws/${encodeURIComponent(sessionId)}`
+}

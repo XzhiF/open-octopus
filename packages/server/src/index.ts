@@ -107,6 +107,8 @@ import { createCabinRoutes } from "./routes/cabins"
 import { createYjsRoomRoutes } from "./routes/yjs-room"
 import { treeRoomStats } from "./routes/yjs-ws"
 import { createTreeRoutes } from "./routes/tree-routes"
+import { createTerminalRoutes, createTerminalWebSocketServer } from "./routes/terminal"
+import { getTerminalManager } from "./services/terminal"
 import { createTreeScopeResolver, setTreeScopeResolver } from "./services/tree-scope"
 import { setTreeRoomStatsProvider } from "./services/yjs"
 import { resolveCabinRepo } from "./services/cabin/cabin-repos"
@@ -1219,6 +1221,16 @@ if (shouldServe) {
       selfAddresses(),
     ),
   )
+  // 终端 WS（node-pty）：同一套升级鉴权；路由层再叠 Origin 白名单。
+  createTerminalWebSocketServer(server, (req) =>
+    isAllowedUpgrade(
+      req.socket.remoteAddress,
+      req.headers,
+      req.url,
+      (token) => getDeviceAuthService().authenticate(token),
+      selfAddresses(),
+    ),
+  )
 
   const forceRestart = process.argv.includes("--force")
 
@@ -1587,6 +1599,7 @@ if (shouldServe) {
       }))
       app.route('/api/yjs', createYjsRoomRoutes())
       app.route('/api/tree', createTreeRoutes())
+      app.route('/api/terminal', createTerminalRoutes())
       // 诊断：/api/actuator/system 里的 tree 段（rooms / connections / watchers）。
       // 三个数应该同向变化 —— watchers 远多于 rooms、或 rooms 只增不减 = 泄漏。
       setTreeRoomStatsProvider(treeRoomStats)
@@ -1798,6 +1811,8 @@ if (shouldServe) {
       observability?.shutdown()
       const scheduler = (global as any).__octopus_scheduler as SchedulerEngine | undefined
       scheduler?.stop()
+      // 终端 PTY 会话：随进程退出全部结束（含 Windows 进程树）。
+      try { getTerminalManager().disposeAll() } catch {}
       if ((global as any).__octopus_cleanupRetention) {
         ;(global as any).__octopus_cleanupRetention()
       }
