@@ -419,6 +419,10 @@ async function main() {
   const serverEnv = {
     PORT: String(serverPort),
     OCTOPUS_DB_PATH: dbPath,
+    // 从桌面端舱内 shell 启动时会继承 OCTOPUS_HOST=127.0.0.1，
+    // 导致手机连 LAN 地址（本脚本下面打印的 LAN URL）被拒。dev server
+    // 默认就应监听所有网卡（无环境变量时 server 自己也是 0.0.0.0）。
+    OCTOPUS_HOST: "0.0.0.0",
   }
   if (branch) serverEnv.OCTOPUS_BRANCH = branch
 
