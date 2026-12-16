@@ -11,9 +11,17 @@
 //
 // 与目录窗 / 便签窗同一套「不杀会话」语义：最小化 ≠ 销毁。
 
-import { useEffect, useRef } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { ClipboardAddon } from '@xterm/addon-clipboard'
 import '@xterm/xterm/css/xterm.css'
 import {
   markTerminalTabError,
@@ -55,6 +63,34 @@ interface ServerMessage {
   session?: { alive?: boolean; exitCode?: number | null }
 }
 
+const SEARCH_DECORATIONS = {
+  matchBackground: '#134e4a',
+  matchBorder: '#2ee6d6',
+  matchOverviewRuler: '#2ee6d6',
+  activeMatchBackground: '#7a4b00',
+  activeMatchBorder: '#ffd166',
+  activeMatchColorOverviewRuler: '#ffd166',
+}
+
+function makeSearchOptions(incremental: boolean) {
+  return {
+    caseSensitive: false,
+    wholeWord: false,
+    regex: false,
+    incremental,
+    decorations: SEARCH_DECORATIONS,
+  }
+}
+
+function isAllowedExternalUrl(uri: string): boolean {
+  try {
+    const url = new URL(uri)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export function TerminalTabPane({
   tab,
   active,
@@ -65,15 +101,87 @@ export function TerminalTabPane({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const searchAddonRef = useRef<SearchAddon | null>(null)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const fitAndResizeRef = useRef<() => void>(() => {})
   const sessionId = tab.sessionId
+
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResult, setSearchResult] = useState<{ index: number; count: number } | null>(null)
+
+  const runSearch = (direction: 'next' | 'prev', query: string) => {
+    const addon = searchAddonRef.current
+    if (!addon) return
+    if (!query) {
+      addon.clearDecorations()
+      setSearchResult(null)
+      return
+    }
+    if (direction === 'next') addon.findNext(query, makeSearchOptions(false))
+    else addon.findPrevious(query, makeSearchOptions(false))
+  }
+
+  const onSearchQueryChange = (value: string) => {
+    setSearchQuery(value)
+    const addon = searchAddonRef.current
+    if (!addon) return
+    if (!value) {
+      addon.clearDecorations()
+      setSearchResult(null)
+      return
+    }
+    addon.findNext(value, makeSearchOptions(true))
+  }
+
+  const closeSearch = () => {
+    try { searchAddonRef.current?.clearDecorations() } catch {}
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchResult(null)
+    requestAnimationFrame(() => termRef.current?.focus())
+  }
+
+  const onSearchKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeSearch()
+      return
+    }
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+      event.preventDefault()
+      event.stopPropagation()
+      runSearch(event.shiftKey ? 'prev' : 'next', searchQuery)
+    }
+  }
+
+  // 搜索条出现后把焦点落到输入框（Ctrl+F 的 rAF 兜底；也覆盖搜索条重新渲染）。
+  useEffect(() => {
+    if (!searchOpen) return
+    const input = searchInputRef.current
+    if (input) {
+      input.focus()
+      input.select()
+    }
+  }, [searchOpen])
+
+  const searchCountText = !searchQuery
+    ? ''
+    : !searchResult || searchResult.count === 0
+      ? '无匹配'
+      : searchResult.index < 0
+        ? `${searchResult.count}+ 匹配`
+        : `${searchResult.index + 1} / ${searchResult.count}`
 
   // 建 xterm + 连 WS（只在拿到 sessionId 后做一次）。
   useEffect(() => {
     const host = hostRef.current
     if (!host || !sessionId) return
 
+    let disposed = false
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace',
       fontSize: 12,
@@ -81,6 +189,8 @@ export function TerminalTabPane({
       cursorBlink: true,
       scrollback: 5000,
       convertEol: false,
+      // SearchAddon 的匹配高亮（registerDecoration）走 proposed API。
+      allowProposedApi: true,
       theme: TERM_THEME,
     })
     const fitAddon = new FitAddon()
@@ -89,9 +199,68 @@ export function TerminalTabPane({
     termRef.current = term
     fitRef.current = fitAddon
 
+    const searchAddon = new SearchAddon()
+    const webLinksAddon = new WebLinksAddon((event, uri) => {
+      event.preventDefault()
+      if (!isAllowedExternalUrl(uri)) return
+      window.open(uri, '_blank', 'noopener,noreferrer')
+    })
+    term.loadAddon(searchAddon)
+    term.loadAddon(webLinksAddon)
+    term.loadAddon(new ClipboardAddon())
+    searchAddonRef.current = searchAddon
+    const searchResultsSub = searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+      if (!disposed) setSearchResult({ index: resultIndex, count: resultCount })
+    })
+
+    // 终端内的快捷键：Ctrl+F 搜索；复制 Ctrl+Shift+C / Ctrl+Insert（macOS ⌘C）；
+    // 粘贴 Ctrl+Shift+V / Shift+Insert（macOS ⌘V）。Tab 等其余键一律交回 xterm → shell。
+    const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true
+      const key = event.key.toLowerCase()
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && key === 'f') {
+        event.preventDefault()
+        setSearchOpen(true)
+        requestAnimationFrame(() => {
+          const input = searchInputRef.current
+          if (input) {
+            input.focus()
+            input.select()
+          }
+        })
+        return false
+      }
+      const copyCombo =
+        (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && key === 'c') ||
+        (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && key === 'insert') ||
+        (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && key === 'c')
+      const pasteCombo =
+        (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && key === 'v') ||
+        (event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && key === 'insert') ||
+        (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && key === 'v')
+      if (copyCombo) {
+        event.preventDefault()
+        if (term.hasSelection()) {
+          const selected = term.getSelection()
+          if (selected && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(selected).catch(() => {})
+          }
+        }
+        return false
+      }
+      if (pasteCombo) {
+        event.preventDefault()
+        void navigator.clipboard?.readText?.().then((text) => {
+          if (!disposed && text) term.paste(text)
+        }).catch(() => {})
+        return false
+      }
+      return true
+    })
+
     term.writeln(`\x1b[2m── ${tab.name} · ${tab.cwd ?? ''} ──\x1b[0m`)
 
-    let disposed = false
     let gotReady = false
     let processExited = false
     const lastSize = { cols: 0, rows: 0 }
@@ -204,6 +373,7 @@ export function TerminalTabPane({
 
     return () => {
       disposed = true
+      try { searchResultsSub.dispose() } catch {}
       try { dataSub.dispose() } catch {}
       observer.disconnect()
       try { ws.onopen = null; ws.onmessage = null; ws.onerror = null; ws.onclose = null } catch {}
@@ -212,6 +382,7 @@ export function TerminalTabPane({
       try { term.dispose() } catch {}
       termRef.current = null
       fitRef.current = null
+      searchAddonRef.current = null
       fitAndResizeRef.current = () => {}
       // 让 host 回到干净状态（xterm.open 追加的 DOM 已随 dispose 清掉）。
       host.innerHTML = ''
@@ -229,10 +400,72 @@ export function TerminalTabPane({
   }, [active, sessionId, tab.status])
 
   return (
-    <div
-      ref={hostRef}
-      className="ck12-term-xterm"
-      data-testid={`cockpit-terminal-term-${tab.id}`}
-    />
+    <>
+      <div
+        ref={hostRef}
+        className="ck12-term-xterm"
+        data-testid={`cockpit-terminal-term-${tab.id}`}
+      />
+      {searchOpen && (
+        <div
+          className="ck12-term-search"
+          role="search"
+          aria-label="终端内搜索"
+          data-testid="cockpit-terminal-search"
+          data-escape-stop=""
+          onKeyDown={onSearchKeyDown}
+        >
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            placeholder="在终端中查找"
+            aria-label="在终端中查找"
+            spellCheck={false}
+            autoComplete="off"
+            data-testid="cockpit-terminal-search-input"
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+          />
+          <span
+            className="ck12-term-search-count"
+            aria-live="polite"
+            data-testid="cockpit-terminal-search-count"
+          >
+            {searchCountText}
+          </span>
+          <button
+            type="button"
+            title="上一个（Shift+Enter）"
+            aria-label="上一个匹配"
+            data-testid="cockpit-terminal-search-prev"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runSearch('prev', searchQuery)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            title="下一个（Enter）"
+            aria-label="下一个匹配"
+            data-testid="cockpit-terminal-search-next"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => runSearch('next', searchQuery)}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            className="is-close"
+            title="关闭（Esc）"
+            aria-label="关闭搜索"
+            data-testid="cockpit-terminal-search-close"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={closeSearch}
+          >
+            ×
+          </button>
+        </div>
+      )}
+    </>
   )
 }

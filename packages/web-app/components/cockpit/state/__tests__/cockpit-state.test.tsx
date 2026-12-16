@@ -247,6 +247,26 @@ describe('CockpitLayerStack', () => {
     expect(closes).toEqual(['popover-b', 'popover-a', 'chat', 'face'])
   })
 
+  it('data-escape-stop 区域（如终端搜索条）里的 Esc 不收层', () => {
+    const closes: string[] = []
+    render(
+      <CockpitStateProvider entryCabinId="c1">
+        <CockpitLayerStack>
+          <Layer id="chat" priority={20} onClose={() => closes.push('chat')} />
+          <div data-escape-stop="">
+            <input aria-label="终端搜索" />
+          </div>
+        </CockpitLayerStack>
+      </CockpitStateProvider>,
+    )
+
+    const input = document.querySelector('input')!
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(closes).toEqual([])
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(closes).toEqual(['chat'])
+  })
+
   it('closeTop 在空栈返回 false', () => {
     const { result } = renderHook(() => useCockpitState(), { wrapper })
     expect(result.current.layer.closeTop()).toBe(false)

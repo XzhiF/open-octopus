@@ -39,6 +39,8 @@ export function CockpitLayerStack({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      // 组件自己声明要吃掉 Esc 的局部输入（如终端内搜索条）：Esc 先关它，不要越过它去收层。
+      if (event.target instanceof Element && event.target.closest('[data-escape-stop]')) return
       // 外部浮层优先：任务模块窗（运行 / YAML / 子代理）走仓库共享的 escape-stack，
       // Radix 的 dialog/popover 自己处理。这里吞掉 Esc 会越过它们直接收作业面/浮窗，
       // 所以有人在上面时直接让行（各自的监听会 close + stopPropagation）。

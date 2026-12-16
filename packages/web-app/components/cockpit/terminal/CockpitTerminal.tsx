@@ -119,6 +119,8 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
     if (!state.open || menuOpen || tabMenu || renamingTabId) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return
+      // 终端内搜索条打开且焦点在搜索条里：Esc 先关搜索，不收窗。
+      if (event.target instanceof Element && event.target.closest('[data-escape-stop]')) return
       event.preventDefault()
       event.stopPropagation()
       minimizeTerminal()
@@ -359,7 +361,7 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
             {statusText(activeTab?.status)}
           </span>
           <span className="sp" />
-          <span>Esc 收起不杀会话 · 右键标签页可关闭 / 重命名</span>
+          <span>Ctrl+F 搜索 · Ctrl+Shift+C/V 复制粘贴 · Esc 收起不杀会话 · 右键标签页可关闭 / 重命名</span>
           <span className="kbd">关闭标签页 = taskkill /T /F 清理进程树</span>
         </div>
       </div>

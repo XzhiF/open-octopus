@@ -12,7 +12,8 @@
   right: 128px;
   bottom: 78px;
   width: min(760px, calc(100vw - 380px));
-  height: min(430px, 52vh);
+  /* 2026-12-16 用户：默认弹出高度在 430px / 52vh 基础上加 1/3 */
+  height: min(573px, 69vh);
   z-index: 170;
   display: flex;
   flex-direction: column;
@@ -280,6 +281,71 @@
 .ck12-term-state.is-err b { color: #ff7d97; font-size: 12px; }
 .ck12-term-state .hint,
 .ck12-term-empty { color: #77758f; font-size: 10.5px; }
+/* 终端内搜索条（Ctrl+F；xterm addon-search） */
+.ck12-term-search {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(16, 14, 36, 0.97);
+  border: 1px solid rgba(46, 230, 214, 0.38);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.ck12-term-search input {
+  width: 150px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  color: #e6e4f5;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  outline: none;
+}
+.ck12-term-search input:focus {
+  border-color: var(--ck12-teal, #2ee6d6);
+  box-shadow: 0 0 0 1px rgba(46, 230, 214, 0.22);
+}
+.ck12-term-search input::placeholder { color: #6c6a85; }
+.ck12-term-search-count {
+  min-width: 42px;
+  text-align: right;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  color: #8b89a3;
+  white-space: nowrap;
+}
+.ck12-term-search button {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #a9a7bf;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ck12-term-search button:hover {
+  background: rgba(46, 230, 214, 0.14);
+  border-color: rgba(46, 230, 214, 0.35);
+  color: #fff;
+}
+.ck12-term-search button.is-close:hover {
+  background: rgba(255, 59, 92, 0.18);
+  border-color: rgba(255, 59, 92, 0.4);
+  color: #ffd4dc;
+}
+
 .ck12-term-exited {
   position: absolute;
   top: 6px;
