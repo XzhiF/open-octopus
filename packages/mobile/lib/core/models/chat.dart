@@ -17,6 +17,8 @@ class ChatSession {
     this.totalMessageCount = 0,
     this.contextUsage,
     this.hasMore = false,
+    this.hasNewer = false,
+    this.turnCount,
     this.lastMessageAt,
   });
 
@@ -38,6 +40,13 @@ class ChatSession {
   /// 转录顶部给「↑ 加载更早的消息」）。
   final bool hasMore;
 
+  /// 锚定窗口（轮次抽屉跳转到旧轮）：比当前窗口更新还有消息 → 「回最新」。
+  final bool hasNewer;
+
+  /// 权威轮数（服务端 `turn_count`，一次 COUNT，与加载窗口无关）。
+  /// 老服务没有该字段时为 null，界面退回本地已加载的轮数。
+  final int? turnCount;
+
   /// agent 会话的 `last_message_at`：手机空闲看门狗拿它和本地的比，
   /// 变了就说明桌面上又说了话 / 跑完了一轮，补拉最近一页。
   final String? lastMessageAt;
@@ -53,7 +62,11 @@ class ChatSession {
   /// 换一份消息列表（尾随合并 / 上翻分页 / 残留 streaming 归一化用；
   /// 其余字段原样保留）。[hasMore] 只有显式传才改 —— 尾随拉的是最新一页，
   /// 页内有更早消息不代表本地没加载过它们。
-  ChatSession withMessages(List<ChatMessage> next, {bool? hasMore}) => ChatSession(
+  ChatSession withMessages(
+    List<ChatMessage> next, {
+    bool? hasMore,
+    bool? hasNewer,
+  }) => ChatSession(
         id: id,
         workspaceId: workspaceId,
         title: title,
@@ -66,6 +79,8 @@ class ChatSession {
         totalMessageCount: totalMessageCount,
         contextUsage: contextUsage,
         hasMore: hasMore ?? this.hasMore,
+        hasNewer: hasNewer ?? this.hasNewer,
+        turnCount: turnCount,
         lastMessageAt: lastMessageAt,
       );
 
@@ -83,6 +98,8 @@ class ChatSession {
         totalMessageCount: totalMessageCount,
         contextUsage: contextUsage,
         hasMore: hasMore,
+        hasNewer: hasNewer,
+        turnCount: turnCount,
         lastMessageAt: lastMessageAt,
       );
 
@@ -127,6 +144,10 @@ class ChatSession {
     final isActiveRaw = json['is_active'];
     final rawContext = json['context_usage'];
     final hasMore = raw is Map && raw['has_more'] == true;
+    final hasNewer = raw is Map && raw['has_newer'] == true;
+    // 权威轮数（≡ N 轮）：服务端一次 COUNT，与加载窗口无关。
+    final turnRaw = json['turn_count'] ?? json['turnCount'];
+    final turnCount = turnRaw is num ? turnRaw.toInt() : null;
     final lastMessageAt = json['last_message_at'] as String?;
     return ChatSession(
       id: (json['id'] as String?) ?? '',
@@ -157,6 +178,8 @@ class ChatSession {
           ? ContextUsage.fromJson(rawContext.cast<String, dynamic>())
           : null,
       hasMore: hasMore,
+      hasNewer: hasNewer,
+      turnCount: turnCount,
       lastMessageAt: lastMessageAt,
     );
   }
@@ -175,7 +198,8 @@ class ChatSession {
         _decodeMetadata(m['metadata']) ?? const <String, dynamic>{};
 
     if (role == 'user' || role == 'system') {
-      if (content.trim().isEmpty) return const [];
+      final autoCompact = metadata['autoCompact'];
+      if (content.trim().isEmpty && autoCompact is! Map) return const [];
       return [
         ChatMessage(
           id: id,
@@ -415,6 +439,15 @@ class ChatMessage {
     );
   }
 
+  /// 自动压缩回执（displayType='auto_compact'）：引擎自己触发的压缩，
+  /// 不是用户输入的 /compact。
+  AutoCompactMeta? get autoCompactMeta {
+    if (displayType != 'auto_compact') return null;
+    final raw = meta?['autoCompact'];
+    if (raw is! Map) return null;
+    return AutoCompactMeta.fromJson(raw.cast<String, dynamic>());
+  }
+
   /// 本轮运行失败（服务端 metadata.error = { code, message }）。
   String? get errorMessage {
     final error = meta?['error'];
@@ -570,6 +603,118 @@ class HandoffMeta {
       costUsd: (json['costUsd'] as num?)?.toDouble(),
       durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
       messageCount: (json['messageCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 轮次索引的一条（`GET /api/agent/sessions/:id/turns`，新的在前）。
+class AgentTurn {
+  const AgentTurn({
+    required this.id,
+    required this.no,
+    required this.text,
+    required this.createdAt,
+  });
+
+  final String id;
+
+  /// 稳定的「第几轮」（服务端 ROW_NUMBER 算好，不随加载窗口漂移）。
+  final int no;
+  final String text;
+  final String createdAt;
+
+  factory AgentTurn.fromJson(Map<String, dynamic> json) => AgentTurn(
+    id: (json['id'] as String?) ?? '',
+    no: (json['no'] as num?)?.toInt() ?? 0,
+    text: (json['text'] as String?) ?? '',
+    createdAt: (json['created_at'] as String?) ?? '',
+  );
+}
+
+/// 轮次索引的一页：`total` 是全量 COUNT（与加载窗口无关），新的在前。
+class AgentTurnsPage {
+  const AgentTurnsPage({
+    required this.total,
+    required this.hasMore,
+    required this.items,
+  });
+
+  final int total;
+  final bool hasMore;
+  final List<AgentTurn> items;
+
+  factory AgentTurnsPage.fromJson(Map<String, dynamic> json) {
+    final raw = json['items'];
+    return AgentTurnsPage(
+      total: (json['total'] as num?)?.toInt() ?? 0,
+      hasMore: json['has_more'] == true,
+      items: raw is List
+          ? raw
+                .whereType<Map>()
+                .map((e) => AgentTurn.fromJson(e.cast<String, dynamic>()))
+                .where((e) => e.id.isNotEmpty)
+                .toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+/// 自动压缩回执（displayType='auto_compact'）：与「⇄ 上下文交接」同一套
+/// 单行 meta 行样式。字段与桌面 `AgentAutoCompactMeta` 对齐。
+class AutoCompactMeta {
+  const AutoCompactMeta({
+    required this.provider,
+    required this.before,
+    required this.after,
+    this.dropped,
+    this.durationMs,
+    this.model,
+    this.inputTokens,
+    this.outputTokens,
+    this.cacheReadTokens,
+    this.cacheCreationTokens,
+    this.hasUsage = false,
+    this.costUsd,
+    this.point,
+    this.mode,
+  });
+
+  final String provider;
+  final int before;
+  final int after;
+  final int? dropped;
+  final int? durationMs;
+  final String? model;
+  final int? inputTokens;
+  final int? outputTokens;
+  final int? cacheReadTokens;
+  final int? cacheCreationTokens;
+  final bool hasUsage;
+  final double? costUsd;
+  final int? point;
+  final String? mode;
+
+  bool get isPi => provider == 'pi';
+
+  factory AutoCompactMeta.fromJson(Map<String, dynamic> json) {
+    final usage = json['usage'];
+    int? tok(String key) =>
+        usage is Map ? (usage[key] as num?)?.toInt() : null;
+    return AutoCompactMeta(
+      provider: (json['provider'] as String?) ?? 'claude',
+      before: (json['before'] as num?)?.toInt() ?? 0,
+      after: (json['after'] as num?)?.toInt() ?? 0,
+      dropped: (json['dropped'] as num?)?.toInt(),
+      durationMs: (json['durationMs'] as num?)?.toInt(),
+      model: json['model'] as String?,
+      inputTokens: tok('inputTokens'),
+      outputTokens: tok('outputTokens'),
+      cacheReadTokens: tok('cacheReadTokens'),
+      cacheCreationTokens: tok('cacheCreationTokens'),
+      hasUsage: usage is Map,
+      costUsd: (json['costUsd'] as num?)?.toDouble(),
+      point: (json['point'] as num?)?.toInt(),
+      mode: json['mode'] as String?,
     );
   }
 }

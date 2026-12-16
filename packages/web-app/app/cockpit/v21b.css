@@ -250,8 +250,13 @@
 .ck12-tcc {
   cursor: pointer;
   padding: 2px 9px;
-  transition: 0.13s;
+  /* 只过渡颜色：以前写 `transition: .13s` 等于 all，固定槽宽 / 收纳
+     （width: 109px ⇄ 0）会被 Chrome 当成 130ms 宽度动画 —— head-fit
+     同步量 scrollWidth 时拿到过渡起点（0 宽），算出的 hidden 集合是错的
+     （2026-12-16 分屏窗头修复踩到）。 */
+  transition: background-color 0.13s, color 0.13s;
 }
+.ck12-tcc > i { transition: color 0.13s; }
 .ck12-tcc:hover,
 .ck12-tcc[aria-expanded='true'] { background: rgba(46, 230, 214, 0.1); }
 .ck12-tcc:hover i { color: var(--ck12-teal); }

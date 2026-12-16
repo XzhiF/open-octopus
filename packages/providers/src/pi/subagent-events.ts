@@ -20,6 +20,7 @@
 
 import type { SubagentEvent, SubagentLogBlock } from '../types'
 import { normalizeToolName, stringifyToolOutput } from './event-mapper'
+import { sanitizeErrorMessage } from '../errors'
 
 export type SubagentEmit = (event: SubagentEvent) => void
 
@@ -235,6 +236,29 @@ export function createSubagentObserver(
               accCacheWrite += usage.cacheWrite ?? 0
             }
             flushText(true)
+            emitProgress()
+            break
+          }
+          case 'auto_retry_start': {
+            // 子代理自己的 pi 会话也会 agent 级自动重试（502/429/超时）：以前这里
+            // 直接丢弃——主界面只看到工具一直 running。落一行操作日志让重试在
+            // 作业埫子代理详情里可见。
+            flushText(true)
+            const reason = typeof event.errorMessage === 'string' && event.errorMessage.trim()
+              ? sanitizeErrorMessage(event.errorMessage).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+              : ''
+            const delayMs = Number(event.delayMs) || 0
+            const delay = delayMs <= 0
+              ? '稍'
+              : delayMs < 1000
+                ? `${Math.round(delayMs)}ms`
+                : `${Math.ceil(delayMs / 1000)}s`
+            const attempt = Number(event.attempt) || 0
+            const maxAttempts = Number(event.maxAttempts) || 0
+            emitLog([{
+              kind: 'text',
+              text: `模型请求失败${reason ? `（${reason}）` : ''}，${delay} 后重试（${attempt}/${maxAttempts}）`,
+            }])
             emitProgress()
             break
           }

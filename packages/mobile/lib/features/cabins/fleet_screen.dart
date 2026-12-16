@@ -504,6 +504,17 @@ class _SessionsList extends StatelessWidget {
         children: [const SizedBox(height: 20), ErrorState(error: error!, onRetry: onRetry)],
       );
     }
+    // 编队会话分组：主 chat 置顶，下面才是舱里的其他会话（委派 / 用户自开）。
+    SessionRef? main;
+    final others = <SessionRef>[];
+    for (final entry in sessions) {
+      if (entry.isMain && main == null) {
+        main = entry;
+      } else {
+        others.add(entry);
+      }
+    }
+
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
@@ -520,16 +531,70 @@ class _SessionsList extends StatelessWidget {
               detail: '新建一个，说第一句话',
             ),
           )
-        else
-          for (final entry in sessions) ...[
+        else ...[
+          if (main != null) ...[
+            const _SessionGroupLabel(label: '主 CHAT'),
             _SessionRow(
-              entry: entry,
-              live: runningIds.contains(entry.session.id),
-              onTap: () => onOpen(entry.session),
+              entry: main,
+              live: runningIds.contains(main.session.id),
+              onTap: () => onOpen(main!.session),
             ),
-            const SizedBox(height: 10),
+            if (others.isNotEmpty) const SizedBox(height: 16),
           ],
+          if (others.isNotEmpty) ...[
+            _SessionGroupLabel(label: '舱内会话', count: others.length),
+            for (final entry in others) ...[
+              _SessionRow(
+                entry: entry,
+                live: runningIds.contains(entry.session.id),
+                onTap: () => onOpen(entry.session),
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+        ],
       ],
+    );
+  }
+}
+
+/// 分组小标题（主 CHAT / 舱内会话 · N）。
+class _SessionGroupLabel extends StatelessWidget {
+  const _SessionGroupLabel({required this.label, this.count});
+
+  final String label;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: Octo.mono,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: Octo.dim,
+            ),
+          ),
+          if (count != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: Octo.faint,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -547,8 +612,26 @@ class _SessionRow extends StatelessWidget {
   final bool live;
   final VoidCallback onTap;
 
+  static String _stateLabel(String? state) => switch (state) {
+        'queued' => '排队中',
+        'running' => '进行中',
+        'waiting_input' => '待你回',
+        'done' => '已完成',
+        'failed' => '失败',
+        'cancelled' => '已取消',
+        _ => '',
+      };
+
   @override
   Widget build(BuildContext context) {
+    final isMain = entry.isMain;
+    final stateText = _stateLabel(entry.state);
+    final meta = isMain
+        ? '${formatStamp(entry.session.updatedAt)} · ${entry.session.totalMessageCount} 条'
+        : [
+            formatStamp(entry.session.updatedAt),
+            if (!live && stateText.isNotEmpty) stateText,
+          ].join(' · ');
     return RoundedPanel(
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
       gradient: Octo.cardGradient,
@@ -562,13 +645,15 @@ class _SessionRow extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(11),
               border: Border.all(
-                color: Octo.teal.withValues(alpha: live ? .55 : .25),
+                color: (isMain ? Octo.pink : Octo.teal)
+                    .withValues(alpha: live ? .55 : .25),
               ),
-              color: Octo.teal.withValues(alpha: live ? .14 : .06),
+              color: (isMain ? Octo.pink : Octo.teal)
+                  .withValues(alpha: live ? .14 : .06),
             ),
-            child: const Text(
-              '❯',
-              style: TextStyle(
+            child: Text(
+              isMain ? '✦' : '❯',
+              style: const TextStyle(
                 fontFamily: Octo.mono,
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
@@ -582,15 +667,34 @@ class _SessionRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  entry.session.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.session.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (isMain)
+                      const _TypeBadge(label: '主', color: Octo.pink)
+                    else ...[
+                      if (entry.handle != null && entry.handle!.trim().isNotEmpty) ...[
+                        _TypeBadge(label: entry.handle!, color: Octo.amber),
+                        const SizedBox(width: 4),
+                      ],
+                      _TypeBadge(
+                        label: entry.typeLabel,
+                        color: entry.origin == 'xiyin' ? Octo.violet : Octo.teal,
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text.rich(
@@ -604,10 +708,7 @@ class _SessionRow extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      TextSpan(
-                        text:
-                            '${formatStamp(entry.session.updatedAt)} · ${entry.session.totalMessageCount} 条',
-                      ),
+                      TextSpan(text: meta),
                     ],
                   ),
                   style: const TextStyle(
@@ -621,6 +722,35 @@ class _SessionRow extends StatelessWidget {
           ),
           const Icon(Icons.chevron_right, size: 17, color: Octo.metal2),
         ],
+      ),
+    );
+  }
+}
+
+class _TypeBadge extends StatelessWidget {
+  const _TypeBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: .45)),
+        color: color.withValues(alpha: .10),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: Octo.mono,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w700,
+          height: 1.2,
+          color: color,
+        ),
       ),
     );
   }

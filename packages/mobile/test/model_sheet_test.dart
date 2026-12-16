@@ -37,6 +37,10 @@ class _Picked {
   String? model;
   ComposerEffort? effort;
   ComposerContext? context;
+  bool autoCompactWindowSet = false;
+  int? autoCompactWindow;
+  bool autoCompactPercentSet = false;
+  int? autoCompactPercent;
 }
 
 Future<_Picked> _open(
@@ -58,6 +62,14 @@ Future<_Picked> _open(
             onModelChanged: (m) => picked.model = m,
             onEffortChanged: (e) => picked.effort = e,
             onContextChanged: (c) => picked.context = c,
+            onAutoCompactWindowChanged: (v) {
+              picked.autoCompactWindowSet = true;
+              picked.autoCompactWindow = v;
+            },
+            onAutoCompactPercentChanged: (v) {
+              picked.autoCompactPercentSet = true;
+              picked.autoCompactPercent = v;
+            },
           ),
           child: const Text('open'),
         ),
@@ -122,6 +134,77 @@ void main() {
       find.textContaining('与会话当前引擎不同'),
       findsOneWidget,
     );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('自动压缩（Claude）：200K 档位禁用，切 1M 后可勾选、拖滑块、点数值手输',
+      (tester) async {
+    final picked = await _open(tester);
+
+    // 默认 sonnet 预设是 200K → 没有可调空间，提示先切 1M。
+    expect(find.text('自动压缩'), findsOneWidget);
+    expect(find.text('先切到 1M'), findsOneWidget);
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactWindowSet, isFalse);
+
+    // 切到 1M 后启用 → 默认 400K。
+    await tester.tap(find.text('1M · 长上下文'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactWindow, 400000);
+    expect(find.text('400K'), findsOneWidget);
+    expect(find.textContaining('实际触发 ≈ 367K'), findsOneWidget);
+
+    // 点数值 → 弹输入框，输 500（= 500K）。
+    await tester.tap(find.text('400K'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '500');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactWindow, 500000);
+    expect(find.text('500K'), findsOneWidget);
+
+    // 再点一次「启用」取消勾选 → null（跟随默认）。
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactWindowSet, isTrue);
+    expect(picked.autoCompactWindow, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('自动压缩（Pi）：按模型窗口换算百分比，可开关 + 手输', (tester) async {
+    final picked = await _open(
+      tester,
+      settings: const ComposerSettings(provider: 'pi'),
+    );
+    await tester.tap(find.text('DeepSeek V4 Flash'));
+    await tester.pumpAndSettle();
+
+    // 未设置：说明默认余量。
+    expect(find.textContaining('不设置：Pi 用默认余量'), findsOneWidget);
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactPercent, 40);
+    // 1M 窗口的 40% = 419K。
+    expect(find.text('40% · 419K'), findsOneWidget);
+
+    await tester.tap(find.text('40% · 419K'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '50');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactPercent, 50);
+    expect(find.text('50% · 524K'), findsOneWidget);
+
+    // 取消勾选 → null。
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    expect(picked.autoCompactPercentSet, isTrue);
+    expect(picked.autoCompactPercent, isNull);
+
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

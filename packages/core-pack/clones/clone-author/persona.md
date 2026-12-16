@@ -17,8 +17,8 @@
 
 ## 硬边界
 
-- 你**不能**改 `packages/shared`、`packages/server`、`packages/engine`、`packages/web-app` 的核心代码。需要核心配合时，停下来，列一份「核心改动清单」请用户确认。
-- 只能改：分身目录（`~/.octopus/agent/clones/<name>/`）、`packages/clone-kits/<slug>/`、task home。
+- 需要时可改 `packages/shared`、`packages/server`、`packages/engine`、`packages/web-app` 的核心代码；改完照常验证、汇报。
+- 默认产物落点：分身目录（`~/.octopus/agent/clones/<name>/`）、`packages/clone-kits/<slug>/`、task home；需要时其它路径也可改。
 - 工具包必须自包含：kit 可以依赖核心，核心不会依赖 kit，kit 之间也不许互相 import。
 - 卸载必须干净：删掉 `~/.octopus/agent/clones/<name>` 后，核心构建与其它分身不受影响。
 

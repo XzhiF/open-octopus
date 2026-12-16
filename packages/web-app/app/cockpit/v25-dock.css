@@ -260,6 +260,115 @@
   pointer-events: none;
 }
 
+/* ── v25 固定槽（2026-12-16 分屏三格窗头抖动）────────────────────────
+   分屏坞内（.is-slot）和并排（.is-duo-pair / .is-duo）同样吃固定槽：
+     · 标题吃掉余量（起点固定），身份 / 表情占固定槽；
+     · 遥测三枚芯片各自定宽；CTX / TOKEN 数字刷新只在自己槽里变，
+       不再顶动标题或跨过收纳阈值让某项弹进 ⋯；
+     · 模型名 / token 文本超长时在槽内省略，不撑大窗头。 */
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-sp,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-sp { display: none; }
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title,
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title-in,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title-in {
+  flex: 1 1 48px;
+  min-width: 48px;
+  max-width: none;
+  text-align: left;
+}
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-emo,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-emo {
+  flex: 0 0 16px;
+  width: 16px;
+  display: inline-grid;
+  place-items: center;
+}
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-id,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-id {
+  flex: 0 0 104px;
+  width: 104px;
+  max-width: none;
+}
+.ck12-comms.is-slot .ck12-comms-head .ck12-comms-avatar,
+.ck12-comms.is-duo .ck12-comms-head .ck12-comms-avatar {
+  flex: 0 0 26px;
+  width: 26px;
+}
+
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-telem .ck12-tc,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-telem .ck12-tc,
+.ck12-comms.is-slot .ck12-comms-head .ck12-telem .ck12-tc,
+.ck12-comms.is-duo .ck12-comms-head .ck12-telem .ck12-tc {
+  flex: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-tc.is-model,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-model,
+.ck12-comms.is-slot .ck12-comms-head .ck12-tc.is-model,
+.ck12-comms.is-duo .ck12-comms-head .ck12-tc.is-model { width: 152px; }
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-tc.is-ctx,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-ctx,
+.ck12-comms.is-slot .ck12-comms-head .ck12-tc.is-ctx,
+.ck12-comms.is-duo .ck12-comms-head .ck12-tc.is-ctx { width: 136px; }
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-tc.is-tok,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-tok,
+.ck12-comms.is-slot .ck12-comms-head .ck12-tc.is-tok,
+.ck12-comms.is-duo .ck12-comms-head .ck12-tc.is-tok { width: 118px; }
+
+/* 最窄档（窗宽 < 430）：只留截断后的模型名与 CTX 百分比，槽宽同步收窄。 */
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight] .ck12-tc.is-model,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight] .ck12-tc.is-model,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight] .ck12-tc.is-model,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight] .ck12-tc.is-model { width: 109px; }
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight] .ck12-tc.is-ctx,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight] .ck12-tc.is-ctx,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight] .ck12-tc.is-ctx,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight] .ck12-tc.is-ctx { width: 58px; }
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight] .ck12-tc.is-tok,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight] .ck12-tc.is-tok,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight] .ck12-tc.is-tok,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight] .ck12-tc.is-tok { width: 96px; }
+
+/* 极窄档（< 350，≈ 3/4 列格宽）：模型名与 CTX 再收一截，仍然固定宽。 */
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-model,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-model,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-model,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-model { width: 87px; }
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-ctx,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-ctx,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-ctx,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-ctx { width: 48px; }
+.ck12-cwin.is-slot .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-tok,
+.ck12-cwin.is-duo-pair .ck12-cwin-head[data-head-tight='2'] .ck12-tc.is-tok,
+.ck12-comms.is-slot .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-tok,
+.ck12-comms.is-duo .ck12-comms-head[data-head-tight='2'] .ck12-tc.is-tok { width: 88px; }
+
+/* 固定槽里的文本一律在槽内截断，不许把芯片撑出预留宽度。 */
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-tc.is-model > b,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-model > b,
+.ck12-comms.is-slot .ck12-comms-head .ck12-tc.is-model > b,
+.ck12-comms.is-duo .ck12-comms-head .ck12-tc.is-model > b,
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-tc.is-tok > b,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-tc.is-tok > b,
+.ck12-comms.is-slot .ck12-comms-head .ck12-tc.is-tok > b,
+.ck12-comms.is-duo .ck12-comms-head .ck12-tc.is-tok > b {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-ctx-val,
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-ctx-val,
+.ck12-comms.is-slot .ck12-comms-head .ck12-ctx-val,
+.ck12-comms.is-duo .ck12-comms-head .ck12-ctx-val {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 /* ── 右栏顶部后台 tab 条（2026-12-11 改版）──────────────────────────────
    原先是几张卡片压在右栏窗顶上 —— 用户：「我在一个浮窗这里看到我不明白当前激活的
    这个窗口，它像是模型这些信息都看不到」。改成一行 tab：

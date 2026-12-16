@@ -13,6 +13,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { createAgentError } from './middleware'
+import { formatStatusForSSE } from './status-sse'
 import { createTurnStream, DEFAULT_HEARTBEAT_MS } from '../../services/agent/turn-stream'
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { getNotificationService } from '../../services/agent/notification-service'
@@ -143,14 +144,6 @@ const lastSessionAutoCompact = new Map<string, number>()
 function isRetryableErrorCode(code: string | undefined): boolean {
   if (!code) return false
   return RETRYABLE_ERROR_CODES.has(code) || RETRYABLE_ERROR_CODES.has(code.toLowerCase())
-}
-
-/** 状态行里的退避时长：「2s」「1.5s」；异常值兜底成「稍」。 */
-function formatRetryDelay(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '稍'
-  if (ms < 1000) return `${Math.round(ms)}ms`
-  const seconds = ms / 1000
-  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`
 }
 
 /** Debug inspector identity for this turn (base / legacy expert / clone). */
@@ -2188,14 +2181,9 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
               // 压缩阶段要看得见（2026-12-01 用户：后台等待期发 /compact，
               // 压缩跑了几十秒对话里没有任何反馈）。完成回执走
               // local_command_output；这里只给「进行中」的状态行。
-              // pi 的 agent 级限流重试同理：重试期间只剩状态行（2026-12-14）。
-              const retry = chunk.retry
-              const message = chunk.status === 'compacting'
-                ? '上下文压缩中…'
-                : retry
-                  ? `模型繁忙或限流，${formatRetryDelay(retry.delayMs)}后重试（${retry.attempt}/${retry.maxAttempts}）`
-                  : ''
-              await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status, message }) })
+              // pi 的 agent 级重试（502 / 限流 / 超时）同理：统一走 status-sse
+              // 格式化（带原因 + 结构化 retry），三条 SSE 入口同一口径。
+              await stream.writeSSE({ event: 'status', data: JSON.stringify(formatStatusForSSE(chunk)) })
               break
             }
             case 'background_tasks':

@@ -20,6 +20,7 @@ import type { AgentSessionDAO } from '../../db/dao'
 import { SessionCacheContextDAO } from '../../db/dao/session-cache-context-dao'
 import { SystemPromptAssembler } from '../../services/agent/system-prompt-assembler'
 import { isResumeFailureMessage, usableResumeId } from '../../services/agent/resume'
+import { formatStatusForSSE } from './status-sse'
 import { registerActiveStream, unregisterActiveStream } from '../../services/agent/agent-service'
 import { getAgentDir, getBuiltInCloneDir, getCloneDir, getAgentSkillsDir, backupFile } from '../../services/agent/paths'
 import { getEvolutionService } from '../../services/agent/evolution-service'
@@ -373,7 +374,7 @@ export function createMainAgentRoute(deps: MainAgentRouteDeps): Hono {
               break
             }
             case 'status':
-              await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status }) })
+              await stream.writeSSE({ event: 'status', data: JSON.stringify(formatStatusForSSE(chunk)) })
               break
             case 'slash_commands': {
               // CLI-advertised command set (skills/plugins included) — cache for

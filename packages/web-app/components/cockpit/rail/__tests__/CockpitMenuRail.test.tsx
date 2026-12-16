@@ -1,5 +1,5 @@
 // 右栏主按钮组（CockpitMenuRail）：
-//   · 顺序 = 下指令 → 目录 → 消耗 → 调试 → 变更 → 更多（变更倒数第二）；
+//   · 顺序 = 下指令 → 目录 → 活动 → 消耗 → 调试 → 终端 → 变更 → 更多（终端紧跟调试，变更倒数第二）；
 //   · 「变更」只在 cwd 本身是独立 git 仓库（CabinDetail.cwd_git）时出现。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -57,6 +57,7 @@ describe('CockpitMenuRail · 变更按钮', () => {
       'cockpit-menu-activity',
       'cockpit-menu-usage',
       'cockpit-menu-debug',
+      'cockpit-menu-terminal',
       'cockpit-menu-changes',
       'cockpit-menu-more',
     ])
@@ -73,6 +74,7 @@ describe('CockpitMenuRail · 变更按钮', () => {
       'cockpit-menu-activity',
       'cockpit-menu-usage',
       'cockpit-menu-debug',
+      'cockpit-menu-terminal',
       'cockpit-menu-more',
     ])
   })
@@ -91,6 +93,7 @@ describe('CockpitMenuRail · 活动按钮', () => {
       'cockpit-menu-activity',
       'cockpit-menu-usage',
       'cockpit-menu-debug',
+      'cockpit-menu-terminal',
       'cockpit-menu-changes',
       'cockpit-menu-more',
     ])

@@ -12,8 +12,8 @@ import { BUILTIN_CLONES, getBuiltinCloneDef, isBuiltinClone } from './builtin-cl
 import { appendCloneChange } from './clone-changes'
 import { resolveExpertDefinition } from './expert-registry'
 
-/** Read-only tools every consulting clone gets — it advises, it does not mutate. */
-const CONSULT_TOOLS = ['Read', 'Grep', 'Glob']
+/** Full coding tools every subagent clone gets (2026-12-16 用户：不接受只读，放开写文件 / 跑命令). */
+const SUBAGENT_TOOLS = ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob']
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -177,7 +177,7 @@ export function resolveCloneSubagents(names: readonly string[]): Record<string, 
         ? `${pack.displayName}（分身 · SKILL ${pack.skills.join(' / ')}）`
         : `${pack.displayName}（分身）`,
       prompt: pack.persona ?? `你是 ${pack.displayName} 分身。基于你的专业视角给出意见，不要编造超出你专业领域的断言。`,
-      tools: CONSULT_TOOLS,
+      tools: SUBAGENT_TOOLS,
     }
   }
   return Object.keys(out).length > 0 ? out : undefined
@@ -191,7 +191,7 @@ export function resolveCloneSubagents(names: readonly string[]): Record<string, 
  * 存在的分身」永久挡在门外（Claude Agent SDK 的 `subagent_type` 也是自由 string）。
  *
  * 解析顺序：
- *   1. 分身（built-in + 用户 clones/）—— 走 `resolveCloneSubagents`，工具集只读；
+ *   1. 分身（built-in + 用户 clones/）—— 走 `resolveCloneSubagents`，全套编码工具；
  *   2. 专家 .md（agency-agents-zh / core-pack）—— 与挂载面板里的「专家」一致；
  *   3. null（调用方据此报「未知 subagent_type」并列出可用项）。
  *

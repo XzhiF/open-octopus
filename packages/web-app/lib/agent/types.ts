@@ -489,7 +489,7 @@ export type AgentSSEEvent =
   | { event: 'ask_user_question'; data: { tool_call_id: string; questions: unknown } }
   /** design 38 · 计划模式：计划 / 检查点 / 取消 / 自动续跑行（落库后同推给在线端）。 */
   | { event: 'plan_message'; data: AgentMessage }
-  | { event: 'status'; data: { status?: 'compacting' | 'requesting' | null; phase?: string; message: string } }
+  | { event: 'status'; data: { status?: 'compacting' | 'requesting' | null; phase?: string; message: string; retry?: { attempt: number; maxAttempts: number; delayMs: number; errorMessage?: string } } }
   | { event: 'confirm'; data: { event_id: string; type: 'dangerous_command' | 'evolution_major'; operation: string; detail: string } }
   | { event: 'context_usage'; data: ContextUsageData }
   /** 引擎切换交接（2026-12-03 用户）：start 先到、done 带摘要与账。

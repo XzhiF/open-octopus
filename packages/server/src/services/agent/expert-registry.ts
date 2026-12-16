@@ -32,9 +32,8 @@ const CORE_PACK_BASE = path.join(
   "core-pack",
 )
 
-/** Read-only tools every consultation expert gets by default — an expert
- *  should answer from its persona + the chat context, not mutate the task. */
-const DEFAULT_TOOLS = ["Read", "Grep", "Glob"]
+/** Full coding tools every subagent expert gets by default (2026-12-16 用户：放开只读限制). */
+const DEFAULT_TOOLS = ["Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 
 export interface ExpertSubagentRef {
   id: string

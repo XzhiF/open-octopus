@@ -1,0 +1,527 @@
+/* ═══ 全舱终端（v26 · 2026-12-16）══════════════════════════════════════════
+   原型：docs/cabin-design/cockpit-terminal.html
+   · 入口：右栏「终端」（紧跟「调试」下方）/ 底部停靠条 / Ctrl+`
+   · Header 按用户要求对齐主聊天窗：最左 ✕ 关闭（= 收起，会话保持运行）· 标签页 · ＋；
+     窗头空白处可拖拽自由移动，双击窗头复位；
+     单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单
+   · 几何与原型一致：默认右下角浮窗，右侧让出右栏（128px），底边让出桌面底部
+   · 最小化只隐藏窗口 + 出底部停靠条；xterm 实例始终挂载，输出缓冲不丢
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.ck12-termwin {
+  position: fixed;
+  right: 128px;
+  bottom: 78px;
+  width: min(760px, calc(100vw - 380px));
+  /* 2026-12-16 用户：默认弹出高度在 430px / 52vh 基础上加 1/3 */
+  height: min(573px, 69vh);
+  z-index: 170;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  /* 与主聊天窗同款底板 / 边框 / 光晕（2026-12-16 用户：header 风格对齐聊天窗） */
+  background: linear-gradient(180deg, rgba(17, 21, 30, 0.96), rgba(9, 11, 17, 0.96));
+  border: 1px solid color-mix(in srgb, var(--ck12-teal, #2ee6d6) 30%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 22px 60px rgba(0, 0, 0, 0.55),
+    0 0 44px color-mix(in srgb, var(--ck12-teal, #2ee6d6) 8%, transparent);
+  animation: ck12-term-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ck12-term-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ck12-termwin.is-hidden { display: none; }
+
+/* ── Header（对齐主聊天窗 .ck12-comms-head · 48px 渐变头 + 左侧关闭灯） ── */
+.ck12-term-h {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 48px;
+  padding: 9px 14px 7px;
+  background: linear-gradient(180deg, rgba(46, 230, 214, 0.055), transparent);
+  border-bottom: 1px solid rgba(46, 230, 214, 0.2);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  overflow: visible;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.ck12-term-h.is-dragging { cursor: grabbing; }
+.ck12-term-h button,
+.ck12-term-h input { cursor: pointer; }
+.ck12-term-h input { cursor: text; }
+.ck12-term-h .sp,
+.ck12-term-foot .sp { flex: 1; min-width: 6px; }
+
+/* 最左：关闭（= 收起到底部停靠条，会话保持运行）；造型同主聊天窗 ✕ 文本按钮 */
+.ck12-termclose {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  height: 24px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-size: 9.5px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termclose-ico { width: 11px; height: 11px; }
+.ck12-termclose:hover {
+  color: #fff;
+  background: var(--ck12-red, #ff3b5c);
+  border-color: var(--ck12-red, #ff3b5c);
+}
+
+/* 最右：最大化 / 还原（同主聊天窗口文本 chip 造型） */
+.ck12-termmax {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 24px;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-size: 9.5px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  white-space: nowrap;
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termmax:hover {
+  color: #fff;
+  border-color: var(--ck12-teal, #2ee6d6);
+  background: rgba(46, 230, 214, 0.15);
+}
+
+/* 标签页（同款平行四边形文本 chip） */
+.ck12-termtabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ck12-termtabs::-webkit-scrollbar { display: none; }
+.ck12-termtab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  font-size: 10.5px;
+  color: var(--ck12-ink2, #a9a3c8);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  white-space: nowrap;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termtab .ledot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #6c6a85;
+}
+.ck12-termtab:hover {
+  color: #fff;
+  border-color: var(--ck12-teal, #2ee6d6);
+  background: rgba(46, 230, 214, 0.15);
+}
+.ck12-termtab.is-active {
+  background: rgba(46, 230, 214, 0.12);
+  border-color: rgba(46, 230, 214, 0.42);
+  color: #d8fbf6;
+}
+.ck12-termtab.is-active .ledot { background: var(--ck12-teal, #2ee6d6); box-shadow: 0 0 7px var(--ck12-teal, #2ee6d6); }
+.ck12-termtab.is-dead { opacity: 0.72; }
+.ck12-termtab.is-dead .ledot { background: #ff3b5c; box-shadow: none; }
+.ck12-termtab.is-renaming { padding: 0 6px; cursor: default; }
+.ck12-termrename {
+  width: 96px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(46, 230, 214, 0.55);
+  background: rgba(0, 0, 0, 0.38);
+  color: #e6e4f5;
+  font: inherit;
+  font-size: 10.5px;
+  outline: none;
+}
+
+/* 标签页右键菜单（关闭 / 重命名；后续可加项） */
+.ck12-termctx {
+  position: absolute;
+  z-index: 20;
+  width: 150px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(16, 14, 36, 0.98);
+  border: 1px solid rgba(46, 230, 214, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.ck12-termctx button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #d9d6ec;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ck12-termctx button:hover { background: rgba(46, 230, 214, 0.14); color: #fff; }
+.ck12-termctx button.is-danger { color: #ff8da1; }
+.ck12-termctx button.is-danger:hover { background: rgba(255, 59, 92, 0.18); color: #ffd4dc; }
+
+/* ＋ 与 Shell 菜单 */
+.ck12-termnewwrap { position: relative; flex: none; }
+.ck12-termadd {
+  width: 28px;
+  height: 24px;
+  clip-path: var(--ck12-btncut, polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%));
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(185, 179, 217, 0.28);
+  color: var(--ck12-ink2, #a9a3c8);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  cursor: pointer;
+}
+.ck12-termadd:hover { background: rgba(46, 230, 214, 0.22); border-color: var(--ck12-teal, #2ee6d6); color: #fff; }
+.ck12-termmenu {
+  position: absolute;
+  left: 0;
+  top: 32px;
+  z-index: 8;
+  width: 178px;
+  padding: 5px;
+  background: rgba(16, 14, 36, 0.98);
+  border: 1px solid rgba(46, 230, 214, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ck12-termmenu button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  color: #d9d6ec;
+  text-align: left;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ck12-termmenu button:hover { background: rgba(46, 230, 214, 0.14); color: #fff; }
+.ck12-termmenu button .k {
+  color: var(--ck12-teal, #2ee6d6);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  width: 14px;
+  text-align: center;
+}
+
+
+/* ── 终端主体 ── */
+.ck12-term-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #0b0a1a;
+}
+.ck12-term-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: none;
+  flex-direction: column;
+}
+.ck12-term-pane.is-active { display: flex; }
+.ck12-term-xterm {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ck12-term-xterm .xterm {
+  width: 100%;
+  height: 100%;
+  padding: 6px 8px 4px;
+  box-sizing: border-box;
+}
+.ck12-term-xterm .xterm-viewport {
+  background: transparent !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(46, 230, 214, 0.28) transparent;
+}
+.ck12-term-xterm .xterm-viewport::-webkit-scrollbar { width: 6px; }
+.ck12-term-xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background: rgba(46, 230, 214, 0.26);
+  border-radius: 3px;
+}
+.ck12-term-empty,
+.ck12-term-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #a9a7bf;
+  background: rgba(11, 10, 26, 0.72);
+  z-index: 2;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.ck12-term-state.is-err b { color: #ff7d97; font-size: 12px; }
+.ck12-term-state .hint,
+.ck12-term-empty { color: #77758f; font-size: 10.5px; }
+/* 终端内搜索条（Ctrl+F；xterm addon-search） */
+.ck12-term-search {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(16, 14, 36, 0.97);
+  border: 1px solid rgba(46, 230, 214, 0.38);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.ck12-term-search input {
+  width: 150px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  color: #e6e4f5;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  outline: none;
+}
+.ck12-term-search input:focus {
+  border-color: var(--ck12-teal, #2ee6d6);
+  box-shadow: 0 0 0 1px rgba(46, 230, 214, 0.22);
+}
+.ck12-term-search input::placeholder { color: #6c6a85; }
+.ck12-term-search-count {
+  min-width: 42px;
+  text-align: right;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  color: #8b89a3;
+  white-space: nowrap;
+}
+.ck12-term-search button {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #a9a7bf;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ck12-term-search button:hover {
+  background: rgba(46, 230, 214, 0.14);
+  border-color: rgba(46, 230, 214, 0.35);
+  color: #fff;
+}
+.ck12-term-search button.is-close:hover {
+  background: rgba(255, 59, 92, 0.18);
+  border-color: rgba(255, 59, 92, 0.4);
+  color: #ffd4dc;
+}
+
+.ck12-term-exited {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  color: #ffd166;
+  background: rgba(255, 176, 32, 0.12);
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  pointer-events: none;
+}
+
+/* ── 四边 / 四角缩放柄（最外侧 6px；角 14px） ── */
+.ck12-term-resize {
+  position: absolute;
+  z-index: 12;
+  touch-action: none;
+}
+.ck12-term-resize:hover {
+  background: color-mix(in srgb, var(--ck12-teal, #2ee6d6) 28%, transparent);
+}
+.ck12-term-resize.is-n { top: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.ck12-term-resize.is-s { bottom: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+.ck12-term-resize.is-w { left: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.ck12-term-resize.is-e { right: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+.ck12-term-resize.is-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 14; }
+.ck12-term-resize.is-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; z-index: 14; }
+.ck12-term-resize.is-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; z-index: 14; }
+.ck12-term-resize.is-se {
+  bottom: 0; right: 0; width: 16px; height: 16px; z-index: 14;
+  cursor: nwse-resize;
+  opacity: 0.55;
+  background:
+    linear-gradient(135deg, transparent 44%, var(--ck12-faint, #6c6a85) 46%, var(--ck12-faint, #6c6a85) 52%, transparent 54%),
+    linear-gradient(135deg, transparent 64%, var(--ck12-faint, #6c6a85) 66%, var(--ck12-faint, #6c6a85) 72%, transparent 74%);
+}
+.ck12-term-resize.is-se:hover { opacity: 1; background-color: transparent; }
+.ck12-termwin.is-max .ck12-term-h { cursor: default; }
+
+/* ── 底栏 ── */
+.ck12-term-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 10px;
+  background: rgba(12, 11, 28, 0.96);
+  border-top: 1px solid rgba(46, 230, 214, 0.14);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 9.5px;
+  color: #77758f;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ck12-termconn { color: #77758f; font-family: var(--font-mono, ui-monospace, monospace); }
+.ck12-termconn.ok { color: #2ee6d6; }
+.ck12-termconn.err { color: #ff7d97; }
+.ck12-term-foot .kbd {
+  color: #8b89a3;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  padding: 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+
+/* ── 底部停靠条（收起态） ── */
+.ck12-termdock {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 171;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(14, 13, 32, 0.96);
+  border: 1px solid rgba(46, 230, 214, 0.38);
+  box-shadow: 0 12px 34px rgba(5, 4, 16, 0.6), 0 0 18px rgba(46, 230, 214, 0.14);
+  color: #e6e4f5;
+  font-size: 11px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+  transition: 0.16s;
+}
+.ck12-termdock:hover {
+  border-color: var(--ck12-teal, #2ee6d6);
+  box-shadow: 0 14px 38px rgba(5, 4, 16, 0.7), 0 0 24px rgba(46, 230, 214, 0.32);
+  transform: translateX(-50%) translateY(-1px);
+}
+.ck12-termdock .led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ck12-teal, #2ee6d6);
+  box-shadow: 0 0 8px var(--ck12-teal, #2ee6d6);
+  animation: ck12-term-pulse 1.8s ease-in-out infinite;
+}
+.ck12-termdock .hint { color: #8b89a3; font-size: 10px; }
+@keyframes ck12-term-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* 右栏「终端」按钮图标（>_ 用等宽字体） */
+.ck12-rhex.is-term .ck12-rhex-i {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+@media (max-width: 1100px) {
+  .ck12-termwin {
+    right: 14px;
+    bottom: 64px;
+    width: min(640px, calc(100vw - 28px));
+  }
+}
+@media (max-width: 700px) {
+  .ck12-termwin {
+    left: 8px;
+    right: 8px;
+    bottom: 60px;
+    width: auto;
+    height: min(420px, 60vh);
+  }
+  .ck12-term-foot .kbd { display: none; }
+}

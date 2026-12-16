@@ -131,16 +131,47 @@ class OctopusApi {
     String sessionId, {
     int limit = 100,
     String? cursor,
+    String? cursorId,
+    String? anchor,
+    int? before,
+    int? after,
   }) async {
     final data = await _getJson(
       '/api/agent/sessions/$sessionId',
       query: {
-        'limit': '$limit',
-        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (anchor != null && anchor.isNotEmpty) ...{
+          'anchor': anchor,
+          if (before != null) 'before': '$before',
+          if (after != null) 'after': '$after',
+        } else ...{
+          'limit': '$limit',
+          if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+          if (cursorId != null && cursorId.isNotEmpty) 'cursorId': cursorId,
+        },
       },
     );
     if (data is! Map) throw ApiException('会话返回格式不对', kind: 'parse');
     return ChatSession.fromAgentJson(data.cast<String, dynamic>());
+  }
+
+  /// 轮次索引（`GET /api/agent/sessions/:id/turns`）：服务端权威数据源。
+  /// `total` 是全量 COUNT，一页默认 50 条（新的在前），游标 = (created_at, id)。
+  Future<AgentTurnsPage> agentSessionTurns(
+    String sessionId, {
+    int limit = 50,
+    String? cursor,
+    String? cursorId,
+  }) async {
+    final data = await _getJson(
+      '/api/agent/sessions/$sessionId/turns',
+      query: {
+        'limit': '$limit',
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (cursorId != null && cursorId.isNotEmpty) 'cursorId': cursorId,
+      },
+    );
+    if (data is! Map) throw ApiException('轮次返回格式不对', kind: 'parse');
+    return AgentTurnsPage.fromJson(data.cast<String, dynamic>());
   }
 
   /// 会话当前是否还有服务端生成流（桌面「关掉再打开接着看」同一条探针）。
@@ -232,6 +263,8 @@ class OctopusApi {
     String? effort,
     String? maxContext,
     String? provider,
+    int? autoCompact,
+    int? autoCompactPercent,
     List<ChatSubagentRef> subagents = const [],
     CancelToken? cancelToken,
   }) {
@@ -247,6 +280,12 @@ class OctopusApi {
             'maxContext': maxContext,
           // 与会话当前引擎不同 → 服务端先压交接摘要再切（SSE 里能看到过程）。
           if (provider != null && provider.isNotEmpty) 'provider': provider,
+          // 自动压缩点：字段出现 = 用户本轮的选择（null = 跟随默认）；
+          // 与桌面同口径，Claude 走绝对 token（autoCompact），Pi 走窗口
+          // 百分比（autoCompactPercent）。
+          'autoCompact': autoCompact,
+          if (autoCompactPercent != null)
+            'autoCompactPercent': autoCompactPercent,
           if (subagents.isNotEmpty)
             'subagents': [
               for (final s in subagents) {'id': s.id, 'label': s.label},

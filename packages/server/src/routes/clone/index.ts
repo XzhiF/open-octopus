@@ -49,6 +49,7 @@ import { getProvider } from '@octopus/providers'
 import { getMemoryService } from '../../services/agent/memory-service'
 import { deriveSessionTitle } from '../../services/agent/session-title'
 import { finalizePartialMeta } from './stream-partials'
+import { formatStatusForSSE } from '../agent/status-sse'
 import { getSpecNotice, clearSpecNotice } from '../../services/tasks/spec-notice-store'
 import { TaskAuthorSessionAugmenter } from '../../services/tasks/task-author-session-augmenter'
 import { TaskHomeService } from '../../services/tasks/task-home-service'
@@ -823,7 +824,7 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
               break
             }
             case 'status':
-              await stream.writeSSE({ event: 'status', data: JSON.stringify({ status: chunk.status }) })
+              await stream.writeSSE({ event: 'status', data: JSON.stringify(formatStatusForSSE(chunk)) })
               break
             case 'result': {
               resultSessionId = chunk.sessionId ?? null

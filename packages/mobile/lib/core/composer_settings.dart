@@ -77,17 +77,114 @@ String providerLabel(String provider) =>
 /// 芯片上的短名：`PI` / `CLAUDE`。
 String providerShort(String provider) => provider == 'pi' ? 'PI' : 'CLAUDE';
 
+// ── 自动压缩点（与桌面 `lib/agent/composer-settings.ts` 同一套常量）──────
+//
+// Claude：压缩点是**绝对 token 数**，只用 env 通道传给 CLI；CLI 预留约 33K，
+// 实际触发 ≈ 设定值 − 33K。档位 200K 时没有可调空间，必须切到 1M 才能启用。
+const int claudeAutoCompactMin = 200000;
+const int claudeAutoCompactMax = 800000;
+const int claudeAutoCompactStep = 25000;
+const int claudeAutoCompactDefault = 400000;
+
+/// CLI 自己的预留量：触发点 = 设定值 − 33K。
+const int claudeAutoCompactHeadroom = 33000;
+
+// Pi：压缩点按模型窗口百分比存，换模型时按新窗口重算，换算成 reserveTokens
+// = 窗口 − 压缩点。
+const int piAutoCompactMinPct = 20;
+const int piAutoCompactMaxPct = 80;
+const int piAutoCompactDefaultPct = 40;
+
+/// 压缩后要保留的最近上下文（pi 的 keepRecentTokens 默认量级），百分比上限据此收紧。
+const int piKeepRecentTokens = 20000;
+
+/// pi 未设置时的默认余量（不勾选时用它，几乎等于不压）。
+const int piDefaultCompactReserve = 16384;
+
+int clampClaudeAutoCompactWindow(int value) {
+  if (value < claudeAutoCompactMin) return claudeAutoCompactMin;
+  if (value > claudeAutoCompactMax) return claudeAutoCompactMax;
+  return value;
+}
+
+int piAutoCompactMaxPercent(int? window) {
+  if (window == null || window <= 0) return piAutoCompactMaxPct;
+  final roomy = ((window - piKeepRecentTokens) / window) * 100;
+  final floored = roomy.floor();
+  if (floored < piAutoCompactMinPct) return piAutoCompactMinPct;
+  if (floored > piAutoCompactMaxPct) return piAutoCompactMaxPct;
+  return floored;
+}
+
+int clampPiAutoCompactPercent(int value, {int? window}) {
+  final max = piAutoCompactMaxPercent(window);
+  if (value < piAutoCompactMinPct) return piAutoCompactMinPct;
+  if (value > max) return max;
+  return value;
+}
+
+/// 百分比 → 压缩点绝对值（token）。
+int percentToTokens(int percent, int window) =>
+    ((window * percent) / 100).round();
+
+/// 压缩点绝对值 → 窗口百分比（窗口未知返回 null）。
+int? tokensToPercent(int tokens, int? window) {
+  if (window == null || window <= 0) return null;
+  return clampPiAutoCompactPercent(
+    ((tokens / window) * 100).round(),
+    window: window,
+  );
+}
+
 class ModelPreset {
-  const ModelPreset({required this.effort, required this.context});
+  const ModelPreset({
+    required this.effort,
+    required this.context,
+    this.autoCompactWindow,
+    this.autoCompactPercent,
+  });
 
   final ComposerEffort effort;
   final ComposerContext context;
 
-  Map<String, dynamic> toJson() => {'effort': effort.id, 'context': context.id};
+  /// Claude：自动压缩点绝对值（200K–800K tokens）。null = 跟随默认
+  /// （不传 env，由 CLI 自己决定）。只有 context='1m' 时才有意义。
+  final int? autoCompactWindow;
+
+  /// Pi：自动压缩点 = 模型窗口的百分比（20–80）。null = 跟随默认
+  /// （不覆盖 reserveTokens，用 pi 的 16K 默认余量）。
+  final int? autoCompactPercent;
+
+  ModelPreset copyWith({
+    ComposerEffort? effort,
+    ComposerContext? context,
+    int? autoCompactWindow,
+    bool clearAutoCompactWindow = false,
+    int? autoCompactPercent,
+    bool clearAutoCompactPercent = false,
+  }) => ModelPreset(
+    effort: effort ?? this.effort,
+    context: context ?? this.context,
+    autoCompactWindow: clearAutoCompactWindow
+        ? null
+        : (autoCompactWindow ?? this.autoCompactWindow),
+    autoCompactPercent: clearAutoCompactPercent
+        ? null
+        : (autoCompactPercent ?? this.autoCompactPercent),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'effort': effort.id,
+    'context': context.id,
+    if (autoCompactWindow != null) 'autoCompactWindow': autoCompactWindow,
+    if (autoCompactPercent != null) 'autoCompactPercent': autoCompactPercent,
+  };
 
   factory ModelPreset.fromJson(Map<String, dynamic> json) => ModelPreset(
     effort: ComposerEffort.fromId(json['effort'] as String?),
     context: ComposerContext.fromId(json['context'] as String?),
+    autoCompactWindow: (json['autoCompactWindow'] as num?)?.toInt(),
+    autoCompactPercent: (json['autoCompactPercent'] as num?)?.toInt(),
   );
 }
 
@@ -236,7 +333,7 @@ class ComposerSettingsNotifier extends Notifier<ComposerSettings> {
     final current = state.current;
     final presets = {
       ...state.presets,
-      model: ModelPreset(effort: effort, context: current.context),
+      model: current.copyWith(effort: effort),
     };
     return _persist(state.copyWith(presets: presets));
   }
@@ -247,7 +344,39 @@ class ComposerSettingsNotifier extends Notifier<ComposerSettings> {
     final current = state.current;
     final presets = {
       ...state.presets,
-      model: ModelPreset(effort: current.effort, context: context),
+      model: current.copyWith(context: context),
+    };
+    return _persist(state.copyWith(presets: presets));
+  }
+
+  /// Claude 自动压缩点（null = 跟随默认）。
+  Future<void> setAutoCompactWindow(int? value) {
+    final model = state.model;
+    if (model.isEmpty) return Future.value();
+    final current = state.current;
+    final presets = {
+      ...state.presets,
+      model: value == null
+          ? current.copyWith(clearAutoCompactWindow: true)
+          : current.copyWith(
+              autoCompactWindow: clampClaudeAutoCompactWindow(value),
+            ),
+    };
+    return _persist(state.copyWith(presets: presets));
+  }
+
+  /// Pi 自动压缩点百分比（null = 跟随默认）。
+  Future<void> setAutoCompactPercent(int? value) {
+    final model = state.model;
+    if (model.isEmpty) return Future.value();
+    final current = state.current;
+    final presets = {
+      ...state.presets,
+      model: value == null
+          ? current.copyWith(clearAutoCompactPercent: true)
+          : current.copyWith(
+              autoCompactPercent: clampPiAutoCompactPercent(value),
+            ),
     };
     return _persist(state.copyWith(presets: presets));
   }
@@ -284,9 +413,8 @@ class ComposerSettingsNotifier extends Notifier<ComposerSettings> {
         efforts.isNotEmpty) {
       final preset = presets[model] ?? _defaultPresets[model] ?? _fallbackPreset;
       if (!efforts.contains(preset.effort.id)) {
-        presets[model] = ModelPreset(
+        presets[model] = preset.copyWith(
           effort: clampEffort(preset.effort, efforts),
-          context: preset.context,
         );
         changed = true;
       }

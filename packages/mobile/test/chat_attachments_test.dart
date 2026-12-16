@@ -55,4 +55,24 @@ void main() {
     expect(find.byType(ChatAttachments), findsOneWidget);
     expect(find.text('▤'), findsNothing);
   });
+
+  testWidgets('图片超过 4 张：出前 4 张缩略图 + 「还有 N 张」提示', (tester) async {
+    final api = OctopusApi('http://127.0.0.1:1');
+    final text = [for (var i = 0; i < 6; i++) '/tmp/shot$i.png'].join('\n');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ChatAttachments(text: text, api: api, sessionId: 's1'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('放大'), findsNWidgets(4));
+    expect(find.textContaining('还有 2 张图片'), findsOneWidget);
+    expect(find.textContaining('未展开（路径见正文）'), findsOneWidget);
+  });
 }

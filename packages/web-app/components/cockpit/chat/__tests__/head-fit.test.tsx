@@ -124,6 +124,55 @@ describe('head-fit · 实测收纳', () => {
   })
 })
 
+describe('head-fit · 签名门控（2026-12-16 窗头抖动）', () => {
+  it('遥测 CTX / TOKEN 读数刷新不触发重新测量，也不改 hidden', async () => {
+    let scrollReads = 0
+    function TelemHarness({ pct }: { pct: string }) {
+      const { headRef, hidden } = useHeadFit()
+      return (
+        <div>
+          <div ref={headRef} data-testid="thead">
+            <span
+              className="ck12-telem"
+            >
+              <button data-fit-id="ctx" data-fit-priority={FIT_PRIORITY.ctx} data-fit-ghost="1" data-fit-label="上下文">
+                {pct}
+              </button>
+              <button data-fit-id="token" data-fit-priority={FIT_PRIORITY.token} data-fit-label="用量">
+                1.2K · ¥0.01
+              </button>
+            </span>
+          </div>
+          <output data-testid="thidden">{hidden.join(',')}</output>
+        </div>
+      )
+    }
+
+    const view = render(<TelemHarness pct="8.0%" />)
+    const head = screen.getByTestId('thead')
+    const ctx = head.querySelector('[data-fit-id="ctx"]') as HTMLElement
+    const token = head.querySelector('[data-fit-id="token"]') as HTMLElement
+    Object.defineProperty(head, 'clientWidth', { configurable: true, get: () => 200 })
+    Object.defineProperty(head, 'scrollWidth', {
+      configurable: true,
+      get: () => {
+        scrollReads += 1
+        const off = [ctx, token].filter((el) => el.classList.contains('is-fit-ghost')).length
+        return 360 - off * 120
+      },
+    })
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(screen.getByTestId('thidden').textContent).toBe('ctx,token'))
+
+    const readsBefore = scrollReads
+    const hiddenBefore = screen.getByTestId('thidden').textContent
+    view.rerender(<TelemHarness pct="~100.0%" />)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(scrollReads).toBe(readsBefore)
+    expect(screen.getByTestId('thidden').textContent).toBe(hiddenBefore)
+  })
+})
+
 describe('head-fit · ⋯ 菜单是窗头的投影', () => {
   it('readFitEntries 按窗头 DOM 顺序读出被收的项', async () => {
     render(<Harness width={900} />)

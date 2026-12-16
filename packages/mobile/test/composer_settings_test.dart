@@ -131,4 +131,51 @@ void main() {
     expect(providerShort('pi'), 'PI');
     expect(providerShort('claude'), 'CLAUDE');
   });
+
+  test('自动压缩点：勾选/取消 / 强度与上下文改动不丢压缩点', () async {
+    final container = await _container({});
+    final notifier = container.read(composerSettingsProvider.notifier);
+
+    await notifier.setContext(ComposerContext.k1m);
+    await notifier.setAutoCompactWindow(9999999); // 越界 → 收拢到 800K
+    var current = container.read(composerSettingsProvider).current;
+    expect(current.context, ComposerContext.k1m);
+    expect(current.autoCompactWindow, claudeAutoCompactMax);
+
+    await notifier.setEffort(ComposerEffort.max);
+    current = container.read(composerSettingsProvider).current;
+    expect(current.effort, ComposerEffort.max);
+    expect(current.autoCompactWindow, claudeAutoCompactMax);
+
+    await notifier.setAutoCompactWindow(null);
+    expect(
+      container.read(composerSettingsProvider).current.autoCompactWindow,
+      isNull,
+    );
+
+    // Pi：百分比（越界收拢）+ 持久化键名。
+    await notifier.selectProvider('pi');
+    await notifier.selectModel(_flash.id);
+    await notifier.setAutoCompactPercent(99);
+    expect(
+      container.read(composerSettingsProvider).current.autoCompactPercent,
+      piAutoCompactMaxPct,
+    );
+    await notifier.setAutoCompactPercent(null);
+    expect(
+      container.read(composerSettingsProvider).current.autoCompactPercent,
+      isNull,
+    );
+  });
+
+  test('自动压缩点：坏值/越界输入走 clamp；Pi 百分比上限随窗口收紧', () {
+    expect(clampClaudeAutoCompactWindow(1000), claudeAutoCompactMin);
+    expect(clampClaudeAutoCompactWindow(400000), 400000);
+    expect(clampPiAutoCompactPercent(10), piAutoCompactMinPct);
+    // 64K 窗口：keepRecent 20K → 上限 69%（小于 80）。
+    expect(piAutoCompactMaxPercent(65536), 69);
+    expect(clampPiAutoCompactPercent(80, window: 65536), 69);
+    expect(tokensToPercent(419430, 1048576), 40);
+    expect(tokensToPercent(419430, null), isNull);
+  });
 }

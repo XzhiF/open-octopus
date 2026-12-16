@@ -39,6 +39,14 @@ String formatTokNum(int n) {
   return '$n';
 }
 
+/// 自动压缩点读数：整数 K / M（与桌面 `formatTokenCount(x, 0)` 同口径）。
+/// 400000 → 400K，419430 → 419K，967000 → 967K。
+String formatTokInt(int n) {
+  if (n >= 1000000) return '${(n / 1000000).round()}M';
+  if (n >= 1000) return '${(n / 1000).round()}K';
+  return '$n';
+}
+
 /// 轮次抽屉里的相对时间：刚刚 / 2 分钟 / 8 分钟 / 3 小时 / 2 天。
 String formatAgoShort(String? iso, {DateTime? now}) {
   if (iso == null || iso.trim().isEmpty) return '—';

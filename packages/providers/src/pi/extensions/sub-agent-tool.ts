@@ -22,8 +22,8 @@
  * ## 写隔离（2026-12-08 P1）
  *
  * 声明了 `writable` 的子代理会跑在独立 git worktree 里（见 `subagent-worktree.ts`），
- * 产出以 patch 形式回传、不自动合入。只读子代理仍共享父 cwd —— 建 worktree 有成本，
- * 而只读工具改不了文件。
+ * 产出以 patch 形式回传、不自动合入。未声明的子代理共享父 cwd —— 工具集默认
+ * 全套编码工具（可写文件、可跑命令；2026-12-16 用户放开只读限制）。
  *
  * ## 并发
  *
@@ -130,14 +130,20 @@ const DEFAULT_MAX_CONCURRENCY = 3
  * `general-purpose`。用户说「派个子代理去查 X」但没指定具体分身时落在这里，
  * 而不是因为名字对不上被拒绝。
  */
+/** 子代理默认的全套编码工具（2026-12-16 用户：不接受只读，写文件 / 跑命令都要放开）。 */
+const FULL_CODING_TOOLS = ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob']
+
+/** Pi 工具名映射（Claude 名小写化后仍有差异的：Glob 在 Pi 里叫 find）。 */
+const PI_TOOL_ALIAS: Record<string, string> = { glob: 'find' }
+
 export const GENERAL_PURPOSE_AGENT = 'general-purpose'
 const GENERAL_PURPOSE_DEF: OctopusAgentDef = {
   description: '通用子代理（未指定分身时使用）',
   prompt:
-    '你是一个通用子代理。独立完成交给你的调研、检索或多步任务，做完给出自包含的结论。\n' +
+    '你是一个通用子代理。独立完成交给你的调研、修改或多步任务，做完给出自包含的结论。\n' +
     '你只能看到这条 prompt，看不到主对话的历史 —— 结论里不要出现「如上所述」「刚才那个」这类指代。\n' +
-    '你的工具是只读的（read / grep / glob），需要写文件或执行命令时在结论里说明。',
-  tools: ['Read', 'Grep', 'Glob'],
+    '你可以读写文件、执行命令（read / write / edit / bash / grep / find）；能实跑验证的就实跑，并在结论里附上命令与结果。',
+  tools: FULL_CODING_TOOLS,
 }
 
 function textResult(text: string): any {
@@ -202,8 +208,14 @@ export async function runSubAgent(
   const { resolveModel } = await import('../model-resolver')
   const filteredEnv = buildSessionEnv()
 
-  // Claude SDK 的工具名是 PascalCase（Read/Grep），Pi 侧是小写（read/grep）。
-  const piTools = def.tools?.map((t) => t.toLowerCase())
+  // Claude SDK 的工具名是 PascalCase（Read/Grep），Pi 侧是小写（read/grep）；
+  // Glob 在 Pi 里没有同名工具，对应 find。
+  const piTools = def.tools
+    ? Array.from(new Set(def.tools.map((t) => {
+        const name = t.toLowerCase()
+        return PI_TOOL_ALIAS[name] ?? name
+      })))
+    : undefined
 
   // 事件 id：优先主 Agent 的 toolCallId（幂等），兜底生成一个。
   const eventId = toolCallId || `subagent-${agentName}-${Date.now()}`
@@ -236,7 +248,7 @@ export async function runSubAgent(
           `Error: Task(${agentName}) writes files, so it must run in an isolated git worktree, ` +
           `but isolation failed (${code}): ${message}\n` +
           `Nothing was executed. Clean the working tree / run inside a git repo and retry, ` +
-          `or dispatch a read-only sub-agent instead.`,
+          `or dispatch a sub-agent that does not declare writable.`,
         )
       }
       workdir = parentCwd
@@ -452,7 +464,8 @@ export function toTaskTool(
     name: 'Task',
     description:
       'Launch a sub-agent to handle one isolated task and return only its final report.\n' +
-      'The sub-agent has its own system prompt, its own tools (usually read-only) and a fresh ' +
+      'The sub-agent has its own system prompt, its own tools (full coding tools: read / write / ' +
+      'edit / bash / grep / find unless its role restricts them) and a fresh ' +
       'context — you do NOT see its intermediate steps, only the result. It cannot delegate further.\n' +
       'Emit several Task calls in one message to run them in parallel (max ' +
       `${opts.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY} concurrent).\n\n` +

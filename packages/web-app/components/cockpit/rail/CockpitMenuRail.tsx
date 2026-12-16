@@ -28,6 +28,7 @@ import { toggleChanges } from '../face/changes-store'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { setCockpitSettingsOpen } from '../shell/settings-store'
 import { toggleActivityLog } from './activity-log-store'
+import { toggleTerminal, useTerminalState } from '../terminal/terminal-controller'
 
 const FAN_ITEMS = [
   { id: 'xiyin', glyph: '♡', label: '汐音' },
@@ -65,6 +66,10 @@ export function CockpitMenuRail({
   const showChanges = cabin?.cwd_git === true
   const [fanOpen, setFanOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement | null>(null)
+  // v26（2026-12-16）：终端入口 —— 多标签 PTY 小窗。
+  const termState = useTerminalState()
+  const termOpen = termState.open
+  const termRunning = !termState.open ? termState.tabs.length : 0
 
   // 展开 / 收起通知右栏：右栏内所有浮层都在它自己的层叠上下文里，只有把
   // 整条右栏抬进共享 z 栈（nextZ），「更多」展开后才压得住已聚焦的主 chat。
@@ -191,6 +196,24 @@ export function CockpitMenuRail({
       >
         <span className="ck12-rhex-i" aria-hidden="true">⚙</span>
         <span className="ck12-rhex-l">调试</span>
+      </button>
+
+      {/* v26（2026-12-16 用户）：终端 —— 紧跟「调试」下方；多标签 / 收起保持会话。 */}
+      <button
+        type="button"
+        className={`ck12-rhex is-term${termOpen ? ' is-on' : ''}`}
+        title={termRunning > 0
+          ? `终端 · ${termRunning} 个会话运行中（Ctrl+\`）`
+          : '终端 · 打开 / 展开终端小窗（Ctrl+`）'}
+        aria-expanded={termOpen}
+        data-testid="cockpit-menu-terminal"
+        onClick={() => toggleTerminal()}
+      >
+        <span className="ck12-rhex-i" aria-hidden="true">&gt;_</span>
+        <span className="ck12-rhex-l">终端</span>
+        {termRunning > 0 && (
+          <i className="ck12-rnb" data-testid="cockpit-menu-terminal-count">{termRunning}</i>
+        )}
       </button>
 
       {/* 问题 #1：变更挨着「更多」（倒数第二），且只在 cwd 是独立 git 仓库时出现。 */}

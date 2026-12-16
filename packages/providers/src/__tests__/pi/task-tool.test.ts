@@ -156,7 +156,7 @@ describe('Task 工具形态', () => {
   it('省略 subagent_type 时落内置 general-purpose（对齐 Claude SDK）', async () => {
     await dispatch({ description: '查点东西', prompt: '调研 X' }, {}, 'call-gp')
     expect(h.created[0].systemPrompt).toContain('通用子代理')
-    expect(h.created[0].tools).toEqual(['read', 'grep', 'glob'])
+    expect(h.created[0].tools).toEqual(['read', 'write', 'edit', 'bash', 'grep', 'find'])
   })
 
   it('显式传 general-purpose 同理', async () => {

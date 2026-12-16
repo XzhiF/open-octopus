@@ -284,20 +284,49 @@ export function createYjsWebSocketServer(
   server: http.Server,
   authorize?: (req: http.IncomingMessage) => boolean,
 ): void {
+  // 2026-12-16：改成 noServer + 手动分流，让 /api/terminal/ws/* 归终端 WS 处理。
+  // （原来 WebSocketServer({ server }) 会接管所有 upgrade，把终端握手也当成 yjs 房间。）
   const wss = new WebSocketServer({
-    server,
+    noServer: true,
     maxPayload: 100 * 1024 * 1024,
+  })
+
+  const onUpgrade = (
+    req: http.IncomingMessage,
+    socket: import("stream").Duplex,
+    head: Buffer,
+  ) => {
+    let pathname = ""
+    try {
+      pathname = new URL(req.url ?? "/", "http://localhost").pathname
+    } catch {
+      return
+    }
+    if (pathname.startsWith("/api/terminal/")) return
     // M3：远程的 WS 升级也要令牌（HTTP 中间件管不到 upgrade 请求）。
     // 没给 authorize（单测 / 旧装配）就保持原行为。
-    verifyClient: authorize
-      ? (info: { req: http.IncomingMessage }) => {
-          try {
-            return authorize(info.req)
-          } catch {
-            return false
-          }
-        }
-      : undefined,
+    if (authorize) {
+      let ok = false
+      try {
+        ok = authorize(req)
+      } catch {
+        ok = false
+      }
+      if (!ok) {
+        try {
+          socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+        } catch {}
+        try { socket.destroy() } catch {}
+        return
+      }
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit("connection", ws, req)
+    })
+  }
+  server.on("upgrade", onUpgrade)
+  wss.on("close", () => {
+    server.off("upgrade", onUpgrade)
   })
 
   wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {

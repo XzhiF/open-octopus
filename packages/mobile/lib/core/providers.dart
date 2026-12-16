@@ -618,12 +618,17 @@ final cabinSessionsProvider = FutureProvider.autoDispose
             updatedAt: '',
           );
         }
-        out.add(SessionRef(workspaceId: workspaceId, session: main));
+        out.add(SessionRef(
+          workspaceId: workspaceId,
+          session: main,
+          isMain: true,
+        ));
       }
 
+      final seen = <String>{if (mainId != null) mainId};
       for (final ref in await api.cabinDelegations(cabinId)) {
         final id = ref.sessionId;
-        if (id == null || id.isEmpty || id == mainId) continue;
+        if (id == null || id.isEmpty || !seen.add(id)) continue;
         out.add(
           SessionRef(
             workspaceId: workspaceId,
@@ -634,6 +639,9 @@ final cabinSessionsProvider = FutureProvider.autoDispose
               createdAt: ref.createdAt ?? '',
               updatedAt: ref.updatedAt ?? '',
             ),
+            origin: ref.origin,
+            state: ref.state,
+            handle: ref.handle,
           ),
         );
       }
@@ -642,10 +650,32 @@ final cabinSessionsProvider = FutureProvider.autoDispose
 
 /// 会话列表行的轻量包装（带上它所属的工作区，便于跳转）。
 class SessionRef {
-  const SessionRef({required this.workspaceId, required this.session});
+  const SessionRef({
+    required this.workspaceId,
+    required this.session,
+    this.isMain = false,
+    this.origin,
+    this.state,
+    this.handle,
+  });
 
   final String? workspaceId;
   final ChatSession session;
+
+  /// 舱主会话（编队里单独一组「主 CHAT」置顶）。
+  final bool isMain;
+
+  /// 舱内委派行才有：`xiyin` / `user`、委派状态（queued/running/…）。
+  final String? origin;
+  final String? state;
+
+  /// 编队代号（`D1` / `D2` …）。
+  final String? handle;
+
+  /// 列表上的类型标签。
+  String get typeLabel => isMain
+      ? '主 CHAT'
+      : (origin == 'xiyin' ? '汐音委派' : '用户自开');
 }
 
 final globalSessionsProvider = FutureProvider.autoDispose<List<SessionRef>>((

@@ -65,10 +65,19 @@ final _bareDocRe = RegExp(
 );
 
 class ChatMediaPaths {
-  const ChatMediaPaths({this.images = const [], this.files = const []});
+  const ChatMediaPaths({
+    this.images = const [],
+    this.files = const [],
+    this.moreImages = 0,
+    this.moreFiles = 0,
+  });
 
   final List<String> images;
   final List<String> files;
+
+  /// 超出 [maxChatImages] / [maxChatFiles] 被截掉的唯一路径数（去重后）。
+  final int moreImages;
+  final int moreFiles;
 
   bool get isEmpty => images.isEmpty && files.isEmpty;
 }
@@ -80,23 +89,35 @@ ChatMediaPaths extractChatMedia(String text) {
   final body = text.replaceAll(_urlRe, ' ');
   final images = <String>[];
   final files = <String>[];
+  final seenImages = <String>{};
+  final seenFiles = <String>{};
+  var moreImages = 0;
+  var moreFiles = 0;
 
   void pushImage(String? raw) {
     final path = raw?.trim();
-    if (path == null || path.isEmpty || images.contains(path)) return;
+    if (path == null || path.isEmpty) return;
     if (!_servableRe.hasMatch(path)) return;
-    if (images.length >= maxChatImages) return;
+    if (!seenImages.add(path)) return;
+    if (images.length >= maxChatImages) {
+      moreImages++;
+      return;
+    }
     images.add(path);
   }
 
   void pushFile(String? raw) {
     final path = raw?.trim();
-    if (path == null || path.isEmpty || files.contains(path)) return;
+    if (path == null || path.isEmpty) return;
     if (!_servableRe.hasMatch(path)) return;
-    if (images.contains(path)) return;
+    if (seenImages.contains(path)) return;
     final ext = mediaExt(path);
     if (_imageExtSet.contains(ext)) return;
-    if (files.length >= maxChatFiles) return;
+    if (!seenFiles.add(path)) return;
+    if (files.length >= maxChatFiles) {
+      moreFiles++;
+      return;
+    }
     files.add(path);
   }
 
@@ -119,7 +140,12 @@ ChatMediaPaths extractChatMedia(String text) {
   for (final m in _bareDocRe.allMatches(body)) {
     pushFile(m.group(1));
   }
-  return ChatMediaPaths(images: images, files: files);
+  return ChatMediaPaths(
+    images: images,
+    files: files,
+    moreImages: moreImages,
+    moreFiles: moreFiles,
+  );
 }
 
 const _imageExtSet = {

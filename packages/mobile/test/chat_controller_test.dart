@@ -390,6 +390,140 @@ void main() {
     await chatStream!.close();
     await sending;
   });
+
+  test('自动压缩点：随发送 body 带上 autoCompact / autoCompactPercent', () async {
+    final bodies = <Map<String, dynamic>>[];
+    StreamController<Uint8List>? chatStream;
+    final api = apiFor(FakeHttpAdapter((options) {
+      if (options.path.endsWith('/chat')) {
+        bodies.add(Map<String, dynamic>.from(options.data as Map));
+        chatStream = StreamController<Uint8List>();
+        return ResponseBody(
+          chatStream!.stream,
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['text/event-stream'],
+          },
+        );
+      }
+      if (options.path.endsWith('/running')) {
+        return jsonBody({'running': false, 'partial': false});
+      }
+      return jsonBody(_snapshot(items: [_user('u1', '问', '2026-12-01T10:00:00Z')]));
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      idleEvery: const Duration(minutes: 5),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+    await chat.load();
+
+    final sending = chat.send(
+      'claude 1m',
+      options: const ChatSendOptions(
+        provider: 'claude',
+        maxContext: '1m',
+        autoCompact: 400000,
+      ),
+    );
+    await _waitFor(() => chatStream != null);
+    _feed(chatStream!, 'event: done\ndata: {}\n\n');
+    await chatStream!.close();
+    await sending;
+    expect(bodies.single['autoCompact'], 400000);
+    expect(bodies.single.containsKey('autoCompactPercent'), isFalse);
+
+    final second = chat.send(
+      'pi 40%',
+      options: const ChatSendOptions(
+        provider: 'pi',
+        autoCompactPercent: 40,
+      ),
+    );
+    await _waitFor(() => chatStream != null && bodies.length == 2);
+    // claude 字段仍在（null = 清掉服务端记忆的本轮选择），与桌面同口径。
+    expect(bodies.last.containsKey('autoCompact'), isTrue);
+    expect(bodies.last['autoCompact'], isNull);
+    expect(bodies.last['autoCompactPercent'], 40);
+    _feed(chatStream!, 'event: done\ndata: {}\n\n');
+    await chatStream!.close();
+    await second;
+  });
+
+  test('锚点窗口：loadAtAnchor 取旧轮前后一段 + 回最新换回首屏 5 条', () async {
+    final queries = <Map<String, String>>[];
+    final api = apiFor(FakeHttpAdapter((options) {
+      if (options.path.endsWith('/running')) {
+        return jsonBody({'running': false, 'partial': false});
+      }
+      final q = options.queryParameters.map((k, v) => MapEntry(k, '$v'));
+      queries.add(q);
+      if (q['anchor'] == 'u_old') {
+        return jsonBody({
+          'id': 's1',
+          'turn_count': 42,
+          'last_message_at': '2026-12-01T10:00:10Z',
+          'messages': {
+            'items': [
+              _user('u_prev', '上一轮', '2026-12-01T09:00:00Z'),
+              _user('u_old', '很早那一轮', '2026-12-01T09:01:00Z'),
+              _user('u_next', '下一轮', '2026-12-01T09:02:00Z'),
+            ],
+            'total': 3,
+            'has_more': true,
+            'has_newer': true,
+          },
+        });
+      }
+      return jsonBody({
+        'id': 's1',
+        'turn_count': 42,
+        'last_message_at': '2026-12-01T10:00:10Z',
+        'messages': {
+          'items': [_user('u_latest', '最新一问', '2026-12-01T10:00:09Z')],
+          'total': 1,
+          'has_more': true,
+        },
+      });
+    }));
+    final chat = ChatController(
+      api: api,
+      workspaceId: null,
+      sessionId: 's1',
+      agent: true,
+      idleEvery: const Duration(minutes: 5),
+    );
+    addTearDown(() {
+      chat.dispose();
+      api.close();
+    });
+    await chat.load();
+    expect(chat.session!.turnCount, 42);
+    expect(queries.first['limit'], '5');
+
+    final ok = await chat.loadAtAnchor('u_old');
+    expect(ok, isTrue);
+    expect(queries.last['anchor'], 'u_old');
+    expect(queries.last['before'], '20');
+    expect(queries.last['after'], '20');
+    expect(chat.anchored, isTrue);
+    expect(chat.session!.hasNewer, isTrue);
+    expect(chat.session!.messages.map((m) => m.id), ['u_prev', 'u_old', 'u_next']);
+    expect(chat.session!.turnCount, 42);
+
+    await chat.backToLatest();
+    expect(chat.anchored, isFalse);
+    expect(chat.session!.hasNewer, isFalse);
+    expect(queries.last.containsKey('anchor'), isFalse);
+    expect(queries.last['limit'], '5');
+    expect(chat.session!.messages.map((m) => m.id), ['u_latest']);
+  });
 }
 
 void _feed(StreamController<Uint8List> stream, String frame) =>

@@ -142,19 +142,26 @@ export interface HeadFitApi {
 export function useHeadFit(): HeadFitApi {
   const headRef = useRef<HTMLDivElement | null>(null)
   const [hidden, setHidden] = useState<readonly FitId[]>(EMPTY)
+  /** 上一次成功测量的「布局签名」。只改值不改宽度的渲染（如 CTX/TOKEN 数字）
+   *  不再触发重量，也就不再反复写 fit classList（2026-12-16 窗头抖动）。 */
+  const lastSigRef = useRef('')
 
   const measure = useCallback(() => {
     const head = headRef.current
     if (!head || !head.clientWidth) return
+    lastSigRef.current = headSignature(head)
 
     // 最窄档（2026-12-11 用户）：宽度不够时先把遥测芯片压成「模型名 + CTX%」
     // 两小截（CSS 见 v23-headfit.css 的 [data-head-tight]），再开始逐项收 ——
     // 用户要的是「最小宽度也至少能看模型与 ctx」，压得下就别收走。
     // clientWidth 只跟窗宽有关，压字不会改它，所以不会和 ResizeObserver 打转。
     const width = head.clientWidth
-    if (width < NARROW_WIDTH) head.dataset.headTight = '2'
-    else if (width < TIGHT_WIDTH) head.dataset.headTight = '1'
-    else delete head.dataset.headTight
+    const tight = width < NARROW_WIDTH ? '2' : width < TIGHT_WIDTH ? '1' : ''
+    if (tight) {
+      if (head.dataset.headTight !== tight) head.dataset.headTight = tight
+    } else if (head.dataset.headTight !== undefined) {
+      delete head.dataset.headTight
+    }
 
     const items = Array.from(head.querySelectorAll<HTMLElement>('[data-fit-id]'))
       .sort((a, b) => priorityOf(a) - priorityOf(b))
@@ -200,25 +207,63 @@ export function useHeadFit(): HeadFitApi {
     ))
   }, [])
 
-  // 每次渲染后都重量：未读数、标题、身份变了，能放下的项会自己回到条上。
+  // 每次渲染后只做一次**廉价的签名比对**；只有宽度 / 标题 / 可收项文案 /
+  // 窗头形态真的变了才重测。遥测数字（CTX / TOKEN）在固定槽里刷新不会改签名，
+  // 因此不再出现「每次轮询或每帧都全量卸下 fit class 再装回去」的 DOM 抖动。
   useLayoutEffect(() => {
-    measure()
+    const head = headRef.current
+    if (!head || !head.clientWidth) return
+    if (headSignature(head) !== lastSigRef.current) measure()
   })
 
-  // 尺寸变化（拖窗缩窄 / 进出分屏 / 左编队开合）→ 重量。
+  // 尺寸变化（拖窗缩窄 / 进出分屏 / 左编队开合）→ 签名变了才重量。
   useEffect(() => {
     const head = headRef.current
     if (!head || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => measure())
+    const onSize = () => {
+      const cur = headRef.current
+      if (!cur || !cur.clientWidth) return
+      if (headSignature(cur) === lastSigRef.current) return
+      measure()
+    }
+    const observer = new ResizeObserver(onSize)
     observer.observe(head)
-    window.addEventListener('resize', measure)
+    window.addEventListener('resize', onSize)
     return () => {
       observer.disconnect()
-      window.removeEventListener('resize', measure)
+      window.removeEventListener('resize', onSize)
     }
   }, [measure])
 
   return { headRef, hidden, refit: measure }
+}
+
+/**
+ * 窗头「会影响收纳结果」的布局签名。
+ *
+ * 必含：窗宽（容量）+ 窗头 className（is-slot / is-duo / split tier 决定
+ * padding、gap、标题弹性）+ 标题文案 + 每个可收项的身份与文案（未读数、
+ * 身份、格号、是否出现改名/详情/放映…）。
+ *
+ * 刻意**跳过**遥测里持续刷新的 CTX / TOKEN 读数：分屏/并排下这两枚芯片在
+ * CSS 里已经固定槽宽（v25-dock.css），数值变化不会推动相邻项；把它们算进
+ * 签名只会让每次遥测更新都重测一遍。MODEL 的模型名变化会影响截断宽度
+ *（data-fit-hint 带完整模型名），所以保留。
+ */
+function headSignature(head: HTMLElement): string {
+  const parts: string[] = [String(head.clientWidth), head.className]
+  const title = head.querySelector<HTMLElement>('.ck12-cwin-title, .ck12-cwin-title-in')
+  if (title) parts.push(`title:${title.textContent ?? ''}`)
+  for (const el of head.querySelectorAll<HTMLElement>('[data-fit-id]')) {
+    const id = el.dataset.fitId
+    if (!id) continue
+    if (el.closest('.ck12-telem')) {
+      parts.push(id === 'model' ? `model:${el.dataset.fitHint ?? ''}` : `${id}:*`)
+    } else {
+      parts.push(`${id}:${el.textContent ?? ''}`)
+    }
+  }
+  return parts.join('\u001f')
 }
 
 export interface FitMenuEntry {
