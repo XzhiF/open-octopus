@@ -94,8 +94,19 @@ export function isAllowedTerminalOrigin(
   try {
     const origin = new URL(rawOrigin)
     const rawHost = Array.isArray(headers.host) ? headers.host[0] : headers.host
-    const host = (rawHost ?? "").toLowerCase()
-    if (host && origin.host.toLowerCase() === host) return true
+    const host = (rawHost ?? "").trim().toLowerCase()
+    if (host) {
+      // dev 时页面在 :3000、server 在 :3001，同一主机（包括 Tailscale / 局域网 IP）
+      // 端口不同；按 hostname 比较，不能按 host（含端口）——否则 LAN 打开终端
+      // WS 握手 403，前端被 onclose 覆盖成「终端会话已结束或不存在」（2026-12-16）。
+      if (origin.host.toLowerCase() === host) return true
+      try {
+        const hostUrl = new URL(`http://${host}`)
+        if (origin.hostname.toLowerCase() === hostUrl.hostname.toLowerCase()) return true
+      } catch {
+        // Host 头不合法时只走回环判断
+      }
+    }
     return (
       origin.hostname === "localhost" ||
       origin.hostname === "127.0.0.1" ||

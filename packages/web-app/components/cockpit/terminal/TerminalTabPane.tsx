@@ -28,7 +28,7 @@ import {
   markTerminalTabExited,
   type TerminalTab,
 } from './terminal-controller'
-import { terminalWsUrl } from '@/lib/terminal-api'
+import { deleteTerminalSession, terminalWsUrl } from '@/lib/terminal-api'
 
 const TERM_THEME = {
   background: '#0b0a1a',
@@ -182,6 +182,7 @@ export function TerminalTabPane({
     if (!host || !sessionId) return
 
     let disposed = false
+    let wsErrored = false
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace',
       fontSize: 12,
@@ -343,6 +344,7 @@ export function TerminalTabPane({
 
     ws.onerror = () => {
       if (disposed) return
+      wsErrored = true
       if (!gotReady && !processExited) {
         markTerminalTabError(tab.id, '无法连接终端会话（WS 握手失败）')
       }
@@ -354,7 +356,10 @@ export function TerminalTabPane({
         term.writeln('\r\n\x1b[2m[连接已断开]\x1b[0m')
         markTerminalTabError(tab.id, '终端连接已断开（会话可能已结束）')
       } else if (!processExited && !gotReady) {
-        markTerminalTabError(tab.id, '终端会话已结束或不存在')
+        // 握手失败时 onerror 已经写过准确原因，不要在 onclose 再覆盖成
+        // 「会话已结束或不存在」；顺手 DELETE 掉服务端可能已创建的会话，避免孤儿 PTY。
+        if (!wsErrored) markTerminalTabError(tab.id, '终端会话已结束或不存在')
+        void deleteTerminalSession(sessionId)
       }
     }
 

@@ -302,7 +302,11 @@ describe("isAllowedTerminalOrigin（WS 升级 Origin 闸）", () => {
     // Vite dev 页面在 3000 连 3001：Origin 仍是回环
     expect(isAllowedTerminalOrigin({ host: "localhost:3001", origin: "http://localhost:3000" })).toBe(true)
     expect(isAllowedTerminalOrigin({ host: "127.0.0.1:3001", origin: "http://127.0.0.1:5173" })).toBe(true)
+    // 同一主机的 LAN / Tailscale IP，dev 端口不同也必须放行（2026-12-16 终端启动失败）
+    expect(isAllowedTerminalOrigin({ host: "100.104.28.35:3001", origin: "http://100.104.28.35:3000" })).toBe(true)
+    expect(isAllowedTerminalOrigin({ host: "10.0.0.5:3001", origin: "http://10.0.0.5:3001" })).toBe(true)
     expect(isAllowedTerminalOrigin({ host: "localhost:3001" })).toBe(true) // 非浏览器客户端
+    expect(isAllowedTerminalOrigin({ host: "100.104.28.35:3001", origin: "http://100.104.28.36:3000" })).toBe(false)
     expect(isAllowedTerminalOrigin({ host: "localhost:3001", origin: "https://evil.example" })).toBe(false)
     expect(isAllowedTerminalOrigin({ host: "localhost:3001", origin: "not a url" })).toBe(false)
   })
