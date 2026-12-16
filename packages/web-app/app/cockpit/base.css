@@ -410,9 +410,7 @@
 }
 
 /* SCENE pill（原型 .sceneread）—— 左段 = 舱景名（点击跃迁），右段 = 当前时间。
-   居中口径与底部「💬 主对话 · 通讯停靠」pill（.ck12-condock：left 50% +
-   translateX(-50%)）完全一致 —— 两者在同一条视口中轴上。不要用 flex 的
-   `margin:auto`：左组/右组宽度不等，会偏出中轴。 */
+   居中不要用 flex 的 `margin:auto`：左组/右组宽度不等，会偏出中轴。 */
 .ck12-sceneread {
   position: absolute;
   left: 50%;

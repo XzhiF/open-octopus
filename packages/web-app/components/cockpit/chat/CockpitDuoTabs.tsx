@@ -27,11 +27,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitThreads } from './use-cockpit-threads'
-import { DUO_TAB_H, duoPairRects, duoTabOrder, duoTabRect } from './duo-layout'
+import { DUO_TAB_H, duoRectOf, duoTabOrder, duoTabRect } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 import { useGateWins } from '../gate/gate-store'
 import { useGateCabins } from '../gate/gate-cabins'
 import { GATE_SLOT_PREFIX } from './split-layout'
+import { setActiveWin } from './active-win'
 
 interface TabItem {
   id: string
@@ -51,15 +52,15 @@ export function CockpitDuoTabs() {
     if (!duo.on || split.on) { setRect(null); return }
     const measure = () => {
       const base = defaultConsoleRect()
-      if (!base) { setRect(null); return }
-      const side = duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
-      const bar = duoTabRect(side)
+      const pane = base && duo.withWin ? duoRectOf(base, duo.panes, duo.withWin) : null
+      if (!pane) { setRect(null); return }
+      const bar = duoTabRect(pane)
       setRect({ x: bar.x, y: bar.y, w: bar.w })
     }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [duo.on, duo.mainSide, split.on, duo.order.length])
+  }, [duo.on, duo.panes, duo.withWin, split.on, duo.order.length])
 
   const tabs = useMemo<TabItem[]>(() => {
     return duoTabOrder(duo.order).map((id) => {
@@ -109,7 +110,11 @@ export function CockpitDuoTabs() {
             style={{ ['--waccent' as string]: tab.accent }}
             data-testid={`cockpit-duo-tab-${tab.id}`}
             title={`${tab.title}${active ? ' · 当前' : ' · 点这张换到右栏'}`}
-            onClick={() => { if (!active) duo.swap(tab.id) }}
+            // 切 tab 同时把激活窗指到它 —— 左舷角色/焦点环跟着走（不用再点窗内正文）。
+            onClick={() => {
+              setActiveWin(tab.id)
+              if (!active) duo.swap(tab.id)
+            }}
           >
             <i className="ck12-duotab-dot" aria-hidden="true" />
             <span className="ck12-duotab-t">{tab.title}</span>

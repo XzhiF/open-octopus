@@ -24,7 +24,6 @@
 .ck12-cwin,
 .ck12-inboxpop,
 .ck12-rail,
-.ck12-condock,
 .ck12-winbar,
 .ck12-cmdbar {
   clip-path: none;
@@ -36,7 +35,6 @@
 .ck12-cwin { border-radius: 14px; }
 .ck12-inboxpop { border-radius: var(--ck12-wrad); }
 .ck12-rail { border-radius: var(--ck12-wrad); }
-.ck12-condock,
 .ck12-winbar { border-radius: 999px; }
 .ck12-cmdbar { border-radius: 16px; }
 /* 回传 banner 有自己的入场 opacity 动画：用 filter 乘上窗口透明度，不动 opacity。 */
@@ -1762,70 +1760,10 @@ button.ck12-ev:hover { background: rgba(255, 255, 255, 0.04); }
 .ck12-jh-x:focus-visible,
 .ck12-bind-x:focus-visible { outline: 1px solid var(--ck12-teal); outline-offset: 2px; }
 
-/* ───────────────── ⑦ 立绘 / 停靠 pill（原型 = 无背板 · 底部居中） ───────────────── */
+/* ───────────────── ⑦ 立绘（原型 = 无背板 · 底部居中） ───────────────── */
 /* 原型 .character 只有立绘 + 落地光环，没有底部渐变压暗层。生产多出的
    .ck12-pod-vg 会在立绘脚下铺一块矩形暗面，看起来像给她加了背景 —— 撤掉。 */
 .ck12-pod-vg { display: none; }
-
-/* 原型 #conDock：整台收起时一枚居中的玻璃 pill（底部 10px）；有弹出窗时让到
-   右下（bottom 52）。带绿点 + 线程短名 + 未读 + 提示文案。 */
-.ck12-condock {
-  position: fixed;
-  left: 50%;
-  right: auto;
-  bottom: 10px;
-  transform: translateX(-50%);
-  height: 34px;
-  padding: 0 16px;
-  gap: 8px;
-  border-radius: 999px;
-  border: 1px solid var(--ck12-edge);
-  background: var(--ck12-glass2);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 10px 26px rgba(16, 13, 40, 0.45);
-  color: var(--ck12-ink);
-  font-size: 11px;
-  font-weight: 700;
-  font-family: var(--font-ui);
-}
-.ck12-condock:hover {
-  transform: translateX(-50%);
-  border-color: var(--ck12-teal);
-  color: #fff;
-  box-shadow: 0 0 16px rgba(46, 230, 214, 0.3);
-}
-.ck12-condock.is-right {
-  left: auto;
-  right: 12px;
-  bottom: 52px;
-  transform: none;
-}
-.ck12-condock.is-right:hover { transform: none; }
-.ck12-condock-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ck12-green);
-  box-shadow: 0 0 8px var(--ck12-green);
-}
-.ck12-condock-ico { font-size: 12px; }
-.ck12-condock-name { color: #fff; }
-.ck12-condock-hint {
-  color: var(--ck12-ink2);
-  font-size: 11px;
-  font-weight: 700;
-}
-.ck12-condock-unread {
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--pop-red, #ff3b5c);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 800;
-}
 
 /* ───────────────── ⑧ 通讯台输入行（原型 .con-in / .con-choices） ───────────────── */
 /* 输入框不再挂屏幕底栏：整行贴着转录区下沿，❯ + 边框输入框 + 金色六角 ⏎。 */
@@ -2061,11 +1999,6 @@ button.ck12-ev:hover { background: rgba(255, 255, 255, 0.04); }
   .ck12-tc.is-ctx,
   .ck12-tc.is-tok { display: none; }
   .ck12-setmodal { width: min(400px, 94vw); }
-  /* 原型 ≤900：停靠 pill 靠右下，不再居中。 */
-  .ck12-condock { left: auto; right: 10px; transform: none; }
-  .ck12-condock:hover { transform: none; }
-  .ck12-condock.is-right { right: 10px; bottom: 52px; }
-  .ck12-condock-hint { display: inline; }
   /* 原型 ≤900：详情面板 96vw、上下更贴边。 */
   .ck12-face { top: 60px; bottom: 10px; width: 96vw; }
   .ck12-face.is-aside-inbox { width: 96vw; }

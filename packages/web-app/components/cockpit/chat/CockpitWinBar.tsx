@@ -28,6 +28,7 @@ import { useActiveWin } from './active-win'
 import { useGateCabins } from '../gate/gate-cabins'
 import { focusGate, useGateWins } from '../gate/gate-store'
 import { SPLIT_SLOT_MARK, GATE_SLOT_PREFIX } from './split-layout'
+import { duoPaneNo } from './duo-layout'
 import { SplitLayoutPicker } from './CockpitSplitDock'
 
 const RUN_SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
@@ -200,7 +201,7 @@ function Chip({ item, ping, slotNo = 0, duoNo = 0, duoBack = false }: {
       {/* v25-duo（2026-12-11 用户）：并排时标出「在右栏（2）」和「在后台（▤）」，
           一眼看得出谁在哪 —— 并排和分屏两套同时存在，不能只靠位置猜。 */}
       {duoNo > 0 && (
-        <em className="ck12-wbchip-duo" title="并排第 2 栏" data-testid={`${item.testId}-duo`}>{duoNo}</em>
+        <em className="ck12-wbchip-duo" title={`并排第 ${duoNo} 栏`} data-testid={`${item.testId}-duo`}>{duoNo}</em>
       )}
       {duoBack && (
         <em className="ck12-wbchip-duoback" title="在后台卡片里 · 点它换到右栏" data-testid={`${item.testId}-back`}>▤</em>
@@ -496,8 +497,8 @@ export function CockpitWinBar() {
             item={item}
             ping={pings.has(item.id)}
             slotNo={split.slots.indexOf(item.id) + 1}
-            duoNo={duo.withWin === item.id && !split.on ? 2 : 0}
-            duoBack={!split.on && duo.stack.includes(item.id)}
+            duoNo={!split.on && !duo.panes.single ? duoPaneNo(duo.panes, item.id) : 0}
+            duoBack={!split.on && duo.stack.includes(item.id) && duoPaneNo(duo.panes, item.id) === 0}
           />
         ))}
         <SplitLayoutPicker />

@@ -8,7 +8,7 @@
 //
 // 2026-11-13：作战舱收进桌面壳（按 index.html 原型）。同一块对话区在三种
 // 上下文间切换，不改路由：
-//   · 普通对话（ChatTab，左栏含「作战舱」三段 + 新建舱草稿行）
+//   · 普通对话（ChatTab，左栏统一父子树：作战舱 + 舱外 · 全局 + 新建舱草稿行）
 //   · 新建作战舱（ChatTab 内的 CabinCreateHero —— 大输入框 + 她取名）
 //   · 舱内对话（CabinDesktopHost：同一套 CabinProvider/ChatHost，桌面顶栏保留）
 // /cabin/:id 仍由 AppShell 的兄弟壳承接，作为深链兜底。

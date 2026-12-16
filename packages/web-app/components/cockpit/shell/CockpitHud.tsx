@@ -227,8 +227,7 @@ export function CockpitHud() {
         {split.on && <CockpitRightRail mode="hud" />}
       </div>
 
-      {/* pill 是绝对定位（与底部通讯停靠 pill 同一条视口中轴），
-          用弹性占位把右侧三读数钉回右缘。 */}
+      {/* pill 是绝对定位（同一条视口中轴），用弹性占位把右侧三读数钉回右缘。 */}
       <span className="ck12-hud-sp" aria-hidden="true" />
 
       <span

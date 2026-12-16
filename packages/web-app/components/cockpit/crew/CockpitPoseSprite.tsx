@@ -44,12 +44,18 @@ interface SpriteProps {
    * 不传就是汐音那套（默认保持旧调用点的行为不变）。
    */
   clips?: readonly Clip[]
+  /** 分屏瓦片等装饰位：不参与门禁交接、不播出场显影。 */
+  announce?: boolean
+  entrance?: boolean
+  alt?: string
 }
 
 type Slot = 'a' | 'b'
 const flip = (slot: Slot): Slot => (slot === 'a' ? 'b' : 'a')
 
-export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: SpriteProps) {
+export function CockpitPoseSprite({
+  pose, clip, reduce, boot = false, clips, announce = true, entrance = true, alt = '汐音',
+}: SpriteProps) {
   const list = clips ?? CLIPS
   const index = Number.isInteger(clip) && (clip as number) >= 0 && (clip as number) < list.length
     ? (clip as number)
@@ -80,7 +86,7 @@ export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: S
   /** 显影 / 扫描跑完。`entering` 由 live 同步派生 —— 若先进「可见态」再在 effect
    *  里补 data-enter，中间会露一帧完整画面，看起来就是先闪一下再显影。
    *  boot 层在屏时（门禁期已演过出场）真立绘直接以「已显影」接入，不重播。 */
-  const [entered, setEntered] = useState(() => !boot && bootCoversEntrance())
+  const [entered, setEntered] = useState(() => !entrance || (!boot && bootCoversEntrance()))
   const entering = live && !entered
   useEffect(() => {
     if (!live || entered) return
@@ -181,7 +187,7 @@ export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: S
         data-clip-no={item.no}
         data-source="thumb-fallback"
       >
-        <img src={item.thumb} alt="汐音" draggable={false} />
+        <img src={item.thumb} alt={alt} draggable={false} />
       </span>
     )
   }
@@ -189,7 +195,7 @@ export function CockpitPoseSprite({ pose, clip, reduce, boot = false, clips }: S
   /** 首帧可画：撤兜底图 + 通知 boot 层交接（boot 自己不通知）。 */
   const handleLoadedData = () => {
     setLive(true)
-    if (boot || announcedRef.current) return
+    if (!announce || boot || announcedRef.current) return
     announcedRef.current = true
     notifyRealSpriteLive()
   }

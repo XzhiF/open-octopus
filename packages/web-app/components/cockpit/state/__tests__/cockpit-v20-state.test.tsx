@@ -96,6 +96,36 @@ describe('v23 新会话窗', () => {
   })
 })
 
+describe('v25-duo 并排栏位（2026-12-16 用户）', () => {
+  it('主对话默认在左；收起后剩一扇自动吃满；两扇非主对话左右并排', () => {
+    const { result } = renderHook(() => useCockpitState(), { wrapper })
+    expect(result.current.duo.mainVisible).toBe(true)
+
+    act(() => { expect(result.current.wins.openWindow('job:1', rect)).toBe(true) })
+    const w1 = result.current.wins.windows[0].id
+    expect(result.current.duo.panes).toEqual({ left: 'main', right: w1, single: false })
+
+    // 主对话收起 → 只剩一扇非主窗 → single 吃满整块对话区
+    act(() => result.current.chatWindow.set({ docked: true }))
+    expect(result.current.duo.mainVisible).toBe(false)
+    expect(result.current.duo.panes).toEqual({ left: w1, right: null, single: true })
+
+    // 再开一扇 → 两扇非主对话左右并排
+    act(() => { expect(result.current.wins.openWindow('job:2', rect)).toBe(true) })
+    const w2 = result.current.wins.windows[1].id
+    expect(result.current.duo.panes).toEqual({ left: w1, right: w2, single: false })
+
+    // 关掉右栏那扇 → 剩下的一扇又自动吃满
+    act(() => result.current.wins.closeWindow(w2))
+    expect(result.current.duo.panes).toEqual({ left: w1, right: null, single: true })
+
+    // 重新展开主对话 → 回到主对话在左（默认）、非主窗在右
+    act(() => result.current.chatWindow.openWithFocus())
+    expect(result.current.duo.mainVisible).toBe(true)
+    expect(result.current.duo.panes).toEqual({ left: 'main', right: w1, single: false })
+  })
+})
+
 describe('v20 停靠 / 面板 / flash', () => {
   it('openWithFocus 清 docked + mini；面板带入参；flash nonce 递增', () => {
     const { result } = renderHook(() => useCockpitState(), { wrapper })

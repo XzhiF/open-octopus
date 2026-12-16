@@ -117,6 +117,8 @@ export interface CreateCabinInput {
   /** 省略 = 新建工作空间（服务端生成 ~/.octopus/workspaces/cabin-…）。 */
   path?: string
   requirements?: string
+  /** 主会话运行引擎：'claude'（缺省）/ 'pi'。建舱时选定，落 sessions.provider。 */
+  provider?: 'claude' | 'pi'
   org?: string | null
   /** 老调用方：单 org + 仓库名列表。 */
   repos?: string[]

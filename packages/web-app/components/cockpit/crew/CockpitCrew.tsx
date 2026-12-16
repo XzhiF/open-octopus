@@ -63,9 +63,11 @@ import {
   doneLine, idlePoseLine, listenLine, waitingLine,
 } from './chat-reactions'
 import {
-  CREW_CLIPS, MOOD_POSE, POSE_META, POSE_MOOD, createClipBag, nextFromBag,
-  type ClipBag, type PoseKey,
+  CREW_CLIPS, MOOD_POSE, POSE_META, POSE_MOOD, type PoseKey,
 } from './pose-model'
+import { useCrewClipRotation } from './use-crew-clip-rotation'
+import type { CrewRotateMode } from './crew-motion'
+import { usePrefersReducedMotion } from './use-prefers-reduced-motion'
 import { useActiveCrew } from './use-active-crew'
 import { CockpitPoseSprite, PoseFX } from './CockpitPoseSprite'
 
@@ -115,24 +117,6 @@ interface Spark {
   dy: number
 }
 
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  })
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = (event: MediaQueryListEvent) => setReduce(event.matches)
-    setReduce(query.matches)
-    query.addEventListener?.('change', onChange)
-    return () => query.removeEventListener?.('change', onChange)
-  }, [])
-
-  return reduce
-}
-
 export function CockpitCrew() {
   const {
     prefs,
@@ -176,16 +160,6 @@ export function CockpitCrew() {
   const lineIdxRef = useRef(0)
   /** 待办提醒轮播下标（每条说一次再回环）。 */
   const nudgeIdxRef = useRef(0)
-  /** 自走 / 等待 / 作业 / 回复中 四只「洗牌袋」：每轮随机洗一次、抽完再洗 ——
-   *  顺序随机，但一轮内每支各出现一次，不会长期漏掉某支（2026-11-20 用户 #14）。 */
-  const ambientBagRef = useRef<ClipBag>(createClipBag())
-  const waitingBagRef = useRef<ClipBag>(createClipBag())
-  const workingBagRef = useRef<ClipBag>(createClipBag())
-  /** 回复中轮换（02-thinking / 11-typing / 13-working）。 */
-  const chatBagRef = useRef<ClipBag>(createClipBag())
-  /** 主拍隔拍标记（等待 = alert、作业 = working）：false 先抽小动作，true 播主拍。 */
-  const waitingMainRef = useRef(false)
-  const workingMainRef = useRef(false)
   const lastTalkRef = useRef(0)
   // 对话联动用 ref 读最新值，避免把 streaming 过渡做成「每次渲染重新触发」。
   const streamingRef = useRef(false)
@@ -238,23 +212,10 @@ export function CockpitCrew() {
 
   const [actionPose, setActionPose] = useState<PoseKey | null>(null)
   const [actionClip, setActionClip] = useState<number | null>(null)
-  /** v22.1：待命自走片段 —— 只在「真空闲」时生效，7–12s 换一支日常小动作。 */
-  const [ambientClip, setAmbientClip] = useState<number | null>(null)
-  /** 出场（2026-11-20 用户）：一打开全舱先播动作 01「眨眼」当出场视频，
-   *  旋转的第一拍（3.5–6s）再接管。只在挂载后第一次生效。 */
-  const entryPlayedRef = useRef(false)
   const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 回复中（agent 在干活）：02-thinking / 11-typing / 13-working 随机切
    *  （2026-11-20 用户：原先回复期固定 11-typing，回多久就冻多久，太呆）。 */
   const chatWorking = !actionPose && phase === 'waiting'
-  /** 只有当前画面正好是这三支之一才沿用，避免把待命轮播的片段带进回复期。 */
-  const chatClip = chatWorking && ambientClip !== null && TABLE.chat.includes(ambientClip)
-    ? ambientClip
-    : null
-  const shownPose: PoseKey = actionPose
-    ?? (phase === 'waiting'
-      ? (chatClip !== null ? (TABLE.clips[chatClip]?.pose ?? 'typing') : 'typing')
-      : MOOD_POSE[shownMood])
   /** 待命自走 = 没有动作 override、不在回复或倾听、也不在「待办 / 作业」两种
    *  主拍节奏里。2026-11-20 用户：待机久了最后会一直重复同一支动画 —— 旧条件
    *  只在 shownPose==='idle' 时轮播，派生 mood 一旦落到 smile / concerned /
@@ -263,17 +224,49 @@ export function CockpitCrew() {
   const idleFree = !actionPose && phase === 'idle' && !listening
   /** 等你在场（2026-11-19）：有 attention 挂在你这里 → 语义姿态 alert。此时
    *  片段也不能一支死循环（用户：一直左右摇头很呆）—— alert 主拍间穿插小动作。 */
-  const waitingFree = !actionPose && phase === 'idle' && !listening && shownPose === 'alert'
+  const basePose = MOOD_POSE[shownMood]
+  const waitingFree = idleFree && basePose === 'alert'
   /** 作业期（2026-11-20 #14）：跑任务时原本冻在 13-working 一支，其余表情整段
    *  看不到 —— 同样用 working 主拍隔拍穿插小动作。 */
-  const workingFree = !actionPose && phase === 'idle' && !listening && shownPose === 'working'
+  const workingFree = idleFree && basePose === 'working'
   // alert / working 的主拍节奏优先；其余姿态一律 ambient（idleFree 已经覆盖
   // 它们，所以顺序不能反过来 —— 否则 waiting/working 两个分支永远轮不到）。
-  const rotateMode: 'ambient' | 'waiting' | 'working' | 'chat' | null = waitingFree
+  const rotateMode: CrewRotateMode | null = waitingFree
     ? 'waiting'
     : workingFree ? 'working'
       : idleFree ? 'ambient'
         : chatWorking ? 'chat' : null
+
+  // 2026-11-20 用户：纯动作变化太单调 —— 换动作时补一句旁白。
+  // 在场关闭不闲聊；页面隐藏、别的台词正在说、刚说过 9s 内让位。
+  // 有待办时也照说（清单提醒会优先把它顶掉，不让动作变成哑剧）。
+  const narrate = (clipIndex: number) => {
+    const now = Date.now()
+    const hidden = typeof document !== 'undefined' && document.hidden
+    if (!presenceOnRef.current || hidden) return
+    if (speechRef.current !== null) return
+    if (now - lastIdleLineRef.current < IDLE_LINE_GAP_MS) return
+    lastIdleLineRef.current = now
+    const nextPose = TABLE.clips[clipIndex]?.pose ?? 'idle'
+    presentRef.current(idlePoseLine(nextPose), POSE_MOOD[nextPose], IDLE_LINE_HOLD_MS, 'idle')
+  }
+  // 登场第一拍播该表出场片段（resetKey=crew 变化也会重置袋子重播）。
+  const { clip: ambientClip, setClip: setAmbientClip } = useCrewClipRotation({
+    table: TABLE,
+    mode: rotateMode,
+    reduce,
+    resetKey: crew,
+    onRotate: narrate,
+  })
+
+  /** 只有当前画面正好是这三支之一才沿用，避免把待命轮播的片段带进回复期。 */
+  const chatClip = chatWorking && ambientClip !== null && TABLE.chat.includes(ambientClip)
+    ? ambientClip
+    : null
+  const shownPose: PoseKey = actionPose
+    ?? (phase === 'waiting'
+      ? (chatClip !== null ? (TABLE.clips[chatClip]?.pose ?? 'typing') : 'typing')
+      : MOOD_POSE[shownMood])
   /** v22：立绘永远视频；pose 只决定语义，clip 决定具体片段。
    *  优先级：动作点名 > 回复中轮换 > 待命/等待轮播 > pose 首选片段。 */
   const shownClip = actionClip !== null && Number.isInteger(actionClip)
@@ -289,9 +282,9 @@ export function CockpitCrew() {
 
   /**
    * v25（2026-12-11 用户定案 A）：换人 = 换一个人站着。
-   * 三位共用同一套槽序下标，但动作 override（图鉴点名的 actionClip）与洗牌袋是
-   * 上一位的进度 —— 不清掉会出现「点到青柠的图鉴第 9 支，切给紫苑还停在 9」。
-   * 换完播对方的出场片段（各表 entry），看着像她刚走过来接岗。
+   * 三位共用同一套槽序下标，但动作 override（图鉴点名的 actionClip）是上一位的
+   * 进度 —— 不清掉会出现「点到青柠的图鉴第 9 支，切给紫苑还停在 9」。
+   * 洗牌袋与出场片段由 useCrewClipRotation 的 resetKey 处理。
    */
   const crewRef = useRef(crew)
   useEffect(() => {
@@ -299,100 +292,8 @@ export function CockpitCrew() {
     crewRef.current = crew
     setActionPose(null)
     setActionClip(null)
-    ambientBagRef.current = createClipBag()
-    waitingBagRef.current = createClipBag()
-    workingBagRef.current = createClipBag()
-    chatBagRef.current = createClipBag()
-    setAmbientClip(CREW_CLIPS[crew].entry)
   }, [crew])
   useEffect(() => { reportPose(shownPose, shownClip) }, [shownPose, shownClip, reportPose])
-
-  // 出场视频：进舱第一拍播动作 01「眨眼」，不塞任何静止帧；旋转首拍接管。
-  useEffect(() => {
-    if (entryPlayedRef.current) return
-    entryPlayedRef.current = true
-    setAmbientClip(TABLE.entry)
-  }, [])
-  // v22.1 待命自走：空闲时换小动作。首支 3.5–6s 就换（进舱后马上能看出她在动），
-  // 之后 5.5–8.5s 一换；任何动作 / 对话 / 倾听 / reduced-motion 打断即停。
-  // 2026-11-19：有待办时（waiting 模式）4.2–6s / 5.2–7.8s 穿插，节奏比待命自走
-  // 略快 —— 你正等着处理，她的动作要能看出「在场」。
-  // 2026-11-20 #14：等待 / 作业都改成「主拍隔拍 + 小动作位从 12 支里洗牌袋抽取」，
-  // 13 支一轮各出现一次；顺序仍是随机的（用户：不要固定扫，要有点随机）。
-  // 2026-11-20：回复期（chat 流式）不再是固定 typing —— 02-thinking / 11-typing /
-  // 13-working 三支洗牌袋随机切，agent 干得久也看得出她还在忙。
-  useEffect(() => {
-    if (reduce || rotateMode === null) {
-      setAmbientClip(null)
-      return
-    }
-    // 小动作位：洗牌袋抽一支；不与当前画面重复（袋满轮时在 nextFromBag 里规避）。
-    const draw = (bag: ClipBag, candidates: readonly number[]) =>
-      nextFromBag(bag, candidates, shownClipRef.current)
-    // 2026-11-20 用户：纯动作变化太单调 —— 换动作时补一句旁白。
-    // 在场关闭不闲聊；页面隐藏、别的台词正在说、刚说过 9s 内让位。
-    // 有待办时也照说（清单提醒会优先把它顶掉，不让动作变成哑剧）。
-    const narrate = (clipIndex: number) => {
-      const now = Date.now()
-      const hidden = typeof document !== 'undefined' && document.hidden
-      if (!presenceOnRef.current || hidden) return
-      if (speechRef.current !== null) return
-      if (now - lastIdleLineRef.current < IDLE_LINE_GAP_MS) return
-      lastIdleLineRef.current = now
-      const nextPose = TABLE.clips[clipIndex]?.pose ?? 'idle'
-      presentRef.current(idlePoseLine(nextPose), POSE_MOOD[nextPose], IDLE_LINE_HOLD_MS, 'idle')
-    }
-    let first = true
-    let timer: ReturnType<typeof setTimeout>
-    const schedule = () => {
-      const delay = rotateMode === 'waiting'
-        ? first ? 4200 + Math.random() * 1800 : 5200 + Math.random() * 2600
-        : rotateMode === 'working'
-          ? first ? 5000 + Math.random() * 2000 : 6500 + Math.random() * 3000
-          : rotateMode === 'chat'
-            ? first ? 2400 + Math.random() * 1600 : 3800 + Math.random() * 2200
-            : first ? 3500 + Math.random() * 2500 : 5500 + Math.random() * 3000
-      first = false
-      timer = setTimeout(() => {
-        if (rotateMode === 'waiting') {
-          if (waitingMainRef.current) {
-            waitingMainRef.current = false
-            const next = TABLE.poseClip('alert')
-            setAmbientClip(next)
-            narrate(next)
-          } else {
-            waitingMainRef.current = true
-            const next = draw(waitingBagRef.current, TABLE.waitingOthers)
-            setAmbientClip(next)
-            narrate(next)
-          }
-        } else if (rotateMode === 'working') {
-          if (workingMainRef.current) {
-            workingMainRef.current = false
-            const next = TABLE.poseClip('working')
-            setAmbientClip(next)
-            narrate(next)
-          } else {
-            workingMainRef.current = true
-            const next = draw(workingBagRef.current, TABLE.workingOthers)
-            setAmbientClip(next)
-            narrate(next)
-          }
-        } else if (rotateMode === 'chat') {
-          const next = draw(chatBagRef.current, TABLE.chat)
-          setAmbientClip(next)
-          narrate(next)
-        } else {
-          const next = draw(ambientBagRef.current, TABLE.ambient)
-          setAmbientClip(next)
-          narrate(next)
-        }
-        schedule()
-      }, delay)
-    }
-    schedule()
-    return () => clearTimeout(timer)
-  }, [reduce, rotateMode, TABLE])
   useEffect(() => () => {
     if (actionTimerRef.current) clearTimeout(actionTimerRef.current)
   }, [])
@@ -477,7 +378,7 @@ export function CockpitCrew() {
     // 4) 正事：开对话窗，但**不抢焦点**（2026-11-20 用户：连点立绘时焦点立刻跳进
     //    输入框，既跟她这一拍的动作/表情打架，又把「倾听」态顶上来）。
     chatWindow.openWithFocus()
-  }, [chatWindow, fx, prefs.fxLevel, present, setMoodOverride, sparkle])
+  }, [chatWindow, fx, prefs.fxLevel, present, setAmbientClip, setMoodOverride, sparkle])
 
   useEffect(() => {
     if (!presenceLine) return
@@ -762,7 +663,7 @@ export function CockpitCrew() {
     present(meta.line, lineMood, ms, 'poke')
     fx.say(meta.line, lineMood)
     cabinAudio.chime()
-  }, [present, fx, TABLE])
+  }, [present, fx, TABLE, setAmbientClip])
 
   useEffect(() => {
     const onPose = (event: Event) => {

@@ -126,6 +126,10 @@ beforeEach(() => {
       withWin: null as string | null,
       stack: [] as string[],
       on: false,
+      mainVisible: true,
+      panes: { left: 'main', right: null, single: true } as {
+        left: string | null; right: string | null; single: boolean
+      },
       place: vi.fn(),
       swap: vi.fn(),
       exit: vi.fn(),

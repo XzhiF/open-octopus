@@ -73,9 +73,15 @@ function buildItems(steps: SubagentLogBlock[]): RenderItem[] {
   const toolIndex = new Map<string, number>()
   for (const block of steps) {
     if (block.kind === 'text' && block.text) {
-      items.push({ kind: 'text', text: block.text })
+      // 相邻同段文本并成一段：pi 侧的增量块会在历史里切成很多小片，
+      // 逐块渲染会变成一串看似截断的碎片。
+      const last = items[items.length - 1]
+      if (last?.kind === 'text') last.text += block.text
+      else items.push({ kind: 'text', text: block.text })
     } else if (block.kind === 'thinking' && block.text) {
-      items.push({ kind: 'thinking', text: block.text })
+      const last = items[items.length - 1]
+      if (last?.kind === 'thinking') last.text += block.text
+      else items.push({ kind: 'thinking', text: block.text })
     } else if (block.kind === 'tool_use') {
       const item: RenderItem = {
         kind: 'tool',

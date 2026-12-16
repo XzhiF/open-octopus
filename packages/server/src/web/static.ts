@@ -36,9 +36,13 @@ function send(res: ServerResponse, status: number, body: string) {
   res.end(body)
 }
 
-function cacheControl(pathname: string): string {
+function cacheControl(pathname: string, ext: string): string {
   if (pathname.startsWith('/assets/')) return 'public, max-age=31536000, immutable'
-  return 'no-cache'
+  if (ext === '.html') return 'no-cache'
+  // public/ 下的图不带内容哈希。桌面端静态与 API 同源：SSE + 轮询常把 6 条连接
+  // 和事件循环占满，`no-cache` 每次换图都要重新回源，立绘请求会被排队饿死
+  // （切 mood 时气泡变了、图还是旧的）。给一段新鲜期，换图直接走本地缓存。
+  return 'public, max-age=3600, stale-while-revalidate=86400'
 }
 
 /**
@@ -92,13 +96,31 @@ export function createWebStaticHandler(
     }
 
     const ext = path.extname(filePath).toLowerCase()
-    const data = fs.readFileSync(filePath)
-    res.writeHead(200, {
+    const stat = fs.statSync(filePath)
+    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`
+    const lastModified = stat.mtime.toUTCString()
+    // 新鲜期过后（或 HTML 等 no-cache 资产）回源校验时靠校验器走 304，不再整包重下。
+    const inm = req.headers['if-none-match']
+    const ims = req.headers['if-modified-since']
+    const notModified = (typeof inm === 'string' && inm.split(',').some((tag) => tag.trim() === etag))
+      || (inm === undefined && typeof ims === 'string'
+        && !Number.isNaN(Date.parse(ims))
+        && Math.floor(stat.mtimeMs / 1000) <= Math.floor(Date.parse(ims) / 1000))
+    const headers = {
       'Content-Type': MIME[ext] ?? 'application/octet-stream',
-      'Content-Length': data.byteLength,
-      'Cache-Control': cacheControl(pathname),
+      'Cache-Control': cacheControl(pathname, ext),
+      ETag: etag,
+      'Last-Modified': lastModified,
       ...SECURITY_HEADERS,
-    })
+    }
+    if (notModified) {
+      res.writeHead(304, headers)
+      res.end()
+      return true
+    }
+
+    const data = fs.readFileSync(filePath)
+    res.writeHead(200, { ...headers, 'Content-Length': data.byteLength })
     if (req.method === 'HEAD') res.end()
     else res.end(data)
     return true

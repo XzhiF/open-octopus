@@ -15,7 +15,7 @@
 // 因为左舷人物一直在，duo 不需要 CockpitCrewTiles 那套按格位出人的机制。
 
 import type { CockpitRect } from '../state/cockpit-state'
-import type { SplitArea } from './split-layout'
+import { SPLIT_MAIN_ID, type SplitArea } from './split-layout'
 
 /** 两栏之间的缝。比分屏的 6px 宽一点 —— 这里只有两栏，缝是唯一的视觉分界。 */
 export const DUO_GAP = 10
@@ -61,6 +61,68 @@ export function duoPairRects(
 ): { main: CockpitRect; side: CockpitRect } {
   const [l, r] = duoRects(area)
   return mainSide === 'left' ? { main: l, side: r } : { main: r, side: l }
+}
+
+/**
+ * 并排态此刻占着两栏的是谁（2026-12-16 用户）：
+ *   · 主对话可见 → 主对话默认在左（mainSide 可换边），非主对话占另一栏；
+ *   · 主对话收起 / 停靠 → 两栏可以给两条非主对话（取后台最后一扇 + 当前右栏那扇）；
+ *   · 只剩一扇可见 → 它吃满整块对话区（single）。
+ */
+export interface DuoPanes {
+  /** 左栏窗 id；null = 空。 */
+  left: string | null
+  /** 右栏窗 id；null = 空。 */
+  right: string | null
+  /** 只有一扇（吃满整块对话区）时为 true；那时它在 left。 */
+  single: boolean
+}
+
+export interface DuoPaneInput {
+  mainVisible: boolean
+  mainSide: DuoSide
+  withWin: string | null
+  stack: readonly string[]
+}
+
+export function duoPanes(input: DuoPaneInput): DuoPanes {
+  const { mainVisible, mainSide, withWin, stack } = input
+  if (mainVisible) {
+    if (!withWin) return { left: SPLIT_MAIN_ID, right: null, single: true }
+    return mainSide === 'left'
+      ? { left: SPLIT_MAIN_ID, right: withWin, single: false }
+      : { left: withWin, right: SPLIT_MAIN_ID, single: false }
+  }
+  if (!withWin) return { left: null, right: null, single: false }
+  // 主对话不在：后台最后一扇（早于 withWin 打开的那扇）补左栏。
+  const companion = stack.length > 0 ? stack[stack.length - 1] : null
+  if (!companion) return { left: withWin, right: null, single: true }
+  return { left: companion, right: withWin, single: false }
+}
+
+/** 窗在并排里的栏号：1 / 2；不在并排为 0。 */
+export function duoPaneNo(panes: DuoPanes, winId: string): 0 | 1 | 2 {
+  if (panes.left === winId) return 1
+  if (panes.right === winId) return 2
+  return 0
+}
+
+/** 某扇窗在并排里的实际几何；不在并排 / 不可见 → null。 */
+export function duoRectOf(area: SplitArea, panes: DuoPanes, winId: string): CockpitRect | null {
+  if (panes.single) {
+    return panes.left === winId
+      ? {
+          x: Math.round(area.x),
+          y: Math.round(area.y),
+          w: Math.max(1, Math.round(area.w)),
+          h: Math.max(1, Math.round(area.h)),
+        }
+      : null
+  }
+  const [l, r] = duoRects(area)
+  if (panes.left === winId) return l
+  if (panes.right === winId) return r
+  return null
 }
 
 /**

@@ -34,7 +34,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '../shared/ConfirmDialog'
 import { cn, copyToClipboard } from '@/lib/utils'
 
@@ -98,9 +97,6 @@ interface ChatSidebarProps {
   /** @deprecated 2026-12-09 用户口径：树已完整涵盖全部内容（含「舱外 · 全局」），
    *  「返回普通对话」整套逻辑彻底删除，左栏不再有这个入口。属性保留仅为何兼容，不再渲染。 */
   onExitCabin?: () => void
-  /** 左栏改父子树（classic-v8 原型「左栏父子树」）。只给 classic 兄弟壳传；
-   *  桌面 / 分屏保持三段平铺。传了 cabins 才生效。 */
-  cabinTree?: boolean
 }
 
 const ROW =
@@ -183,34 +179,10 @@ function SectionLabel({
   )
 }
 
-/** 范围：当前舱 / 外部 / 全部。只在有「当前舱」时出现。 */
-type CabinScope = 'cabin' | 'external' | 'all'
-
-const SCOPE_LABEL: Record<CabinScope, string> = {
-  cabin: '当前舱',
-  external: '外部',
-  all: '全部',
-}
-
 /**
- * 行上的舱归属 chip（2026-11-17）：只在「全部」范围、且这一行真的属于某个舱时
- * 显示。舱外行不挂「外部」牌子 —— 默认就是舱外，逐行重复只会挤掉标题；
- * 规则写在范围开关的 title 里（有 ⌂ = 舱内，没有 = 外部）。
+ * 左栏统一为父子树（classic-v8 原型的「作战舱」+「舱外 · 全局」）：
+ * 旧的扁平三段（作战舱 / 任务 / 会话）与「当前舱 / 外部 / 全部」范围开关已删除。
  */
-function CabinChip({ cabin, cabinId }: { cabin?: CabinDetail; cabinId: string }) {
-  const label = cabin?.name ?? '已归档舱'
-  return (
-    <span
-      data-cabin-chip={cabinId}
-      title={`归属作战舱：${cabin?.name ?? cabinId}`}
-      className="flex max-w-[78px] shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-1.5 text-[9px] leading-[15px] text-pop-dim/80"
-    >
-      <span aria-hidden className="text-[8px]">⌂</span>
-      <span className="truncate">{label}</span>
-    </span>
-  )
-}
-
 function dateLabel(value?: string | null): string {
   if (!value) return ''
   const date = new Date(value)
@@ -320,16 +292,14 @@ function TaskKindIcon({ kind }: { kind: TaskKind }) {
 }
 
 /** Chat sidebar: one row with the solid "开启新对话" menu (new chat / new
- *  task) + search + collapse, then task + session source lists (hairline rows). */
+ *  task) + search + collapse, then the unified cabin tree（作战舱 + 舱外 · 全局）. */
 export function ChatSidebar({
   tasks,
-  tasksLoading,
   activeTaskId,
   onSelectTask,
   pendingTask,
   activePendingTask,
   sessions,
-  sessionsLoading,
   activeSessionId,
   onSelectSession,
   runningSessionIds,
@@ -360,7 +330,6 @@ export function ChatSidebar({
   onCancelDraft,
   onRenameCabin,
   onDeleteCabin,
-  cabinTree = false,
 }: ChatSidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
@@ -395,24 +364,6 @@ export function ChatSidebar({
     (session) => !session.clone_name && !boundSessionIds.has(session.id),
   )
 
-  // 归属范围（2026-11-17）：舱内默认只看本舱；「外部」= 不属于任何舱的活动；
-  // 「全部」= 不筛，行上补一枚舱 chip。归属是写一次的服务端字段（tasks /
-  // sessions.cabin_id），这里只做视图过滤，不推算。
-  const [scope, setScope] = useState<CabinScope>('cabin')
-  useEffect(() => { setScope('cabin') }, [activeCabinId])
-  const scopeEligible = !!activeCabinId && !!cabins
-  const cabinById = useMemo(
-    () => new Map((cabins ?? []).map((cabin) => [cabin.id, cabin] as const)),
-    [cabins],
-  )
-  const inScope = (cabinId?: string | null) => {
-    if (!scopeEligible || scope === 'all') return true
-    if (scope === 'cabin') return cabinId === activeCabinId
-    return !cabinId
-  }
-  const scopedTasks = tasks.filter((task) => inScope(task.cabin_id))
-  const scopedSessions = visibleSessions.filter((session) => inScope(session.cabin_id))
-
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus()
   }, [searchOpen])
@@ -434,27 +385,11 @@ export function ChatSidebar({
   }
 
   const needle = query.trim().toLowerCase()
-  const filteredTasks = needle
-    ? scopedTasks.filter((task) => task.name.toLowerCase().includes(needle))
-    : scopedTasks
-  const pendingMatches = !!pendingTask && (!needle || pendingTask.title.toLowerCase().includes(needle))
+  /** 新建舱草稿行（v4）：跟 pendingTask 一样参与搜索。 */
+  const pendingCabinMatches = !!pendingCabin && (!needle || pendingCabin.name.toLowerCase().includes(needle))
+  const pendingTaskMatches = !!pendingTask && (!needle || pendingTask.title.toLowerCase().includes(needle))
   const pendingKind: TaskKind =
     pendingTask?.kind === 'workflow-dev' ? 'workflow-dev' : pendingTask?.kind === 'clone-dev' ? 'clone-dev' : 'dev'
-  const filteredSessions = needle
-    ? scopedSessions.filter((session) => session.title.toLowerCase().includes(needle))
-    : scopedSessions
-  // 「当前舱」范围下，被折叠掉的活动数（其它舱 + 外部）。不做静默隐藏：给一个
-  // 可点的出口，避免以后找不到 CLI / 调度跑出来的东西。
-  const outsideCount = scopeEligible && scope === 'cabin'
-    ? tasks.filter((task) => task.cabin_id !== activeCabinId).length
-      + visibleSessions.filter((session) => session.cabin_id !== activeCabinId).length
-    : 0
-  const filteredCabins = useMemo(() => {
-    if (!cabins) return []
-    return needle ? cabins.filter((c) => c.name.toLowerCase().includes(needle)) : cabins
-  }, [cabins, needle])
-  // 新建舱草稿行（v4）：跟 pendingTask 一样参与搜索与计数。
-  const pendingCabinMatches = !!pendingCabin && (!needle || pendingCabin.name.toLowerCase().includes(needle))
 
   const confirmRename = async () => {
     if (renameInFlightRef.current) return
@@ -695,12 +630,6 @@ const renderTaskRow = (task: TaskView) => {
                           )}
                         />
                         <span className="min-w-0 flex-1 truncate">{task.name}</span>
-                        {scopeEligible && scope === 'all' && task.cabin_id && (
-                          <CabinChip
-                            cabinId={task.cabin_id}
-                            cabin={cabinById.get(task.cabin_id)}
-                          />
-                        )}
                         {running && <RunningPill />}
                         {paneMark ? (
                           <PaneMark pane={paneMark} />
@@ -812,12 +741,6 @@ const renderSessionRow = (session: AgentSession) => {
                       )}
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                      {scopeEligible && scope === 'all' && session.cabin_id && (
-                        <CabinChip
-                          cabinId={session.cabin_id}
-                          cabin={cabinById.get(session.cabin_id)}
-                        />
-                      )}
                       {running ? (
                         <RunningPill />
                       ) : !splitMode ? (
@@ -883,9 +806,9 @@ const renderSessionRow = (session: AgentSession) => {
                 )
               }
 
-  // ── 树形布局（classic-v8 原型「左栏父子树」）────────────────────────
+  // ── 左栏父子树（classic-v8 原型「左栏父子树」，全应用统一）────────────
   // 舱行可展开，展开后：主对话 + 会话子组 + 任务子组；最后一段是「舱外 · 全局」。
-  // 扁平三段不删：桌面 / 分屏两条路仍然用它（cabinTree 不传就是扁平）。
+  // 桌面 / 分屏 / 舱内 / 新建作战舱页共用同一份树形菜单。
   const [openCabins, setOpenCabins] = useState<Record<string, boolean>>({})
   /** 子组展开态：会话 / 任务 各自可收（用户 2026-12-09：这些 label 也要有小手、点了就收）。 */
   const [openSubs, setOpenSubs] = useState<Record<string, boolean>>({})
@@ -958,7 +881,11 @@ const renderSessionRow = (session: AgentSession) => {
         aria-current={active ? 'page' : undefined}
         title={running ? '汐音舰长 · Agent 运行中' : '汐音舰长 · 舱主对话'}
         onClick={() => {
-          if (!isActiveCabin) onSelectCabin?.(c.id)
+          if (!isActiveCabin) {
+            // 跨舱点击 = 先进那间舱；新舱宿主会自己把主对话钉上（服务端不返回它在会话列表里）。
+            onSelectCabin?.(c.id)
+            return
+          }
           onSelectSession(id)
         }}
         className={cn(
@@ -1004,6 +931,80 @@ const renderSessionRow = (session: AgentSession) => {
     )
   }
 
+  /** 新建舱草稿行（v4）：呼吸点 + 名字 + 草稿中 + 悬停 ×（丢弃，零请求）。 */
+  const renderPendingCabinRow = () => {
+    if (!pendingCabin) return null
+    return (
+      <div className="group/draftcabin relative">
+        <button
+          type="button"
+          data-testid="pending-cabin-item"
+          aria-current={activePendingCabin ? 'page' : undefined}
+          title={`${pendingCabin.name} · 还没创建，可以先放一放`}
+          onClick={() => onOpenDraft?.()}
+          className={cn(
+            ROW,
+            'gap-2 pr-7',
+            activePendingCabin
+              ? 'bg-white/[0.07] text-pop-ink shadow-[inset_2px_0_0_var(--pop-cyan)]'
+              : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
+          )}
+        >
+          <span className="relative flex size-[6px] shrink-0">
+            <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
+            <span className="relative size-[6px] rounded-full bg-pop-cyan" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{pendingCabin.name}</span>
+          <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
+        </button>
+        {onCancelDraft && (
+          <button
+            type="button"
+            aria-label="丢弃草稿"
+            title="丢弃草稿"
+            data-testid="pending-cabin-cancel"
+            onClick={(event) => {
+              event.stopPropagation()
+              onCancelDraft()
+            }}
+            className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim opacity-0 transition-all hover:bg-white/[0.08] hover:text-pop-ink group-hover/draftcabin:opacity-100"
+          >
+            <X className="size-3" strokeWidth={2} />
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  /** 草稿任务行（菜单建任务一律舱外 → 挂「舱外 · 全局」）。 */
+  const renderPendingTaskRow = () => {
+    if (!pendingTask) return null
+    return (
+      <button
+        type="button"
+        data-testid="pending-task-item"
+        data-task-kind={pendingKind}
+        aria-current={activePendingTask ? 'page' : undefined}
+        title={`${TASK_KIND_LABEL[pendingKind]} · 等待第一句话`}
+        className={cn(
+          ROW,
+          'gap-2',
+          activePendingTask
+            ? 'bg-white/[0.07] text-pop-ink'
+            : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
+        )}
+      >
+        <TaskKindIcon kind={pendingKind} />
+        <span className="relative flex size-[6px] shrink-0">
+          <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
+          <span className="relative size-[6px] rounded-full bg-pop-cyan" />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{pendingTask.title}</span>
+        <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
+      </button>
+    )
+  }
+
   const renderCabinTree = () => {
     const all = cabins ?? []
     // 搜索：舱名命中 → 全显；否则只显有子项命中的舱。
@@ -1016,7 +1017,8 @@ const renderSessionRow = (session: AgentSession) => {
     })
     const extSessions = treeGroups.extSessions.filter((s) => treeMatch(s.title))
     const extTasks = treeGroups.extTasks.filter((t) => treeMatch(t.name))
-    const globalCount = extSessions.length + extTasks.length
+    const cabinCount = treeCabins.length + (pendingCabinMatches ? 1 : 0)
+    const globalCount = extSessions.length + extTasks.length + (pendingTaskMatches ? 1 : 0)
     /** 段头「作战舱」= 全部展开 / 全部折叠（原型 toggle-all：写每个舱的 open）。
      *  以前用 treeAllOpen 做兜底默认值，active 舱会被 activeCabinId 拽着始终展开、
      *  单独点过的舱也不跟——所以点段头看着「没反应」（用户 2026-12-09）。 */
@@ -1066,16 +1068,17 @@ const renderSessionRow = (session: AgentSession) => {
               看着全乱。建舱 / 返回普通对话的都收到上面的「开启新对话」下拉里。 */}
           <SectionLabel
             label="作战舱"
-            count={treeCabins.length}
+            count={cabinCount}
             onClick={toggleAllCabins}
             expanded={allCabinsOpen}
           />
-          {treeCabins.length === 0 ? (
+          {treeCabins.length === 0 && !pendingCabinMatches ? (
             <p className="px-2 py-1 text-[12px] text-pop-dim/60">
               {needle ? '未找到匹配作战舱' : '暂无作战舱'}
             </p>
           ) : (
             <div className="space-y-px">
+              {pendingCabin && pendingCabinMatches && renderPendingCabinRow()}
               {treeCabins.map((c) => {
                 const open = isCabinOpen(c.id)
                 const nameHit = treeMatch(c.name)
@@ -1135,6 +1138,7 @@ const renderSessionRow = (session: AgentSession) => {
               expanded={globalOpen}
             />
             {globalOpen && (<>
+              {pendingTask && pendingTaskMatches && renderPendingTaskRow()}
               {extSessions.length > 0 && (
                 <>
                   {treeSub('global', 'sessions', '会话', extSessions.length)}
@@ -1290,181 +1294,9 @@ const renderSessionRow = (session: AgentSession) => {
         </div>
       )}
 
-      {scopeEligible && !cabinTree && (
-        <div className="shrink-0 px-3 pb-1.5" data-testid="chat-scope-switch">
-          <div className="flex items-center gap-0.5 rounded-[8px] border border-white/[0.06] bg-white/[0.02] p-0.5">
-            {(['cabin', 'external', 'all'] as const).map((id) => (
-              <button
-                key={id}
-                type="button"
-                data-scope={id}
-                data-active={scope === id ? 'true' : undefined}
-                title={id === 'cabin'
-                  ? `只看当前作战舱${cabinById.get(activeCabinId!) ? `：${cabinById.get(activeCabinId!)!.name}` : ''}`
-                  : id === 'external' ? '只看不属于任何作战舱的活动' : '全部活动（带 ⌂ 的是舱内，没有标识的是外部）'}
-                onClick={() => setScope(id)}
-                className={cn(
-                  'h-[22px] flex-1 rounded-[6px] text-[11px] transition-colors',
-                  scope === id
-                    ? 'bg-white/[0.08] text-pop-ink'
-                    : 'text-pop-dim hover:text-pop-ink',
-                )}
-              >
-                {SCOPE_LABEL[id]}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         <div className="px-2.5 pb-4">
-          {cabinTree && cabins ? renderCabinTree() : (<>
-          {cabins && (
-            <div data-testid="cabin-section">
-              <SectionLabel
-                label="作战舱"
-                count={filteredCabins.length + (pendingCabinMatches ? 1 : 0)}
-              />
-              {filteredCabins.length === 0 && !pendingCabinMatches ? (
-                <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-                  {needle ? '未找到匹配作战舱' : '暂无作战舱'}
-                </p>
-              ) : (
-                <div className="space-y-px">
-                  {/* 新建舱草稿行（v4）：跟任务段的 pendingTask 同一个语义 ——
-                      呼吸点 + 名字 + 草稿中 + 悬停 ×（丢弃，零请求）。 */}
-                  {pendingCabin && pendingCabinMatches && (
-                    <div className="group/draftcabin relative">
-                      <button
-                        type="button"
-                        data-testid="pending-cabin-item"
-                        aria-current={activePendingCabin ? 'page' : undefined}
-                        title={`${pendingCabin.name} · 还没创建，可以先放一放`}
-                        onClick={() => onOpenDraft?.()}
-                        className={cn(
-                          ROW,
-                          'gap-2 pr-7',
-                          activePendingCabin
-                            ? 'bg-white/[0.07] text-pop-ink shadow-[inset_2px_0_0_var(--pop-cyan)]'
-                            : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
-                        )}
-                      >
-                        <span className="relative flex size-[6px] shrink-0">
-                          <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
-                          <span className="relative size-[6px] rounded-full bg-pop-cyan" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{pendingCabin.name}</span>
-                        <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
-                      </button>
-                      {onCancelDraft && (
-                        <button
-                          type="button"
-                          aria-label="丢弃草稿"
-                          title="丢弃草稿"
-                          data-testid="pending-cabin-cancel"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onCancelDraft()
-                          }}
-                          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-pop-dim opacity-0 transition-all hover:bg-white/[0.08] hover:text-pop-ink group-hover/draftcabin:opacity-100"
-                        >
-                          <X className="size-3" strokeWidth={2} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {filteredCabins.map((c) => renderCabinRow(c))}
-                </div>
-              )}
-            </div>
-          )}
-          <div data-testid="task-session-section">
-            <SectionLabel
-              label="任务"
-              count={filteredTasks.length + (pendingMatches ? 1 : 0)}
-            />
-            {tasksLoading && !pendingTask ? (
-              <div className="space-y-0.5 px-0.5">
-                <Skeleton className="h-[30px] w-full rounded-[7px]" />
-                <Skeleton className="h-[30px] w-full rounded-[7px]" />
-              </div>
-            ) : filteredTasks.length === 0 && !pendingMatches ? (
-              <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-                {needle
-                  ? '未找到匹配任务'
-                  : scopeEligible && scope === 'cabin'
-                    ? '当前舱暂无任务'
-                    : scopeEligible && scope === 'external'
-                      ? '没有舱外任务'
-                      : '暂无任务'}
-              </p>
-            ) : (
-              <div className="space-y-px">
-                {pendingTask && pendingMatches && (
-                  <button
-                    type="button"
-                    data-testid="pending-task-item"
-                    data-task-kind={pendingKind}
-                    aria-current={activePendingTask ? 'page' : undefined}
-                    title={`${TASK_KIND_LABEL[pendingKind]} · 等待第一句话`}
-                    className={cn(
-                      ROW,
-                      'gap-2',
-                      activePendingTask
-                        ? 'bg-white/[0.07] text-pop-ink'
-                        : 'text-pop-ink/80 hover:bg-white/[0.035] hover:text-pop-ink',
-                    )}
-                  >
-                    <TaskKindIcon kind={pendingKind} />
-                    <span className="relative flex size-[6px] shrink-0">
-                      <span className="absolute size-[6px] animate-ping rounded-full bg-pop-cyan/70" />
-                      <span className="relative size-[6px] rounded-full bg-pop-cyan" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{pendingTask.title}</span>
-                    <span className="shrink-0 text-[10px] text-pop-dim">草稿中</span>
-                  </button>
-                )}
-                {filteredTasks.map((task) => renderTaskRow(task))}
-              </div>
-            )}
-          </div>
-
-          <SectionLabel label="会话" count={filteredSessions.length} />
-          {sessionsLoading ? (
-            <div className="space-y-0.5 px-0.5">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-[30px] w-full rounded-[7px]" />
-              ))}
-            </div>
-          ) : filteredSessions.length === 0 ? (
-            <p className="px-2 py-1 text-[12px] text-pop-dim/60">
-              {needle
-                ? '未找到匹配对话'
-                : scopeEligible && scope === 'cabin'
-                  ? '当前舱暂无对话'
-                  : scopeEligible && scope === 'external'
-                    ? '没有舱外对话'
-                    : '暂无对话'}
-            </p>
-          ) : (
-            <nav aria-label="会话列表" className="space-y-px">
-              {filteredSessions.map((session) => renderSessionRow(session))}
-            </nav>
-          )}
-          {outsideCount > 0 && (
-            <button
-              type="button"
-              data-testid="chat-scope-outside"
-              onClick={() => setScope('all')}
-              className="mt-1 flex w-full items-center gap-1.5 rounded-[7px] px-2 py-1.5 text-left text-[11px] text-pop-dim/70 transition-colors hover:bg-white/[0.035] hover:text-pop-ink"
-            >
-              <span className="text-pop-dim/50">另有</span>
-              <b className="font-medium tabular-nums">{outsideCount}</b>
-              <span>条舱外活动 · 看全部</span>
-            </button>
-          )}
-          </>)}
+          {renderCabinTree()}
         </div>
       </ScrollArea>
 

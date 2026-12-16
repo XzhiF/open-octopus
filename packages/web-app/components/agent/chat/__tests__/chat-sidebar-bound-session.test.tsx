@@ -70,7 +70,8 @@ describe("ChatSidebar — 任务线程会话去重", () => {
 
   it("clone 会话依旧被过滤（原有行为不回退）", () => {
     const { container } = renderSidebar([], [session("s-clone", "分身会话", { clone_name: "dev" })])
-    expect(screen.getByText("暂无对话")).toBeInTheDocument()
+    expect(screen.getByText("暂无作战舱")).toBeInTheDocument()
+    expect(screen.queryByTestId("cabin-tree-global")).toBeNull()
     expect(container.querySelector('[data-session-id="s-clone"]')).toBeNull()
   })
 

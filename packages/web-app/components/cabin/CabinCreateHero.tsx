@@ -17,6 +17,16 @@ import { Container, Folder, Loader2, Tag, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { CabinDetail } from '@/lib/cabin-api'
 import { createCabinWithResult, initCabin } from '@/lib/cabin-api'
+import { ComposerModelPopover } from '@/components/agent/chat/composer-model-popover'
+import { useComposerSettings } from '@/hooks/useComposerSettings'
+import { readComposerProvider, writeComposerProvider } from '@/lib/agent/composer-provider'
+import type { ComposerProvider } from '@/lib/agent/composer-settings'
+import {
+  fetchAvailableModels,
+  fetchResolvedModelTiers,
+  type AvailableModels,
+  type ResolvedModelTiers,
+} from '@/lib/model-config-api'
 import {
   CABIN_NAME_MAX,
   echoProjectsForDir,
@@ -38,6 +48,27 @@ const SUBLINE = '你说说它要做什么 —— 别的我来安排。'
 const CONFLICT_SUBLINE = '想进它，直接点「打开」；要开新舱，换一个目录。'
 
 const baseName = (p: string) => p.replace(/\/+$/, '').split(/[\\/]/).filter(Boolean).pop() ?? p
+
+/** 稳定的空数组：每次渲染 `?? []` 会造新引用（与 ChatPane 同一约定）。 */
+const EMPTY_MODEL_OPTIONS: AvailableModels[string] = []
+const shortModelId = (id: string) => id.slice(id.lastIndexOf('/') + 1)
+
+/** 把当前模型映射到目标引擎的真实模型 id（与 ChatPane 同口径）。 */
+function modelForProvider(
+  provider: ComposerProvider,
+  current: string,
+  available: AvailableModels,
+  tiers: ResolvedModelTiers,
+): string {
+  const options = available[provider] ?? []
+  if (!options.length) return current
+  const currentShort = tiers[provider]?.[current] ?? shortModelId(current)
+  const exact = options.find((o) => shortModelId(o.id) === currentShort)
+  if (exact) return exact.id
+  const proShort = tiers[provider]?.pro
+  const preferred = proShort ? options.find((o) => shortModelId(o.id) === proShort) : undefined
+  return (preferred ?? options[0]).id
+}
 
 export interface CabinCreateHeroProps {
   draft: CabinDraft
@@ -62,6 +93,55 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   // 同一次创建只发一个请求（双击 / 连按回车都只落一个舱）。
   const busyRef = useRef(false)
+
+  // ── 模型选择（与对话 composer 共用同一份本机设置）────────────────────
+  // 新舱主会话创建后会直接读这份设置，所以这里选的就是进舱后的模型；
+  // 引擎也随创建请求交给服务端（sessions.provider 出生即定）。
+  const [provider, setProvider] = useState<ComposerProvider>(readComposerProvider)
+  useEffect(() => { writeComposerProvider(provider) }, [provider])
+  const [resolvedTiers, setResolvedTiers] = useState<ResolvedModelTiers>({})
+  const [availableModels, setAvailableModels] = useState<AvailableModels>({})
+  useEffect(() => {
+    let alive = true
+    void Promise.all([fetchResolvedModelTiers(), fetchAvailableModels()]).then(([tiers, available]) => {
+      if (!alive) return
+      setResolvedTiers(tiers)
+      setAvailableModels(available)
+    })
+    return () => { alive = false }
+  }, [])
+  const modelOptions = availableModels[provider] ?? EMPTY_MODEL_OPTIONS
+  const {
+    model, setModel,
+    effort, setEffort,
+    context: maxContext, setContext: setMaxContext,
+    autoCompactWindow, setAutoCompactWindow,
+    autoCompactPercent, setAutoCompactPercent,
+    presets: modelPresets,
+  } = useComposerSettings(provider)
+  const displayModel = resolvedTiers[provider]?.[model] ?? shortModelId(model)
+  const selectedOption = modelOptions.find((option) => option.id === model)
+    ?? modelOptions.find((option) => shortModelId(option.id) === shortModelId(model))
+  const modelSupportsEffort = provider === 'claude'
+    ? true
+    : (selectedOption?.reasoning ?? true)
+  const modelContextWindow = provider === 'claude' ? undefined : selectedOption?.contextWindow
+  const modelEfforts = selectedOption?.efforts
+  useEffect(() => {
+    if (!modelEfforts?.length) return
+    if (modelEfforts.includes(effort)) return
+    const next = (modelEfforts.includes('high') ? 'high' : modelEfforts[0]) as typeof effort
+    setEffort(next)
+  }, [modelEfforts, effort, setEffort])
+  useEffect(() => {
+    if (!modelOptions.length) return
+    const known = modelOptions.some(
+      (option) => option.id === model || shortModelId(option.id) === shortModelId(model),
+    )
+    if (known) return
+    const mapped = modelForProvider(provider, model, availableModels, resolvedTiers)
+    if (mapped !== model) setModel(mapped)
+  }, [modelOptions, provider, model, availableModels, resolvedTiers, setModel])
 
   const clash = useMemo(
     () => (draft.path ? cabins.find((cabin) => cabin.path === draft.path) : undefined),
@@ -182,6 +262,7 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
         requirements: text,
         ...(draft.path ? { path: draft.path } : {}),
         ...(draft.projects.length > 0 ? { projects: draft.projects } : {}),
+        ...(provider !== 'claude' ? { provider } : {}),
       })
       rememberDirProjects(draft.path, draft.projects)
       if (!isNew) {
@@ -203,7 +284,7 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
     }
   }, [
     phase, clash, draft.name, draft.requirements, draft.path, draft.projects,
-    onCreated, sparkle, closePops,
+    provider, onCreated, sparkle, closePops,
   ])
 
   const setProjects = useCallback(
@@ -354,6 +435,33 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
                   }}
                 />
               </label>
+
+              {/* 模型（可选）：与对话 composer 共用本机模型设置；引擎随建舱落库 */}
+              <ComposerModelPopover
+                currentModel={model}
+                displayModel={displayModel}
+                resolvedTiers={resolvedTiers[provider]}
+                modelOptions={modelOptions}
+                supportsEffort={modelSupportsEffort}
+                contextWindowSize={modelContextWindow}
+                efforts={modelEfforts}
+                onModelChange={setModel}
+                effort={effort}
+                onEffortChange={setEffort}
+                context={maxContext}
+                onContextChange={setMaxContext}
+                autoCompactWindow={autoCompactWindow}
+                autoCompactPercent={autoCompactPercent}
+                onAutoCompactWindowChange={setAutoCompactWindow}
+                onAutoCompactPercentChange={setAutoCompactPercent}
+                modelPresets={modelPresets}
+                showProvider
+                provider={provider}
+                onProviderChange={setProvider}
+                triggerLabel="模型"
+                triggerTestId="cabin-model-chip"
+                triggerClassName="inline-flex h-[27px] max-w-[260px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-pop-bd bg-white/[0.03] px-2.5 text-[11.5px] text-pop-dim transition-colors hover:bg-white/[0.06] hover:text-pop-ink data-[state=open]:border-pop-cyan data-[state=open]:bg-pop-cyan-soft data-[state=open]:text-pop-ink"
+              />
 
               <span className="cc-grow" />
               <span className="cc-hintk">⏎ 直接建 · ⇧⏎ 换行</span>

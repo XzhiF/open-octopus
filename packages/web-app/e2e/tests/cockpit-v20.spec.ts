@@ -86,7 +86,7 @@ test.describe("全域座舱 v20 · 真数据 E2E", () => {
     audit.dispose()
   })
 
-  test("停靠 pill + 边缘 grip：收起/展开/拖拽/双击复位", async ({ page }) => {
+  test("收起/展开 + 边缘 grip：收起后不出停靠 pill，⌘K 展开；拖拽/双击复位", async ({ page }) => {
     const audit = attachConsoleAudit(page)
     await gotoCockpit(page, seed!.cabin.id)
     await openComms(page)
@@ -94,9 +94,9 @@ test.describe("全域座舱 v20 · 真数据 E2E", () => {
     const before = await win.boundingBox()
     await page.getByTestId("cockpit-comms-dock").click()
     await expect(win).toHaveAttribute("data-docked", "true")
-    const dock = page.getByTestId("cockpit-con-dock")
-    await expect(dock).toBeVisible()
-    await dock.click()
+    // 2026-12-16 用户：停靠 pill 去掉 —— 收起后不再有「通讯停靠」浮标。
+    await expect(page.getByTestId("cockpit-con-dock")).toHaveCount(0)
+    await page.keyboard.press("Meta+k")
     await expect(win).toHaveAttribute("data-docked", "false")
     await page.waitForTimeout(400)
 
@@ -277,18 +277,14 @@ test.describe("全域座舱 v20 · 真数据 E2E", () => {
     audit.dispose()
   })
 
-  test("响应式 900/390：无横溢 + 停靠 pill 在视口内", async ({ page }) => {
+  test("响应式 900/390：无横溢 + 收起后无停靠 pill", async ({ page }) => {
     const audit = attachConsoleAudit(page)
     for (const width of [900, 390]) {
       await page.setViewportSize({ width, height: 844 })
       await gotoCockpit(page, seed!.cabin.id)
       await openComms(page)
       await page.getByTestId("cockpit-comms-dock").click()
-      const dock = page.getByTestId("cockpit-con-dock")
-      await expect(dock).toBeVisible()
-      const box = await dock.boundingBox()
-      expect(box!.x).toBeGreaterThanOrEqual(0)
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+      await expect(page.getByTestId("cockpit-con-dock")).toHaveCount(0)
       await expectNoHorizontalOverflow(page, `${width}px 视口`)
     }
     expect(audit.filtered).toEqual([])

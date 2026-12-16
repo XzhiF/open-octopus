@@ -13,7 +13,7 @@ import { useCockpitState } from '../state/CockpitStateProvider'
 import type { CockpitRect } from '../state/cockpit-state'
 import { splitIsStack, splitRects, splitTier, SPLIT_STACK_SLOT, type SplitTier } from './split-layout'
 import { useSplitFrame } from './split-frame'
-import { duoPairRects, duoSideBody } from './duo-layout'
+import { duoRectOf } from './duo-layout'
 import { defaultConsoleRect } from './open-fleet-window'
 
 export interface SplitSlot {
@@ -58,22 +58,30 @@ export function useSplitSlot(winId: string, freeRect: CockpitRect): SplitSlot {
          `gate:g1` 和 `w1` 一样能被 place/swap/drop，只是渲染时去 gate-store 里找。 */
       if (duo.on && !split.on) {
         const base = defaultConsoleRect()
-        const side = base
-          ? duoPairRects({ x: base.x, y: base.y, w: base.w, h: base.h }, duo.mainSide).side
-          : freeRect
-        // tab 条从窗顶向上凸出，不占右栏高度 —— 左右两栏严格等高
-        //（用户 2026-12-11：「左右两个对话框规格高度是一样的」）。
-        const sideRect = duoSideBody(side)
-        const onPair = duo.withWin === winId
+        const rect = base ? duoRectOf(base, duo.panes, winId) : null
+        if (!rect) {
+          return {
+            inDock: false,
+            reel: false,
+            hidden: true,
+            stackParked: false,
+            stackActive: false,
+            slotNo: 0,
+            rect: freeRect,
+            tier: splitTier(freeRect.w, freeRect.h),
+            draggable: false,
+          }
+        }
+        // 主对话收起时两栏也可以是两条非主对话（左 1 / 右 2）；只剩一扇则吃满。
         return {
           inDock: false,
           reel: false,
-          hidden: !onPair,
+          hidden: false,
           stackParked: false,
           stackActive: false,
-          slotNo: onPair ? 2 : 0,
-          rect: onPair ? sideRect : freeRect,
-          tier: splitTier(sideRect.w, sideRect.h),
+          slotNo: duo.panes.left === winId ? 1 : 2,
+          rect,
+          tier: splitTier(rect.w, rect.h),
           draggable: false,
         }
       }

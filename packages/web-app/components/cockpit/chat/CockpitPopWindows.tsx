@@ -34,6 +34,7 @@ import { useSplitSlot } from './use-split-slot'
 import { useDockDrag } from './use-dock-drag'
 import { useDockDragState } from './split-drag'
 import { setActiveWin, useActiveWin } from './active-win'
+import { setWinStreaming } from './win-streaming'
 import { RenameInput } from './RenameInput'
 import { useSessionRename } from './use-session-rename'
 import { FIT_PRIORITY, fitAttrs, useHeadFit } from './head-fit'
@@ -114,6 +115,11 @@ function CockpitPopWinView({
   // v22 #5：这扇窗自己的遥测（模型 / CTX / token·费用）—— ChatPane 按窗上报，
   // 与主通讯台同一形状，但绝不串台。
   const [telemetry, setTelemetry] = useState<CockpitChatApi | null>(null)
+  // 分屏瓦片要按本窗 streaming 换动作：上报到 win-streaming（不影响全局状态树）。
+  const onStreamingChange = useCallback((sid: string | null) => {
+    setWinStreaming(win.id, sid !== null)
+  }, [win.id])
+  useEffect(() => () => setWinStreaming(win.id, false), [win.id])
   // 窗头「≡ N 轮」索引槽：ChatTimeline（compact）portal 进来，跳转只滚本窗转录。
   const [indexSlot, setIndexSlot] = useState<HTMLSpanElement | null>(null)
   // 窗头「星核」挂载槽（2026-11-23 用户：技能 / 分身入口跟主 chat 一样在左上，
@@ -197,7 +203,7 @@ function CockpitPopWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo > 0 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -240,7 +246,7 @@ function CockpitPopWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
-        {slot.slotNo === 2 && !slot.inDock && (
+        {duo.mainVisible && slot.slotNo > 0 && !slot.inDock && (
           <button
             type="button"
             className="ck12-cwin-btn ck12-cwin-swap"
@@ -466,7 +472,7 @@ function CockpitPopWinView({
           onOpenSession={setSessionId}
           shared={shared}
           onFocus={NOOP}
-          onStreamingChange={NOOP}
+          onStreamingChange={onStreamingChange}
           onOpenSidebar={NOOP}
           onExitSplit={NOOP}
           onSwapPanes={NOOP}
@@ -545,6 +551,10 @@ function CockpitSessionWinView({
   const [telemetry, setTelemetry] = useState<CockpitChatApi | null>(null)
   const [indexSlot, setIndexSlot] = useState<HTMLSpanElement | null>(null)
   const [attachSlot, setAttachSlot] = useState<HTMLSpanElement | null>(null)
+  const onStreamingChange = useCallback((sid: string | null) => {
+    setWinStreaming(win.id, sid !== null)
+  }, [win.id])
+  useEffect(() => () => setWinStreaming(win.id, false), [win.id])
   const rootRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<WinDrag | null>(null)
   const rectRef = useRef(win.rect)
@@ -707,7 +717,7 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo === 2 && !slot.inDock ? ' is-duo-pair' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo > 0 && !slot.inDock ? ' is-duo-pair' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -749,7 +759,7 @@ function CockpitSessionWinView({
         >
           <X className="ck12-cwin-ico" aria-hidden="true" />
         </button>
-        {slot.slotNo === 2 && !slot.inDock && (
+        {duo.mainVisible && slot.slotNo > 0 && !slot.inDock && (
           <button
             type="button"
             className="ck12-cwin-btn ck12-cwin-swap"
@@ -967,7 +977,7 @@ function CockpitSessionWinView({
           onOpenSession={setSessionId}
           shared={shared}
           onFocus={NOOP}
-          onStreamingChange={NOOP}
+          onStreamingChange={onStreamingChange}
           onOpenSidebar={NOOP}
           onExitSplit={NOOP}
           onSwapPanes={NOOP}

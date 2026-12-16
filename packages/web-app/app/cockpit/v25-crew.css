@@ -42,6 +42,13 @@
   transition: opacity 0.18s ease;
 }
 
+.ck12-wactor .ck12-spr {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .ck12-wactor video,
 .ck12-wactor img {
   position: absolute;
@@ -51,6 +58,7 @@
   object-fit: fill;
   display: block;
 }
+.ck12-wactor .ck12-spr .ck12-mv { transition: opacity 0.22s ease; }
 
 /* 亮/纯处理：素材是深底发光片，略提亮度让亮部在 screen 后依旧清楚。
    注意别提太狠 —— 会把本该穿透的暗部一起抬起来，字就开始糊了。 */
@@ -58,11 +66,6 @@
 .ck12-wactor img {
   filter: brightness(1.06) saturate(1.06);
 }
-
-/* 静帧只在视频起不来时兜底（浏览器不支持 / 解码失败） */
-.ck12-wactor img { display: none; }
-.ck12-wactor.is-still video { display: none; }
-.ck12-wactor.is-still img { display: block; }
 
 .ck12-wactor-name {
   position: absolute;
@@ -80,10 +83,9 @@
   letter-spacing: 0.08em;
 }
 
-/* 省电 / 减低动效：停掉视频层，只留静帧（角色的「在场」语义不丢） */
+/* 省电 / 减低动效：停掉视频层（组件改为渲染当前片段缩略图） */
 @media (prefers-reduced-motion: reduce) {
   .ck12-wactor video { display: none; }
-  .ck12-wactor img { display: block; }
 }
 
 

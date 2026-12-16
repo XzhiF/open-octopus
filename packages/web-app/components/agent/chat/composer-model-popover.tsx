@@ -76,6 +76,11 @@ interface ComposerModelPopoverProps {
   autoCompactPercent?: number | null
   onAutoCompactWindowChange?: (value: number | null) => void
   onAutoCompactPercentChange?: (value: number | null) => void
+  /** 触发器文案（缺省 model；新建作战舱等复用场景可改成「模型」）。 */
+  triggerLabel?: string
+  /** 触发器自定义样式（传了就替换缺省的 composer 细条样式）。 */
+  triggerClassName?: string
+  triggerTestId?: string
 }
 
 export function ComposerModelPopover({
@@ -100,6 +105,9 @@ export function ComposerModelPopover({
   autoCompactPercent,
   onAutoCompactWindowChange,
   onAutoCompactPercentChange,
+  triggerLabel = 'model',
+  triggerClassName,
+  triggerTestId,
 }: ComposerModelPopoverProps) {
   const [open, setOpen] = useState(false)
   const shownModel = displayModel ?? currentModel
@@ -131,12 +139,13 @@ export function ComposerModelPopover({
           type="button"
           aria-label="模型"
           title="模型设置"
-          className={cn(
+          data-testid={triggerTestId}
+          className={triggerClassName ?? cn(
             'flex h-[22px] shrink-0 items-center gap-1 rounded-[7px] border border-transparent px-1.5 text-[11px] transition-colors hover:bg-pop-paper hover:text-pop-ink',
             open ? 'border-pop-bd bg-pop-paper text-pop-ink' : 'text-pop-dim',
           )}
         >
-          <span>model</span>
+          <span>{triggerLabel}</span>
           <span className="font-mono text-pop-green">{shownModel}</span>
           {context === '1m' && <span className="text-[9px] font-bold text-pop-cyan">1M</span>}
           <span aria-hidden className="text-[8px] text-pop-dim">▾</span>

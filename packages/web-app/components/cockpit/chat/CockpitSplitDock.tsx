@@ -13,6 +13,7 @@
 // 格子顶部 = 左编队栏实测 top（readSplitFrame），两者同一条水平线。
 
 import { useEffect, useLayoutEffect, useMemo } from 'react'
+import { useCockpit } from '@/components/cabin/CockpitProvider'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useSplitFrame } from './split-frame'
 import {
@@ -115,7 +116,8 @@ export function SplitLayoutPicker() {
  * 顶部坞条退役后这里不再有任何条，只剩拖拽热区（都是 fixed，不被任何容器裁）。
  */
 export function CockpitSplitDock() {
-  const { split, layer, sceneOpen } = useCockpitState()
+  const { split, layer, sceneOpen, chat } = useCockpitState()
+  const { mood } = useCockpit()
   const frame = useSplitFrame()
   const dragState = useDockDragState()
 
@@ -242,7 +244,13 @@ export function CockpitSplitDock() {
           `pointer-events:none`，不吃窗头点击。单格放映（split.full）不渲染：
           那一格已经吃满整坞，几何跟分屏格对不上。 */}
       {!split.full && (
-        <CockpitCrewTiles count={split.slots.length} rects={rects} />
+        <CockpitCrewTiles
+          count={split.slots.length}
+          rects={rects}
+          slots={split.slots}
+          mainStreaming={chat?.streaming ?? false}
+          mood={mood}
+        />
       )}
 
       {grips.map((grip) => (

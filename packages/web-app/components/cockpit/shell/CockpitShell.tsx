@@ -40,7 +40,6 @@ import { CockpitDocWindow } from '../face/CockpitDocWindow'
 import { CockpitKnowledgeWindow } from '../face/CockpitKnowledgeWindow'
 import { CockpitChatHost } from '../chat/CockpitChatHost'
 import { CockpitChatWindow } from '../chat/CockpitChatWindow'
-import { CockpitDock } from '../chat/CockpitDock'
 import { CockpitPopWindows } from '../chat/CockpitPopWindows'
 import { GateCabinProvider } from '../gate/gate-cabins'
 import { CockpitTaskWindows } from '../chat/module-windows'
@@ -243,14 +242,14 @@ function CockpitSurface({ cabin }: { cabin: CabinDetail }) {
 
       <CockpitChatHost entryCabinId={entryCabinId} />
       <CockpitChatWindow />
-      {/* v20：用户自开弹出窗 + WINDOWS 切换条 + 通讯台停靠 pill + 线程活动接线。 */}
+      {/* v20：用户自开弹出窗 + WINDOWS 切换条 + 线程活动接线。
+          （2026-12-16 用户：主对话收起后的「通讯停靠」pill 去掉 —— 下指令 / ⌘K 能展开。） */}
       <CockpitPopWindows />
       {/* v22-split（2026-12-09 用户）：2 / 3 / 4 格会话分屏坞 —— 入口在 WINDOWS 条。 */}
       <CockpitSplitDock />
       {/* v25-duo（2026-12-11 用户）：双窗并排时右栏顶上的后台卡片（第 3 扇起）。 */}
       <CockpitDuoTabs />
       <CockpitWinBar />
-      <CockpitDock />
       <CockpitThreadActivity />
       {/* 任务模块窗（运行 / YAML / 子代理）的挂载层：与 app 同大、z 高于聊天浮窗。
           pointer-events:none —— 空层不吃点击，窗本身自带事件。见 chat/CockpitChatHost.tsx。 */}

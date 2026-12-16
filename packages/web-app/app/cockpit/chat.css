@@ -787,41 +787,6 @@
 /* 2026-12-08 用户：本地同步回执 overlay（design 29 §3.3 的 ⌁ sys 行）整块摈除 ——
    它常驻在输入框上方挡视线，而转达信息在转录里本来就有。不要加回来。 */
 
-/* ── 停靠 pill（§5）─────────────────────────────────────────────────── */
-.ck12-condock {
-  position: fixed;
-  left: 12px;
-  bottom: 64px;
-  z-index: 55;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ck-a) 40%, transparent);
-  background: linear-gradient(180deg, rgba(16, 20, 29, 0.94), rgba(9, 11, 17, 0.92));
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 22px color-mix(in srgb, var(--ck-a) 10%, transparent);
-  color: var(--ck12-ink);
-  font-size: 10.5px;
-  transition: border-color 0.14s, transform 0.14s;
-}
-.ck12-condock:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--ck-a) 65%, transparent); }
-.ck12-condock.is-right { left: auto; right: 12px; }
-.ck12-condock-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck12-condock-hint { color: var(--ck12-faint); font-size: 9px; }
-.ck12-condock-unread {
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--pop-red, #ff6b81);
-  color: #14060a;
-  font-style: normal;
-  font-size: 9px;
-  font-weight: 800;
-  text-align: center;
-}
-.ck12-condock.has-unread { animation: ck12-tab-ping 1.6s ease-in-out infinite; }
-
 /* ── 边缘 grip（§5）─────────────────────────────────────────────────── */
 .ck12-comms-grip-l,
 .ck12-comms-grip-t {
@@ -867,14 +832,12 @@
 
 @media (max-width: 900px) {
   .ck12-comms-dbg, .ck12-comms-tall { display: none; }
-  .ck12-condock { bottom: 58px; }
-  .ck12-condock-hint { display: none; }
 }
 @media (max-width: 560px) {
   .ck12-comms-sub, .ck12-comms-grip { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ck12-ctab.has-unread, .ck12-condock.has-unread { animation: none; }
+  .ck12-ctab.has-unread { animation: none; }
 }
 
 /* ── 弹出窗（§4）────────────────────────────────────────────────────── */
@@ -1176,9 +1139,6 @@
   .ck12-wbchip.is-ping,
   .ck12-wbchip-tail.is-blocked { animation: none; }
 }
-
-/* dock 与 bar 同槽位：有窗时 dock 让到右下（§1.3），z 与 bar 同域压浮窗。 */
-.ck12-condock { z-index: 140; }
 
 @media (max-width: 900px) {
   .ck12-winbar { bottom: 12px; max-width: calc(100vw - 150px); }

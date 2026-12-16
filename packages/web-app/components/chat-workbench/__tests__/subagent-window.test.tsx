@@ -76,6 +76,24 @@ describe('SubagentWindow — 子代理详情', () => {
     expect(mockGetSessionSubagent).toHaveBeenCalledWith('sess-1', 'agent-1')
   })
 
+  it('相邻的 thinking / text 分片并成一段（历史里已存的碎片也这样展示）', async () => {
+    mockGetSessionSubagent.mockResolvedValue({
+      run: detail({
+        steps: [
+          { kind: 'thinking', text: '先看' },
+          { kind: 'thinking', text: '鉴权入口' },
+          { kind: 'text', text: '## 样本' },
+          { kind: 'text', text: '说明' },
+        ],
+      }),
+    })
+    render(<SubagentWindow sessionId="sess-1" agentId="agent-1" />)
+
+    expect(await screen.findByText('先看鉴权入口')).toBeTruthy()
+    expect(screen.getAllByText(/思考/)).toHaveLength(1)
+    expect(screen.getByText('## 样本说明')).toBeTruthy()
+  })
+
   it('未定价 / 无用量时费用显示「—」而不是假 0', async () => {
     mockGetSessionSubagent.mockResolvedValue({
       run: detail({ model: 'no-such-model', cost_usd: null, cost_complete: 0 }),
