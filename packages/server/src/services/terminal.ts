@@ -174,6 +174,58 @@ export interface ResolvedShell {
   file: string
   args: string[]
   name: string
+  /** 该 shell 额外注入的环境变量（如 Clink 的 WT_SESSION=0） */
+  env?: Record<string, string>
+}
+
+export interface ClinkLauncher {
+  dir: string
+  wrapper: string
+}
+
+function clinkArchSuffix(): string | null {
+  if (process.arch === "x64") return "x64"
+  if (process.arch === "arm64") return "arm64"
+  if (process.arch === "ia32") return "x86"
+  return null
+}
+
+/**
+ * 找随包 Clink（Windows cmd 的行内编辑 / 补全 / 语法高亮 / 自动建议）。
+ * 资源目录按「打包后 → dev → 单测 cwd」顺序探测；架构二进制或包装脚本缺失
+ * 时返回 null，调用方回退 stock cmd（保证终端总能打开）。
+ */
+export function resolveClinkLauncher(): ClinkLauncher | null {
+  if (process.platform !== "win32") return null
+  if (process.env.OCTOPUS_TERMINAL_NO_CLINK === "1") return null
+  const arch = clinkArchSuffix()
+  if (!arch) return null
+  const candidates = [
+    (process.env.OCTOPUS_CLINK_DIR ?? "").trim(),
+    // 桌面端打包后 cwd = resources，prepare-resources 把 clink 放到 resources/extras/clink
+    path.join(process.cwd(), "extras", "clink"),
+    // dev / 单测：cwd 是 packages/server，或仓库根
+    path.join(process.cwd(), "resources", "clink"),
+    path.join(process.cwd(), "packages", "server", "resources", "clink"),
+  ]
+  const exeName = `clink_${arch}.exe`
+  const dllName = `clink_dll_${arch}.dll`
+  for (const dir of candidates) {
+    if (!dir) continue
+    try {
+      const wrapper = path.join(dir, "run-clink.cmd")
+      if (
+        fs.existsSync(wrapper) &&
+        fs.existsSync(path.join(dir, exeName)) &&
+        fs.existsSync(path.join(dir, dllName))
+      ) {
+        return { dir, wrapper }
+      }
+    } catch {
+      // skip inaccessible candidate
+    }
+  }
+  return null
 }
 
 /**
@@ -221,6 +273,18 @@ export function resolveTerminalShell(shell: TerminalShellId): ResolvedShell | nu
       path.join(systemRoot, "System32", "cmd.exe"),
       "cmd.exe",
     ]) ?? "cmd.exe"
+    const clink = resolveClinkLauncher()
+    if (clink) {
+      return {
+        file,
+        // 包装脚本做 chcp 65001 + clink inject --quiet；单参数传给 /K 避免
+        // cmd 处理内嵌引号的歧义（路径里有空格也兼容）。
+        args: ["/K", clink.wrapper],
+        name: `${TERMINAL_SHELL_LABELS.cmd} (Clink)`,
+        // Tabby 同款：让 Clink 不要自己模拟 ANSI（由 xterm 渲染）。
+        env: { WT_SESSION: "0" },
+      }
+    }
     return {
       file,
       args: ["/K", "chcp 65001>nul"],
@@ -342,7 +406,7 @@ export class TerminalManager {
         cols,
         rows,
         cwd,
-        env: buildEnv(),
+        env: { ...buildEnv(), ...(resolved.env ?? {}) },
       })
     } catch (err) {
       const message = (err as Error)?.message ?? String(err)

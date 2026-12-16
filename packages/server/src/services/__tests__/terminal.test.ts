@@ -5,6 +5,8 @@ import path from "node:path"
 import { setTreeScopeResolver } from "../tree-scope"
 import {
   resetTerminalManagerForTests,
+  resolveClinkLauncher,
+  resolveTerminalShell,
   setTerminalSpawnerForTests,
   TERMINAL_BUFFER_MAX,
   TERMINAL_DEFAULT_SHELL,
@@ -98,7 +100,34 @@ describe("TerminalManager（node-pty 会话托管）", () => {
     expect(lastSpawn!.options.cwd).toBe(path.resolve(os.homedir()))
     expect(lastSpawn!.options.env.TERM).toBe("xterm-256color")
     if (process.platform === "win32") {
-      expect(lastSpawn!.args).toEqual(["/K", "chcp 65001>nul"])
+      const clink = resolveClinkLauncher()
+      if (clink) {
+        expect(lastSpawn!.args).toEqual(["/K", clink.wrapper])
+        expect(lastSpawn!.options.env.WT_SESSION).toBe("0")
+        expect(meta.shellName).toContain("Clink")
+      } else {
+        expect(lastSpawn!.args).toEqual(["/K", "chcp 65001>nul"])
+      }
+    }
+  })
+
+  it("cmd：默认走随包 Clink；OCTOPUS_TERMINAL_NO_CLINK=1 回退 stock cmd", () => {
+    if (process.platform !== "win32") return
+    const prev = process.env.OCTOPUS_TERMINAL_NO_CLINK
+    try {
+      process.env.OCTOPUS_TERMINAL_NO_CLINK = "1"
+      const stock = resolveTerminalShell("cmd")
+      expect(stock?.args).toEqual(["/K", "chcp 65001>nul"])
+      expect(stock?.env).toBeUndefined()
+
+      delete process.env.OCTOPUS_TERMINAL_NO_CLINK
+      const resolved = resolveTerminalShell("cmd")
+      expect(resolved?.args[0]).toBe("/K")
+      expect(resolved?.args[1]).toMatch(/run-clink\.cmd$/i)
+      expect(resolved?.env).toEqual({ WT_SESSION: "0" })
+    } finally {
+      if (prev === undefined) delete process.env.OCTOPUS_TERMINAL_NO_CLINK
+      else process.env.OCTOPUS_TERMINAL_NO_CLINK = prev
     }
   })
 

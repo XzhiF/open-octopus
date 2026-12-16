@@ -154,6 +154,18 @@ fs.cpSync(traySrc, trayDest, { recursive: true })
 
 // 远程拉起（M4）：install-remote.{ps1,sh} + octopus-ctl.{ps1,sh} 跟着桌面端走。
 // 设置页「启用远程拉起」→ server 按宿主平台调用对应脚本（用 OCTOPUS_REMOTE_DIR 找）。
+// Windows cmd 的 Clink（行内编辑 / 补全 / 语法高亮 / 自动建议）：server 在
+// 打包态 cwd = resources，按 cwd/extras/clink 解析；dev 态走 packages/server/resources/clink。
+const clinkSrc = path.join(repoRoot, 'packages', 'server', 'resources', 'clink')
+const clinkDest = path.join(resources, 'extras', 'clink')
+for (const file of ['run-clink.cmd', 'clink_x64.exe', 'clink_dll_x64.dll', 'LICENSE']) {
+  if (!fs.existsSync(path.join(clinkSrc, file))) {
+    throw new Error(`clink resource missing: ${path.join(clinkSrc, file)}`)
+  }
+}
+fs.cpSync(clinkSrc, clinkDest, { recursive: true })
+console.log(`✓ clink: ${clinkDest}`)
+
 const remoteSrc = path.join(repoRoot, 'scripts', 'remote')
 const remoteDest = path.join(resources, 'remote')
 for (const file of ['install-remote.ps1', 'octopus-ctl.ps1', 'install-remote.sh', 'octopus-ctl.sh']) {
@@ -197,6 +209,9 @@ for (const [label, file] of [
   ['tray icons', path.join(trayDest, process.platform === 'darwin' ? 'tray-mac.png' : 'tray-16.png')],
   ['remote installer', path.join(remoteDest, process.platform === 'win32' ? 'install-remote.ps1' : 'install-remote.sh')],
   ['remote ctl', path.join(remoteDest, process.platform === 'win32' ? 'octopus-ctl.ps1' : 'octopus-ctl.sh')],
+  ['clink launcher', path.join(clinkDest, 'run-clink.cmd')],
+  ['clink x64', path.join(clinkDest, 'clink_x64.exe')],
+  ['clink dll', path.join(clinkDest, 'clink_dll_x64.dll')],
   ['core-pack skills', path.join(corePackDest, 'skills')],
 ]) {
   if (!fs.existsSync(file)) throw new Error(`missing ${label}: ${file}`)
