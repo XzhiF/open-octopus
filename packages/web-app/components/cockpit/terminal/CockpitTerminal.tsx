@@ -6,6 +6,7 @@
 // Header 按用户要求简化：标签页（多 tab）· ＋（新建并选 Shell）… 最右 「— 收起」
 // 单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单（后续可继续加项）。
 // 最小化 → 底部停靠条，所有 tab 会话保持运行；点停靠条或右栏「终端」原样展开。
+// Esc = 隐藏弹窗（等同「收起」，会话不中断）；菜单 / 重命名态下 Esc 先关菜单。
 // 最后一个 tab 关掉 → 窗口与停靠条一起消失。
 
 import {
@@ -110,6 +111,21 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
     if (tabMenu && !state.tabs.some((tab) => tab.id === tabMenu.tabId)) setTabMenu(null)
     if (renamingTabId && !state.tabs.some((tab) => tab.id === renamingTabId)) setRenamingTabId(null)
   }, [state.tabs, tabMenu, renamingTabId])
+
+  // Esc 隐藏终端弹窗（= 收起，会话保持运行）。
+  // capture 阶段拦截，避免 xterm 把 Esc 当成终端输入，也避免违反「按 Esc 收起」的预期；
+  // 菜单 / 重命名态下不接入，Esc 先由它们的逻辑关闭菜单 / 取消重命名。
+  useEffect(() => {
+    if (!state.open || menuOpen || tabMenu || renamingTabId) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      minimizeTerminal()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [state.open, menuOpen, tabMenu, renamingTabId])
 
   const createTab = (shell: TerminalShellId) => {
     setMenuOpen(false)
@@ -262,7 +278,7 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
           <button
             type="button"
             className="ck12-termmin"
-            title="缩小到底部停靠条 · 所有会话保持运行（Ctrl+`）"
+            title="缩小到底部停靠条 · 所有会话保持运行（Ctrl+` / Esc）"
             data-testid="cockpit-terminal-minimize"
             onClick={minimizeTerminal}
           >
@@ -343,7 +359,7 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
             {statusText(activeTab?.status)}
           </span>
           <span className="sp" />
-          <span>收起不杀会话 · 右键标签页可关闭 / 重命名</span>
+          <span>Esc 收起不杀会话 · 右键标签页可关闭 / 重命名</span>
           <span className="kbd">关闭标签页 = taskkill /T /F 清理进程树</span>
         </div>
       </div>
