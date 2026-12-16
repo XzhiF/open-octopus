@@ -2,7 +2,16 @@
 
 > 每个文件都是可独立打开的自包含 HTML（直接 `open`）。立绘在 `crew/`。
 > 设计稿：`design/09-cockpit-v2.md`（驾座演进）、`design/10-workbench-and-cabin.md`（两种模式）、`design/11-global-mode.md`（全局模式）。
->
+
+## 桌面端首次启动向导（2026-12-16 起）
+
+- `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1（待确认）**（2026-12-16；设计：`design/42-desktop-setup.md`；**未实现**）。
+  四步：环境检测 → 选择默认 Coding Agent → 配置 / 复制信息 → 准备就绪。
+  Claude 走自动检测（读本机登录态 / API Key，无需手填）；未检测到 Claude 时优先推荐配置 Pi
+  （`~/.octopus/models.yaml` + 环境变量），并给出一段可复制的信息，交给用户的 coding agent 代写配置。
+  原型右上角可切换检测场景（未安装 Claude / Claude 已自动检测 / Pi 已配置 / 两者可用 / Pi 缺环境变量）；
+  复制区支持「发给 Claude Code / 发给 Pi / YAML 片段」三 tab、可选网关信息只填进文案不保存、复制反馈、重新检测。
+
 > **2026-11-15 · 迭代（M1/M2 里程碑）完整退役**：`cabin_iterations` 表、`tasks.iteration_id`、`cabin_jobs.iteration_id`、cabin-tools 的 4 个 iteration 工具、REST `/iterations`、前端迭代窗与筛选均已删除。历史 HTML 原型与旧设计稿中的「迭代 / M1」仅作存档，不再实现。
 
 ## 手机端（2026-11-26 起）
