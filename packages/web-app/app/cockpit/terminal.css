@@ -1,7 +1,8 @@
 /* ═══ 全舱终端（v26 · 2026-12-16）══════════════════════════════════════════
    原型：docs/cabin-design/cockpit-terminal.html
    · 入口：右栏「终端」（紧跟「调试」下方）/ 底部停靠条 / Ctrl+`
-   · Header：最左红底 ✕（关闭当前标签页）· 多标签 · ＋（选 Shell 新建）… 最右 — 收起
+   · Header：标签页（多 tab）· ＋（选 Shell 新建）… 最右 — 收起；
+     单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单
    · 几何与原型一致：右下角浮窗，右侧让出右栏（128px），底边让出桌面底部
    · 最小化只隐藏窗口 + 出底部停靠条；xterm 实例始终挂载，输出缓冲不丢
    ═══════════════════════════════════════════════════════════════════════ */
@@ -59,27 +60,6 @@
 .ck12-term-h .sp,
 .ck12-term-foot .sp { flex: 1; }
 
-/* 最左：红底关闭当前标签页（无文字） */
-.ck12-termclose {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  background: #ff3b5c;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 900;
-  line-height: 1;
-  box-shadow: 0 0 12px rgba(255, 59, 92, 0.35);
-  transition: 0.14s;
-  cursor: pointer;
-}
-.ck12-termclose:hover { background: #ff5574; box-shadow: 0 0 16px rgba(255, 59, 92, 0.65); }
-.ck12-termclose:active { transform: scale(0.94); }
-.ck12-termclose:disabled { opacity: 0.35; cursor: default; box-shadow: none; }
-
 /* 标签页 */
 .ck12-termtabs {
   display: flex;
@@ -122,6 +102,50 @@
 .ck12-termtab.is-active .ledot { background: var(--ck12-teal, #2ee6d6); box-shadow: 0 0 7px var(--ck12-teal, #2ee6d6); }
 .ck12-termtab.is-dead { opacity: 0.72; }
 .ck12-termtab.is-dead .ledot { background: #ff3b5c; box-shadow: none; }
+.ck12-termtab.is-renaming { padding: 0 6px; cursor: default; }
+.ck12-termrename {
+  width: 96px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(46, 230, 214, 0.55);
+  background: rgba(0, 0, 0, 0.38);
+  color: #e6e4f5;
+  font: inherit;
+  font-size: 10.5px;
+  outline: none;
+}
+
+/* 标签页右键菜单（关闭 / 重命名；后续可加项） */
+.ck12-termctx {
+  position: absolute;
+  z-index: 20;
+  width: 150px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(16, 14, 36, 0.98);
+  border: 1px solid rgba(46, 230, 214, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+.ck12-termctx button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #d9d6ec;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ck12-termctx button:hover { background: rgba(46, 230, 214, 0.14); color: #fff; }
+.ck12-termctx button.is-danger { color: #ff8da1; }
+.ck12-termctx button.is-danger:hover { background: rgba(255, 59, 92, 0.18); color: #ffd4dc; }
 
 /* ＋ 与 Shell 菜单 */
 .ck12-termnewwrap { position: relative; flex: none; }

@@ -9,6 +9,7 @@ vi.mock('@/lib/terminal-api', () => ({
   createTerminalSession: apiMock.createTerminalSession,
   deleteTerminalSession: apiMock.deleteTerminalSession,
   TERMINAL_SHELL_OPTIONS: [],
+  DEFAULT_TERMINAL_SHELL: 'cmd',
 }))
 
 import {
@@ -18,6 +19,7 @@ import {
   expandTerminal,
   getTerminalState,
   minimizeTerminal,
+  renameTerminalTab,
   resetTerminalOnUnmount,
   switchTerminalTab,
   toggleTerminal,
@@ -104,6 +106,18 @@ describe('terminal-controller（多标签 / 收起不杀会话）', () => {
     expect(state.open).toBe(false)
     expect(state.minimized).toBe(false)
     expect(state.everOpened).toBe(true)
+  })
+
+  it('renameTerminalTab：改显示名（去首尾空白、压缩空白、空名忽略、限长 32）', async () => {
+    bindTerminalCabin('c1')
+    await createTerminalTab('cmd')
+    const tab = getTerminalState().tabs[0]
+    renameTerminalTab(tab.id, '  我的  终端  ')
+    expect(getTerminalState().tabs[0].name).toBe('我的 终端')
+    renameTerminalTab(tab.id, '   ')
+    expect(getTerminalState().tabs[0].name).toBe('我的 终端')
+    renameTerminalTab(tab.id, 'x'.repeat(60))
+    expect(getTerminalState().tabs[0].name.length).toBe(32)
   })
 
   it('创建失败（如本机没装 pwsh）→ tab 落 error 态，不抛错', async () => {

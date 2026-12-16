@@ -18,11 +18,21 @@ export interface TerminalShellOption {
 }
 
 export const TERMINAL_SHELL_OPTIONS: readonly TerminalShellOption[] = [
+  { id: 'cmd', label: 'cmd.exe', hint: '>_' },
   { id: 'powershell', label: 'PowerShell 5.1', hint: 'PS' },
   { id: 'pwsh', label: 'PowerShell 7', hint: 'P7' },
-  { id: 'cmd', label: 'cmd.exe', hint: '>_' },
   { id: 'bash', label: 'Git Bash', hint: '⌘' },
 ]
+
+/** 客户端平台判断：Windows 默认 cmd，其它平台默认 bash（与服务端 TERMINAL_DEFAULT_SHELL 一致）。 */
+export function isWindowsClient(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const plat = navigator.platform || ''
+  const ua = navigator.userAgent || ''
+  return /Win/i.test(plat) || /Windows/i.test(ua)
+}
+
+export const DEFAULT_TERMINAL_SHELL: TerminalShellId = isWindowsClient() ? 'cmd' : 'bash'
 
 export interface TerminalSessionMeta {
   id: string

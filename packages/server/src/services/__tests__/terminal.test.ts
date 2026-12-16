@@ -7,6 +7,7 @@ import {
   resetTerminalManagerForTests,
   setTerminalSpawnerForTests,
   TERMINAL_BUFFER_MAX,
+  TERMINAL_DEFAULT_SHELL,
   TerminalError,
   TerminalManager,
   type PtyProcess,
@@ -84,17 +85,27 @@ describe("TerminalManager（node-pty 会话托管）", () => {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch {}
   })
 
-  it("创建会话：cwd 服务端解析、默认 powershell、参数带 UTF-8 预置", async () => {
+  it("创建会话：默认 cwd = 用户 home 目录；Windows 默认 cmd，其它平台默认 bash", async () => {
     const manager = new TerminalManager()
     const meta = await manager.createSession({ cabinId: "cabin-1" })
     expect(meta.alive).toBe(true)
-    expect(meta.cwd).toBe(path.resolve(tmpDir))
-    expect(meta.shell).toBe("powershell")
+    expect(meta.cwd).toBe(path.resolve(os.homedir()))
+    expect(meta.shell).toBe(TERMINAL_DEFAULT_SHELL)
+    expect(meta.shell).toBe(process.platform === "win32" ? "cmd" : "bash")
     expect(meta.cols).toBe(80)
     expect(meta.rows).toBe(24)
     expect(lastSpawn).not.toBeNull()
-    expect(lastSpawn!.options.cwd).toBe(path.resolve(tmpDir))
+    expect(lastSpawn!.options.cwd).toBe(path.resolve(os.homedir()))
     expect(lastSpawn!.options.env.TERM).toBe("xterm-256color")
+    if (process.platform === "win32") {
+      expect(lastSpawn!.args).toEqual(["/K", "chcp 65001>nul"])
+    }
+  })
+
+  it("显式 shell：powershell 带 UTF-8 预置参数，且与默认 cmd 相互独立", async () => {
+    const manager = new TerminalManager()
+    const meta = await manager.createSession({ cabinId: "cabin-1", shell: "powershell" })
+    expect(meta.shell).toBe("powershell")
     expect(lastSpawn!.args).toContain("-NoLogo")
   })
 

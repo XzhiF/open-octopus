@@ -8,11 +8,13 @@
 //   · 结束会话时在 Windows 上用 taskkill /T /F 清理进程树（ConPTY 子进程不
 //     会跟着 pty.kill() 一起走干净），其它平台发 SIGHUP → 超时 SIGKILL。
 //
-// 安全：cwd 只能由服务端从 cabinId 解析（resolveTreeScope），前端不能传路径；
+// 安全：cwd 只由服务端解析，默认是当前用户 home 目录（os.homedir()），
+// 前端不能传任意路径；cabin 仍做存在性校验（终端归属当前舱）。
 // shell 走白名单；WS 升级鉴权在 routes/terminal.ts（本机回环 / 设备令牌 + Origin）。
 
 import crypto from "node:crypto"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { execFile } from "node:child_process"
 import { resolveTreeScope } from "./tree-scope"
@@ -33,7 +35,8 @@ export const TERMINAL_SHELL_LABELS: Record<TerminalShellId, string> = {
   bash: "Git Bash",
 }
 
-export const TERMINAL_DEFAULT_SHELL: TerminalShellId = "powershell"
+export const TERMINAL_DEFAULT_SHELL: TerminalShellId =
+  process.platform === "win32" ? "cmd" : "bash"
 
 /** 输出缓冲上限（字符）。重连回放全部缓冲，超出只保留尾部。 */
 export const TERMINAL_BUFFER_MAX = 256 * 1024
@@ -290,14 +293,26 @@ export class TerminalManager {
     if (!target || !target.root) {
       throw new TerminalError(404, "unknown_cabin", "舱不存在或未绑定工作目录")
     }
+
+    // 默认工作目录 = 用户 home 目录（Windows: %USERPROFILE%；其它平台: $HOME）。
+    // 若 home 不可用再回退到舱目录，保证 PTY 总能起来。
+    const home = os.homedir()
+    let cwd = target.root
+    if (home) {
+      try {
+        if (fs.statSync(home).isDirectory()) cwd = home
+      } catch {
+        // home 不可访问：回退舱目录
+      }
+    }
     let stat: fs.Stats
     try {
-      stat = fs.statSync(target.root)
+      stat = fs.statSync(cwd)
     } catch {
-      throw new TerminalError(404, "cwd_missing", `舱工作目录不存在：${target.root}`)
+      throw new TerminalError(404, "cwd_missing", `终端工作目录不存在：${cwd}`)
     }
     if (!stat.isDirectory()) {
-      throw new TerminalError(400, "cwd_invalid", `舱工作目录不是目录：${target.root}`)
+      throw new TerminalError(400, "cwd_invalid", `终端工作目录不是目录：${cwd}`)
     }
 
     const shell: TerminalShellId = input.shell === undefined
@@ -326,7 +341,7 @@ export class TerminalManager {
         name: "xterm-256color",
         cols,
         rows,
-        cwd: target.root,
+        cwd,
         env: buildEnv(),
       })
     } catch (err) {
@@ -341,7 +356,7 @@ export class TerminalManager {
         cabinId,
         shell,
         shellName: resolved.name,
-        cwd: target.root,
+        cwd,
         cols,
         rows,
         alive: true,
