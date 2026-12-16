@@ -312,4 +312,75 @@ describe("SubagentRunService", () => {
       duration_ms: 600_000,
     })
   })
+
+  it("相邻的 thinking / text 增量块合并成一段，工具块照常隔开", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_merge_1"
+    service.applyEvent(SESSION, { id, phase: "started", status: "running" }, { cwd: "/tmp/ws" })
+
+    service.applyEvent(SESSION, {
+      id, phase: "log",
+      blocks: [
+        { kind: "thinking", text: "先看" },
+        { kind: "thinking", text: "入口。" },
+        { kind: "text", text: "## 标" },
+        { kind: "text", text: "题" },
+      ],
+    })
+    service.applyEvent(SESSION, {
+      id, phase: "log",
+      blocks: [
+        { kind: "text", text: "正文" },
+        { kind: "tool_use", toolName: "Read", toolUseId: "t1", input: { path: "a" } },
+        { kind: "thinking", text: "新的" },
+        { kind: "thinking", text: "思考" },
+      ],
+    })
+
+    const row = service.find(SESSION, id)!
+    expect(row.steps?.map((s) => s.kind)).toEqual(["thinking", "text", "tool_use", "thinking"])
+    expect(row.steps?.map((s) => s.text ?? "")).toEqual(["先看入口。", "## 标题正文", "", "新的思考"])
+    expect(row.step_count).toBe(4)
+  })
+
+  it("运行中 progress 带 usage 时实时写入 token 列（下一轮 progress 继续覆盖）", () => {
+    const service = new SubagentRunService(db)
+    const id = "call_live_usage"
+    service.applyEvent(SESSION, { id, phase: "started", status: "running" }, { cwd: "/tmp/ws" })
+    expect(service.find(SESSION, id)).toMatchObject({
+      status: "running", input_tokens: 0, output_tokens: 0,
+    })
+
+    service.applyEvent(SESSION, {
+      id, phase: "progress", status: "running", toolUses: 1, durationMs: 900,
+      usage: { input: 1200, output: 300, cacheRead: 800, cacheWrite: 100 },
+    })
+    expect(service.find(SESSION, id)).toMatchObject({
+      status: "running",
+      input_tokens: 1200, output_tokens: 300,
+      cache_read_tokens: 800, cache_creation_tokens: 100,
+    })
+
+    service.applyEvent(SESSION, {
+      id, phase: "progress", status: "running", toolUses: 2, durationMs: 2400,
+      usage: { input: 1800, output: 900, cacheRead: 1600, cacheWrite: 100 },
+    })
+    expect(service.find(SESSION, id)).toMatchObject({
+      input_tokens: 1800, output_tokens: 900,
+      cache_read_tokens: 1600, cache_creation_tokens: 100, tool_uses: 2,
+    })
+  })
+
+  it("进程重启后遗留的 running 原生子代理行标成 aborted", () => {
+    const id = "call_orphan_1"
+    db.prepare(`INSERT INTO subagent_runs (id, session_id, agent_type, status, started_at, created_at, updated_at)
+      VALUES (?, ?, 'general-purpose', 'running', ?, ?, ?)`)
+      .run(id, SESSION, "2026-12-15T10:27:43.993Z", "2026-12-15T10:27:43.993Z", "2026-12-15T10:29:16.171Z")
+
+    const service = new SubagentRunService(db)
+    const row = service.find(SESSION, id)!
+    expect(row.status).toBe("aborted")
+    expect(row.ended_at).toBeTruthy()
+    expect(row.summary).toContain("服务重启")
+  })
 })

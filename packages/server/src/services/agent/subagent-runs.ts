@@ -48,6 +48,30 @@ function parseSteps(raw: string | null | undefined): SubagentLogBlock[] {
   }
 }
 
+/**
+ * 追加日志块，并把**相邻同类**的 thinking / text 合并成一段。
+ *
+ * pi 侧观察者按 250ms / 160 字攒批吐块（每批只是一小截增量），不合并的话同一段
+ * 思考/正文会被切成几十块：详情窗渲染成一串「片段」，400 步上限也很快被吃光。
+ * 工具块天然把它们隔开，所以只会合并真正连续的同段文本。
+ */
+function appendBlocks(steps: SubagentLogBlock[], incoming: SubagentLogBlock[]): SubagentLogBlock[] {
+  const out = [...steps]
+  for (const raw of incoming) {
+    const block = clampBlock(raw)
+    const last = out[out.length - 1]
+    const mergeable = last != null
+      && (block.kind === 'thinking' || block.kind === 'text')
+      && last.kind === block.kind
+    if (mergeable) {
+      out[out.length - 1] = { ...last, text: `${last.text ?? ''}${block.text ?? ''}` }
+    } else {
+      out.push(block)
+    }
+  }
+  return out
+}
+
 function parseArtifacts(raw: string | null | undefined): SubagentArtifact[] {
   if (!raw) return []
   try {
@@ -121,15 +145,15 @@ export class SubagentRunService {
   constructor(db: Database.Database) {
     this.db = db
     this.dao = new SubagentRunDAO(db)
-    // 进程重启后，上一进程里在跑的 MoA 专家不可能再收口：把孤儿行标成 aborted，
-    // 否则右栏 / 运行卡会永远显示「运行中」。原生子代理同理但份额小，先不扩。
+    // 进程重启后，上一进程里在跑的子代理不可能再收口：把孤儿行标成 aborted，
+    // 否则右栏 / 运行卡会永远显示「运行中」。MoA 专家与原生子代理同理。
     try {
       db.prepare(`
         UPDATE subagent_runs
            SET status = 'aborted',
                ended_at = COALESCE(ended_at, ?),
                summary = COALESCE(summary, '（服务重启，运行已中止）')
-         WHERE agent_type = 'moa' AND status = 'running'
+         WHERE status = 'running'
       `).run(new Date().toISOString())
     } catch {
       // 老库 / 测试库缺表 —— 启动清理不是关键路径
@@ -207,9 +231,8 @@ export class SubagentRunService {
       case 'log': {
         const existing = this.dao.findById(event.id)
         const steps = parseSteps(existing?.steps)
-        const incoming = (event.blocks ?? []).map(clampBlock)
-        if (incoming.length === 0) return
-        const merged = [...steps, ...incoming]
+        if (!event.blocks || event.blocks.length === 0) return
+        const merged = appendBlocks(steps, event.blocks)
         const capped = merged.length > MAX_STEPS ? merged.slice(merged.length - MAX_STEPS) : merged
         this.dao.upsert({
           id: event.id,
@@ -305,9 +328,8 @@ export class SubagentRunService {
       }
       case 'log': {
         const steps = parseSteps(existing?.steps)
-        const incoming = (event.blocks ?? []).map(clampBlock)
-        if (incoming.length === 0) return
-        const merged = [...steps, ...incoming]
+        if (!event.blocks || event.blocks.length === 0) return
+        const merged = appendBlocks(steps, event.blocks)
         const capped = merged.length > MAX_STEPS ? merged.slice(merged.length - MAX_STEPS) : merged
         this.dao.upsert({
           id,
