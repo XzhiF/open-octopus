@@ -19,6 +19,8 @@ class ChatSendOptions {
     this.effort,
     this.maxContext,
     this.provider,
+    this.autoCompact,
+    this.autoCompactPercent,
     this.skill,
     this.subagent,
   });
@@ -29,6 +31,13 @@ class ChatSendOptions {
 
   /// 本轮的引擎选择：与会话当前 provider 不同 → 服务端先压交接摘要再切。
   final String? provider;
+
+  /// Claude 自动压缩点（绝对 token，200K–800K，仅 1M 档位有效）。
+  /// null = 跟随默认（不传 env，由 CLI 自己决定）。
+  final int? autoCompact;
+
+  /// Pi 自动压缩点（模型窗口百分比，20–80）。null = 默认余量。
+  final int? autoCompactPercent;
 
   /// 星核 · 技能里选中的一把：服务端按斜杠命令消费（`/skill 你的话`）。
   final String? skill;
@@ -128,11 +137,21 @@ class ChatController extends ChangeNotifier {
   /// 正在向更早翻页（转录顶部显示「加载更早的消息…」）。
   bool loadingOlder = false;
 
+  /// 当前转录是锚定窗口（轮次抽屉跳到未加载的旧轮）：
+  /// 看门狗不再往窗口里合入最新一页，界面给「回最新」。
+  bool _anchored = false;
+  bool get anchored => _anchored;
+
+  /// 锚定态下发消息 / 回最新后，下一次快照直接换成最新首屏而不是合并尾页。
+  bool _replaceOnNextSnapshot = false;
+
   Future<void> load() async {
     loading = true;
     loadingOlder = false;
     loadError = null;
     handoffLive = null;
+    _anchored = false;
+    _replaceOnNextSnapshot = false;
     _notify();
     try {
       session = agent
@@ -211,6 +230,8 @@ class ChatController extends ChangeNotifier {
         totalMessageCount: current.totalMessageCount,
         contextUsage: current.contextUsage,
         hasMore: current.hasMore,
+        hasNewer: current.hasNewer,
+        turnCount: current.turnCount,
         lastMessageAt: current.lastMessageAt,
       );
     }
@@ -236,6 +257,11 @@ class ChatController extends ChangeNotifier {
     }
 
     sending = true;
+    if (_anchored) {
+      // 锚定窗口里发言 = 回到最新现场：收口后直接换最新一屏。
+      _anchored = false;
+      _replaceOnNextSnapshot = true;
+    }
     pendingUserText = trimmed;
     handoffLive = null;
     live = LiveTurn()
@@ -255,6 +281,8 @@ class ChatController extends ChangeNotifier {
               effort: options.effort,
               maxContext: options.maxContext,
               provider: options.provider,
+              autoCompact: options.autoCompact,
+              autoCompactPercent: options.autoCompactPercent,
               subagents: options.subagent == null
                   ? const []
                   : [options.subagent!],
@@ -340,9 +368,16 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> _refreshSnapshot() async {
+    final replace = _replaceOnNextSnapshot;
+    _replaceOnNextSnapshot = false;
     try {
       final fresh = agent
-          ? _mergeTail(session, await api.agentSession(sessionId, limit: _tailLimit))
+          ? (replace
+                ? await api.agentSession(sessionId, limit: _initialLimit)
+                : _mergeTail(
+                    session,
+                    await api.agentSession(sessionId, limit: _tailLimit),
+                  ))
           : await api.session(workspaceId, sessionId);
       if (_disposed) return;
       session = fresh;
@@ -401,11 +436,13 @@ class ChatController extends ChangeNotifier {
         _remoteRunning = true;
         _remotePhase = state.phase;
         _remoteStartedAt ??= state.startedAt ?? DateTime.now();
-        final fresh = await api.agentSession(sessionId, limit: _tailLimit);
-        if (_disposed || sending) return;
-        session = _mergeTail(session, fresh);
-        contextUsage = fresh.contextUsage ?? contextUsage;
-        pendingUserText = null;
+        if (!_anchored) {
+          final fresh = await api.agentSession(sessionId, limit: _tailLimit);
+          if (_disposed || sending) return;
+          session = _mergeTail(session, fresh);
+          contextUsage = fresh.contextUsage ?? contextUsage;
+          pendingUserText = null;
+        }
         _notify();
         // 接上尾随的第一拍把身份 / 账本也补齐（快照里的正文已经能画）。
         if (firstAttach) unawaited(_loadTelemetry());
@@ -421,7 +458,9 @@ class ChatController extends ChangeNotifier {
         final changed = state.lastMessageAt != null &&
             state.lastMessageAt!.isNotEmpty &&
             state.lastMessageAt != session?.lastMessageAt;
-        if (stale || changed) {
+        // 锚定旧窗口时不动消息（中间缺页，合进来会断层）；保持原窗口，
+        // 用户点「回最新」再整屏换回。
+        if (!_anchored && (stale || changed)) {
           final fresh = await api.agentSession(sessionId, limit: _tailLimit);
           if (_disposed || sending) return;
           session = _markStaleStreaming(_mergeTail(session, fresh));
@@ -441,13 +480,15 @@ class ChatController extends ChangeNotifier {
     _remotePhase = null;
     _remoteStartedAt = null;
     remoteBackgroundTasks = const [];
-    try {
-      final fresh = await api.agentSession(sessionId, limit: _tailLimit);
-      if (_disposed) return;
-      session = _markStaleStreaming(_mergeTail(session, fresh));
-      contextUsage = fresh.contextUsage ?? contextUsage;
-    } catch (_) {
-      // 快照拉不到：保留已有内容；空闲探测下一轮会再补。
+    if (!_anchored) {
+      try {
+        final fresh = await api.agentSession(sessionId, limit: _tailLimit);
+        if (_disposed) return;
+        session = _markStaleStreaming(_mergeTail(session, fresh));
+        contextUsage = fresh.contextUsage ?? contextUsage;
+      } catch (_) {
+        // 快照拉不到：保留已有内容；空闲探测下一轮会再补。
+      }
     }
     pendingUserText = null;
     live = LiveTurn();
@@ -489,9 +530,17 @@ class ChatController extends ChangeNotifier {
         )
         .toList(growable: false);
     if (kept.isEmpty) {
-      return fresh.withMessages(fresh.messages, hasMore: base.hasMore);
+      return fresh.withMessages(
+        fresh.messages,
+        hasMore: base.hasMore,
+        hasNewer: base.hasNewer,
+      );
     }
-    return fresh.withMessages([...kept, ...fresh.messages], hasMore: base.hasMore);
+    return fresh.withMessages(
+      [...kept, ...fresh.messages],
+      hasMore: base.hasMore,
+      hasNewer: base.hasNewer,
+    );
   }
 
   /// 向更早翻一页（转录顶部「↑ 加载更早的消息」）。
@@ -502,10 +551,15 @@ class ChatController extends ChangeNotifier {
     final base = session;
     if (!agent || base == null || loadingOlder || !base.hasMore) return;
     String? oldest;
+    String? oldestId;
     for (final m in base.messages) {
       if (m.createdAt.isEmpty) continue;
-      if (oldest == null || m.createdAt.compareTo(oldest) < 0) {
+      final id = m.sourceId;
+      if (oldest == null ||
+          m.createdAt.compareTo(oldest) < 0 ||
+          (m.createdAt == oldest && id.compareTo(oldestId ?? '') < 0)) {
         oldest = m.createdAt;
+        oldestId = id;
       }
     }
     if (oldest == null) return;
@@ -516,6 +570,7 @@ class ChatController extends ChangeNotifier {
         sessionId,
         limit: _olderLimit,
         cursor: oldest,
+        cursorId: oldestId,
       );
       if (_disposed) return;
       final known = base.messages.map((m) => m.id).toSet();
@@ -525,6 +580,7 @@ class ChatController extends ChangeNotifier {
       session = older.withMessages(
         [...add, ...base.messages],
         hasMore: older.hasMore,
+        hasNewer: base.hasNewer,
       );
       contextUsage = older.contextUsage ?? contextUsage;
       // 老轮次的时长 / tok / 费用来自账本：新页进来后补一次，行头才有统计。
@@ -535,6 +591,43 @@ class ChatController extends ChangeNotifier {
       loadingOlder = false;
       _notify();
     }
+  }
+
+  /// 跳到一个本地还没加载的旧轮：按锚点取它前后一小段（服务端 rowid 窗口），
+  /// 换掉当前转录并进入「锚定态」（hasNewer=true → 顶部给「回最新」）。
+  /// 返回 false = 没找到这条消息 / 请求失败。
+  Future<bool> loadAtAnchor(
+    String messageId, {
+    int before = 20,
+    int after = 20,
+  }) async {
+    if (!agent || messageId.isEmpty) return false;
+    try {
+      final fresh = await api.agentSession(
+        sessionId,
+        anchor: messageId,
+        before: before,
+        after: after,
+      );
+      if (_disposed) return false;
+      session = fresh;
+      contextUsage = fresh.contextUsage ?? contextUsage;
+      _anchored = fresh.hasNewer;
+      live = LiveTurn();
+      pendingUserText = null;
+      _notify();
+      unawaited(_loadTelemetry());
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 从锚定窗口回到最新一屏（首屏 5 条）。
+  Future<void> backToLatest() async {
+    _anchored = false;
+    _replaceOnNextSnapshot = false;
+    await load();
   }
 
   /// 远端回合给底部工作行（短语 / 计时）用的投影。本机 `live` 不掺远端内容

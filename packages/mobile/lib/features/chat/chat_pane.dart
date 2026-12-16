@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../core/ask_question.dart';
 import '../../core/composer_settings.dart';
+import '../../core/http.dart';
 import '../../core/model_catalog.dart';
 import '../../core/models/chat.dart';
 import '../../core/models/quote.dart';
@@ -292,13 +293,23 @@ class ChatPaneState extends ConsumerState<ChatPane>
     final effort = reasoning
         ? clampEffort(settings.current.effort, capability?.efforts)
         : null;
+    // 自动压缩点随每次发送带上（与桌面同口径）：Claude 只在 1M 档位且勾选时
+    // 给绝对值；Pi 勾选时给窗口百分比（服务端换算成 reserveTokens）。
+    final preset = settings.current;
+    final autoCompact =
+        settings.provider == 'claude' && preset.context == ComposerContext.k1m
+        ? preset.autoCompactWindow
+        : null;
+    final autoCompactPercent = settings.provider == 'pi'
+        ? preset.autoCompactPercent
+        : null;
     return ChatSendOptions(
       model: model.isEmpty ? null : model,
       effort: effort?.id,
-      maxContext: settings.provider == 'claude'
-          ? settings.current.context.id
-          : null,
+      maxContext: settings.provider == 'claude' ? preset.context.id : null,
       provider: settings.provider,
+      autoCompact: autoCompact,
+      autoCompactPercent: autoCompactPercent,
       skill: _attachedSkill,
       subagent: _attachedSubagent,
     );
@@ -388,8 +399,12 @@ class ChatPaneState extends ConsumerState<ChatPane>
             model: shortModelName(settings.model),
             contextUsage: chat.contextUsage,
             usage: chat.usage,
-            turns: _turnsOf(chat).length,
-            turnsMore: chat.session?.hasMore == true,
+            // ≡ N 轮：服务端 turn_count 是权威全量 COUNT，与首屏 5 条的
+            // 加载窗口无关；老服务没这字段时才退回本地已加载轮数（带 +）。
+            turns: chat.session?.turnCount ?? _turnsOf(chat).length,
+            turnsMore:
+                chat.session?.turnCount == null &&
+                chat.session?.hasMore == true,
             onCoreTap: () => _openCore(chat, 0),
             onModelTap: () => _openModel(settings, catalog),
             onCtxTap: () => _openCtx(chat, settings.model),
@@ -559,6 +574,38 @@ class ChatPaneState extends ConsumerState<ChatPane>
                 // 消息不满一屏时贴着面板底（原型 justify-content:flex-end）。
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  // 轮次抽屉跳到未加载的旧轮 → 锚定窗口，顶部给「回最新」。
+                  if (chat.agent && chat.session?.hasNewer == true)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
+                          onTap: () => _backToLatest(chat),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Octo.teal.withValues(alpha: .55),
+                              ),
+                              color: Octo.teal.withValues(alpha: .1),
+                            ),
+                            child: const Text(
+                              '↓ 正在看旧轮次 · 回最新',
+                              style: TextStyle(
+                                fontFamily: Octo.mono,
+                                fontSize: 10.5,
+                                color: Octo.teal,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (live.errorMessage != null && !chat.sending) ...[
                     ErrorState(
                       error: live.errorMessage!,
@@ -656,7 +703,16 @@ class ChatPaneState extends ConsumerState<ChatPane>
           setState(() => _attachedSubagent = subagent),
       onCompact: () => _sendCommand('/compact'),
       onClear: () => _sendCommand('/clear'),
-      onAutocompact: () => _sendCommand('/autocompact'),
+      // 自动压缩是模型设置抽屉里的开关（与桌面同口径），不再发假的
+      // `/autocompact` 命令（服务端 / Pi 都不认）。
+      onAutocompact: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        if (!mounted) return;
+        await _openModel(
+          ref.read(composerSettingsProvider),
+          ref.read(modelCatalogProvider).value ?? const ModelCatalog(),
+        );
+      },
       onRename: _rename,
       onExport: _export,
     );
@@ -674,6 +730,10 @@ class ChatPaneState extends ConsumerState<ChatPane>
       onModelChanged: (model) => notifier.selectModel(model),
       onEffortChanged: (effort) => notifier.setEffort(effort),
       onContextChanged: (mode) => notifier.setContext(mode),
+      onAutoCompactWindowChanged: (value) =>
+          notifier.setAutoCompactWindow(value),
+      onAutoCompactPercentChanged: (value) =>
+          notifier.setAutoCompactPercent(value),
     );
   }
 
@@ -751,21 +811,85 @@ class ChatPaneState extends ConsumerState<ChatPane>
   }
 
   Future<void> _openTurns(ChatController chat) async {
-    final turns = _turnsOf(chat);
-    if (turns.isEmpty) {
+    final total = chat.session?.turnCount;
+    final local = _turnsOf(chat);
+    if (total == 0 || (total == null && local.isEmpty)) {
       _snack('还没有轮次 —— 先说一句');
       return;
     }
-    final id = await showTurnsSheet(context, turns: turns);
+    final id = await showTurnsSheet(
+      context,
+      total: total,
+      loadPage: ({String? cursor, String? cursorId}) async {
+        try {
+          final page = await chat.api.agentSessionTurns(
+            chat.sessionId,
+            limit: 50,
+            cursor: cursor,
+            cursorId: cursorId,
+          );
+          return TurnsPage(
+            total: page.total,
+            hasMore: page.hasMore,
+            items: [
+              for (final turn in page.items)
+                TurnEntry(
+                  id: turn.id,
+                  index: turn.no,
+                  text: _turnText(turn.text),
+                  createdAt: turn.createdAt,
+                ),
+            ],
+          );
+        } on ApiException {
+          // 老服务没有 /turns（或翻页失败）：首页退回本地已加载的轮次。
+          if (cursor != null) {
+            return const TurnsPage(items: [], total: 0, hasMore: false);
+          }
+          return TurnsPage(
+            items: local,
+            total: total ?? local.length,
+            hasMore: false,
+          );
+        }
+      },
+    );
     if (id == null || !mounted) return;
-    await _jumpToTurn(id);
+    await _jumpToTurn(chat, id);
   }
 
-  Future<void> _jumpToTurn(String messageId) async {
-    final context = _userKeys[messageId]?.currentContext;
-    if (context == null) return;
+  Future<void> _backToLatest(ChatController chat) async {
+    _follow = true;
+    await chat.backToLatest();
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _follow) _pinToBottom();
+    });
+  }
+
+  Future<void> _jumpToTurn(ChatController chat, String messageId) async {
+    if (_userKeys[messageId]?.currentContext == null) {
+      // 本地首屏只拉 5 条：目标轮不在窗口里 → 按锚点取它前后一小段。
+      _follow = false;
+      final ok = await chat.loadAtAnchor(messageId);
+      if (!mounted) return;
+      if (!ok) {
+        _snack('没找到这一轮 —— 可能已被删除', error: true);
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_scrollToUser(messageId));
+      });
+      return;
+    }
+    await _scrollToUser(messageId);
+  }
+
+  Future<void> _scrollToUser(String messageId) async {
+    final target = _userKeys[messageId]?.currentContext;
+    if (target == null) return;
     await Scrollable.ensureVisible(
-      context,
+      target,
       alignment: .32,
       duration: const Duration(milliseconds: 380),
       curve: Curves.easeOutCubic,

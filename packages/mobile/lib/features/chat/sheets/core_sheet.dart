@@ -426,7 +426,7 @@ class _CoreSheetBodyState extends State<_CoreSheetBody> {
         SheetRow(
           icon: '↻',
           title: '自动压缩',
-          description: '到 85% 自动压（/autocompact）$busyNote',
+          description: '到阈值自动摘要历史 · 在模型设置里调$busyNote',
           onTap: busy ? null : () => _runCommand(widget.onAutocompact),
           trailing: SheetPill(
             label: '调整',

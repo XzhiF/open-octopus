@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/composer_settings.dart';
+import '../../../core/format.dart';
 import '../../../core/model_catalog.dart';
 import 'sheet_shell.dart';
 
@@ -18,6 +19,8 @@ Future<void> showModelSheet(
   required ValueChanged<String> onModelChanged,
   required ValueChanged<ComposerEffort> onEffortChanged,
   required ValueChanged<ComposerContext> onContextChanged,
+  required ValueChanged<int?> onAutoCompactWindowChanged,
+  required ValueChanged<int?> onAutoCompactPercentChanged,
 }) {
   return showOctoSheet<void>(
     context,
@@ -33,6 +36,8 @@ Future<void> showModelSheet(
       onModelChanged: onModelChanged,
       onEffortChanged: onEffortChanged,
       onContextChanged: onContextChanged,
+      onAutoCompactWindowChanged: onAutoCompactWindowChanged,
+      onAutoCompactPercentChanged: onAutoCompactPercentChanged,
     ),
   );
 }
@@ -46,6 +51,8 @@ class _ModelSheetBody extends StatefulWidget {
     required this.onModelChanged,
     required this.onEffortChanged,
     required this.onContextChanged,
+    required this.onAutoCompactWindowChanged,
+    required this.onAutoCompactPercentChanged,
   });
 
   final ComposerSettings settings;
@@ -55,6 +62,8 @@ class _ModelSheetBody extends StatefulWidget {
   final ValueChanged<String> onModelChanged;
   final ValueChanged<ComposerEffort> onEffortChanged;
   final ValueChanged<ComposerContext> onContextChanged;
+  final ValueChanged<int?> onAutoCompactWindowChanged;
+  final ValueChanged<int?> onAutoCompactPercentChanged;
 
   @override
   State<_ModelSheetBody> createState() => _ModelSheetBodyState();
@@ -98,16 +107,40 @@ class _ModelSheetBodyState extends State<_ModelSheetBody> {
 
   void _setEffort(ComposerEffort effort) {
     setState(() {
-      _presets[_model] = ModelPreset(effort: effort, context: _current.context);
+      _presets[_model] = _current.copyWith(effort: effort);
     });
     widget.onEffortChanged(effort);
   }
 
   void _setContext(ComposerContext context) {
     setState(() {
-      _presets[_model] = ModelPreset(effort: _current.effort, context: context);
+      _presets[_model] = _current.copyWith(context: context);
     });
     widget.onContextChanged(context);
+  }
+
+  void _setAutoCompactWindow(int? value) {
+    setState(() {
+      _presets[_model] = value == null
+          ? _current.copyWith(clearAutoCompactWindow: true)
+          : _current.copyWith(
+              autoCompactWindow: clampClaudeAutoCompactWindow(value),
+            );
+    });
+    widget.onAutoCompactWindowChanged(value);
+  }
+
+  void _setAutoCompactPercent(int? value) {
+    final window = _catalog.modelById(_model)?.contextWindow;
+    final next = value == null
+        ? null
+        : clampPiAutoCompactPercent(value, window: window);
+    setState(() {
+      _presets[_model] = next == null
+          ? _current.copyWith(clearAutoCompactPercent: true)
+          : _current.copyWith(autoCompactPercent: next);
+    });
+    widget.onAutoCompactPercentChanged(next);
   }
 
   @override
@@ -262,6 +295,17 @@ class _ModelSheetBodyState extends State<_ModelSheetBody> {
           ),
         ],
 
+        const SheetSec('自动压缩', trailing: '到点自动摘要历史'),
+        _AutoCompactControl(
+          provider: _provider,
+          claudeWindow: _current.autoCompactWindow,
+          piPercent: _current.autoCompactPercent,
+          context: _current.context,
+          modelWindow: _provider == 'pi' ? capability?.contextWindow : null,
+          onClaudeWindowChange: _setAutoCompactWindow,
+          onPiPercentChange: _setAutoCompactPercent,
+        ),
+
         const SheetFoot(
           '只影响下一条消息起；跑动中换模型要等这一轮跑完。换引擎时下一条发送先压交接摘要，聊天里能看到过程。',
         ),
@@ -276,6 +320,437 @@ class _ModelSheetBodyState extends State<_ModelSheetBody> {
     final effort = clampEffort(preset.effort, model.efforts).label;
     return '$effort · ${window ?? preset.context.shortLabel}';
   }
+}
+
+/// 自动压缩点（与桌面 `auto-compact-control.tsx` 同一口径）：
+///   ☑ 启用 | ─────●───── 400K
+/// Claude = 绝对 token（200K–800K，仅 1M 档位可用）；Pi = 模型窗口百分比
+/// （20–maxPct）。点数值可手输（Claude 认 400 / 400K / 400000；Pi 认 40% / 40 /
+/// 400K）。
+class _AutoCompactControl extends StatelessWidget {
+  const _AutoCompactControl({
+    required this.provider,
+    required this.claudeWindow,
+    required this.piPercent,
+    required this.context,
+    required this.modelWindow,
+    required this.onClaudeWindowChange,
+    required this.onPiPercentChange,
+  });
+
+  final String provider;
+  final int? claudeWindow;
+  final int? piPercent;
+  final ComposerContext context;
+  final int? modelWindow;
+  final ValueChanged<int?> onClaudeWindowChange;
+  final ValueChanged<int?> onPiPercentChange;
+
+  bool get _isClaude => provider == 'claude';
+  bool get _disabled =>
+      _isClaude ? context != ComposerContext.k1m : modelWindow == null;
+  bool get _enabled => _isClaude ? claudeWindow != null : piPercent != null;
+
+  int get _claudeValue => claudeWindow ?? claudeAutoCompactDefault;
+  int get _piValue => piPercent ?? piAutoCompactDefaultPct;
+  int get _piMax => piAutoCompactMaxPercent(modelWindow);
+  int get _pointTokens =>
+      _isClaude ? _claudeValue : percentToTokens(_piValue, modelWindow ?? 0);
+  int get _triggerTokens => _isClaude
+      ? (_claudeValue - claudeAutoCompactHeadroom).clamp(0, 1 << 60)
+      : _pointTokens;
+
+  String get _valueText => _isClaude
+      ? formatTokInt(_claudeValue)
+      : '$_piValue% · ${formatTokInt(_pointTokens)}';
+
+  String get _subline {
+    if (_isClaude) {
+      if (context != ComposerContext.k1m) {
+        return '该档位窗口 200K，没有可调空间。切到 1M 后可设 200K–800K。';
+      }
+      if (_enabled) {
+        return '到 ${formatTokInt(_claudeValue)} 自动摘要历史；CLI 预留约 33K，'
+            '实际触发 ≈ ${formatTokInt(_triggerTokens)}。';
+      }
+      return '不设置：由 CLI 自己决定；1M 模型默认接近满窗才压（≈ 967K）。';
+    }
+    final window = modelWindow;
+    if (window == null) {
+      return '模型窗口未知 —— 无法换算百分比；等模型目录到达后再设。';
+    }
+    if (_enabled) {
+      return '到 ${formatTokInt(_pointTokens)} 自动摘要历史（窗口 '
+          '${contextWindowLabel(window)} 的 $_piValue%）；轮次结束后由钩子检查。';
+    }
+    final reserve = piDefaultCompactReserve;
+    return '不设置：Pi 用默认余量 ${formatTokInt(reserve)}（窗口 '
+        '${contextWindowLabel(window)} 约 ${formatTokInt(window - reserve)} 才压，'
+        '几乎等于不压）。';
+  }
+
+  void _toggle() {
+    if (_disabled) return;
+    if (_isClaude) {
+      onClaudeWindowChange(_enabled ? null : claudeAutoCompactDefault);
+    } else {
+      onPiPercentChange(_enabled ? null : piAutoCompactDefaultPct);
+    }
+  }
+
+  Future<void> _edit(BuildContext context) async {
+    if (_disabled || !_enabled) return;
+    final initial = _isClaude
+        ? '${(_claudeValue / 1000).round()}'
+        : '$_piValue';
+    final raw = await _promptValue(
+      context,
+      title: _isClaude ? '自动压缩点（K）' : '自动压缩点（%）',
+      initial: initial,
+      hint: _isClaude ? '400 = 400K' : '40 = 40%',
+    );
+    if (raw == null) return;
+    if (_isClaude) {
+      final parsed = _parseClaudeInput(raw);
+      if (parsed != null) onClaudeWindowChange(parsed);
+    } else {
+      final parsed = _parsePiInput(raw, modelWindow);
+      if (parsed != null) onPiPercentChange(parsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _enabled && !_disabled;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Octo.rS),
+        border: Border.all(color: Octo.hairlineSoft),
+        color: Colors.white.withValues(alpha: .02),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              _ToggleChip(
+                enabled: _enabled,
+                disabled: _disabled,
+                onTap: _toggle,
+              ),
+              const SizedBox(width: 8),
+              if (active) ...[
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 2.5,
+                      activeTrackColor: Octo.teal,
+                      inactiveTrackColor: Octo.hairline,
+                      thumbColor: Octo.teal,
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                    ),
+                    child: Slider(
+                      value: (_isClaude ? _claudeValue : _piValue)
+                          .toDouble()
+                          .clamp(
+                            (_isClaude
+                                    ? claudeAutoCompactMin
+                                    : piAutoCompactMinPct)
+                                .toDouble(),
+                            (_isClaude ? claudeAutoCompactMax : _piMax)
+                                .toDouble(),
+                          ),
+                      min: (_isClaude
+                              ? claudeAutoCompactMin
+                              : piAutoCompactMinPct)
+                          .toDouble(),
+                      max: (_isClaude ? claudeAutoCompactMax : _piMax)
+                          .toDouble(),
+                      divisions: _isClaude
+                          ? (claudeAutoCompactMax - claudeAutoCompactMin) ~/
+                                claudeAutoCompactStep
+                          : (_piMax - piAutoCompactMinPct).clamp(1, 100),
+                      onChanged: (v) {
+                        if (_isClaude) {
+                          onClaudeWindowChange(
+                            clampClaudeAutoCompactWindow(
+                              (v / claudeAutoCompactStep).round() *
+                                  claudeAutoCompactStep,
+                            ),
+                          );
+                        } else {
+                          onPiPercentChange(
+                            clampPiAutoCompactPercent(
+                              v.round(),
+                              window: modelWindow,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _edit(context),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    height: 24,
+                    constraints: const BoxConstraints(minWidth: 58),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Octo.hairline),
+                      color: Colors.white.withValues(alpha: .03),
+                    ),
+                    child: Text(
+                      _valueText,
+                      style: const TextStyle(
+                        fontFamily: Octo.mono,
+                        fontSize: 10.5,
+                        color: Octo.metal,
+                      ),
+                    ),
+                  ),
+                ),
+              ] else if (_disabled)
+                Text(
+                  _isClaude ? '先切到 1M' : '窗口未知',
+                  style: const TextStyle(
+                    fontFamily: Octo.mono,
+                    fontSize: 9.5,
+                    color: Octo.faint,
+                  ),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _subline,
+              style: const TextStyle(
+                fontFamily: Octo.mono,
+                fontSize: 9,
+                height: 1.6,
+                color: Octo.faint,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToggleChip extends StatelessWidget {
+  const _ToggleChip({
+    required this.enabled,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = disabled
+        ? Octo.faint
+        : enabled
+        ? Octo.teal
+        : Octo.dim;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: disabled ? null : onTap,
+        child: Container(
+          height: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: enabled && !disabled
+                  ? Octo.teal.withValues(alpha: .8)
+                  : Octo.hairlineSoft,
+            ),
+            color: enabled && !disabled
+                ? Octo.teal.withValues(alpha: .1)
+                : Colors.white.withValues(alpha: .02),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 13,
+                height: 13,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: enabled && !disabled ? Octo.teal : Octo.hairline,
+                  ),
+                  color: enabled && !disabled ? Octo.teal : Colors.transparent,
+                ),
+                child: enabled && !disabled
+                    ? const Text(
+                        '✓',
+                        style: TextStyle(
+                          fontSize: 9,
+                          height: 1,
+                          color: Color(0xFF06131A),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '启用',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: enabled ? FontWeight.w700 : FontWeight.w500,
+                  color: tone,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<String?> _promptValue(
+  BuildContext context, {
+  required String title,
+  required String initial,
+  required String hint,
+}) {
+  return showDialog<String>(
+    context: context,
+    barrierColor: const Color(0x9904030A),
+    builder: (ctx) =>
+        _ValuePromptDialog(title: title, initial: initial, hint: hint),
+  );
+}
+
+/// 手输数值的弹框：controller 由 State 持有并在路由退场后释放
+/// （直接在 showDialog 返回后 dispose 会在退场动画里报 used after disposed）。
+class _ValuePromptDialog extends StatefulWidget {
+  const _ValuePromptDialog({
+    required this.title,
+    required this.initial,
+    required this.hint,
+  });
+
+  final String title;
+  final String initial;
+  final String hint;
+
+  @override
+  State<_ValuePromptDialog> createState() => _ValuePromptDialogState();
+}
+
+class _ValuePromptDialogState extends State<_ValuePromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFF141026),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Octo.rL),
+        side: BorderSide(color: Octo.teal.withValues(alpha: .35)),
+      ),
+      title: Text(
+        widget.title,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: const TextStyle(fontFamily: Octo.mono, color: Colors.white),
+        decoration: InputDecoration(hintText: widget.hint),
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+int? _parseClaudeInput(String raw) {
+  final text = raw.trim().replaceAll(RegExp(r'[,，\s]'), '');
+  if (text.isEmpty) return null;
+  final m = RegExp(r'^(\d+(?:\.\d+)?)([kKmM])?$').firstMatch(text);
+  if (m == null) return null;
+  var value = double.parse(m.group(1)!);
+  final unit = m.group(2)?.toLowerCase();
+  if (unit == 'k') {
+    value *= 1000;
+  } else if (unit == 'm') {
+    value *= 1000000;
+  } else if (value < 10000) {
+    value *= 1000; // 裸 400 = 400K
+  }
+  return clampClaudeAutoCompactWindow(value.round());
+}
+
+int? _parsePiInput(String raw, int? window) {
+  final text = raw.trim().replaceAll(RegExp(r'[,，\s]'), '');
+  if (text.isEmpty) return null;
+  if (text.endsWith('%')) {
+    final n = double.tryParse(text.substring(0, text.length - 1));
+    return n == null
+        ? null
+        : clampPiAutoCompactPercent(n.round(), window: window);
+  }
+  final m = RegExp(r'^(\d+(?:\.\d+)?)([kKmM])?$').firstMatch(text);
+  if (m == null) return null;
+  var value = double.parse(m.group(1)!);
+  final unit = m.group(2)?.toLowerCase();
+  if (unit == 'k') {
+    value *= 1000;
+  } else if (unit == 'm') {
+    value *= 1000000;
+  }
+  if (unit == null && value <= 100) {
+    return clampPiAutoCompactPercent(value.round(), window: window); // 裸 40 = 40%
+  }
+  if (unit == null && value <= 10000) value *= 1000; // 裸 400 = 400K
+  return tokensToPercent(value.round(), window);
 }
 
 /// 引擎选项（原型 `.engOpt`）：40 高小卡，选中青底。

@@ -102,6 +102,9 @@ class TuiTranscript extends StatelessWidget {
           }
         case _EngineSwitchSegment(:final message):
           rows.add(_EngineSwitchRow(text: message.content));
+        case _AutoCompactSegment(:final message):
+          final meta = message.autoCompactMeta;
+          if (meta != null) rows.add(_AutoCompactRow(meta: meta));
         case _AssistantSegment(rows: final part):
           rows.add(
             _AssistantBlockView(
@@ -184,6 +187,8 @@ class TuiTranscript extends StatelessWidget {
         out.add(_HandoffSegment(m));
       } else if (m.isEngineSwitch) {
         out.add(_EngineSwitchSegment(m));
+      } else if (m.displayType == 'auto_compact') {
+        out.add(_AutoCompactSegment(m));
       } else if (m.displayType == 'system') {
         out.add(_SystemSegment(m));
       } else {
@@ -272,6 +277,12 @@ class _HandoffSegment extends _Segment {
 
 class _EngineSwitchSegment extends _Segment {
   const _EngineSwitchSegment(this.message);
+
+  final ChatMessage message;
+}
+
+class _AutoCompactSegment extends _Segment {
+  const _AutoCompactSegment(this.message);
 
   final ChatMessage message;
 }
@@ -477,6 +488,147 @@ class _EngineSwitchRow extends StatelessWidget {
         ),
         Expanded(child: Container(height: 1, color: Octo.hairline)),
       ],
+    );
+  }
+}
+
+/// 自动压缩回执（displayType='auto_compact'）：与交接卡同款的单行 meta 行。
+/// 是引擎自己触发的压缩，不冒充用户输入的 /compact；费用未定价就写「未定价」。
+class _AutoCompactRow extends StatefulWidget {
+  const _AutoCompactRow({required this.meta});
+
+  final AutoCompactMeta meta;
+
+  @override
+  State<_AutoCompactRow> createState() => _AutoCompactRowState();
+}
+
+class _AutoCompactRowState extends State<_AutoCompactRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.meta;
+    final engine = m.isPi ? 'Pi SDK' : 'Claude SDK';
+    final cost = m.costUsd != null ? formatCny(m.costUsd) : '未定价';
+    final duration = m.durationMs != null && m.durationMs! > 0
+        ? _handoffDuration(m.durationMs!)
+        : '';
+    final pointText = m.point == null
+        ? null
+        : (m.isPi
+              ? '压缩点 ${formatTokInt(m.point!)}'
+              : '实际压缩点 ${formatTokInt((m.point! - claudeAutoCompactHeadroom).clamp(0, 1 << 60).toInt())}'
+                    '（滑块 ${formatTokInt(m.point!)}）');
+    final modelLabel = m.model == null || m.model!.isEmpty
+        ? ''
+        : (m.model!.contains('/')
+              ? m.model!.substring(m.model!.lastIndexOf('/') + 1)
+              : m.model!);
+    final usageText = m.hasUsage
+        ? '摘要调用 ${formatTokInt(m.inputTokens ?? 0)} in · ${formatTokInt(m.outputTokens ?? 0)} out'
+        : '摘要调用用量未返回';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => setState(() => _open = !_open),
+            child: Text.rich(
+              TextSpan(
+                style: const TextStyle(
+                  fontFamily: Octo.mono,
+                  fontSize: 10.5,
+                  height: 1.75,
+                  color: Octo.dim,
+                ),
+                children: [
+                  const TextSpan(
+                    text: '⛁ 自动压缩',
+                    style: TextStyle(
+                      color: Octo.teal,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  TextSpan(text: '  $engine'),
+                  const TextSpan(text: ' · '),
+                  const TextSpan(
+                    text: '已完成',
+                    style: TextStyle(
+                      color: Octo.green,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (duration.isNotEmpty) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text: duration,
+                      style: const TextStyle(color: Octo.pink),
+                    ),
+                  ],
+                  if (m.before > 0 || m.after > 0) ...[
+                    const TextSpan(text: ' · '),
+                    TextSpan(
+                      text:
+                          '${formatTokInt(m.before)} → ${formatTokInt(m.after)}',
+                      style: const TextStyle(color: Octo.green),
+                    ),
+                  ],
+                  const TextSpan(text: ' · '),
+                  TextSpan(
+                    text: cost,
+                    style: const TextStyle(color: Octo.amber),
+                  ),
+                  TextSpan(text: _open ? ' ▾' : ' ▸'),
+                ],
+              ),
+            ),
+          ),
+          if (_open)
+            Container(
+              margin: const EdgeInsets.only(top: 4, left: 9),
+              padding: const EdgeInsets.only(left: 10),
+              decoration: const BoxDecoration(
+                border: Border(left: BorderSide(color: Color(0x478D86B8))),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    [
+                      if (pointText != null) pointText,
+                      usageText,
+                      if (modelLabel.isNotEmpty) '按 $modelLabel 价表',
+                    ].join(' · '),
+                    style: const TextStyle(
+                      fontFamily: Octo.mono,
+                      fontSize: 10.5,
+                      height: 1.7,
+                      color: Octo.ink2,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    m.isPi
+                        ? '历史已摘要为 1 段 · Pi 钩子 · 每轮结束后检查并自动追加一次 compact · 这条不是你的 /compact'
+                        : '历史已摘要为 1 段 · Claude CLI 原生压缩 · 阈值 = 设定值 − 33K · 不是你的 /compact',
+                    style: const TextStyle(
+                      fontFamily: Octo.mono,
+                      fontSize: 9.5,
+                      height: 1.65,
+                      color: Octo.faint,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

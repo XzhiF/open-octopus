@@ -181,4 +181,52 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('自动压缩回执：单行 meta 卡，点开看压缩点 / 用量 / 费用', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TuiTranscript(messages: [
+          ChatMessage(
+            id: 'ac1',
+            sessionId: 's1',
+            role: 'system',
+            type: 'text',
+            content: '',
+            createdAt: '2026-12-11T10:00:00Z',
+            meta: const {
+              'displayType': 'auto_compact',
+              'autoCompact': {
+                'provider': 'claude',
+                'before': 120000,
+                'after': 30000,
+                'durationMs': 2300,
+                'model': 'anthropic/haiku-4-5',
+                'usage': {'inputTokens': 115000, 'outputTokens': 2500},
+                'costUsd': 0.02,
+                'point': 400000,
+                'mode': 'native',
+              },
+            },
+          ),
+        ]),
+      ),
+    ));
+
+    expect(find.textContaining('自动压缩', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Claude SDK', findRichText: true), findsOneWidget);
+    expect(find.textContaining('120K → 30K', findRichText: true), findsOneWidget);
+    expect(find.textContaining('¥0.14', findRichText: true), findsOneWidget);
+    expect(find.textContaining('实际压缩点', findRichText: true), findsNothing);
+
+    await tester.tap(find.textContaining('自动压缩', findRichText: true));
+    await tester.pump();
+    expect(
+      find.textContaining('实际压缩点 367K（滑块 400K）', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('按 haiku-4-5 价表'), findsOneWidget);
+    expect(find.textContaining('不是你的 /compact'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
