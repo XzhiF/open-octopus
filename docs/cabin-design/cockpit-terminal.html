@@ -194,9 +194,9 @@
     transition:opacity .18s ease, transform .18s ease;
   }
   .termwin.is-hidden{opacity:0;transform:translateY(14px) scale(.985);pointer-events:none}
-  .term-h{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;
+  .term-h{flex:none;position:relative;z-index:6;display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;
     background:linear-gradient(180deg,rgba(22,20,44,.96),rgba(14,13,28,.96));
-    border-bottom:1px solid rgba(46,230,214,.22);font-family:var(--font-ui);overflow:hidden}
+    border-bottom:1px solid rgba(46,230,214,.22);font-family:var(--font-ui);overflow:visible}
   .term-h .tt{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:#f2f1fb}
   .term-h .tt .led{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
   .term-h .tt em{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.1em;color:var(--metal2)}
@@ -216,6 +216,36 @@
     font-size:10px;color:#d6d3e8;font-family:var(--font-ui);white-space:nowrap;transition:.14s}
   .tbtn:hover{background:rgba(46,230,214,.14);border-color:rgba(46,230,214,.5);color:#fff}
   .tbtn.danger:hover{background:rgba(255,59,92,.16);border-color:rgba(255,59,92,.55);color:#ffd9df}
+
+  /* tab 栏：最左红色关闭当前页 · 中间多标签 · ＋新建 · 最右收起 */
+  .tabclose{flex:none;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
+    background:#FF3B5C;color:#fff;font-size:11px;font-weight:900;line-height:1;
+    box-shadow:0 0 12px rgba(255,59,92,.35);transition:.14s}
+  .tabclose:hover{background:#ff5574;box-shadow:0 0 16px rgba(255,59,92,.65)}
+  .tabclose:active{transform:scale(.94)}
+  .tabclose:disabled{opacity:.35;cursor:default;box-shadow:none}
+  .term-tabs{display:flex;align-items:center;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .term-tabs::-webkit-scrollbar{display:none}
+  .ttab{flex:none;display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:5px;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);
+    font-size:10.5px;color:#a9a7bf;font-family:var(--font-mono);white-space:nowrap;transition:.14s}
+  .ttab .ledot{width:5px;height:5px;border-radius:50%;background:#6c6a85}
+  .ttab:hover{background:rgba(255,255,255,.08);color:#e6e4f5}
+  .ttab.is-active{background:rgba(46,230,214,.12);border-color:rgba(46,230,214,.42);color:#d8fbf6}
+  .ttab.is-active .ledot{background:var(--teal);box-shadow:0 0 7px var(--teal)}
+  .newtab-wrap{position:relative;flex:none}
+  .tabadd{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
+    background:rgba(46,230,214,.1);border:1px solid rgba(46,230,214,.34);color:var(--teal);
+    font-size:14px;font-weight:700;line-height:1;transition:.14s}
+  .tabadd:hover{background:rgba(46,230,214,.22);border-color:var(--teal);color:#fff}
+  .tabmenu{position:absolute;left:0;top:32px;z-index:8;width:178px;padding:5px;
+    background:rgba(16,14,36,.98);border:1px solid rgba(46,230,214,.35);border-radius:8px;
+    box-shadow:0 16px 40px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:2px}
+  .tabmenu[hidden]{display:none}
+  .tabmenu button{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:5px;
+    font-size:10.5px;color:#d9d6ec;text-align:left;font-family:var(--font-ui);white-space:nowrap}
+  .tabmenu button:hover{background:rgba(46,230,214,.14);color:#fff}
+  .tabmenu button .k{color:var(--teal);font-family:var(--font-mono);font-size:9.5px;width:14px;text-align:center}
   .term-body{flex:1;min-height:0;overflow:auto;padding:10px 12px 8px;user-select:text;
     font-family:var(--font-mono);font-size:12px;line-height:1.55;color:#dcdce6;
     scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent;cursor:text}
@@ -407,21 +437,19 @@
   <!-- 终端窗口 -->
   <section class="termwin is-hidden" id="termWin" aria-label="终端" role="dialog">
     <div class="term-h">
-      <button class="tbtn danger" id="btnKill" title="结束终端会话并清理进程树">✕ 结束</button>
-      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 会话保持运行（⌥T）">— 收起</button>
-      <span class="thsep"></span>
-      <span class="tt"><span class="led"></span>终端 <em id="termModeTag">POWERSHELL</em></span>
-      <span class="tabs">
-        <span class="ttab"><span style="color:var(--teal)">●</span> 终端 1</span>
-      </span>
-      <span class="cwd" title="当前工作目录">D:\octopus-ws\cabin</span>
+      <button class="tabclose" id="btnCloseTab" title="关闭当前标签页（结束该终端会话）" aria-label="关闭当前标签页">✕</button>
+      <div class="term-tabs" id="termTabs" role="tablist"></div>
+      <div class="newtab-wrap">
+        <button class="tabadd" id="btnNewTab" title="新建终端标签页" aria-label="新建终端标签页">＋</button>
+        <div class="tabmenu" id="tabMenu" hidden role="menu">
+          <button data-shell="powershell" role="menuitem"><span class="k">PS</span>新建 · PowerShell 5.1</button>
+          <button data-shell="pwsh" role="menuitem"><span class="k">P7</span>新建 · PowerShell 7</button>
+          <button data-shell="cmd" role="menuitem"><span class="k">&gt;_</span>新建 · cmd.exe</button>
+          <button data-shell="bash" role="menuitem"><span class="k">⌘</span>新建 · Git Bash</button>
+        </div>
+      </div>
       <span class="sp"></span>
-      <select id="shellSel" title="新建终端时使用的 Shell">
-        <option value="powershell">Windows PowerShell 5.1</option>
-        <option value="pwsh">PowerShell 7 (pwsh)</option>
-        <option value="cmd">cmd.exe</option>
-        <option value="bash">Git Bash</option>
-      </select>
+      <button class="tbtn" id="btnMin" title="缩小到底部停靠条 · 所有会话保持运行（⌥T）">— 收起</button>
     </div>
     <div class="term-body" id="termBody" tabindex="0">
       <div id="termOut"></div>
@@ -431,11 +459,9 @@
       </div>
     </div>
     <div class="term-foot">
-      <span class="ok">● 已连接</span>
-      <span>node-pty 1.1.0 (prebuilt win32-x64)</span>
-      <span>ConPTY</span>
+      <span class="ok" id="termConn">● 已连接</span>
       <span class="sp"></span>
-      <span>最小化不杀会话 · 展开恢复画面</span>
+      <span>收起不杀会话 · 关闭标签页才结束该会话</span>
       <span class="kbd">结束会话 = taskkill /T /F 清理进程树</span>
     </div>
   </section>
@@ -443,7 +469,7 @@
   <!-- 缩小的停靠条 -->
   <button class="termdock is-hidden" id="termDock" title="点击重新展开终端（会话保持运行）">
     <span class="led"></span>
-    <span>终端 · <span id="dockShell">Windows PowerShell</span></span>
+    <span>终端 · <span id="dockCount">1 个会话</span></span>
     <span class="hint">运行中 · 点击展开（会话未中断）</span>
     <span style="color:var(--teal);font-family:var(--font-mono)">⌃</span>
   </button>
@@ -461,14 +487,13 @@
     <h4>原型 · 交互说明 <span class="x" id="legendHide">✕</span></h4>
     <ul>
       <li>入口：右栏「<b>调试</b>」下方新增「<b>终端</b>」</li>
-      <li>窗口按钮按习惯排在<b>最左</b>：✕ 结束 · — 收起</li>
-      <li>点它 → 打开终端小窗（真 PTY 语义：<b>缩小不杀会话</b>）</li>
-      <li>窗口「<b>— 收起</b>」→ 缩成底部停靠条，终端仍在跑</li>
-      <li>点停靠条 / 右栏「终端」→ 原样展开（画面保留）</li>
-      <li>「<b>✕ 结束</b>」才真正结束会话（杀进程树）</li>
-      <li>终端里可输入：<b>help · ls · pwd · echo · git status · clear</b></li>
+      <li>支持<b>多标签页</b>：点 <b>＋</b> 选 Shell 新建（PS 5.1 / PS 7 / cmd / Git Bash）</li>
+      <li>最左<b style="color:#ff5c7a">红色 ✕</b>：关闭<b>当前标签页</b>（结束该会话；最后一个关掉窗口消失）</li>
+      <li>最右「<b>— 收起</b>」：缩到底部停靠条，<b>所有标签页会话保持运行</b></li>
+      <li>点停靠条 / 右栏「终端」→ 原样展开（各 tab 画面保留）</li>
+      <li>终端里可输入：<b>help · ls · pwd · echo · git status · clear · exit</b></li>
     </ul>
-    <div class="note">待确认：① 右栏位置与样式 ② 缩成底部停靠条是否 OK ③ 需不需要多标签</div>
+    <div class="note">Header 已简化：去掉 PowerShell / cwd 说明，只留 关闭·标签·＋·收起</div>
   </div>
   <button class="legendOpen" id="legendOpen">说明 ⓘ</button>
 
@@ -496,7 +521,7 @@
     el.textContent = msg
     el.classList.add('show')
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2200)
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400)
   }
   $$('[data-demo]').forEach((b) => b.addEventListener('click', () => {
     toast('「' + b.dataset.demo + '」面板 · 原型未展开（本次只演示终端）')
@@ -514,21 +539,23 @@
   })
 
   // ══════════════════════════════════════════════════
-  //  终端状态机：alive（会话在跑） / open（小窗可见） / minimized
-  //  关键：最小化 ≠ 销毁，PTY 与输出缓冲保持；只有「结束」才杀会话
+  //  终端：多标签页 + 最小化保持会话
+  //  tabs[] 每个 tab 一个独立 PTY 会话（lines / history / shell / draft）
+  //  最小化 ≠ 销毁：只隐藏窗口，所有 tab 会话保持；关闭 tab 才结束该会话
   // ══════════════════════════════════════════════════
   const SHELLS = {
-    powershell: { name: 'Windows PowerShell', tag: 'POWERSHELL', ps1: 'PS D:\\octopus-ws\\cabin> ', banner: 'Windows PowerShell 5.1 · ConPTY 伪终端' },
-    pwsh:       { name: 'PowerShell 7',       tag: 'PWSH',       ps1: 'PS D:\\octopus-ws\\cabin> ', banner: 'PowerShell 7 · ConPTY 伪终端' },
-    cmd:        { name: 'cmd.exe',            tag: 'CMD',        ps1: 'D:\\octopus-ws\\cabin>',      banner: 'Microsoft Windows [版本 10.0.26200] · ConPTY 伪终端' },
-    bash:       { name: 'Git Bash',           tag: 'BASH',       ps1: 'edynil@cabin MINGW64 /d/octopus-ws/cabin$ ', banner: 'Git Bash (MINGW64) · ConPTY 伪终端' },
+    powershell: { name: 'Windows PowerShell 5.1', ps1: 'PS D:\\octopus-ws\\cabin> ', banner: 'Windows PowerShell 5.1 · ConPTY 伪终端' },
+    pwsh:       { name: 'PowerShell 7',           ps1: 'PS D:\\octopus-ws\\cabin> ', banner: 'PowerShell 7 · ConPTY 伪终端' },
+    cmd:        { name: 'cmd.exe',                ps1: 'D:\\octopus-ws\\cabin>',      banner: 'Microsoft Windows [版本 10.0.26200] · ConPTY 伪终端' },
+    bash:       { name: 'Git Bash',               ps1: 'edy@cabin MINGW64 /d/octopus-ws/cabin$ ', banner: 'Git Bash (MINGW64) · ConPTY 伪终端' },
   }
-  let alive = false
+
+  let tabs = []
+  let activeId = null
+  let seq = 0
   let open = false
   let minimized = false
-  let currentShell = 'powershell'
-  let history = []
-  let histIdx = -1
+  let everOpened = false
 
   const win = $('#termWin')
   const dock = $('#termDock')
@@ -536,93 +563,164 @@
   const out = $('#termOut')
   const input = $('#termInput')
   const body = $('#termBody')
-  const sel = $('#shellSel')
+  const termTabs = $('#termTabs')
+  const tabMenu = $('#tabMenu')
+  const btnNewTab = $('#btnNewTab')
+  const btnCloseTab = $('#btnCloseTab')
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   }
-  function line(html, cls) {
-    const d = document.createElement('div')
-    d.className = 'ln' + (cls ? ' ' + cls : '')
-    d.innerHTML = html
-    out.appendChild(d)
-    body.scrollTop = body.scrollHeight
+  function activeTab() { return tabs.find((t) => t.id === activeId) || null }
+
+  // ── 渲染 ──
+  function renderTabs() {
+    termTabs.innerHTML = tabs.map((t) =>
+      '<button class="ttab' + (t.id === activeId ? ' is-active' : '') + '" data-tab="' + t.id +
+      '" role="tab" aria-selected="' + (t.id === activeId) + '"><span class="ledot"></span>' + esc(t.name) + '</button>'
+    ).join('')
   }
 
-  function promptOf() { return SHELLS[currentShell].ps1 }
+  function renderActive() {
+    const t = activeTab()
+    if (!t) {
+      out.innerHTML = ''
+      $('#ps1').textContent = ''
+      input.value = ''
+      return
+    }
+    out.innerHTML = t.lines.map((l) =>
+      '<div class="ln' + (l.cls ? ' ' + l.cls : '') + '">' + (l.html || '&nbsp;') + '</div>'
+    ).join('')
+    $('#ps1').textContent = SHELLS[t.shell].ps1
+    input.value = t.draft || ''
+    requestAnimationFrame(() => { body.scrollTop = body.scrollHeight })
+  }
+
+  function addLine(html, cls) {
+    const t = activeTab()
+    if (!t) return
+    t.lines.push({ html: html, cls: cls || '' })
+    if (open) renderActive()
+  }
+
+  function closeMenu() { tabMenu.hidden = true }
 
   function syncUI() {
-    // 窗口
     win.classList.toggle('is-hidden', !open)
-    // 停靠条
-    dock.classList.toggle('is-hidden', !(alive && minimized && !open))
-    // 右栏按钮：激活态 / 新徽标 / 运行徽标
+    dock.classList.toggle('is-hidden', !(minimized && !open && tabs.length > 0))
     railBtn.classList.toggle('is-on', open)
     railBtn.setAttribute('aria-expanded', open ? 'true' : 'false')
-    $('#termNewBadge').hidden = alive // 第一次打开后就撤掉「新」角标
+    $('#termNewBadge').hidden = everOpened
     const runBadge = $('#termRunBadge')
-    runBadge.hidden = !(alive && !open)
-    runBadge.textContent = '1'
-    // 标注（只在尚未打开过终端时显示）
-    $('#termAnno').classList.toggle('hide', alive)
-    // 底栏标题
-    $('#dockShell').textContent = SHELLS[currentShell].name
-    $('#ps1').textContent = promptOf()
-    $('#termModeTag').textContent = SHELLS[currentShell].tag
+    const showRun = !open && tabs.length > 0
+    runBadge.hidden = !showRun
+    if (showRun) runBadge.textContent = String(tabs.length)
+    $('#termAnno').classList.toggle('hide', everOpened)
+    $('#dockCount').textContent = tabs.length + ' 个会话'
+    $('#termConn').textContent = tabs.length ? '● 已连接' : '○ 未连接'
+    btnCloseTab.disabled = tabs.length === 0
     if (open) setTimeout(() => input.focus(), 30)
   }
 
-  function banner() {
-    line('<span class="t-dim">' + esc(SHELLS[currentShell].banner) + ' · 已连接</span>')
-    line('<span class="t-dim">node-pty 1.1.0（win32-x64 预编译，随包 node.exe v24.13.1）· 输入 </span><span class="t-amber">help</span><span class="t-dim"> 查看原型可用命令</span>')
-  }
-
-  function newSession() {
-    alive = true
+  // ── 标签页操作 ──
+  function createTab(shellKey) {
+    const key = SHELLS[shellKey] ? shellKey : 'powershell'
+    const s = SHELLS[key]
+    seq += 1
+    const t = {
+      id: 't' + Date.now() + '-' + seq,
+      name: '终端 ' + seq,
+      shell: key,
+      lines: [],
+      history: [],
+      histIdx: 0,
+      draft: '',
+    }
+    tabs.push(t)
+    activeId = t.id
+    everOpened = true
     open = true
     minimized = false
-    history = []
-    histIdx = -1
-    out.innerHTML = ''
-    line('<span class="t-dim">── 新终端会话 · 工作目录 D:\\octopus-ws\\cabin · ' + esc(SHELLS[currentShell].name) + ' ──</span>')
-    banner()
-    line('')
-    input.value = ''
+    closeMenu()
+    addLine('<span class="t-dim">── 新终端会话 · 工作目录 D:\\octopus-ws\\cabin · ' + esc(s.name) + ' ──</span>')
+    addLine('<span class="t-dim">' + esc(s.banner) + ' · 已连接</span>')
+    addLine('<span class="t-dim">输入 </span><span class="t-amber">help</span><span class="t-dim"> 查看原型可用命令 · 点 ＋ 可再开一个标签页</span>')
+    addLine('')
+    renderTabs()
+    renderActive()
     syncUI()
-    toast('已打开终端 · 新会话')
   }
 
+  function switchTab(id) {
+    if (id === activeId) return
+    const cur = activeTab()
+    if (cur) cur.draft = input.value
+    activeId = id
+    renderTabs()
+    renderActive()
+    syncUI()
+  }
+
+  function closeActiveTab() {
+    const idx = tabs.findIndex((t) => t.id === activeId)
+    if (idx < 0) return
+    const closed = tabs[idx]
+    tabs.splice(idx, 1)
+    closeMenu()
+    if (tabs.length > 0) {
+      activeId = tabs[Math.min(idx, tabs.length - 1)].id
+      renderTabs()
+      renderActive()
+      syncUI()
+      toast('已关闭「' + closed.name + '」（真实实现：结束该标签页 PTY · taskkill /T /F 清理进程树）')
+    } else {
+      activeId = null
+      open = false
+      minimized = false
+      seq = 0
+      renderTabs()
+      renderActive()
+      syncUI()
+      toast('已关闭最后一个标签页 · 终端会话已全部结束')
+    }
+  }
+
+  // ── 开合 / 收起 ──
   function openOrExpand() {
-    if (!alive) return newSession()
+    if (tabs.length === 0) {
+      createTab('powershell')
+      toast('已打开终端 · 新标签页')
+      return
+    }
     open = true
     minimized = false
+    renderTabs()
+    renderActive()
     syncUI()
-    toast('终端已展开（会话保持运行，画面已恢复）')
+    toast('终端已展开（' + tabs.length + ' 个会话保持运行，画面已恢复）')
   }
 
   function minimize() {
-    if (!alive) return
+    if (!tabs.length) return
+    const t = activeTab()
+    if (t) t.draft = input.value
     open = false
     minimized = true
     syncUI()
-    toast('已缩小到底部停靠条 · 终端会话仍在运行')
+    toast('已缩小到底部停靠条 · ' + tabs.length + ' 个会话仍在运行')
   }
 
-  function killSession() {
-    if (!alive) return
-    alive = false
-    open = false
-    minimized = false
-    syncUI()
-    toast('终端会话已结束（真实实现：taskkill /T /F 清理进程树）')
-  }
-
+  // ── 命令模拟 ──
   function runCommand(raw) {
+    const t = activeTab()
+    if (!t) return
     const cmd = raw.trim()
-    if (!cmd) { return }
-    history.push(cmd); histIdx = history.length
-    // 回显输入
-    line('<span class="t-teal">' + esc(promptOf()) + '</span>' + esc(cmd))
+    if (!cmd) return
+    t.history.push(cmd)
+    t.histIdx = t.history.length
+    const s = SHELLS[t.shell]
+    addLine('<span class="t-teal">' + esc(s.ps1) + '</span>' + esc(cmd))
     const lower = cmd.toLowerCase()
     const parts = cmd.split(/\s+/)
     const head = lower.split(/\s+/)[0]
@@ -635,100 +733,118 @@
         ['echo <text>', '回显文本'],
         ['git status', '查看工作区改动（模拟）'],
         ['clear / cls', '清屏'],
-        ['exit', '结束会话（等价于点「✕ 结束」）'],
+        ['exit', '关闭当前标签页（结束该会话）'],
       ].forEach(([c, d]) => {
-        line('  <span class="t-amber">' + esc(c.padEnd(12)) + '</span><span class="t-dim">' + esc(d) + '</span>')
+        addLine('  <span class="t-amber">' + esc(c.padEnd(12)) + '</span><span class="t-dim">' + esc(d) + '</span>')
       })
-      line('')
+      addLine('')
       return
     }
     if (head === 'clear' || head === 'cls') {
-      out.innerHTML = ''
+      t.lines = []
+      renderActive()
       return
     }
     if (head === 'exit') {
-      line('<span class="t-dim">会话结束</span>')
-      setTimeout(killSession, 120)
+      addLine('<span class="t-dim">会话结束</span>')
+      setTimeout(closeActiveTab, 160)
       return
     }
     if (lower === 'ls' || lower === 'dir') {
-      line('<span class="t-dim">    Directory: D:\\octopus-ws\\cabin</span>')
+      addLine('<span class="t-dim">    Directory: D:\\octopus-ws\\cabin</span>')
       ;['README.md', 'package.json', 'pnpm-workspace.yaml', 'packages/', 'docs/', 'scripts/'].forEach((n, i) => {
-        line('  ' + (i < 2 ? '<span class="t-sky">-a----</span>' : '<span class="t-teal">d-----</span>') + '  ' + esc(n))
+        addLine('  ' + (i < 2 ? '<span class="t-sky">-a----</span>' : '<span class="t-teal">d-----</span>') + '  ' + esc(n))
       })
-      line('')
+      addLine('')
       return
     }
-    if (head === 'pwd') { line('D:\\octopus-ws\\cabin'); return }
-    if (head === 'echo') { line(esc(cmd.replace(/^echo\s*/i, ''))); return }
+    if (head === 'pwd') { addLine('D:\\octopus-ws\\cabin'); return }
+    if (head === 'echo') { addLine(esc(cmd.replace(/^echo\s*/i, ''))); return }
     if (lower === 'git status') {
-      line('On branch <span class="t-teal">feat-new-ui-20261022</span>')
-      line('Your branch is ahead of \'origin/feat-new-ui-20261022\' by 3 commits.')
-      line('  (use "git push" to publish your local commits)')
-      line('Changes not staged for commit:')
-      line('  <span class="t-red">modified:   packages/web-app/components/agent/chat/ChatArea.tsx</span>')
-      line('Untracked files:')
-      line('  <span class="t-red">docs/cabin-design/cockpit-terminal.html</span>')
-      line('')
+      addLine('On branch <span class="t-teal">feat-new-ui-20261022</span>')
+      addLine('Your branch is ahead of \'origin/feat-new-ui-20261022\' by 3 commits.')
+      addLine('Changes not staged for commit:')
+      addLine('  <span class="t-red">modified:   packages/web-app/components/agent/chat/ChatArea.tsx</span>')
+      addLine('Untracked files:')
+      addLine('  <span class="t-red">docs/cabin-design/cockpit-terminal.html</span>')
+      addLine('')
       return
     }
-    if (head === 'node' && parts[1] === '-v') { line('v24.13.1'); return }
-    line('<span class="t-red">\'' + esc(cmd) + '\'</span> 不是内部或外部命令，也不是可运行的程序或批处理文件。')
-    line('<span class="t-dim">（原型中仅模拟了 help / ls / pwd / echo / git status / clear / exit）</span>')
+    if (head === 'node' && parts[1] === '-v') { addLine('v24.13.1'); return }
+    addLine('<span class="t-red">\'' + esc(cmd) + '\'</span> 不是内部或外部命令，也不是可运行的程序或批处理文件。')
+    addLine('<span class="t-dim">（原型中仅模拟了 help / ls / pwd / echo / git status / clear / exit）</span>')
   }
 
-  // ── 事件：右栏按钮 ──
+  // ── 事件绑定 ──
   railBtn.addEventListener('click', () => {
     if (open) minimize()
     else openOrExpand()
   })
-  // ── 窗口按钮 ──
   $('#btnMin').addEventListener('click', minimize)
-  $('#btnKill').addEventListener('click', killSession)
-  // ── 停靠条展开 ──
+  btnCloseTab.addEventListener('click', closeActiveTab)
   dock.addEventListener('click', openOrExpand)
 
-  // ── shell 选择（原型：已有会话时不重启，只提示真实行为；新会话生效） ──
-  sel.addEventListener('change', () => {
-    const next = sel.value
-    if (alive) {
-      sel.value = currentShell
-      toast('原型：会话已存在；真实实现里切换 Shell 会新建一个终端会话 / 标签')
-      return
-    }
-    currentShell = next
-    syncUI()
+  termTabs.addEventListener('click', (e) => {
+    const b = e.target.closest('.ttab')
+    if (!b) return
+    switchTab(b.dataset.tab)
   })
 
-  // ── 终端输入 ──
+  btnNewTab.addEventListener('click', (e) => {
+    e.stopPropagation()
+    tabMenu.hidden = !tabMenu.hidden
+  })
+  tabMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-shell]')
+    if (!b) return
+    e.stopPropagation()
+    const shell = b.dataset.shell
+    createTab(shell)
+    toast('已新建「' + activeTab().name + '」标签页 · ' + SHELLS[shell].name)
+  })
+  document.addEventListener('click', (e) => {
+    if (!tabMenu.hidden && !e.target.closest('.newtab-wrap')) closeMenu()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMenu()
+  })
+
   input.addEventListener('keydown', (e) => {
+    const t = activeTab()
     if (e.key === 'Enter') {
       e.preventDefault()
       const raw = input.value
       input.value = ''
+      if (t) t.draft = ''
       runCommand(raw)
       return
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault()
-      if (histIdx > 0) { histIdx--; input.value = history[histIdx] || '' }
+      if (!t) return
+      if (t.histIdx > 0) { t.histIdx -= 1; input.value = t.history[t.histIdx] || '' }
       return
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      if (histIdx < history.length - 1) { histIdx++; input.value = history[histIdx] || '' }
-      else { histIdx = history.length; input.value = '' }
+      if (!t) return
+      if (t.histIdx < t.history.length - 1) { t.histIdx += 1; input.value = t.history[t.histIdx] || '' }
+      else { t.histIdx = t.history.length; input.value = '' }
       return
     }
     if (e.key === 'l' && e.ctrlKey) {
-      e.preventDefault(); out.innerHTML = ''
+      e.preventDefault()
+      if (t) { t.lines = []; renderActive() }
     }
+  })
+  input.addEventListener('input', () => {
+    const t = activeTab()
+    if (t) t.draft = input.value
   })
   body.addEventListener('click', (e) => {
     if (e.target.tagName !== 'INPUT' && window.getSelection().toString() === '') input.focus()
   })
 
-  // ── 快捷键：Alt+T 开合（与 ⌥D 调试、⌥F 目录 同一风格；仅原型演示） ──
   window.addEventListener('keydown', (e) => {
     if (e.altKey && (e.key === 't' || e.key === 'T')) {
       e.preventDefault()
@@ -737,7 +853,7 @@
     }
   })
 
-  // 初始：终端未打开（先展示右栏入口 + 标注）
+  // 初始：终端未打开（展示右栏入口 + 标注）
   syncUI()
 })()
 </script>
