@@ -165,7 +165,8 @@ class _FakeServer {
         ...delegations,
         {
           'id': 'd-$sessionId',
-          'session_id': sessionId,
+          // 真服务端按 DB 列名回 doer_session_id（不是 session_id）。
+          'doer_session_id': sessionId,
           'title': '新对话',
           'state': 'queued',
           'origin': 'user',
@@ -349,6 +350,56 @@ void main() {
     expect(server.detailCalls, greaterThan(before));
     expect(find.text('phase-2 清理'), findsNothing);
     expect(find.text('这儿没有等你的事'), findsOneWidget);
+
+    await _unmount(tester, router);
+  });
+
+  testWidgets('编队 → 会话：主 CHAT 置顶，下面按类型列出舱内其他会话', (tester) async {
+    final server = _FakeServer();
+    server.delegations = [
+      {
+        'id': 'd-app',
+        'doer_session_id': 's-app',
+        'title': 'APP问题优化',
+        'state': 'done',
+        'origin': 'user',
+        'handle': 'D1',
+        'created_at': '2026-12-03T10:32:31Z',
+        'updated_at': '2026-12-16T08:50:00Z',
+      },
+      {
+        'id': 'd-xi',
+        'doer_session_id': 's-xi',
+        'title': '汐音派活',
+        'state': 'running',
+        'origin': 'xiyin',
+        'handle': 'D2',
+        'created_at': '2026-12-04T10:32:31Z',
+        'updated_at': '2026-12-16T08:40:00Z',
+      },
+    ];
+    final router = await _pumpCabin(tester, server);
+    await _openFleet(tester);
+
+    // 切到「会话」页签（_SegItem 用 Text.rich，标签带计数）。
+    await tester.tap(find.byWidgetPredicate((w) =>
+        w is Text &&
+        w.textSpan != null &&
+        w.textSpan!.toPlainText().startsWith('会话')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    expect(find.text('主 CHAT'), findsOneWidget);
+    expect(find.text('舱内会话'), findsOneWidget);
+    expect(find.text('APP问题优化'), findsOneWidget);
+    expect(find.text('汐音派活'), findsOneWidget);
+    expect(find.text('D1'), findsOneWidget);
+    expect(find.text('D2'), findsOneWidget);
+    expect(find.text('用户自开'), findsOneWidget);
+    expect(find.text('汐音委派'), findsOneWidget);
 
     await _unmount(tester, router);
   });

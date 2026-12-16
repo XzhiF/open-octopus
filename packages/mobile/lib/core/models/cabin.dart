@@ -380,26 +380,41 @@ class CabinSessionRef {
     this.sessionId,
     this.state,
     this.origin,
+    this.handle,
     this.createdAt,
     this.updatedAt,
   });
 
   final String id;
+
+  /// 会话 id。服务端委派行按 DB 列名给的是 `doer_session_id`；老响应 / 文档里
+  /// 也有 `session_id` —— 两个都认（2026-12-16 手机编队只剩主会话的真凶）。
   final String? sessionId;
   final String title;
   final String? state;
 
-  /// `xiyin` / `user`。
+  /// `xiyin`（汐音委派）/ `user`（用户自开）。
   final String? origin;
+
+  /// 编队代号（`D1` / `D2` …），服务端 listWorkView 给的。
+  final String? handle;
   final String? createdAt;
   final String? updatedAt;
 
+  /// 列表上的类型标签。
+  String get typeLabel {
+    if (origin == 'xiyin') return '汐音委派';
+    return '用户自开';
+  }
+
   factory CabinSessionRef.fromJson(Map<String, dynamic> json) => CabinSessionRef(
         id: (json['id'] as String?) ?? '',
-        sessionId: json['session_id'] as String?,
+        sessionId:
+            (json['session_id'] ?? json['doer_session_id']) as String?,
         title: (json['title'] as String?) ?? '',
         state: json['state'] as String?,
         origin: json['origin'] as String?,
+        handle: json['handle'] as String?,
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
