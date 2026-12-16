@@ -18,14 +18,23 @@ import { CREW_BY_SLOT, type CrewId } from './crew-roster'
 const MAIN_WIN_ID = 'main'
 
 export function useActiveCrew(): CrewId {
-  const { wins, split } = useCockpitState()
+  const { wins, split, duo, chatWindow } = useCockpitState()
   const active = useActiveWin()
 
   if (split.on) return 'xiyin'
-  if (active == null || active === MAIN_WIN_ID) return CREW_BY_SLOT[0]!
-
-  const at = wins.windows.findIndex((win) => win.id === active)
+  if (active != null && active !== MAIN_WIN_ID) {
+    const at = wins.windows.findIndex((win) => win.id === active)
+    if (at < 0) return CREW_BY_SLOT[0]!
+    // 浮窗从「位 1」起算（位 0 是主通讯台）。
+    return CREW_BY_SLOT[at + 1] ?? CREW_BY_SLOT[0]!
+  }
+  if (chatWindow.open && !chatWindow.mini && !chatWindow.docked) return CREW_BY_SLOT[0]!
+  // 2026-12-16 用户：主对话收起后焦点常停在 null / 'main'，此时该按屏上剩下的那扇
+  // 窗取人（例如只剩青柠那扇 → 青柠，不能退成汐音）。并排时以右栏（当前窗）为先。
+  const pane = [duo.panes.right, duo.panes.left]
+    .find((id): id is string => !!id && id !== MAIN_WIN_ID)
+  if (!pane) return CREW_BY_SLOT[0]!
+  const at = wins.windows.findIndex((win) => win.id === pane)
   if (at < 0) return CREW_BY_SLOT[0]!
-  // 浮窗从「位 1」起算（位 0 是主通讯台）。
   return CREW_BY_SLOT[at + 1] ?? CREW_BY_SLOT[0]!
 }
