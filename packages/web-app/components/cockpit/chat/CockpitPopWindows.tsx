@@ -112,6 +112,11 @@ function CockpitPopWinView({
   const bumpZ = raiseLayer
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
+  // 2026-12-17 用户：只剩一扇、吃满对话区（duo 单栏）时按普通单窗排版；
+  // 只有真两栏并排才用固定槽、把分身与星环收进 ⋯。
+  const duoPair = slot.slotNo > 0 && !slot.inDock
+  const duoSolo = duoPair && duo.panes.single
+  const duoPaired = duoPair && !duoSolo
   /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
   const dockDrag = useDockDrag(win.id, slot)
   const dragState = useDockDragState()
@@ -240,7 +245,7 @@ function CockpitPopWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo > 0 && !slot.inDock ? ' is-duo-pair' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${duoPair ? ' is-duo-pair' : ''}${duoSolo ? ' is-duo-solo' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -296,6 +301,13 @@ function CockpitPopWinView({
             ⇄
           </button>
         )}
+        {/* 星环（技能 / 分身 / MCP）—— 与汐音窗头同位置（✕ 右边）；真并排两栏时收进 ⋯。 */}
+        <span
+          ref={setAttachSlot}
+          className="ck12-cwin-attach"
+          data-testid={`cockpit-win-attach-${win.id}`}
+          {...fitAttrs('attach', FIT_PRIORITY.attach, '星环', { glyph: '✦', hint: '技能 / 分身 / MCP', ghost: true, force: duoPaired })}
+        />
         {/* 遥测：与主通讯台同一套芯片 + 同一份真源（本窗自己的会话）。
             v23-headfit：不再按 740px 断点「不画」，交给实测收纳（放不下就进 ⋯）。 */}
         <CockpitConsoleTelemetry
@@ -348,8 +360,9 @@ function CockpitPopWinView({
         >
           {THREAD_EMO[thread.state]}
         </span>
-        {/* 2026-12-17 用户：会话名 → 分身身份 → 星环 → 动作，全部靠右成组
-            （对齐主会话逻辑：汐音头像在右侧）。点名称仍可看详情。 */}
+        {/* 2026-12-17 用户：会话名占汐音 logo 位；分身 chip 与星环移到各自该在的位置
+            （星环在左侧，分身 chip 在收起左边）。 */}
+        {/* 会话名（汐音 logo 的位置）：点名称仍可看详情。 */}
         {renamingThis ? (
           <RenameInput
             className="ck12-cwin-title-in"
@@ -377,7 +390,7 @@ function CockpitPopWinView({
         {renameable && !renamingThis && (
           <button
             type="button"
-            className="ck12-cwin-act"
+            className="ck12-cwin-act ck12-cwin-rename"
             aria-label="改名"
             title="改名 · 重命名这条会话"
             data-testid={`cockpit-win-rename-${win.id}`}
@@ -394,23 +407,6 @@ function CockpitPopWinView({
             {unread > 9 ? '9+' : unread}
           </i>
         )}
-        {/* 当前分身 chip（固定右侧，永不进 ⋯）：只显示分身名 / 基础身份，
-            不再显示「本人 · 直接对话」这类角色话术。 */}
-        <span
-          className={`ck12-cwin-idchip${identityIsBase ? ' is-base' : ''}`}
-          data-testid={`cockpit-win-identity-${win.id}`}
-          title={`当前分身 · ${identity}`}
-        >
-          <span className="ck12-cwin-idchip-glyph" aria-hidden="true">◈</span>
-          <span className="ck12-cwin-idchip-name">{identity}</span>
-        </span>
-        {/* 星环（技能 / 分身 / MCP）—— 固定在右侧（多个窗口左右并排不抢左边）；
-            与主会话同一颗星环、同一套面板。 */}
-        <span
-          ref={setAttachSlot}
-          className="ck12-cwin-attach"
-          data-testid={`cockpit-win-attach-${win.id}`}
-        />
         {/* 2026-12-17 用户：多窗口时不提供最大化；⋯ 放到右侧（同主会话），收起与汐音同形。 */}
         {slot.inDock ? (
           <>
@@ -452,6 +448,16 @@ function CockpitPopWinView({
             {maxed ? '⤡' : '⛶'}
           </button>
         ) : null}
+        {/* 2026-12-17 用户：分身身份在收起左边；真并排两栏时让位进 ⋯（只留名字）。 */}
+        <span
+          className={`ck12-cwin-idchip${identityIsBase ? ' is-base' : ''}`}
+          data-testid={`cockpit-win-identity-${win.id}`}
+          title={`当前分身 · ${identity}`}
+          {...fitAttrs('identity', FIT_PRIORITY.identity, '当前分身', { glyph: '◈', hint: identity, force: duoPaired })}
+        >
+          <span className="ck12-cwin-idchip-glyph" aria-hidden="true">◈</span>
+          <span className="ck12-cwin-idchip-name">{identity}</span>
+        </span>
         <CockpitHeadMore hidden={headHidden} headRef={headRef} scope={`win-${win.id}`} />
         <button
           type="button"
@@ -546,6 +552,10 @@ function CockpitSessionWinView({
   const bumpZ = raiseLayer
   // v22-split：坞内几何按版式现算（不写回 win.rect），坞外就是窗自己的 rect。
   const slot = useSplitSlot(win.id, win.rect)
+  // 同 CockpitPopWinView：duo 单栏（吃满对话区）按普通单窗排版，真并排才收分身 / 星环。
+  const duoPair = slot.slotNo > 0 && !slot.inDock
+  const duoSolo = duoPair && duo.panes.single
+  const duoPaired = duoPair && !duoSolo
   /** 坞内拖窗头 = 换格位（坞外仍是自由移动）。 */
   const dockDrag = useDockDrag(win.id, slot)
   const dragState = useDockDragState()
@@ -741,7 +751,7 @@ function CockpitSessionWinView({
   return (
     <div
       ref={rootRef}
-      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${slot.slotNo > 0 && !slot.inDock ? ' is-duo-pair' : ''}`
+      className={`ck12-cwin${win.min ? ' is-min' : ''}${isFocus ? ' is-focus' : ''}${duoPair ? ' is-duo-pair' : ''}${duoSolo ? ' is-duo-solo' : ''}`
         + `${maxed && !slot.inDock ? ' is-max' : ''}${slot.inDock ? ' is-slot' : ''}${slot.reel ? ' is-reel' : ''}`
         + `${dragState.from === win.id ? ' is-dragging' : ''}`
         + `${slot.stackActive ? ' is-stack-active' : ''}`
@@ -796,6 +806,13 @@ function CockpitSessionWinView({
             ⇄
           </button>
         )}
+        {/* 星环（技能 / 分身 / MCP）—— 与汐音窗头同位置（✕ 右边）；真并排两栏时收进 ⋯。 */}
+        <span
+          ref={setAttachSlot}
+          className="ck12-cwin-attach"
+          data-testid={`cockpit-win-attach-${win.id}`}
+          {...fitAttrs('attach', FIT_PRIORITY.attach, '星环', { glyph: '✦', hint: '技能 / 分身 / MCP', ghost: true, force: duoPaired })}
+        />
         {sessionId && (
           <CockpitConsoleTelemetry
             chat={telemetry}
@@ -848,8 +865,8 @@ function CockpitSessionWinView({
         >
           {isDraft ? '✚' : '💬'}
         </span>
-        {/* 2026-12-17 用户：会话名 → 分身身份 → 星环 → 动作，全部靠右成组。
-            草稿（还没发第一条消息）没有真标题，也不给改名；点名称仍可看详情。 */}
+        {/* 2026-12-17 用户：会话名占汐音 logo 位；分身 chip 与星环移到各自该在的位置
+            （星环在左侧，分身 chip 在收起左边）。草稿没有真标题，也不给改名。 */}
         {sessionId && renamingThis ? (
           <RenameInput
             className="ck12-cwin-title-in"
@@ -887,7 +904,7 @@ function CockpitSessionWinView({
         {sessionId && !renamingThis && (
           <button
             type="button"
-            className="ck12-cwin-act"
+            className="ck12-cwin-act ck12-cwin-rename"
             aria-label="改名"
             title="改名 · 重命名这条会话"
             data-testid={`cockpit-win-rename-${win.id}`}
@@ -896,21 +913,6 @@ function CockpitSessionWinView({
             ✎
           </button>
         )}
-        {/* 当前分身 chip（固定右侧，永不进 ⋯）：只显示分身名 / 基础身份。 */}
-        <span
-          className={`ck12-cwin-idchip${identityIsBase ? ' is-base' : ''}`}
-          data-testid={`cockpit-win-identity-${win.id}`}
-          title={`当前分身 · ${identity}`}
-        >
-          <span className="ck12-cwin-idchip-glyph" aria-hidden="true">◈</span>
-          <span className="ck12-cwin-idchip-name">{identity}</span>
-        </span>
-        {/* 星环（技能 / 分身 / MCP）—— 固定在右侧（多个窗口左右并排不抢左边）。 */}
-        <span
-          ref={setAttachSlot}
-          className="ck12-cwin-attach"
-          data-testid={`cockpit-win-attach-${win.id}`}
-        />
         {/* 2026-12-17 用户：多窗口时不提供最大化；⋯ 放到右侧（同主会话），收起与汐音同形。 */}
         {slot.inDock ? (
           <>
@@ -952,6 +954,16 @@ function CockpitSessionWinView({
             {maxed ? '⤡' : '⛶'}
           </button>
         ) : null}
+        {/* 2026-12-17 用户：分身身份在收起左边；真并排两栏时让位进 ⋯（只留名字）。 */}
+        <span
+          className={`ck12-cwin-idchip${identityIsBase ? ' is-base' : ''}`}
+          data-testid={`cockpit-win-identity-${win.id}`}
+          title={`当前分身 · ${identity}`}
+          {...fitAttrs('identity', FIT_PRIORITY.identity, '当前分身', { glyph: '◈', hint: identity, force: duoPaired })}
+        >
+          <span className="ck12-cwin-idchip-glyph" aria-hidden="true">◈</span>
+          <span className="ck12-cwin-idchip-name">{identity}</span>
+        </span>
         <CockpitHeadMore hidden={headHidden} headRef={headRef} scope={`win-${win.id}`} />
         <button
           type="button"

@@ -229,15 +229,39 @@
   border-radius: 14px;
 }
 
-/* duo 切 tab 时 header 不跳：标题吃掉余量（起点定住、左对齐），
-   表情 / 身份 / 遥测数值占固定槽；改名有无、标题长短都不再挤动左边那排。 */
-.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-sp { display: none; }
-.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title,
+/* 2026-12-17 用户：会话窗头高度对齐汐音主通讯台（48px），窄档 / 并排 / 分屏都不压矮。 */
+.ck12-cwin .ck12-cwin-head,
+.ck12-cwin.is-slot .ck12-cwin-head,
+.split-h-mid .ck12-cwin-head,
+.split-h-slim .ck12-cwin-head {
+  height: 48px;
+  min-height: 48px;
+}
+@media (max-width: 900px) {
+  .ck12-cwin .ck12-cwin-head,
+  .ck12-cwin.is-slot .ck12-cwin-head,
+  .split-h-mid .ck12-cwin-head,
+  .split-h-slim .ck12-cwin-head {
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+/* 2026-12-17 用户：并排时右栏会话窗头与主通讯台同一排法 ——
+   标题不抢左半边（那是遥测 / 索引的位置），靠右站在主通讯台汐音 logo 的位置；
+   分身 chip / 星环太窄就收进 ⋯（见 CockpitPopWindows 的 fitAttrs）。 */
+.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title {
+  /* 名称替了 logo 位：短名字要贴着自己（min-width 会在名字与 ✎ 之间留空），
+     长名字靠 max-width 截断；不许被压没 —— 不收缩，不够就收别的项。 */
+  flex: 0 0 auto;
+  min-width: 0;
+}
 .ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title-in {
-  flex: 1 1 48px;
-  min-width: 48px;
-  max-width: none;
-  text-align: left;
+  min-width: 96px;
+}
+/* 2026-12-17 用户：改名 ✎ 紧挨会话名（抹掉窗头 gap 留下的那道缝）。 */
+.ck12-cwin-head .ck12-cwin-title + .ck12-cwin-rename {
+  margin-left: -3px;
 }
 .ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-emo {
   flex: 0 0 16px;
@@ -266,12 +290,9 @@
      · 遥测三枚芯片各自定宽；CTX / TOKEN 数字刷新只在自己槽里变，
        不再顶动标题或跨过收纳阈值让某项弹进 ⋯；
      · 模型名 / token 文本超长时在槽内省略，不撑大窗头。 */
-.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-sp,
-.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-sp { display: none; }
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-sp { display: none; }
 .ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title,
-.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title-in,
-.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title,
-.ck12-cwin.is-duo-pair .ck12-cwin-head .ck12-cwin-title-in {
+.ck12-cwin.is-slot .ck12-cwin-head .ck12-cwin-title-in {
   flex: 1 1 48px;
   min-width: 48px;
   max-width: none;
@@ -368,6 +389,15 @@
   overflow: hidden;
   white-space: nowrap;
 }
+
+/* 2026-12-17 用户：只剩一扇会话窗（吃满对话区，.is-duo-solo）时不要并排那套固定槽 ——
+   遥测按内容自然宽，跟汐音主通讯台一样紧凑；固定槽只给真两栏并排 / 分屏格用。 */
+.ck12-cwin.is-duo-pair.is-duo-solo .ck12-cwin-head .ck12-tc,
+.ck12-cwin.is-duo-pair.is-duo-solo .ck12-cwin-head[data-head-tight] .ck12-tc {
+  width: auto;
+  min-width: 0;
+}
+.ck12-cwin.is-duo-pair.is-duo-solo .ck12-cwin-head .ck12-telem { gap: 2px; }
 
 /* ── 右栏顶部后台 tab 条（2026-12-11 改版）──────────────────────────────
    原先是几张卡片压在右栏窗顶上 —— 用户：「我在一个浮窗这里看到我不明白当前激活的

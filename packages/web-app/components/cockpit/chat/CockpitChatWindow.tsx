@@ -437,7 +437,8 @@ export function CockpitChatWindow() {
 
         <span className="ck12-comms-spacer" />
         {/* 2026-11-27 用户：收起旁边挂汐音头像（桌面版 icon）—— 一眼认出这是主对话。
-            点开 = 汐音档案（与 HUD「◐ 汐音」同一个浮层）。 */}
+            点开 = 汐音档案（与 HUD「◐ 汐音」同一个浮层）。
+            2026-12-17 用户：并排两窗时汐音 logo 也要留在窗头 —— 固定右侧，不进 ⋯。 */}
         <button
           type="button"
           className="ck12-comms-avatar"
@@ -445,7 +446,6 @@ export function CockpitChatWindow() {
           title="汐音 · 主对话 · 点开汐音档案"
           data-testid="cockpit-comms-avatar"
           onClick={() => toggleCrewSettings()}
-          {...fitAttrs('avatar', FIT_PRIORITY.identity, '汐音档案', { glyph: '◐', hint: '主对话 · 点开档案' })}
         >
           <img src="/cabin/xiyin-avatar.png" alt="汐音" />
         </button>

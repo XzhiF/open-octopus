@@ -124,6 +124,39 @@ describe('head-fit · 实测收纳', () => {
   })
 })
 
+describe('head-fit · 强制收纳（force：不等溢出也进 ⋯）', () => {
+  function ForceHarness() {
+    const { headRef, hidden } = useHeadFit()
+    return (
+      <div>
+        <div ref={headRef} data-testid="fhead">
+          <span
+            data-fit-id="identity"
+            data-fit-priority={FIT_PRIORITY.identity}
+            data-fit-label="当前分身"
+            data-fit-force="1"
+          >
+            执行者
+          </span>
+          <span data-fit-id="model" data-fit-priority={FIT_PRIORITY.model} data-fit-label="模型">▤</span>
+        </div>
+        <output data-testid="fhidden">{hidden.join(',')}</output>
+      </div>
+    )
+  }
+
+  it('窗够宽时强制项也收进 ⋯，普通项照旧留在条上', async () => {
+    render(<ForceHarness />)
+    const head = screen.getByTestId('fhead')
+    Object.defineProperty(head, 'clientWidth', { configurable: true, get: () => 900 })
+    Object.defineProperty(head, 'scrollWidth', { configurable: true, get: () => 100 })
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => expect(screen.getByTestId('fhidden').textContent).toBe('identity'))
+    expect(head.querySelector('[data-fit-id="identity"]')!.classList.contains('is-fit-off')).toBe(true)
+    expect(head.querySelector('[data-fit-id="model"]')!.classList.contains('is-fit-off')).toBe(false)
+  })
+})
+
 describe('head-fit · 签名门控（2026-12-16 窗头抖动）', () => {
   it('遥测 CTX / TOKEN 读数刷新不触发重新测量，也不改 hidden', async () => {
     let scrollReads = 0
@@ -213,6 +246,7 @@ describe('head-fit · ⋯ 菜单是窗头的投影', () => {
         'data-fit-hint': '重命名这条会话',
       })
     expect(fitAttrs('model', FIT_PRIORITY.model, '模型', { ghost: true })['data-fit-ghost']).toBe('1')
+    expect(fitAttrs('identity', FIT_PRIORITY.identity, '当前分身', { force: true })['data-fit-force']).toBe('1')
     // 模型 / CTX 是最后才收的两项（优先级最大），且 **模型先走、CTX 最后**
     expect(FIT_PRIORITY.model).toBeGreaterThan(FIT_PRIORITY.reel)
     expect(FIT_PRIORITY.ctx).toBeGreaterThan(FIT_PRIORITY.reel)
