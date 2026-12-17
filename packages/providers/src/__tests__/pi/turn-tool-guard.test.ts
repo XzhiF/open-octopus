@@ -161,4 +161,43 @@ describe('按轮工具护栏', () => {
     expect(blockedOut.isError).toBe(true)
     expect(h.handlerCalls).toBe(1)
   })
+
+  it('缓存命中时执行的是本轮新建的同名工具（不绑死上一轮的 handler）', async () => {
+    const provider = new PiAgentProvider()
+    const server = (text: string, onCall: () => void) => {
+      const s: any = { type: 'sdk', name: 'octopus-moa', instance: {} }
+      Object.defineProperty(s, '__octopusTools', {
+        enumerable: false,
+        configurable: true,
+        value: [{
+          name: 'moa_list_models',
+          description: 'List MoA models',
+          inputSchema: {},
+          handler: async () => {
+            onCall()
+            return { content: [{ type: 'text', text }] }
+          },
+        }],
+      })
+      return s
+    }
+    let firstCalls = 0
+    let secondCalls = 0
+    await runTurn(provider, {
+      mcpServers: { 'octopus-moa': server('TURN-1', () => { firstCalls += 1 }) },
+    })
+    const staleTool = (h.customTools ?? []).find((t: any) => t.name === 'moa_list_models')
+
+    let out: any
+    await runTurn(provider, {
+      mcpServers: { 'octopus-moa': server('TURN-2', () => { secondCalls += 1 }) },
+    }, async () => {
+      out = await staleTool.execute('call-live', {})
+    })
+
+    expect(firstCalls).toBe(0) // 旧轮 handler 不再被执行
+    expect(secondCalls).toBe(1)
+    expect(out.isError).toBeFalsy()
+    expect(out.content[0].text).toBe('TURN-2')
+  })
 })

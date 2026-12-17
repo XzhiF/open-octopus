@@ -241,6 +241,45 @@ describe('/moa chat route', () => {
     expect(wakeCall.options?.mcpServers?.['octopus-moa']).toBeUndefined()
   })
 
+  it('ephemeral wake turns that are not decision replies still do not advance the gate', async () => {
+    script.push([successResult('先确认模型。')], [])
+    await (await chat('/moa 设计同步方案')).text()
+
+    const res = await app().request(`/api/agent/sessions/${SESSION}/chat`, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({ message: '[活动通知 · task] 都完成了', wake: true, ephemeral: true }),
+    })
+    await res.text()
+
+    expect(moaState.get(SESSION)?.userTurns).toBe(0)
+    const wakeCall = providerCalls[providerCalls.length - 1]
+    expect(wakeCall.options?.mcpServers?.['octopus-moa']).toBeUndefined()
+  })
+
+  it('a cabin decision reply delivered as wake+ephemeral counts as the model-selection answer', async () => {
+    script.push([successResult('先确认模型。')], [successResult('开始跑 MoA。')])
+    await (await chat('/moa 设计同步方案')).text()
+
+    // cabin-decision-service.injectDecisionMessage：消息先落库，再 wake+ephemeral 叫醒作者会话
+    const res = await app().request(`/api/agent/sessions/${SESSION}/chat`, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({
+        message: '[决策 · D4 接口治理 · ask_1] 三个全上（推荐）\n（逐字）三个全上（推荐）',
+        wake: true,
+        ephemeral: true,
+      }),
+    })
+    await res.text()
+
+    expect(providerCalls).toHaveLength(2)
+    const second = providerCalls[1]
+    expect(second.options?.mcpServers?.['octopus-moa']).toBeTruthy()
+    expect(second.prompt).toContain('这是用户对模型选择的回答')
+    expect(moaState.get(SESSION)?.userTurns).toBe(1)
+  })
+
   it('--models >= 2 confirms the model set up-front', async () => {
     script.push([successResult('直接开跑。')])
     await (await chat('/moa --models=miyuanai/deepseek-v4-flash,miyuanai/qwen3.8-flash 设计同步方案')).text()
