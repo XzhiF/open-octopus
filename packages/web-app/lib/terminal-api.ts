@@ -17,11 +17,15 @@ export interface TerminalShellOption {
   hint: string
 }
 
-export const TERMINAL_SHELL_OPTIONS: readonly TerminalShellOption[] = [
+const WINDOWS_SHELL_OPTIONS: readonly TerminalShellOption[] = [
   { id: 'cmd', label: 'cmd.exe', hint: '>_' },
   { id: 'powershell', label: 'PowerShell 5.1', hint: 'PS' },
   { id: 'pwsh', label: 'PowerShell 7', hint: 'P7' },
   { id: 'bash', label: 'Git Bash', hint: '⌘' },
+]
+
+const POSIX_SHELL_OPTIONS: readonly TerminalShellOption[] = [
+  { id: 'bash', label: 'bash', hint: '$' },
 ]
 
 /** 客户端平台判断：Windows 默认 cmd，其它平台默认 bash（与服务端 TERMINAL_DEFAULT_SHELL 一致）。 */
@@ -31,6 +35,9 @@ export function isWindowsClient(): boolean {
   const ua = navigator.userAgent || ''
   return /Win/i.test(plat) || /Windows/i.test(ua)
 }
+
+export const TERMINAL_SHELL_OPTIONS: readonly TerminalShellOption[] =
+  isWindowsClient() ? WINDOWS_SHELL_OPTIONS : POSIX_SHELL_OPTIONS
 
 export const DEFAULT_TERMINAL_SHELL: TerminalShellId = isWindowsClient() ? 'cmd' : 'bash'
 

@@ -17,6 +17,8 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { execFile } from "node:child_process"
+import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
 import { resolveTreeScope } from "./tree-scope"
 
 export type TerminalShellId = "powershell" | "pwsh" | "cmd" | "bash"
@@ -98,8 +100,83 @@ export function setTerminalSpawnerForTests(spawner: PtySpawner | null): void {
   testSpawner = spawner
 }
 
+function moduleDirOfCurrentFile(): string | null {
+  try {
+    const dir = path.dirname(fileURLToPath(import.meta.url))
+    if (dir) return dir
+  } catch {
+    // CJS 构建里 import.meta.url 被 esbuild 置空，走下面的 __dirname
+  }
+  try {
+    if (typeof __dirname === "string" && __dirname) return __dirname
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+/** 定位 node-pty 包根目录（打包态 / dev / 单测都适用）。 */
+export function findNodePtyRoot(): string | null {
+  const bases: string[] = []
+  const modDir = moduleDirOfCurrentFile()
+  if (modDir) bases.push(path.join(modDir, "index.js"))
+  bases.push(path.join(process.cwd(), "index.js"))
+  for (const base of bases) {
+    try {
+      const req = createRequire(base)
+      return path.dirname(req.resolve("node-pty/package.json"))
+    } catch {
+      // 换下一个基准目录
+    }
+  }
+  // 兜底：打包态 cwd = resources，依赖在 resources/server/node_modules
+  const direct = [
+    path.join(process.cwd(), "server", "node_modules", "node-pty"),
+    path.join(process.cwd(), "node_modules", "node-pty"),
+    path.join(process.cwd(), "packages", "server", "node_modules", "node-pty"),
+  ]
+  for (const dir of direct) {
+    try {
+      if (fs.existsSync(path.join(dir, "package.json"))) return dir
+    } catch {
+      // skip
+    }
+  }
+  return null
+}
+
+/**
+ * macOS / Linux 兜底：node-pty 通过 posix_spawnp 拉起随包 `spawn-helper`，
+ * 一旦没有可执行位（pnpm 安装、打包拷贝丢 mode）就报
+ * `posix_spawnp failed.`。spawn 前确保 chmod 0755。
+ */
+export function ensureNodePtySpawnHelperExecutable(): { helper: string | null; error?: string } {
+  if (process.platform === "win32") return { helper: null }
+  const root = findNodePtyRoot()
+  if (!root) return { helper: null }
+  const helper = firstExisting([
+    path.join(root, "build", "Release", "spawn-helper"),
+    path.join(root, "build", "Debug", "spawn-helper"),
+    path.join(root, "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper"),
+  ])
+  if (!helper) return { helper: null }
+  try {
+    fs.accessSync(helper, fs.constants.X_OK)
+    return { helper }
+  } catch {
+    // 不可执行 → 补权限
+  }
+  try {
+    fs.chmodSync(helper, 0o755)
+    return { helper }
+  } catch (err) {
+    return { helper, error: (err as Error)?.message ?? String(err) }
+  }
+}
+
 async function spawnPty(file: string, args: string[], options: PtySpawnOptions): Promise<PtyProcess> {
   if (testSpawner) return testSpawner(file, args, options)
+  ensureNodePtySpawnHelperExecutable()
   const mod = await import("node-pty")
   return mod.spawn(file, args, {
     name: options.name,
@@ -306,7 +383,7 @@ export function resolveTerminalShell(shell: TerminalShellId): ResolvedShell | nu
   return {
     file,
     args: ["--login", "-i"],
-    name: TERMINAL_SHELL_LABELS.bash,
+    name: process.platform === "win32" ? TERMINAL_SHELL_LABELS.bash : "bash",
   }
 }
 

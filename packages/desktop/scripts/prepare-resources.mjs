@@ -132,6 +132,22 @@ for (const entry of ['src', 'scripts', 'tsconfig.json', 'tsup.config.ts', 'vites
 }
 console.log(`✓ deployed deps: ${modulesDir}`)
 
+// node-pty（macOS/Linux）靠 posix_spawnp 拉起随包 `spawn-helper`，缺可执行位就会
+// 报 `posix_spawnp failed.`。pnpm deploy / 拷贝可能丢 mode，这里显式补 0755。
+if (process.platform !== 'win32') {
+  const ptyDir = path.join(modulesDir, 'node-pty')
+  const helperCandidates = [
+    path.join(ptyDir, 'build', 'Release', 'spawn-helper'),
+    path.join(ptyDir, 'build', 'Debug', 'spawn-helper'),
+    path.join(ptyDir, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper'),
+  ]
+  for (const helper of helperCandidates) {
+    if (!fs.existsSync(helper)) continue
+    fs.chmodSync(helper, 0o755)
+    console.log(`✓ node-pty spawn-helper +x: ${helper}`)
+  }
+}
+
 // Bundle the Node runtime that runs the sidecar.
 // Windows 只能执行带 .exe 的可执行文件 —— 复制成无扩展名的 `node` 会 spawn ENOENT。
 const runtimeDir = path.join(resources, 'runtime')

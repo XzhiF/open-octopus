@@ -4,6 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import { setTreeScopeResolver } from "../tree-scope"
 import {
+  ensureNodePtySpawnHelperExecutable,
+  findNodePtyRoot,
   resetTerminalManagerForTests,
   resolveClinkLauncher,
   resolveTerminalShell,
@@ -87,6 +89,21 @@ describe("TerminalManager（node-pty 会话托管）", () => {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch {}
   })
 
+  it("macOS/Linux：spawn-helper 丢失可执行位时自动补 0755（posix_spawnp failed 根因）", () => {
+    if (process.platform === "win32") return
+    expect(findNodePtyRoot()).toBeTruthy()
+    const helper = ensureNodePtySpawnHelperExecutable().helper
+    expect(helper).toBeTruthy()
+    try {
+      fs.chmodSync(helper!, 0o644)
+      const fixed = ensureNodePtySpawnHelperExecutable()
+      expect(fixed.error).toBeUndefined()
+      fs.accessSync(helper!, fs.constants.X_OK)
+    } finally {
+      fs.chmodSync(helper!, 0o755)
+    }
+  })
+
   it("创建会话：默认 cwd = 用户 home 目录；Windows 默认 cmd，其它平台默认 bash", async () => {
     const manager = new TerminalManager()
     const meta = await manager.createSession({ cabinId: "cabin-1" })
@@ -131,11 +148,18 @@ describe("TerminalManager（node-pty 会话托管）", () => {
     }
   })
 
-  it("显式 shell：powershell 带 UTF-8 预置参数，且与默认 cmd 相互独立", async () => {
+  it("显式 shell：Windows powershell 带 UTF-8 预置参数，macOS/Linux 走 bash --login", async () => {
     const manager = new TerminalManager()
-    const meta = await manager.createSession({ cabinId: "cabin-1", shell: "powershell" })
-    expect(meta.shell).toBe("powershell")
-    expect(lastSpawn!.args).toContain("-NoLogo")
+    if (process.platform === "win32") {
+      const meta = await manager.createSession({ cabinId: "cabin-1", shell: "powershell" })
+      expect(meta.shell).toBe("powershell")
+      expect(lastSpawn!.args).toContain("-NoLogo")
+    } else {
+      const meta = await manager.createSession({ cabinId: "cabin-1", shell: "bash" })
+      expect(meta.shell).toBe("bash")
+      expect(lastSpawn!.file).toMatch(/(^|\/)bash$/)
+      expect(lastSpawn!.args).toEqual(["--login", "-i"])
+    }
   })
 
   it("attachClient 先回放 ready{buffer}，随后广播实时输出", async () => {
