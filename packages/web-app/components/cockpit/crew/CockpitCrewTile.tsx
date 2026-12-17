@@ -18,7 +18,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import type { MoodKey } from '@/components/cabin/cockpit'
-import { CREW, crewOfSlot, type CrewId } from './crew-roster'
+import { CREW, crewOfSlot, crewOfWin, type CrewId } from './crew-roster'
 import { CREW_CLIPS } from './pose-model'
 import { crewRotateMode, pickDoneClip } from './crew-motion'
 import { useCrewClipRotation } from './use-crew-clip-rotation'
@@ -146,6 +146,11 @@ export interface CockpitCrewTilesProps {
   rects: Array<{ x: number; y: number; w: number; h: number }>
   /** 格位 → 窗口 id（split.slots，与 rects 同下标）。 */
   slots?: readonly string[]
+  /**
+   * v27（2026-12-17 事项 #11）：已开窗口（带绑定船员）。有它时按窗口绑定的船员出人 ——
+   * 关掉一格 / 换位不再把后面格子的人重排；未命中（老数据 / 单测夹具）回落按格位。
+   */
+  windows?: readonly { id: string; crew?: CrewId }[]
   /** 主通讯台 streaming（瓦片按自己格子的窗口取状态）。 */
   mainStreaming?: boolean
   /** 舱面派生 mood（同一份派发到三位）。 */
@@ -154,19 +159,27 @@ export interface CockpitCrewTilesProps {
 
 /** 整层：格 1/2/3 各一位，第 4 格起不渲染。 */
 export function CockpitCrewTiles({
-  count, rects, slots = [], mainStreaming = false, mood = 'idle',
+  count, rects, slots = [], windows = [], mainStreaming = false, mood = 'idle',
 }: CockpitCrewTilesProps) {
   const tiles = []
   for (let i = 0; i < Math.min(count, 3); i++) {
-    const crew = crewOfSlot(i)
+    const winId = slots[i] ?? null
+    const bound = winId && winId !== 'main'
+      ? windows.find((win) => win.id === winId)
+      : null
+    // 绑定优先；'main' 固定汐音；未绑定回落旧格位规则。
+    const crew = winId === 'main'
+      ? crewOfSlot(0)
+      : (bound?.crew ? crewOfWin(bound) : crewOfSlot(i))
     const rect = rects[i]
     if (!crew || !rect) continue
     tiles.push(
       <CockpitCrewTile
-        key={crew}
+        // 溢出规则下第 3 格也可能是汐音（与主台同人）—— key 不能用 crew 单独拼。
+        key={`${winId ?? i}-${crew}`}
         crew={crew}
         slotIndex={i}
-        winId={slots[i] ?? null}
+        winId={winId}
         mainStreaming={mainStreaming}
         mood={mood}
         {...rect}

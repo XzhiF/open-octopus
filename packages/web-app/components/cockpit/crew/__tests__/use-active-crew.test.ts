@@ -69,4 +69,34 @@ describe('useActiveCrew', () => {
     h.activeWin = 'w1'
     expect(renderHook(() => useActiveCrew()).result.current).toBe('xiyin')
   })
+
+  // v27（2026-12-17 事项 #11）：关掉 B 窗后，C 窗保持自己绑定的船员（不再因为下标前移变青柠）。
+  it('窗口绑定船员：关掉前一扇浮窗，后一扇仍保持绑定（关闭窗口不重排）', () => {
+    // B=青柠(w1)、C=紫苑(w2)；现在 B 已关，只剩 w2
+    h.state.wins.windows = [{ id: 'w2', crew: 'ziyuan', min: false }]
+    h.activeWin = 'w2'
+    expect(renderHook(() => useActiveCrew()).result.current).toBe('ziyuan')
+  })
+
+  it('窗口绑定船员：并排 / 主台收起分支同样按绑定取人', () => {
+    h.state.wins.windows = [
+      { id: 'w1', crew: 'qingning', min: false },
+      { id: 'w2', crew: 'ziyuan', min: false },
+    ]
+    h.state.chatWindow = { open: true, mini: false, docked: true }
+    h.state.duo.panes = { left: 'w1', right: 'w2', single: false }
+    expect(renderHook(() => useActiveCrew()).result.current).toBe('ziyuan')
+    h.state.duo.panes = { left: 'w2', right: 'w1', single: false }
+    expect(renderHook(() => useActiveCrew()).result.current).toBe('qingning')
+  })
+
+  it('溢出规则：第 3 扇浮窗绑定汐音', () => {
+    h.state.wins.windows = [
+      { id: 'w1', crew: 'qingning', min: false },
+      { id: 'w2', crew: 'ziyuan', min: false },
+      { id: 'w3', crew: 'xiyin', min: false },
+    ]
+    h.activeWin = 'w3'
+    expect(renderHook(() => useActiveCrew()).result.current).toBe('xiyin')
+  })
 })

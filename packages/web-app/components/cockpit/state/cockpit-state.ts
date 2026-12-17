@@ -11,6 +11,7 @@ import type { LlmUsageAggregates } from '@octopus/shared'
 import type { ContextUsageData, ChatSendMeta, ChatSeedMeta } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort, ModelPreset } from '@/lib/agent/composer-settings'
 import type { MoodKey } from '@/components/cabin/cockpit'
+import type { CrewId } from '../crew/crew-roster'
 import type { SplitLayoutId } from '../chat/split-layout'
 import type { DuoPanes } from '../chat/duo-layout'
 
@@ -243,6 +244,11 @@ export interface CockpitPopWin {
   title: string
   rect: CockpitRect
   min: boolean
+  /**
+   * v27（2026-12-17 事项 #11）：开窗时绑定的船员 —— 关掉别的窗不会重排；
+   * 缺省（老窗口对象 / 单测夹具）按汐音处理。
+   */
+  crew?: CrewId
 }
 
 /** 回传入场动画锚点：渲染侧按 Date.now()-at < 1400 命中行/卡。 */

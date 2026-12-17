@@ -116,7 +116,7 @@ export function SplitLayoutPicker() {
  * 顶部坞条退役后这里不再有任何条，只剩拖拽热区（都是 fixed，不被任何容器裁）。
  */
 export function CockpitSplitDock() {
-  const { split, layer, sceneOpen, chat } = useCockpitState()
+  const { split, layer, sceneOpen, chat, wins } = useCockpitState()
   const { mood } = useCockpit()
   const frame = useSplitFrame()
   const dragState = useDockDragState()
@@ -248,6 +248,7 @@ export function CockpitSplitDock() {
           count={split.slots.length}
           rects={rects}
           slots={split.slots}
+          windows={wins.windows}
           mainStreaming={chat?.streaming ?? false}
           mood={mood}
         />

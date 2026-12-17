@@ -61,6 +61,7 @@ import {
 import { refreshSplitFrame, useSplitFrame } from '../chat/split-frame'
 import { duoPanes } from '../chat/duo-layout'
 import { GATE_SLOT_PREFIX, isGateSlot } from '../chat/split-layout'
+import { pickFloatingCrew } from '../crew/crew-roster'
 import { gateWinsSnapshot, setGateMin } from '../gate/gate-store'
 
 const CockpitStateContext = createContext<CockpitState | null>(null)
@@ -635,7 +636,15 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     const id = `w${++winSeqRef.current}`
     setWindows((prev) => (prev.length >= COCKPIT_WIN_LIMIT
       ? prev
-      : [...prev, { id, threadKey, sessionId: null, title: '', rect, min: false }]))
+      : [...prev, {
+        id,
+        threadKey,
+        sessionId: null,
+        title: '',
+        rect,
+        min: false,
+        crew: pickFloatingCrew(prev.map((win) => win.crew)),
+      }]))
     if (splitOnRef.current) splitPlace(id)
     // v25-duo：不分屏时新窗默认进右栏并排（第 3 扇起把原右栏挤进后台）。
     else duoPlace(id)
@@ -654,7 +663,15 @@ export function CockpitStateProvider({ entryCabinId, children }: CockpitStatePro
     const id = `w${++winSeqRef.current}`
     setWindows((prev) => (prev.length >= COCKPIT_WIN_LIMIT
       ? prev
-      : [...prev, { id, threadKey: null, sessionId: null, title: '新会话', rect, min: false }]))
+      : [...prev, {
+        id,
+        threadKey: null,
+        sessionId: null,
+        title: '新会话',
+        rect,
+        min: false,
+        crew: pickFloatingCrew(prev.map((win) => win.crew)),
+      }]))
     if (splitOnRef.current) splitPlace(id)
     else duoPlace(id)
     return true

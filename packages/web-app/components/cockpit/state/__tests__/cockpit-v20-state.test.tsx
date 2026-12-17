@@ -126,6 +126,34 @@ describe('v25-duo 并排栏位（2026-12-16 用户）', () => {
   })
 })
 
+describe('v27 窗口绑定船员（2026-12-17 事项 #11）', () => {
+  it('开窗时从空闲池领船员；关窗只释放自己；第 3 扇起回落汐音；关掉后重开领回空位', () => {
+    const { result } = renderHook(() => useCockpitState(), { wrapper })
+    act(() => { result.current.wins.openWindow('job:1', rect) })
+    act(() => { result.current.wins.openWindow('job:2', rect) })
+    expect(result.current.wins.windows.map((win) => win.crew)).toEqual(['qingning', 'ziyuan'])
+
+    // 关掉第 1 扇（青柠）→ 第 2 扇（紫苑）绑定不变
+    act(() => result.current.wins.closeWindow(result.current.wins.windows[0].id))
+    expect(result.current.wins.windows).toHaveLength(1)
+    expect(result.current.wins.windows[0].crew).toBe('ziyuan')
+
+    // 再开一扇 → 领到空出来的青柠
+    act(() => { result.current.wins.openWindow('job:3', rect) })
+    expect(result.current.wins.windows.map((win) => win.crew)).toEqual(['ziyuan', 'qingning'])
+
+    // 第 3 扇（池空）→ 汐音
+    act(() => { result.current.wins.openWindow('job:4', rect) })
+    expect(result.current.wins.windows.map((win) => win.crew)).toEqual(['ziyuan', 'qingning', 'xiyin'])
+  })
+
+  it('草稿窗也领船员', () => {
+    const { result } = renderHook(() => useCockpitState(), { wrapper })
+    act(() => { result.current.wins.openDraftWindow(rect) })
+    expect(result.current.wins.windows[0].crew).toBe('qingning')
+  })
+})
+
 describe('v20 停靠 / 面板 / flash', () => {
   it('openWithFocus 清 docked + mini；面板带入参；flash nonce 递增', () => {
     const { result } = renderHook(() => useCockpitState(), { wrapper })
