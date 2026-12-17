@@ -17,7 +17,7 @@ import { useAgentChat, type UseAgentChatApiOverride, type ChatSubagentRef, type 
 import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
-import { useComposerSettings } from '@/hooks/useComposerSettings'
+import { rememberComposerSessionModel, useComposerSettings } from '@/hooks/useComposerSettings'
 import { readComposerProvider, writeComposerProvider, pickConfiguredProvider } from '@/lib/agent/composer-provider'
 import { fetchResolvedModelTiers, fetchAvailableModels, configuredProvidersOf, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
 import { useKcFeed } from '@/hooks/use-kc-feed'
@@ -636,7 +636,7 @@ export function ChatPane({
     autoCompactWindow, setAutoCompactWindow,
     autoCompactPercent, setAutoCompactPercent,
     presets: modelPresets,
-  } = useComposerSettings(pickerProvider)
+  } = useComposerSettings(pickerProvider, sessionId)
 
   // 自动压缩点随每次发送带上：Claude 只在 1M 档位且勾选时给绝对值；Pi 勾选时给
   // 窗口百分比（服务端换算成 reserveTokens）。未设置 = 字段缺省，不覆盖默认。
@@ -1080,6 +1080,7 @@ export function ChatPane({
         // First prompt creates the session (lazy). cwd/workspace is chosen here,
         // not when the empty "+" tab was opened.
         const providerForNew = pickerProvider
+        const pendingModelForNew = model
         pendingMessageRef.current = {
           message,
           subagents: opts?.subagents,
@@ -1109,6 +1110,8 @@ export function ChatPane({
             cloneLabel: identityCloneLabel,
             firstMessage: message,
           })
+          // 草稿里选的模型钉到刚建好的会话上（否则切到新会话会回落默认模型）。
+          rememberComposerSessionModel(created.id, providerForNew, pendingModelForNew)
           setSessionId(created.id)
         })
       }
@@ -1180,6 +1183,7 @@ export function ChatPane({
         setActiveTask(task)
         void refreshChatTasks()
         void refreshSessions()
+        rememberComposerSessionModel(sid, providerForTask, modelForTask)
         setSessionId(sid)
         // Send from the render that has `sid` as the hook's session — the
         // closure captured here still holds the pre-create null id (2026-10-29
