@@ -35,6 +35,7 @@ export interface SetupStatusResponse {
   skipped: boolean
   preferredAgent: SetupPreferredAgent
   completedAt: string | null
+  wizardVersion?: number
   recommended: 'pi'
   agents: SetupAgentInfo[]
   paths: SetupPaths
@@ -47,6 +48,7 @@ export interface SetupStateResponse {
   skipped: boolean
   preferredAgent: SetupPreferredAgent
   completedAt: string | null
+  wizardVersion?: number
 }
 
 export interface SetupCompleteResponse {
@@ -57,6 +59,7 @@ export interface SetupCompleteResponse {
     skipped: boolean
     preferredAgent: SetupPreferredAgent
     completedAt: string | null
+    wizardVersion?: number
   }
 }
 

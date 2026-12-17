@@ -9,12 +9,16 @@ import { resolveSetupHomeDir } from './detection'
 
 export type SetupPreferredAgent = 'pi' | 'claude'
 
+/** 向导状态结构版本；未来向导重大改版需要重新弹一次时据此判断。 */
+export const CURRENT_DESKTOP_SETUP_WIZARD_VERSION = 1
+
 export interface DesktopSetupState {
   /** 用户点了完成或跳过；为 true 时不再自动弹出向导。 */
   completed: boolean
   skipped: boolean
   preferredAgent: SetupPreferredAgent
   completedAt: string | null
+  wizardVersion: number
 }
 
 export const DEFAULT_DESKTOP_SETUP_STATE: DesktopSetupState = {
@@ -22,6 +26,7 @@ export const DEFAULT_DESKTOP_SETUP_STATE: DesktopSetupState = {
   skipped: false,
   preferredAgent: 'pi',
   completedAt: null,
+  wizardVersion: CURRENT_DESKTOP_SETUP_WIZARD_VERSION,
 }
 
 export function getDesktopSetupStatePath(
@@ -43,6 +48,11 @@ function normalizeState(raw: unknown): DesktopSetupState {
     completedAt: typeof record.completedAt === 'string' && record.completedAt.trim()
       ? record.completedAt
       : null,
+    wizardVersion: typeof record.wizardVersion === 'number'
+      && Number.isInteger(record.wizardVersion)
+      && record.wizardVersion > 0
+      ? record.wizardVersion
+      : CURRENT_DESKTOP_SETUP_WIZARD_VERSION,
   }
 }
 

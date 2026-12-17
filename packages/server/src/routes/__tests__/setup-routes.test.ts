@@ -47,6 +47,7 @@ describe('Setup Routes — /api/setup', () => {
     expect(data.completed).toBe(false)
     expect(data.skipped).toBe(false)
     expect(data.preferredAgent).toBe('pi')
+    expect(data.wizardVersion).toBe(1)
     expect(data.recommended).toBe('pi')
     expect(Array.isArray(data.agents)).toBe(true)
     expect(data.agents.map((a: { id: string }) => a.id)).toEqual(['pi', 'claude'])
@@ -134,7 +135,7 @@ describe('Setup Routes — /api/setup', () => {
     expect(res.status).toBe(200)
     const data = await res.json()
     expect(data.ok).toBe(true)
-    expect(data.state).toMatchObject({ completed: false, skipped: false, preferredAgent: 'pi', completedAt: null })
+    expect(data.state).toMatchObject({ completed: false, skipped: false, preferredAgent: 'pi', completedAt: null, wizardVersion: 1 })
     expect(fs.existsSync(statePath())).toBe(false)
 
     const status = await (await app.request('/status')).json()

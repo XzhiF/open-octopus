@@ -185,9 +185,11 @@ interface SetupStatusResponse {
 
 ### 5.1 入口与触发
 
-- 触发点：桌面端启动并进入 SPA 后，在渲染主界面之前调用 `GET /api/setup/status`。
-- 仅当本机**尚未完成 / 跳过**向导时，展示全屏向导；完成后写入 `~/.octopus/desktop-setup.json`。
-- `completed` / `skipped` 后不再自动弹出；在「设置 → 模型管理」（或设置页新入口「重新打开启动向导」）可手动重开。
+- 触发点：桌面端启动进入 SPA 后，先调用 `GET /api/setup/state`（只读 `desktop-setup.json`，**不检测**）。
+- 仅当 `active && !state.completed`（桌面端且尚未完成/跳过）时，才再调用 `GET /api/setup/status` 做环境检测并展示全屏向导；完成后写入 `~/.octopus/desktop-setup.json`。
+- `completed` / `skipped` 后每次启动**不再调用检测接口**，直接进主界面；在「设置 → 模型管理」点「启动向导」（`POST /api/setup/reset`）可手动重开。
+- 状态里带 `wizardVersion`（当前 1），供未来向导重大改版时判断是否需要重弹；普通迭代不弹。
+- 老用户升级时若没有状态文件，首次会看到一次向导（已配置的话 Step 1 直接显示就绪，确认即可）。
 - dev 环境（`pnpm dev`）默认不自动弹，避免打扰开发；桌面端通过 `OCTOPUS_BRANCH=desktop` / 桌面 run 标记启用，也可以通过环境变量 `OCTOPUS_DESKTOP_SETUP=1` 强制打开用于联调。
 
 ### 5.2 四步流程
@@ -227,7 +229,8 @@ interface SetupStatusResponse {
 
 ## 6. 检测逻辑（实现口径）
 
-> 原则：**只读、无副作用、不返回密钥、超时短**。检测结果不缓存跨请求（重新检测总是新鲜）；单个检测项失败不应拖垮整个向导。
+> 原则：**只读、无副作用、不返回密钥、超时短**。向导的 `/api/setup/status` 不缓存跨请求（重新检测总是新鲜）；单个检测项失败不应拖垮整个向导。
+> Chat 里的可用性展示不复用这个「总是新鲜」接口，改用带缓存的 `/api/agents/availability`（设计见 `43-chat-agent-readiness.md`）。
 
 ### 6.1 Claude 检测
 
@@ -256,18 +259,18 @@ interface SetupStatusResponse {
 ### 6.3 API 提案
 
 ```http
-GET /api/setup/status
-→ 200 SetupStatusResponse（见 §4.2）
+GET /api/setup/state      // Gate 启动时先读（廉价，不检测）
+→ 200 { active, completed, skipped, preferredAgent, completedAt, wizardVersion }
+
+GET /api/setup/status     // 仅 active && !completed 时调用；强制新鲜检测
+→ 200 SetupStatusResponse（见 §4.2，含 wizardVersion）
 
 POST /api/setup/complete
 body: { "action": "completed" | "skipped", "preferredAgent": "claude" | "pi" }
-→ 200 { ok: true, state: { completed, skipped, preferredAgent, completedAt } }
-
-GET /api/setup/state
-→ 200 { completed, skipped, preferredAgent, completedAt }
+→ 200 { ok: true, active, state: { completed, skipped, preferredAgent, completedAt, wizardVersion } }
 
 POST /api/setup/reset     // 设置页“重新打开启动向导”用
-→ 200 { ok: true }
+→ 200 { ok: true, active, state }
 ```
 
 - 持久化位置：`~/.octopus/desktop-setup.json`（原子写：临时文件 + rename）。**不要**复用 agent config 的 `onboarding_completed`（那是 org 级 Agent 配置，见 §2.1）。
@@ -472,14 +475,16 @@ moa:
   - `packages/server/src/routes/setup.ts`：`GET /api/setup/status`、`GET /api/setup/state`、`POST /api/setup/complete`、`POST /api/setup/reset`；路由已在 `packages/server/src/index.ts` 挂到 `/api/setup`。
   - 启用开关：`OCTOPUS_BRANCH=desktop`（桌面 sidecar 自动设置）或联调 `OCTOPUS_DESKTOP_SETUP=1`。
 - **前端**：
-  - `packages/web-app/components/setup/DesktopSetupGate.tsx`：在 `AppShell` 内包裹主壳；`active && !completed` 时用向导替换主界面；完成/跳过写状态后进入主界面；完成时同步 `writeComposerProvider(preferredAgent)` 让新会话默认引擎跟随选择（跳过不覆盖）。
+  - `packages/web-app/components/setup/DesktopSetupGate.tsx`：在 `AppShell` 内包裹主壳；启动先读 `/api/setup/state`，只有 `active && !completed` 才调用 `/api/setup/status` 做检测并用向导替换主界面；已完成/跳过每次启动零检测；完成时同步 `writeComposerProvider(preferredAgent)` 让新会话默认引擎跟随选择（跳过不覆盖）。
+  - `packages/server/src/services/setup/store.ts`：状态新增 `wizardVersion`（当前 1，缺省自动补）。
+  - 2026-12-17 修订：`GET /api/setup/status` 不再被启动路径调用；`DesktopSetupGate` 单测新增「已完成/未激活不调用 /status」「/status 失败不阻塞进入」等用例。
   - `packages/web-app/components/setup/DesktopSetupWizard.tsx` + `desktop-setup.css`：四步生产界面（无原型演示场景切换）；检测动画、主推 Pi 卡片、复制 tabs（发给 Claude Code / 发给 Pi / 完整 YAML 样例）、可选输入实时更新文案、复制反馈、重新检测、打开文件位置（`octopusDesktop.revealPath`）、手动编辑跳 `/system/models`（记 skipped）。
   - `packages/web-app/components/setup/setup-prompts.ts`：纯函数生成完整 `models.yaml` 样例（含 `moa`、无 `cost`）与 prompt。
   - `packages/web-app/lib/setup-api.ts`：`/api/setup/*` 客户端。
   - `packages/web-app/components/system/model-config-page.tsx`：工具栏新增「启动向导」按钮（`POST /api/setup/reset`，桌面端回到 `/` 自动弹出）。
 - **测试**：
   - `packages/server/src/services/__tests__/setup-detection.test.ts`（14 项）+ `packages/server/src/routes/__tests__/setup-routes.test.ts`（7 项）。
-  - `packages/web-app/components/setup/__tests__/{setup-prompts.test.ts,DesktopSetupWizard.test.tsx,DesktopSetupGate.test.tsx}` + `components/providers/__tests__/app-shell.test.tsx`（16 项）。
+  - `packages/web-app/components/setup/__tests__/{setup-prompts.test.ts,DesktopSetupWizard.test.tsx,DesktopSetupGate.test.tsx}` + `components/providers/__tests__/app-shell.test.tsx`（17 项，含 Gate 的 state-first 用例）。
   - 真机 Playwright E2E（`OCTOPUS_DESKTOP_SETUP=1` + 隔离 `OCTOPUS_SETUP_HOME`）：新机 → 主推 Pi → 复制含 MoA 样例 → 写 `models.yaml` → 重新检测 ready → 完成 → 写 `desktop-setup.json` + localStorage provider=pi → 刷新不再弹 → `/system/models`「启动向导」可重开；console errors = 0。
 
 ## 10. 测试与验收标准

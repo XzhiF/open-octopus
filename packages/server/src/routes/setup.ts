@@ -41,6 +41,7 @@ export function createSetupRoutes(): Hono {
       skipped: state.skipped,
       preferredAgent: state.preferredAgent,
       completedAt: state.completedAt,
+      wizardVersion: state.wizardVersion,
       recommended: detection.recommended,
       agents: detection.agents,
       paths: detection.paths,
@@ -56,6 +57,7 @@ export function createSetupRoutes(): Hono {
       skipped: state.skipped,
       preferredAgent: state.preferredAgent,
       completedAt: state.completedAt,
+      wizardVersion: state.wizardVersion,
     })
   })
 
@@ -79,6 +81,7 @@ export function createSetupRoutes(): Hono {
       skipped: action === 'skipped',
       preferredAgent,
       completedAt: new Date().toISOString(),
+      wizardVersion: current.wizardVersion,
     })
     return c.json({
       ok: true,

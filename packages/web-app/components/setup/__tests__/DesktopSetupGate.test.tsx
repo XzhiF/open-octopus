@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SetupStatusResponse } from '@/lib/setup-api'
+import type { SetupStateResponse, SetupStatusResponse } from '@/lib/setup-api'
 
 const mocks = vi.hoisted(() => ({
+  fetchSetupState: vi.fn(),
   fetchSetupStatus: vi.fn(),
   completeSetup: vi.fn(),
   resetSetup: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock('@/lib/setup-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/setup-api')>()
   return {
     ...actual,
+    fetchSetupState: mocks.fetchSetupState,
     fetchSetupStatus: mocks.fetchSetupStatus,
     completeSetup: mocks.completeSetup,
     resetSetup: mocks.resetSetup,
@@ -20,6 +22,18 @@ vi.mock('@/lib/setup-api', async (importOriginal) => {
 
 import { DesktopSetupGate } from '../DesktopSetupGate'
 
+function makeState(overrides: Partial<SetupStateResponse> = {}): SetupStateResponse {
+  return {
+    active: true,
+    completed: false,
+    skipped: false,
+    preferredAgent: 'pi',
+    completedAt: null,
+    wizardVersion: 1,
+    ...overrides,
+  }
+}
+
 function makeStatus(overrides: Partial<SetupStatusResponse> = {}): SetupStatusResponse {
   return {
     active: true,
@@ -27,6 +41,7 @@ function makeStatus(overrides: Partial<SetupStatusResponse> = {}): SetupStatusRe
     skipped: false,
     preferredAgent: 'pi',
     completedAt: null,
+    wizardVersion: 1,
     recommended: 'pi',
     agents: [
       { id: 'pi', label: 'Pi', status: 'not_configured', detected: false, detail: '未找到 ~/.octopus/models.yaml', source: '无', models: 0 },
@@ -49,37 +64,44 @@ describe('DesktopSetupGate', () => {
         removeEventListener: vi.fn(),
       })),
     })
-    mocks.completeSetup.mockResolvedValue({ ok: true, active: true, state: { completed: true, skipped: true, preferredAgent: 'pi', completedAt: 'x' } })
+    mocks.completeSetup.mockResolvedValue({ ok: true, active: true, state: { completed: true, skipped: true, preferredAgent: 'pi', completedAt: 'x', wizardVersion: 1 } })
   })
 
-  it('shows children when setup is inactive', async () => {
-    mocks.fetchSetupStatus.mockResolvedValue(makeStatus({ active: false }))
+  it('shows children when setup is inactive without running detection', async () => {
+    mocks.fetchSetupState.mockResolvedValue(makeState({ active: false }))
     render(<DesktopSetupGate><div data-testid="main-app">main</div></DesktopSetupGate>)
     expect(screen.getByTestId('main-app')).toBeInTheDocument()
-    await waitFor(() => expect(mocks.fetchSetupStatus).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.fetchSetupState).toHaveBeenCalled())
+    expect(mocks.fetchSetupStatus).not.toHaveBeenCalled()
     expect(screen.queryByTestId('desktop-setup-wizard')).not.toBeInTheDocument()
   })
 
-  it('shows children when setup already completed', async () => {
-    mocks.fetchSetupStatus.mockResolvedValue(makeStatus({ completed: true }))
+  it('shows children when setup already completed without running detection', async () => {
+    mocks.fetchSetupState.mockResolvedValue(makeState({ completed: true, skipped: true }))
     render(<DesktopSetupGate><div data-testid="main-app">main</div></DesktopSetupGate>)
-    await waitFor(() => expect(mocks.fetchSetupStatus).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.fetchSetupState).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.fetchSetupState).toHaveBeenCalledTimes(1))
+    expect(mocks.fetchSetupStatus).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByTestId('desktop-setup-wizard')).not.toBeInTheDocument())
     expect(screen.getByTestId('main-app')).toBeInTheDocument()
   })
 
-  it('shows children when status request fails (never blocks entry)', async () => {
-    mocks.fetchSetupStatus.mockRejectedValue(new Error('offline'))
+  it('shows children when state request fails (never blocks entry)', async () => {
+    mocks.fetchSetupState.mockRejectedValue(new Error('offline'))
     render(<DesktopSetupGate><div data-testid="main-app">main</div></DesktopSetupGate>)
     expect(screen.getByTestId('main-app')).toBeInTheDocument()
-    await waitFor(() => expect(mocks.fetchSetupStatus).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.fetchSetupState).toHaveBeenCalled())
+    expect(mocks.fetchSetupStatus).not.toHaveBeenCalled()
   })
 
   it('shows wizard when active & not completed; skip enters main app without overriding provider', async () => {
     window.localStorage.clear()
+    mocks.fetchSetupState.mockResolvedValue(makeState())
     mocks.fetchSetupStatus.mockResolvedValue(makeStatus())
     render(<DesktopSetupGate><div data-testid="main-app">main</div></DesktopSetupGate>)
     await waitFor(() => expect(screen.getByTestId('desktop-setup-wizard')).toBeInTheDocument())
+    expect(mocks.fetchSetupState).toHaveBeenCalledTimes(1)
+    expect(mocks.fetchSetupStatus).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('main-app')).not.toBeInTheDocument()
 
     // wizard initially scans; wait until step 1 done
@@ -92,9 +114,20 @@ describe('DesktopSetupGate', () => {
     expect(window.localStorage.getItem('octopus.composer.provider.v1')).toBeNull()
   })
 
+  it('falls back to children when status detection fails after state says wizard is needed', async () => {
+    mocks.fetchSetupState.mockResolvedValue(makeState())
+    mocks.fetchSetupStatus.mockRejectedValue(new Error('offline'))
+    render(<DesktopSetupGate><div data-testid="main-app">main</div></DesktopSetupGate>)
+    expect(screen.getByTestId('main-app')).toBeInTheDocument()
+    await waitFor(() => expect(mocks.fetchSetupStatus).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('desktop-setup-wizard')).not.toBeInTheDocument())
+    expect(screen.getByTestId('main-app')).toBeInTheDocument()
+  })
+
   it('completing wizard applies preferredAgent as default composer provider', async () => {
     window.localStorage.clear()
-    mocks.completeSetup.mockResolvedValue({ ok: true, active: true, state: { completed: true, skipped: false, preferredAgent: 'pi', completedAt: 'x' } })
+    mocks.completeSetup.mockResolvedValue({ ok: true, active: true, state: { completed: true, skipped: false, preferredAgent: 'pi', completedAt: 'x', wizardVersion: 1 } })
+    mocks.fetchSetupState.mockResolvedValue(makeState())
     mocks.fetchSetupStatus.mockResolvedValue(makeStatus({
       agents: [
         { id: 'pi', label: 'Pi', status: 'ready', detected: true, detail: '3 个模型可用 · GW_API_KEY 已设置', source: '~/.octopus/models.yaml', models: 3 },
