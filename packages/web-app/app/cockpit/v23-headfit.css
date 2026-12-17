@@ -223,6 +223,17 @@
 .ck12-cwin.is-slot .ck12-cwin-head[data-head-tight] {
   gap: 4px;
 }
+/* 2026-12-17 用户：少信息（窄档）时不显示改名按钮，把位置让给更重要的 CTX；
+   跟主会话一样，窄档要能看见上下文占用（%）。 */
+.ck12-cwin-head[data-head-tight] .ck12-cwin-rename { display: none !important; }
+.ck12-cwin-head[data-head-tight] .ck12-cwin-idchip {
+  max-width: 76px;
+  padding: 0 5px;
+}
+.ck12-cwin-head[data-head-tight] .ck12-cwin-title,
+.ck12-cwin-head[data-head-tight] .ck12-cwin-title-in {
+  min-width: 32px;
+}
 /* 模型名截断：`claude · Opus 4.5 · high` → `claude · Op…` */
 [data-head-tight] .ck12-telem .ck12-tc.is-model > b {
   display: block;

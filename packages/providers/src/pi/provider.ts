@@ -3,7 +3,7 @@ import type { LLMCallRecord } from '../llm-call-tracker'
 import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
 import { mapPiEventToChunks, MapperState, buildContextUsageChunk } from './event-mapper'
-import { loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
+import { loadModelAliasConfig, resolveModelAlias, resolveDefaultModelFromConfig } from '@octopus/shared'
 import type { TokenUsage, ModelUsage } from '@octopus/shared'
 import { TokenAggregator } from './token-aggregator'
 import { SessionCache } from './session-cache'
@@ -380,6 +380,17 @@ export class PiAgentProvider implements IAgentProvider {
     return this.cachedConfig
   }
 
+  /** 强制重读 models.yaml 一次（仅当缓存里找不到传入模型时使用） */
+  private reloadConfig(): any {
+    this.configLoaded = true
+    try {
+      this.cachedConfig = loadModelAliasConfig()
+    } catch {
+      this.cachedConfig = undefined
+    }
+    return this.cachedConfig
+  }
+
   /** Get custom providers for adapter */
   private getCustomProviders(): any {
     const config = this.loadConfig()
@@ -387,14 +398,51 @@ export class PiAgentProvider implements IAgentProvider {
     return cp && Object.keys(cp).length > 0 ? cp : undefined
   }
 
-  /** Resolve model tier alias to actual model ID (e.g. "pro-max" → "my-ai/glm-5.2") */
+  /** Resolve model tier alias to actual model ID (e.g. "pro-max" → "my-ai/glm-5.2").
+   *  No model → models.yaml `default_model` → latest `default` tier. */
   private resolveModelName(model: string | undefined): string | undefined {
-    if (!model) return undefined
     const config = this.loadConfig()
+    if (!model) return config ? resolveDefaultModelFromConfig('pi', config) : undefined
     if (!config) return model
     // Try resolving as a tier alias for the pi provider
     const resolved = resolveModelAlias(model, 'pi', config)
     return resolved ?? model
+  }
+
+  /**
+   * 传进来的模型在已有缓存里是否「读不到」：
+   * - 显式 provider/model：provider 在缓存 custom_providers 里但模型 id 不在；
+   * - 或者 provider 既不在 custom_providers 也不在内置映射里（可能是手改新增的 custom provider）。
+   * 命中时 sendQuery 会立即重读一次 models.yaml 再解析。
+   */
+  private isModelMissingFromCachedConfig(model: string | undefined, resolved: string | undefined): boolean {
+    if (!model) return false
+    const config = this.loadConfig()
+    if (!config) return false
+    const custom = (config.custom_providers ?? {}) as Record<string, { models?: Array<{ id?: string }> }>
+    const check = (ref: string): boolean => {
+      const slash = ref.indexOf('/')
+      if (slash <= 0) return false
+      const provider = ref.slice(0, slash)
+      const id = ref.slice(slash + 1)
+      const customDef = custom[provider]
+      if (customDef) return !(customDef.models ?? []).some((m) => m?.id === id)
+      return !(provider in PROVIDER_ENV_MAP)
+    }
+    return (resolved ? check(resolved) : false) || check(model)
+  }
+
+  /**
+   * 先按缓存解析；若传入模型在缓存里找不到，立即重读一次 models.yaml 再解析。
+   * 平时仍然只读一次（懒缓存），只有「读不到模型」时才刷新。
+   */
+  private resolveModelNameWithFallback(model: string | undefined): string | undefined {
+    const resolved = this.resolveModelName(model)
+    if (model && this.isModelMissingFromCachedConfig(model, resolved)) {
+      this.reloadConfig()
+      return this.resolveModelName(model)
+    }
+    return resolved
   }
 
   constructor() {
@@ -501,6 +549,10 @@ export class PiAgentProvider implements IAgentProvider {
     // Build safe env
     const filteredEnv = buildSessionEnv(options)
 
+    // Resolve model name early (before bridge) for token tracking and identity injection.
+    // 传入模型在懒缓存里读不到时，这里会立即重读一次 models.yaml 再解析。
+    const resolvedModelName = this.resolveModelNameWithFallback(options?.model)
+
     // Inject custom provider API keys into filteredEnv
     // (buildSessionEnv only allows known prefixes like DASHSCOPE_, OPENAI_, etc.)
     const customProviders = this.getCustomProviders()
@@ -542,9 +594,6 @@ export class PiAgentProvider implements IAgentProvider {
 
     // Reset tracker for this query
     this.llmTracker.reset()
-
-    // Resolve model name early (before bridge) for token tracking and identity injection
-    const resolvedModelName = this.resolveModelName(options?.model)
 
     // Create bridge with event mapper
     const mapperState = new MapperState()

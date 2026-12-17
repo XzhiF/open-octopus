@@ -19,6 +19,7 @@ import type { CabinDAO } from "../../db/dao/cabin-dao"
 import type { CabinJobEventRow } from "../../db/types"
 import type { CabinService } from "./cabin-service"
 import { askOptionLabels, formatReceiptLine, formatRelayMessage, firstAskQuestion } from "./cabin-brief"
+import { turnModelBody, type TurnModelContext } from "../agent/turn-model"
 
 const now = () => new Date().toISOString()
 
@@ -731,14 +732,19 @@ export class CabinDecisionService {
    * 送进一个会话一轮。只等「已被受理」的信号（首块或被拒），不等整轮跑完 ——
    * 否则提交决策会卡在 doer 的整段生成上（design 25 §5.6 第 5 步要求提交即回执）。
    */
-  private async postTurn(sessionId: string, org: string, message: string): Promise<{ ok: boolean; status: number }> {
+  private async postTurn(
+    sessionId: string,
+    org: string,
+    message: string,
+    modelContext?: TurnModelContext,
+  ): Promise<{ ok: boolean; status: number }> {
     if (process.env.OCTOPUS_CHAT_AUTO_WAKE === "0") return { ok: false, status: 0 }
     const port = process.env.PORT ?? "3001"
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/agent/sessions/${sessionId}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer agent", "X-Octopus-Org": org },
-        body: JSON.stringify({ message, wake: true, ephemeral: true }),
+        body: JSON.stringify({ message, wake: true, ephemeral: true, ...turnModelBody(modelContext) }),
       })
       if (!response.ok) return { ok: false, status: response.status }
       if (!response.body) return { ok: true, status: response.status }
@@ -779,6 +785,8 @@ export class CabinDecisionService {
     subject?: { kind: "task" | "delegation"; id: string }
     framing?: string
     actor?: string
+    /** 当前 chat 本轮模型上下文（调用时传入，不落库）。 */
+    modelContext?: TurnModelContext
   }): Promise<{ record: DecisionRecord; already: boolean; delivered: boolean }> {
     const askId = input.askId?.trim()
     if (!askId) throw new CabinDecisionError("缺少 askId", 400)
@@ -807,7 +815,14 @@ export class CabinDecisionService {
     }
 
     const card = this.findAskCard(cabinId, askId)
-    const { content, delivered } = await this.deliverToDoer(cabinId, record, card?.payload, "assistant", input.framing)
+    const { content, delivered } = await this.deliverToDoer(
+      cabinId,
+      record,
+      card?.payload,
+      "assistant",
+      input.framing,
+      input.modelContext,
+    )
 
     this.appendDecisionEvent(cabinId, record, delivered ? "relayed" : "decided", {
       channel: "assistant", framing: input.framing ?? null, delivered,
@@ -829,6 +844,7 @@ export class CabinDecisionService {
     payload: AskCardPayload | undefined,
     channel: "assistant" | "fallback",
     framing?: string,
+    modelContext?: TurnModelContext,
   ): Promise<{ content: string; delivered: boolean }> {
     const authorSessionId = payload?.authorSessionId
     const content = channel === "assistant"
@@ -849,7 +865,7 @@ export class CabinDecisionService {
     const delays = [0, 2_000, 5_000]
     for (const delay of delays) {
       if (delay) await new Promise((r) => setTimeout(r, delay))
-      const res = await this.postTurn(authorSessionId, main.org, content)
+      const res = await this.postTurn(authorSessionId, main.org, content, modelContext)
       if (res.ok) return { content, delivered: true }
     }
     return { content, delivered: false }

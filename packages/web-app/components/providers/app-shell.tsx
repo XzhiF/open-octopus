@@ -5,6 +5,7 @@ import { AppNavProvider, useAppNavigation } from '@/lib/app-navigation'
 import { DesktopWindowsProvider } from '@/lib/desktop-windows'
 import { CABIN_COMPONENTS } from '@/lib/route-components'
 import { CabinModeProvider } from '@/components/cabin/cabin-mode'
+import { DesktopSetupGate } from '@/components/setup/DesktopSetupGate'
 import { Desktop } from '@/components/shell/desktop'
 import { ServerStatusBanner } from '@/components/shell/server-status-banner'
 import { Toaster } from '@/components/ui/sonner'
@@ -27,11 +28,13 @@ export function AppShell() {
       <ChatSessionsProvider>
         <DesktopWindowsProvider>
           <CabinModeProvider>
-            <div className="flex min-h-0 flex-1 flex-col">
-              <ServerStatusBanner health={serverHealth} />
-              <ShellBody />
-              <Toaster position="top-right" richColors closeButton />
-            </div>
+            <DesktopSetupGate>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <ServerStatusBanner health={serverHealth} />
+                <ShellBody />
+                <Toaster position="top-right" richColors closeButton />
+              </div>
+            </DesktopSetupGate>
           </CabinModeProvider>
         </DesktopWindowsProvider>
       </ChatSessionsProvider>

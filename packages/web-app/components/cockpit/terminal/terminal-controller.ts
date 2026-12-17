@@ -1,11 +1,11 @@
-// 全舱终端控制器（右栏「终端」/ 底部停靠条 / 终端小窗共用状态）
+// 全舱终端控制器（右栏「终端」/ 快捷键 / 终端小窗共用状态）
 //
 // 状态契约与原型一致（docs/cabin-design/cockpit-terminal.html）：
 //   · 多标签页（tabs）：每个 tab = 一条独立的 PTY 会话（服务端 node-pty）；
-//   · 最小化（minimized）= 窗口隐藏 + 底部停靠条，**所有会话保持运行**；
+//   · 最小化（minimized）= 窗口隐藏（不出底部停靠条），**所有会话保持运行**；
 //   · 关闭标签页 = 右键标签页 → 右键菜单「关闭标签页」（只结束该 tab 的会话）；
 //     右键菜单同时提供「重命名标签页」（后面可继续扩展菜单项）；
-//   · 最后一个 tab 关掉 → 窗口与停靠条一起消失（everOpened 保持 true，「新」角标不再回来）。
+//   · 最后一个 tab 关掉 → 窗口消失（everOpened 保持 true，「新」角标不再回来）。
 //
 // 不存 xterm 实例 / 输出缓冲：那些在 TerminalTabPane 的组件实例里（窗口隐藏时仍挂载），
 // 服务端另有 256KB ring buffer 供 WS 重连回放。
@@ -205,7 +205,7 @@ export function closeTerminalTab(tabId?: string): void {
   patch({ tabs, activeId })
 }
 
-/** — 收起：缩成底部停靠条，所有会话保持运行。 */
+/** — 收起：隐藏窗口（不出底部停靠条），所有会话保持运行。 */
 export function minimizeTerminal(): void {
   if (state.tabs.length === 0) return
   patch({ open: false, minimized: true })
@@ -220,7 +220,7 @@ export function expandTerminal(): void {
   patch({ open: true, minimized: false })
 }
 
-/** 右栏「终端」/ 底部停靠条 / 快捷键：开合入口。 */
+/** 右栏「终端」/ 快捷键：开合入口。 */
 export function toggleTerminal(): void {
   if (state.open) {
     minimizeTerminal()

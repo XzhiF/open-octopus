@@ -198,6 +198,7 @@ import { SecretMasker } from "./services/actuator/secret-masker"
 import { EventLoopMonitor } from "./services/actuator/event-loop-monitor"
 import { createActuatorRoutes } from "./routes/actuator"
 import { createSystemRoutes } from "./routes/system"
+import { createSetupRoutes } from "./routes/setup"
 import { createReposRoutes } from "./routes/repos"
 import { getRecoveryService } from "./services/agent/recovery-service"
 import { initArchiveService } from "./services/archive/archive-service"
@@ -314,6 +315,9 @@ if (db) {
     const { getInitService } = require('./services/agent/init-service')
     const initService = getInitService()
     initService.initAgent()
+    // 旧 config.yaml 若缺 model（或仍是旧版 opus[1m]），启动初始化时补一个可用默认值。
+    const { getConfigManager } = require('./services/agent/config-manager')
+    getConfigManager().ensureModel('default')
     // Reports keep their markdown files on disk; the DB holds the index.
     const { syncReportsFromFiles } = require('./services/reports/report-registry')
     syncReportsFromFiles()
@@ -1124,6 +1128,9 @@ try {
 
 // ── System management: model config + connectivity test ─────────────
 app.route("/api/system", createSystemRoutes())
+
+// ── Desktop first-run setup wizard (detection + state) ──────────────
+app.route("/api/setup", createSetupRoutes())
 
 // ── M3 · 设备令牌 / 配对（2026-11-27）─────────────────────────────────
 // /api/pair/code、/api/devices* 只允许回环（路由自己把关）；

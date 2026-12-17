@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>全舱模式 · 编队会话窗口 Header 改版原型</title>
+<style>
+  :root{
+    --bg:#080711; --ink:#F5F5F2; --dim:#9698A3; --ink2:#A9A3C8;
+    --teal:#2EE6D6; --sky:#35C7F0; --purple:#D2A8FF; --purple-soft:#221E29;
+    --gold:#F5C542; --green:#3DDC97; --amber:#FFB020; --red:#FF5C5C;
+    --metal2:#8D86B8;
+    --font-ui:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;
+    --font-mono:'SF Mono','JetBrains Mono',Menlo,Consolas,ui-monospace,monospace;
+    --cut:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh; overflow-x:auto; color:var(--ink);
+    font-family:var(--font-mono); font-size:12px; line-height:1.5;
+    background:
+      radial-gradient(1100px 620px at 78% 8%, rgba(82,46,140,.30), transparent 62%),
+      radial-gradient(900px 520px at 12% 86%, rgba(20,74,110,.28), transparent 60%),
+      linear-gradient(180deg,#090812 0%,#0b0c17 50%,#080711 100%);
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:''; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.5;
+    background-image:
+      radial-gradient(1px 1px at 12% 22%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 32% 68%, #cfe6ff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 55% 14%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 73% 42%, #ffe9c9 50%, transparent 51%),
+      radial-gradient(1px 1px at 86% 76%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 44% 88%, #cfe6ff 50%, transparent 51%);
+    background-size:520px 380px;
+  }
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;padding:0}
+  button:focus-visible{outline:1px solid var(--teal);outline-offset:2px}
+  .page{position:relative;z-index:1;max-width:1480px;margin:0 auto;padding:20px 24px 28px}
+
+  /* ── 页面头 ── */
+  .top{display:flex;align-items:flex-end;gap:24px;margin-bottom:16px}
+  .top h1{font-family:var(--font-ui);font-size:20px;line-height:1.2;margin:0;letter-spacing:.01em;color:#fff}
+  .top h1 span{font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--teal);
+    border:1px solid color-mix(in srgb,var(--teal) 45%,transparent);background:color-mix(in srgb,var(--teal) 10%,transparent);
+    border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:middle}
+  .top p{margin:5px 0 0;font-family:var(--font-ui);font-size:11.5px;color:var(--dim)}
+  .top p b{color:#d9d5ef;font-weight:700}
+  .top-legend{margin-left:auto;display:flex;align-items:center;gap:14px;font-family:var(--font-ui);font-size:10.5px;color:var(--dim);flex-wrap:wrap;justify-content:flex-end}
+  .top-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+  .dot.star-dot{background:color-mix(in srgb,var(--teal) 70%,transparent);box-shadow:0 0 8px color-mix(in srgb,var(--teal) 65%,transparent);border:1px solid var(--teal)}
+  .dot.purple-dot{background:var(--purple);box-shadow:0 0 8px color-mix(in srgb,var(--purple) 55%,transparent)}
+  .dot.teal-dot{background:#fff;box-shadow:0 0 0 1px var(--teal)}
+
+  /* ── 主体网格 ── */
+  .grid{display:grid;grid-template-columns:250px 1fr;gap:20px;align-items:start}
+  .notes{display:flex;flex-direction:column;gap:10px}
+  .note-card{
+    border:1px solid rgba(185,179,217,.16);border-radius:12px;padding:12px 13px;
+    background:linear-gradient(180deg,rgba(20,16,48,.62),rgba(12,11,26,.62));
+    backdrop-filter:blur(8px);
+  }
+  .note-card h2{margin:0 0 8px;font-family:var(--font-ui);font-size:11px;letter-spacing:.12em;color:color-mix(in srgb,var(--teal) 80%,#fff);font-weight:800}
+  .point{display:flex;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.05);font-family:var(--font-ui)}
+  .point:first-of-type{border-top:none;padding-top:0}
+  .point .n{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;
+    background:color-mix(in srgb,var(--purple) 16%,transparent);border:1px solid color-mix(in srgb,var(--purple) 45%,transparent);
+    color:var(--purple);font-family:var(--font-mono);font-size:9.5px;font-weight:800;margin-top:1px}
+  .point b{display:block;font-size:11.5px;color:#fff;margin-bottom:2px}
+  .point p{margin:0;font-size:10.5px;line-height:1.55;color:var(--dim)}
+  .point p em{font-style:normal;color:var(--purple)}
+  .point p code{font-family:var(--font-mono);font-size:9.5px;color:#cfcbe6;background:rgba(255,255,255,.06);border-radius:4px;padding:0 3px}
+  .oldnew{font-size:9px;line-height:1.65;color:var(--dim);word-break:break-all}
+  .oldnew b{display:block;font-family:var(--font-ui);font-size:10px;color:var(--ink2);margin-bottom:2px}
+  .oldnew .old{display:block;color:#7c7897;text-decoration:line-through;text-decoration-color:rgba(255,92,92,.6)}
+  .oldnew .new{display:block;color:#cfcbe6}
+  .main-note{border-color:color-mix(in srgb,var(--teal) 28%,transparent);background:color-mix(in srgb,var(--teal) 7%,transparent);
+    font-family:var(--font-ui);font-size:10.5px;color:#cfe6e3;line-height:1.55}
+  .main-note b{color:var(--teal)}
+
+  /* ── 舞台 ── */
+  .stage{min-width:0;display:flex;flex-direction:column;gap:18px}
+  .stage-row{display:flex;gap:16px;align-items:flex-start}
+  .win-wrap{flex:none}
+  .win-label{display:flex;align-items:baseline;gap:8px;margin:0 0 7px 2px;font-family:var(--font-ui);font-size:10.5px;color:var(--dim)}
+  .win-label b{color:#cfcbe6;font-weight:700}
+  .win-label span{font-size:10px;color:#7f7a9d}
+
+  /* ── 会话窗壳（对齐生产 .ck12-cwin） ── */
+  .cwin{
+    position:relative;width:720px;height:236px;display:flex;flex-direction:column;overflow:hidden;
+    border:2px solid color-mix(in srgb,var(--waccent,var(--teal)) 78%,rgba(10,8,24,.9));
+    border-radius:16px;
+    background:
+      radial-gradient(120% 80% at 82% 0%, color-mix(in srgb,var(--waccent) 22%, transparent), transparent 58%),
+      linear-gradient(180deg, rgba(22,17,50,.8), rgba(11,8,26,.9) 38%, rgba(8,6,20,.92));
+    box-shadow:0 22px 64px rgba(16,13,40,.6),0 0 36px color-mix(in srgb,var(--waccent) 26%, transparent),inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .cwin::before{content:'';position:absolute;left:0;right:0;top:0;height:3px;z-index:4;pointer-events:none;
+    background:linear-gradient(90deg,var(--waccent),color-mix(in srgb,var(--waccent) 55%,#fff));
+    box-shadow:0 0 16px color-mix(in srgb,var(--waccent) 55%,transparent)}
+  .cwin.is-narrow{width:430px;height:206px}
+  .cwin.is-draft{width:600px;height:206px}
+  .cwin.is-max{box-shadow:0 26px 74px rgba(16,13,40,.7),0 0 52px color-mix(in srgb,var(--waccent) 44%, transparent),inset 0 1px 0 rgba(255,255,255,.1)}
+
+  /* ── 窗头 ── */
+  .cwin-head{
+    position:relative;z-index:3;flex:none;min-height:42px;display:flex;align-items:center;gap:4px;
+    padding:8px 10px 7px;border-bottom:2px solid color-mix(in srgb,var(--waccent) 75%,transparent);
+    background:linear-gradient(180deg,color-mix(in srgb,var(--waccent) 36%,rgba(16,13,40,.46)),color-mix(in srgb,var(--waccent) 12%,transparent));
+    overflow:hidden;
+  }
+  .cwin.is-narrow .cwin-head{padding:6px 9px 5px;gap:5px;min-height:38px}
+  .cwin.is-draft .cwin-head{padding:6px 10px 5px;gap:5px;min-height:38px}
+
+  /* 最左 ✕ */
+  .close-btn{
+    flex:none;display:grid;place-items:center;width:28px;height:24px;color:var(--ink2);
+    clip-path:var(--cut);border:1px solid rgba(185,179,217,.28);background:rgba(255,255,255,.07);
+    border-radius:2px;transition:.14s;font-size:11px;line-height:1;
+  }
+  .close-btn:hover{color:#fff;background:var(--red);border-color:var(--red)}
+
+  /* 星环（复用主会话 .ck12-comms-add） */
+  .star-btn{
+    position:relative;flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+    border:1px solid color-mix(in srgb,var(--teal) 50%,transparent);
+    background:color-mix(in srgb,var(--teal) 10%,transparent);
+    color:#9ff7ee;transition:border-color .16s,background .16s,color .16s,box-shadow .16s;
+  }
+  .star-btn svg{width:15px;height:15px;display:block;overflow:visible}
+  .star-btn:hover,.star-btn.on{
+    border-color:color-mix(in srgb,var(--teal) 95%,transparent);
+    background:color-mix(in srgb,var(--teal) 24%,transparent);
+    color:#eafffd;box-shadow:0 0 14px color-mix(in srgb,var(--teal) 45%,transparent);
+  }
+  .star-btn .orbit{transform-origin:12px 12px;opacity:.55;transition:opacity .16s}
+  .star-btn.on .orbit{opacity:.85;animation:spin 2.6s linear infinite}
+  .star-btn.on .pulse{animation:pulse 1.6s ease-in-out infinite;transform-origin:12px 12px}
+  .star-btn .core{filter:drop-shadow(0 0 0 transparent)}
+  .star-btn.on .core{filter:drop-shadow(0 0 4px var(--teal))}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{0%,100%{opacity:.45;transform:scale(.92)}50%{opacity:1;transform:scale(1.08)}}
+
+  /* 当前分身 chip —— 固定位，不收纳 */
+  .idchip{
+    flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;max-width:124px;min-width:0;
+    padding:0 8px 0 7px;border-radius:8px;
+    border:1px solid color-mix(in srgb,var(--purple) 55%,transparent);
+    background:color-mix(in srgb,var(--purple) 14%,rgba(10,8,24,.5));
+    color:var(--purple);font-family:var(--font-ui);font-size:10.5px;font-weight:700;
+    box-shadow:0 0 12px color-mix(in srgb,var(--purple) 14%,transparent);
+    transition:.14s;cursor:pointer;
+  }
+  .idchip:hover{border-color:var(--purple);background:color-mix(in srgb,var(--purple) 22%,rgba(10,8,24,.5))}
+  .idchip .glyph{flex:none;font-size:10px;line-height:1;color:var(--purple)}
+  .idchip .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .idchip::after{content:'⌄';flex:none;font-size:8px;opacity:.65;margin-left:1px}
+  .cwin.is-draft .idchip{
+    border-style:dashed;border-color:color-mix(in srgb,var(--purple) 40%,transparent);
+    background:color-mix(in srgb,var(--purple) 7%,rgba(10,8,24,.35));color:color-mix(in srgb,var(--purple) 80%,#fff);
+  }
+
+  /* 状态表情 */
+  .state{flex:none;font-size:11.5px;line-height:1;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--waccent) 45%,transparent))}
+
+  /* 标题：只截断，绝不消失 */
+  .title{
+    flex:0 1 auto;min-width:0;max-width:42%;padding:0;border:0;background:none;
+    color:color-mix(in srgb,var(--waccent) 30%,#fff);
+    font-family:var(--font-ui);font-size:12.5px;font-weight:800;text-align:left;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
+  }
+  .title:hover{color:#fff;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--waccent) 78%,transparent);text-underline-offset:3px}
+  .cwin.is-narrow .title{font-size:11.5px}
+  .cwin.is-draft .title{cursor:default;color:#d9d5ef}
+  .cwin.is-draft .title:hover{text-decoration:none;color:#d9d5ef}
+
+  .unread{flex:none;min-width:15px;padding:1px 4px;border-radius:999px;background:#ff6b81;color:#14060a;
+    font-family:var(--font-mono);font-size:8.5px;font-weight:800;text-align:center;line-height:1.35}
+  .spacer{flex:1 1 auto;min-width:4px}
+
+  /* 遥测：正常宽度在；窄格进 ⋯ */
+  .telem{display:inline-flex;align-items:center;gap:4px;flex:none}
+  .tc{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 4px;border-radius:4px;
+    background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.075);
+    font-family:var(--font-mono);font-size:8px;color:#cfcbe6;white-space:nowrap}
+  .tc i{font-style:normal;font-size:7px;letter-spacing:.04em;color:var(--metal2)}
+  .tc b{font-weight:700;color:#fff}
+  .idx{flex:none;height:20px;display:inline-flex;align-items:center;padding:0 5px;border-radius:4px;
+    color:var(--ink2);font-family:var(--font-mono);font-size:8.5px;white-space:nowrap;border:1px solid transparent;transition:.14s}
+  .idx:hover{color:#fff;border-color:color-mix(in srgb,var(--waccent) 40%,transparent);background:color-mix(in srgb,var(--waccent) 10%,transparent)}
+
+  /* 信息收纳 ⋯（只代表隐藏的遥测 / 轮次，不收纳动作） */
+  .more-btn{
+    flex:none;height:24px;padding:0 7px;border-radius:6px;display:none;align-items:center;gap:3px;
+    color:var(--ink2);border:1px solid rgba(185,179,217,.22);background:rgba(255,255,255,.04);
+    font-family:var(--font-mono);font-size:10px;line-height:1;transition:.14s;
+  }
+  .more-btn b{font-size:8px;font-weight:800;color:#fff;background:color-mix(in srgb,var(--waccent) 30%,rgba(255,255,255,.08));border-radius:999px;padding:1px 4px;line-height:1.2}
+  .more-btn:hover{border-color:var(--waccent);color:#fff;background:color-mix(in srgb,var(--waccent) 14%,transparent)}
+  .cwin.is-narrow .telem,.cwin.is-narrow .idx{display:none}
+  .cwin.is-narrow .more-btn{display:inline-flex}
+  .cwin.is-draft .telem,.cwin.is-draft .idx,.cwin.is-draft .more-btn{display:none}
+
+  /* 图标动作钮：改名 / 最大化 / 收起 —— 固定常显，长文案进 title */
+  .ibtn{
+    flex:none;display:grid;place-items:center;width:25px;height:24px;border-radius:6px;
+    color:var(--ink2);border:1px solid transparent;font-size:12.5px;line-height:1;transition:.14s;
+  }
+  .ibtn:hover{color:#fff;border-color:var(--waccent);background:color-mix(in srgb,var(--waccent) 16%,transparent)}
+  .ibtn:active{transform:translateY(1px)}
+  .ibtn[disabled]{opacity:.3;cursor:not-allowed}
+  .ibtn[disabled]:hover{border-color:transparent;background:none;color:var(--ink2)}
+  .ibtn.is-on{color:#fff;border-color:color-mix(in srgb,var(--waccent) 65%,transparent);background:color-mix(in srgb,var(--waccent) 22%,transparent)}
+  /* 收起按钮：与汐音主会话 .ck12-comms-act 同形（文本 chip，不是图标） */
+  .comms-act{
+    flex:none;display:inline-flex;align-items:center;gap:4px;width:auto;height:24px;padding:0 8px;
+    border:1px solid rgba(185,179,217,.22);color:var(--ink2);
+    font-family:var(--font-ui);font-size:9.5px;white-space:nowrap;transition:.14s;
+  }
+  .comms-act:hover{color:#fff;border-color:var(--waccent);background:color-mix(in srgb,var(--waccent) 16%,transparent)}
+
+  /* ── 正文 ── */
+  .cwin-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;
+    background:
+      radial-gradient(120% 70% at 50% 0%,color-mix(in srgb,var(--waccent) 7%,transparent),transparent 62%),
+      linear-gradient(180deg,rgba(6,5,16,.42),rgba(6,5,16,.2)),
+      linear-gradient(color-mix(in srgb,var(--waccent) 3.5%,transparent) 1px,transparent 1px),
+      linear-gradient(90deg,color-mix(in srgb,var(--waccent) 3.5%,transparent) 1px,transparent 1px);
+    background-size:auto,auto,32px 32px,32px 32px;
+    border-top:1px solid color-mix(in srgb,var(--waccent) 10%,transparent);
+  }
+  .transcript{flex:1;min-height:0;overflow:hidden;padding:12px 14px 4px;display:flex;flex-direction:column;gap:8px;font-family:var(--font-mono);font-size:11px;line-height:1.55}
+  .tline{display:flex;gap:7px;align-items:baseline}
+  .tline .tag{flex:none;font-size:9px;letter-spacing:.03em;color:var(--metal2)}
+  .tline.user .tag{color:var(--gold)}
+  .tline.user{padding-left:8px;border-left:2px solid rgba(245,197,66,.5);background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 11%,transparent),color-mix(in srgb,var(--gold) 4%,transparent) 72%);color:#fff}
+  .tline.bot .tag{color:var(--waccent)}
+  .tline.bot{color:#d9d5ef}
+  .tline.sys{color:var(--dim);font-family:var(--font-ui);font-size:9.5px}
+  .cwin.is-narrow .transcript{padding:10px 11px 2px;gap:6px;font-size:10px}
+  .cwin.is-narrow .tline.sys{display:none}
+  .cwin.is-draft .transcript{align-items:center;justify-content:center;color:var(--dim);font-family:var(--font-ui);font-size:11px}
+
+  .composer{flex:none;display:flex;align-items:center;gap:8px;margin:0 12px 10px;padding:0 10px;height:38px;
+    border:1px solid color-mix(in srgb,var(--waccent) 26%,transparent);background:rgba(6,5,16,.55);border-radius:2px}
+  .composer .prompt{color:color-mix(in srgb,var(--waccent) 80%,#fff);font-weight:800;font-size:13px;text-shadow:0 0 12px color-mix(in srgb,var(--waccent) 55%,transparent)}
+  .composer .ph{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--metal2);font-family:var(--font-mono);font-size:10.5px}
+  .composer .send{flex:none;width:22px;height:22px;border-radius:5px;display:grid;place-items:center;background:color-mix(in srgb,var(--waccent) 18%,transparent);color:color-mix(in srgb,var(--waccent) 85%,#fff);font-size:10px}
+  .cwin.is-narrow .composer{margin:0 9px 8px;height:34px;padding:0 8px}
+  .cwin.is-narrow .composer .ph{font-size:9.5px}
+
+  /* ── 星环面板 mock（复用主会话同一套） ── */
+  .attach-pop{
+    width:420px;height:438px;display:flex;flex-direction:column;overflow:hidden;
+    border-radius:12px;border:1px solid color-mix(in srgb,var(--teal) 30%,transparent);
+    background:linear-gradient(180deg,rgba(17,21,30,.985),rgba(9,11,17,.985));
+    box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 26px color-mix(in srgb,var(--teal) 12%,transparent);
+    color:var(--ink);transition:.18s;
+  }
+  .attach-pop:not(.is-open){opacity:.55;transform:translateY(-4px) scale(.985)}
+  .ap-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(46,230,214,.22);
+    background:linear-gradient(180deg,rgba(46,230,214,.06),transparent)}
+  .ap-head b{font-family:var(--font-ui);font-size:12px;font-weight:800;letter-spacing:.04em;color:#fff}
+  .ap-idchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:5px;
+    border:1px solid rgba(123,77,255,.5);background:rgba(123,77,255,.18);color:#c9b6ff;font-family:var(--font-ui);font-size:9.5px;font-weight:700}
+  .ap-esc{margin-left:auto;font-family:var(--font-mono);font-size:8.5px;color:var(--metal2);border:1px solid rgba(185,179,217,.25);padding:1px 6px;clip-path:var(--cut)}
+  .ap-search{flex:none;margin:9px 12px 0;height:28px;border-radius:6px;border:1px solid rgba(46,230,214,.25);background:rgba(10,8,24,.55);
+    display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--metal2);font-size:10px}
+  .ap-search i{font-style:normal;font-size:11px;color:var(--teal)}
+  .ap-tabs{flex:none;display:flex;gap:5px;padding:9px 12px 0}
+  .ap-tab{height:24px;padding:0 9px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;font-family:var(--font-ui);font-size:10px;color:var(--ink2);border:1px solid transparent}
+  .ap-tab span{font-family:var(--font-mono);font-size:8.5px;color:var(--metal2)}
+  .ap-tab.is-on{border-color:rgba(46,230,214,.4);background:rgba(46,230,214,.1);color:#fff}
+  .ap-tab.is-on span{color:var(--teal)}
+  .ap-group{flex:none;display:flex;align-items:baseline;gap:8px;padding:10px 14px 5px;font-family:var(--font-ui);font-size:9.5px;font-weight:800;letter-spacing:.1em;color:color-mix(in srgb,var(--teal) 80%,transparent)}
+  .ap-group span{font-weight:400;letter-spacing:0;color:var(--metal2)}
+  .ap-group .hint{margin-left:auto;font-size:9px}
+  .ap-group .hint b{font-weight:800;color:var(--teal)}
+  .ap-group .hint i{font-style:normal;font-weight:800;color:var(--purple)}
+  .ap-list{flex:1;min-height:0;overflow-y:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:2px}
+  .ap-row{display:flex;align-items:center;gap:8px;border-radius:9px;padding:6px 6px;transition:.12s}
+  .ap-row:hover{background:rgba(46,230,214,.07)}
+  .ap-row.is-active{background:rgba(123,77,255,.13)}
+  .ap-row .av{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.05);color:var(--dim);font-size:11px}
+  .ap-row.is-active .av,.ap-row.is-on .av{background:rgba(123,77,255,.2);color:var(--purple)}
+  .ap-meta{min-width:0;flex:1}
+  .ap-name{display:flex;align-items:center;gap:5px;font-family:var(--font-ui);font-size:11.5px;font-weight:600;color:#f5f4fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ap-status{flex:none;display:inline-flex;align-items:center;gap:3px;font-family:var(--font-ui);font-size:8.5px;font-weight:400;color:var(--dim)}
+  .ap-status i{width:5px;height:5px;border-radius:50%;background:var(--dim);display:inline-block}
+  .ap-status.live i{background:var(--green);box-shadow:0 0 6px var(--green)}
+  .ap-sub{font-family:var(--font-mono);font-size:8.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .ap-btn{flex:none;height:22px;padding:0 7px;border-radius:6px;border:1px solid rgba(185,179,217,.25);color:var(--dim);
+    font-family:var(--font-ui);font-size:9.5px;transition:.12s;white-space:nowrap}
+  .ap-btn:hover{border-color:var(--teal);color:var(--teal)}
+  .ap-btn.is-on{border-color:color-mix(in srgb,var(--teal) 55%,transparent);background:color-mix(in srgb,var(--teal) 16%,transparent);color:var(--teal);font-weight:700}
+  .ap-btn.is-purple{border-color:rgba(185,179,217,.25);color:var(--dim)}
+  .ap-btn.is-purple:hover{border-color:var(--purple);color:var(--purple)}
+  .ap-btn.is-purple.is-on{border-color:color-mix(in srgb,var(--purple) 55%,transparent);background:color-mix(in srgb,var(--purple) 16%,transparent);color:var(--purple);font-weight:700}
+  .ap-foot{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid rgba(255,255,255,.07);
+    font-family:var(--font-ui);font-size:9px;color:var(--dim);background:rgba(10,12,20,.55)}
+  .ap-foot b{color:#fff}
+  .ap-foot .right{margin-left:auto;font-family:var(--font-mono);color:var(--metal2)}
+
+  /* ── 收纳菜单示例（窄格 ⋯ 展开） ── */
+  .narrow-wrap{position:relative}
+  .more-menu{
+    display:none;position:absolute;z-index:10;right:92px;left:auto;top:44px;width:196px;padding:6px;
+    border-radius:9px;border:1px solid rgba(46,230,214,.28);background:rgba(12,16,24,.98);
+    box-shadow:0 16px 44px rgba(0,0,0,.55);font-family:var(--font-ui);
+  }
+  .more-menu.is-open{display:block}
+  .more-menu .mh{display:flex;justify-content:space-between;padding:2px 5px 5px;font-size:9px;font-weight:800;letter-spacing:.08em;color:color-mix(in srgb,var(--teal) 80%,#fff)}
+  .more-menu .mh span{font-weight:400;color:var(--metal2);letter-spacing:0}
+  .more-row{display:flex;align-items:center;gap:6px;padding:5px 5px;border-radius:6px;font-size:10px;color:#e8e6f5}
+  .more-row:hover{background:rgba(46,230,214,.08)}
+  .more-row i{font-style:normal;width:13px;text-align:center;color:var(--metal2);font-family:var(--font-mono)}
+  .more-row em{margin-left:auto;font-style:normal;color:var(--metal2);font-family:var(--font-mono);font-size:8.5px}
+  .more-menu .mf{padding:6px 5px 1px;font-size:8.5px;color:var(--metal2)}
+
+  /* ── 收纳规则条 ── */
+  .rules-strip{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:10px;
+  }
+  .rule{border:1px solid rgba(185,179,217,.14);border-radius:10px;padding:9px 11px;background:rgba(16,13,40,.42);font-family:var(--font-ui)}
+  .rule b{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.08em;margin-bottom:5px;color:#cfcbe6}
+  .rule b .k{width:7px;height:7px;border-radius:2px;display:inline-block}
+  .rule.fixed b .k{background:var(--purple)}
+  .rule.flex b .k{background:var(--gold)}
+  .rule.hide b .k{background:var(--dim)}
+  .rule p{margin:0;font-size:10px;line-height:1.6;color:var(--dim)}
+  .rule code{font-family:var(--font-mono);font-size:9px;color:#d9d5ef;background:rgba(255,255,255,.055);border-radius:3px;padding:0 3px}
+
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(14px);z-index:50;opacity:0;pointer-events:none;
+    padding:7px 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--teal) 40%,transparent);
+    background:rgba(10,14,22,.95);color:#dff8f5;font-family:var(--font-ui);font-size:11px;transition:.18s;
+    box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  .toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <div>
+      <h1>会话窗口 Header <span>改版原型 v1</span></h1>
+      <p>只改 <b>非主会话窗</b>：编队线程窗 · 人自开会话窗（正常 / 分屏窄格 / 草稿）<b>　汐音主通讯台保持原样，不改</b></p>
+    </div>
+    <div class="top-legend">
+      <span><i class="dot star-dot"></i>✦ 星环 = 技能 / 分身 / MCP（放右侧，多窗并排不抢左边）</span>
+      <span><i class="dot purple-dot"></i>◈ 分身 chip + 会话名 = 右侧，对齐主会话的汐音头像位</span>
+      <span><i class="dot teal-dot"></i>✎ 改名 · ⛶ 最大化（仅单窗）· ⋯ 最右 · ⌄ 收起同汐音</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- 左侧说明 -->
+    <aside class="notes">
+      <div class="note-card">
+        <h2>改版要点</h2>
+        <div class="point">
+          <span class="n">1</span>
+          <div><b>星环放右侧固定区</b><p>和分身 chip、会话名一起靠右，<em>永不进 ⋯</em>；多个窗口左右并排时也不抢左边。与主会话同一颗星环、同一套面板：技能 / 分身 / MCP；分身行里直接「委派」「切换」。</p></div>
+        </div>
+        <div class="point">
+          <span class="n">2</span>
+          <div><b>会话名 + 身份放右边</b><p>对齐主会话逻辑（汐音头像在右）：<code>会话名 → ◈ 舱调度者 → ✦</code> 全都靠右。窄格只省略名字尾部，身份 chip 不消失。不再出现「本人 · 直接对话」「执行者 · task-doer」这类角色话术。</p></div>
+        </div>
+        <div class="point">
+          <span class="n">3</span>
+          <div><b>去掉 ▦ 详情</b><p>header 不再放「详情」按钮；<em>标题点击仍可看详情</em>（不占按钮位，待你确认；若也不要可去掉点击）。</p></div>
+        </div>
+        <div class="point">
+          <span class="n">4</span>
+          <div><b>动作：改名紧贴会话名，收起同汐音</b><p><code>✎</code> 改名紧贴会话名（不能改名的窗口不显示按钮）；<code>⛶ / ⤡</code> 最大化只留图标；<em>多窗口时（分屏 / 并排 / 多扇开着）不显示最大化</em>；<code>⋯</code> 放最右；<code>⌄ 收起</code> 与汐音主会话同形。</p></div>
+        </div>
+        <div class="point">
+          <span class="n">5</span>
+          <div><b>只收信息，不收入口</b><p>窄格只把 MODEL / CTX / TOKEN 与 <code>≡ N 轮</code> 收进 <code>⋯</code>；星环、分身、改名、收起永远留在条上；标题只截断。</p></div>
+        </div>
+      </div>
+
+      <div class="note-card">
+        <h2>旧 → 新 一眼对比</h2>
+        <div class="oldnew">
+          <b>旧（信息挤爆 → 入口进 ⋯3）</b>
+          <span class="old">✕ ✚ 遥测 ≡ … ⚡ 本人·直接对话 标题 ✎改名 ▦详情 ⛶最大化 ⋯3 ⌄收起</span>
+          <b style="margin-top:8px">新（左信息 / 右身份+标题+星环+动作）</b>
+          <span class="new">✕ [遥测][≡] …… ⚡标题 ✎ ◈舱调度者 ✦ [⛶ 仅单窗] ⋯ ⌄收起</span>
+        </div>
+      </div>
+
+      <div class="note-card main-note">
+        <b>不动：汐音主通讯台</b><br>
+        主会话（.ck12-comms）的 header 保持现状：汐音头像 · 星核 · 遥测 · 索引 · 最大化 · 收起，本次原型不涉及。
+      </div>
+    </aside>
+
+    <!-- 右侧舞台 -->
+    <main class="stage">
+      <div class="stage-row">
+        <!-- 正常宽度 -->
+        <div class="win-wrap">
+          <div class="win-label"><b>正常宽度 · 720px</b><span>星环 / 分身 / 标题 / 遥测 / 动作全在一行</span></div>
+          <div class="cwin" id="winA" style="--waccent:#D2A8FF">
+            <header class="cwin-head">
+              <button type="button" class="close-btn" title="关闭（历史保留在编队）" aria-label="关闭窗口">✕</button>
+              <div class="telem" aria-label="遥测">
+                <span class="tc"><i>MODEL</i><b>deepseek-v4-flash</b></span>
+                <span class="tc"><i>CTX</i><b>42%</b></span>
+                <span class="tc"><i>TOK</i><b>1.8k</b></span>
+              </div>
+              <button type="button" class="idx" title="对话索引 · 跳到某一轮">≡ 12 轮</button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="作战中">⚡</span>
+              <button type="button" class="title" title="点击看详情 · 把登录错误提示改成行内校验">把登录错误提示改成行内校验</button>
+              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
+              <span class="unread" title="未读 2 条">2</span>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
+                <span class="glyph">◈</span><span class="name">舱调度者</span>
+              </button>
+              <button type="button" class="star-btn on" id="starA" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
+                  <g class="orbit" fill="none" stroke="currentColor" stroke-width="0.9">
+                    <ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/>
+                  </g>
+                  <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
+                </svg>
+              </button>
+              <button type="button" class="ibtn" id="maxA" data-max title="最大化窗口" aria-label="最大化窗口">⛶</button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
+            </header>
+            <div class="cwin-body">
+              <div class="transcript">
+                <div class="tline user"><span class="tag">你</span><span>把登录页的错误提示改成行内校验，别再用 toast。</span></div>
+                <div class="tline bot"><span class="tag">◈ 舱调度者</span><span>明白。我先检查现有表单校验方式，再改 LoginForm 和对应测试。</span></div>
+                <div class="tline sys">⚡ 运行中 · 已读取 3 个文件 · 正在修改 LoginForm.tsx</div>
+              </div>
+              <div class="composer">
+                <span class="prompt">❯</span>
+                <span class="ph">回应 舱调度者 / 下指令…（⏎ 发送 · ⇧⏎ 换行）</span>
+                <span class="send">⏎</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 星环面板 -->
+        <div class="win-wrap" style="width:420px">
+          <div class="win-label"><b>星环面板 · 与主会话同一套</b><span>点 ★ / 分身 chip 打开</span></div>
+          <div class="attach-pop is-open" id="attachPop">
+            <div class="ap-head">
+              <b>✦ 添加</b>
+              <span class="ap-idchip">◈ 舱调度者</span>
+              <span class="ap-esc">Esc</span>
+            </div>
+            <div class="ap-search"><i>⌕</i><span>搜索技能 / 分身 / MCP…</span></div>
+            <div class="ap-tabs">
+              <button type="button" class="ap-tab">技能 <span>12</span></button>
+              <button type="button" class="ap-tab is-on">分身 <span>6</span></button>
+              <button type="button" class="ap-tab">MCP <span>3</span></button>
+            </div>
+            <div class="ap-group">
+              分身 <span>6</span>
+              <span class="hint"><b>委派</b>=本轮 · <i>切换</i>=长期</span>
+            </div>
+            <div class="ap-list">
+              <div class="ap-row">
+                <span class="av">◉</span>
+                <span class="ap-meta">
+                  <span class="ap-name">基础身份（主 Agent）</span>
+                  <span class="ap-sub">默认角色，无分身岗位包</span>
+                </span>
+                <button type="button" class="ap-btn is-purple" data-demo-switch>切换</button>
+              </div>
+              <div class="ap-row is-active">
+                <span class="av">◈</span>
+                <span class="ap-meta">
+                  <span class="ap-name">舱调度者 <span class="ap-status live"><i></i>活跃</span></span>
+                  <span class="ap-sub">SKILL 2 · 统筹 / 验收</span>
+                </span>
+                <button type="button" class="ap-btn" data-demo-delegate>委派</button>
+                <button type="button" class="ap-btn is-purple is-on" data-demo-switch>切换 ✓</button>
+              </div>
+              <div class="ap-row">
+                <span class="av">◉</span>
+                <span class="ap-meta">
+                  <span class="ap-name">寒山 <span class="ap-status"><i></i>空闲</span></span>
+                  <span class="ap-sub">SKILL 1 · 后端 / 测试</span>
+                </span>
+                <button type="button" class="ap-btn" data-demo-delegate>委派</button>
+                <button type="button" class="ap-btn is-purple" data-demo-switch>切换</button>
+              </div>
+              <div class="ap-row">
+                <span class="av">◉</span>
+                <span class="ap-meta">
+                  <span class="ap-name">铸分身者 <span class="ap-status"><i></i>空闲</span></span>
+                  <span class="ap-sub">SKILL 3 · 分身 / 技能 / 知识</span>
+                </span>
+                <button type="button" class="ap-btn" data-demo-delegate>委派</button>
+                <button type="button" class="ap-btn is-purple" data-demo-switch>切换</button>
+              </div>
+            </div>
+            <div class="ap-foot">
+              <span>当前身份 <b>舱调度者</b> · 技能 2 随身份生效</span>
+              <span class="right">/ 挂技能 · @ 委派</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 窄格 + 草稿 -->
+      <div class="stage-row">
+        <div class="win-wrap narrow-wrap">
+          <div class="win-label"><b>多窗口 / 分屏窄格 · 430px</b><span>不显示最大化；⋯ 在最右；遥测/索引进 ⋯</span></div>
+          <div class="cwin is-narrow" style="--waccent:#35C7F0">
+            <header class="cwin-head">
+              <button type="button" class="close-btn" title="关闭（历史保留在编队）" aria-label="关闭窗口">✕</button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="作战中">⚡</span>
+              <button type="button" class="title" title="点击看详情 · 修复结算页时区错位与跨天显示">修复结算页时区错位与跨天显示</button>
+              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
+                <span class="glyph">◈</span><span class="name">康家铭</span>
+              </button>
+              <button type="button" class="star-btn" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
+                  <g class="orbit" fill="none" stroke="currentColor" stroke-width="0.9">
+                    <ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/>
+                  </g>
+                  <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
+                </svg>
+              </button>
+              <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
+            </header>
+            <div class="cwin-body">
+              <div class="transcript">
+                <div class="tline user"><span class="tag">你</span><span>结算页日期在跨天后显示成了昨天，帮我查一下。</span></div>
+                <div class="tline bot"><span class="tag">◈ 康家铭</span><span>收到。先对比 utc 与本地时区处理，再补一个跨天单测。</span></div>
+              </div>
+              <div class="composer">
+                <span class="prompt">❯</span>
+                <span class="ph">回应 康家铭 / 下指令…</span>
+                <span class="send">⏎</span>
+              </div>
+            </div>
+          </div>
+          <div class="more-menu" id="moreMenu" role="menu" aria-label="放不下的信息项">
+            <div class="mh"><b>放不下的信息项</b><span>4 项</span></div>
+            <div class="more-row"><i>≡</i>对话索引<em>12 轮</em></div>
+            <div class="more-row"><i>◫</i>MODEL<em>deepseek-v4-flash</em></div>
+            <div class="more-row"><i>◫</i>CTX<em>42%</em></div>
+            <div class="more-row"><i>◫</i>TOKEN<em>1.8k</em></div>
+            <div class="mf">只收信息，不收纳：星环 / 分身 / 改名 / 最大化 / 收起</div>
+          </div>
+        </div>
+
+        <div class="win-wrap">
+          <div class="win-label"><b>新会话草稿 · 600px</b><span>无改名 / 无遥测；身份可点开先选分身</span></div>
+          <div class="cwin is-draft" style="--waccent:#2EE6D6">
+            <header class="cwin-head">
+              <button type="button" class="close-btn" title="关闭（没发消息就不会创建会话）" aria-label="关闭窗口">✕</button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="草稿 · 还没发第一条">✚</span>
+              <span class="title">新会话</span>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击选择分身">
+                <span class="glyph">◈</span><span class="name">基础身份</span>
+              </button>
+              <button type="button" class="star-btn" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
+                  <g class="orbit" fill="none" stroke="currentColor" stroke-width="0.9">
+                    <ellipse cx="12" cy="12" rx="9" ry="3.4" transform="rotate(-28 12 12)"/>
+                  </g>
+                  <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
+                </svg>
+              </button>
+              <button type="button" class="ibtn" title="最大化窗口" aria-label="最大化窗口">⛶</button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
+            </header>
+            <div class="cwin-body">
+              <div class="transcript">发第一条消息才创建会话 · 草稿不落库</div>
+              <div class="composer">
+                <span class="prompt">❯</span>
+                <span class="ph">描述你要做什么…（⏎ 发送）</span>
+                <span class="send">⏎</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 收纳规则 -->
+      <div class="rules-strip">
+        <div class="rule fixed">
+          <b><span class="k"></span>固定区 · 永不收纳（右侧）</b>
+          <p><code>标题</code> <code>◈ 分身 chip</code> <code>✦ 星环</code> <code>✎ 改名</code> <code>⋯</code> <code>⌄ 收起</code> 靠右成组；多窗口时不显示 <code>⛶ 最大化</code>；窄格只截断名字尾部。</p>
+        </div>
+        <div class="rule flex">
+          <b><span class="k"></span>弹性区 · 只截断</b>
+          <p>状态表情 <code>⚡</code> + <code>未读</code> + <code>标题</code>。标题单行省略，悬停 <code>title</code> 看全名；点击标题仍可进详情（待确认是否保留）。</p>
+        </div>
+        <div class="rule hide">
+          <b><span class="k"></span>收纳区 · 进 ⋯</b>
+          <p><code>MODEL / CTX / TOKEN</code> 与 <code>≡ N 轮</code> 空间不够时收进 <code>⋯</code>（窄格默认收纳）；点 ⋯ 弹出列表，不丢数据。</p>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>
+  const toast = (msg) => {
+    const el = document.getElementById('toast')
+    el.textContent = msg
+    el.classList.add('is-show')
+    clearTimeout(window.__toastT)
+    window.__toastT = setTimeout(() => el.classList.remove('is-show'), 1400)
+  }
+
+  // 星环 / 分身 chip ←→ 面板高亮（原型交互，实际直接开同一套 Popover）
+  const pop = document.getElementById('attachPop')
+  const starA = document.getElementById('starA')
+  document.querySelectorAll('[data-star]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const open = !pop.classList.contains('is-open')
+      pop.classList.toggle('is-open', open)
+      starA.classList.toggle('on', open)
+      toast(open ? '✦ 星环面板：技能 / 分身 / MCP（与主会话同一套）' : '已收起星环面板')
+    })
+  })
+
+  // 最大化只变图标 ⛶ / ⤡
+  const maxA = document.getElementById('maxA')
+  const winA = document.getElementById('winA')
+  maxA.addEventListener('click', () => {
+    const maxed = winA.classList.toggle('is-max')
+    maxA.textContent = maxed ? '⤡' : '⛶'
+    maxA.title = maxed ? '还原窗口' : '最大化窗口'
+    maxA.setAttribute('aria-label', maxed ? '还原窗口' : '最大化窗口')
+    maxA.classList.toggle('is-on', maxed)
+  })
+
+  // 窄格 ⋯：只展示信息菜单
+  const moreBtn = document.getElementById('moreBtn')
+  const moreMenu = document.getElementById('moreMenu')
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    moreMenu.classList.toggle('is-open')
+  })
+  document.addEventListener('click', (e) => {
+    if (!moreMenu.contains(e.target) && e.target !== moreBtn) moreMenu.classList.remove('is-open')
+  })
+
+  // 面板里的 委派 / 切换 按钮演示态
+  document.querySelectorAll('[data-demo-delegate]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const on = btn.classList.toggle('is-on')
+      btn.textContent = on ? '已委派' : '委派'
+      if (on) toast('已委派 · 本轮随消息生效')
+    })
+  })
+  document.querySelectorAll('[data-demo-switch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-demo-switch]').forEach((b) => {
+        b.classList.remove('is-on')
+        b.textContent = '切换'
+        b.closest('.ap-row')?.classList.remove('is-active')
+      })
+      btn.classList.add('is-on')
+      btn.textContent = '切换 ✓'
+      btn.closest('.ap-row')?.classList.add('is-active')
+      toast('已切换长期分身身份')
+    })
+  })
+</script>
+</body>
+</html>

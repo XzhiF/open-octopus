@@ -857,21 +857,21 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   height: 36px;
-  padding: 0 6px 0 10px;
+  padding: 0 8px 0 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   cursor: grab;
   user-select: none;
   touch-action: none;
 }
 .ck12-cwin-emo { font-size: 11px; }
-/* 窗头星核槽：技能 / 分身入口与主通讯台同位（✕ 右边），不占输入行。 */
+/* 窗头星环槽：技能 / 分身 / MCP 面板 —— 固定在右侧（与分身 chip 成组）。 */
 .ck12-cwin-attach { flex: none; display: inline-flex; align-items: center; }
 .ck12-cwin-title {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 30%;
+  max-width: 42%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -891,7 +891,7 @@
   font-weight: 800;
   text-align: center;
 }
-/* v22 #5：窗头的对话对象身份（执行者 / 作者 / 委派执行者）。 */
+/* v22 #5：窗头的对话对象身份（执行者 / 作者 / 委派执行者）—— 隧道窗等既有宿主继续用。 */
 .ck12-cwin-id {
   flex: none;
   max-width: 42%;
@@ -903,6 +903,67 @@
   font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--ck12-dim);
+}
+/* 2026-12-17 用户：会话窗头当前分身 chip（右侧固定，不收纳）——
+   只显示分身展示名 / 基础身份，不再显示「本人 · 直接对话」「执行者 · task-doer」。 */
+.ck12-cwin-idchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 0;
+  max-width: 132px;
+  padding: 0 7px 0 6px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--pop-purple, #D2A8FF) 55%, transparent);
+  background: color-mix(in srgb, var(--pop-purple, #D2A8FF) 14%, rgba(10, 8, 24, 0.5));
+  color: var(--pop-purple, #D2A8FF);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.ck12-cwin-idchip.is-base {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--pop-purple, #D2A8FF) 40%, transparent);
+  background: color-mix(in srgb, var(--pop-purple, #D2A8FF) 7%, rgba(10, 8, 24, 0.35));
+  color: color-mix(in srgb, var(--pop-purple, #D2A8FF) 80%, #fff);
+}
+.ck12-cwin-idchip-glyph { flex: none; font-size: 10px; line-height: 1; }
+.ck12-cwin-idchip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 窗头图标动作钮：改名 ✎ / 最大化 ⛶⤡ / 收起 ⌄ —— 文字说明进 title / aria-label。 */
+.ck12-cwin-act {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--ck12-ink2, #A9A3C8);
+  font-size: 12.5px;
+  line-height: 1;
+  transition: color 0.14s, background 0.14s, border-color 0.14s;
+}
+.ck12-cwin-act:hover {
+  color: #fff;
+  border-color: var(--waccent, var(--ck12-teal));
+  background: color-mix(in srgb, var(--waccent, var(--ck12-teal)) 16%, transparent);
+}
+.ck12-cwin-act[disabled] {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.ck12-cwin-act[disabled]:hover {
+  color: var(--ck12-ink2, #A9A3C8);
+  border-color: transparent;
+  background: none;
 }
 /* v22 #5（2026-11-23 用户）：窗头遥测（MODEL / CTX / TOKEN）排版与主通讯台一致 ——
    跟在标题后面从左往右，尺寸 / 间距都用通讯台那一档（不再收窄字号），

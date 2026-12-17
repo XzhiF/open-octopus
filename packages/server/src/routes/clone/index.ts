@@ -424,7 +424,13 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
     const effort = parseComposerEffort(body.effort)
     const maxContext = parseComposerContext(body.maxContext)
     const autoCompact = parseAutoCompactWindow((body as { autoCompact?: unknown }).autoCompact)
-    const model = resolveChatModel(body.model, maxContext, org)
+    // Resolve clone definition first so its configured model can act as the
+    // per-clone fallback (body model → clone config model → global default chain).
+    const cloneDef = resolveCloneDefFromFs(cloneName)
+    if (!cloneDef) {
+      return c.json({ error: { code: 'NOT_FOUND', message: `Clone "${cloneName}" not found` } }, 404)
+    }
+    const model = resolveChatModel(body.model ?? cloneDef.config.model, maxContext, org)
 
     // Verify session exists and belongs to clone
     const session = sessionDAO.findById(sessionId)
@@ -455,12 +461,6 @@ export function createCloneSessionRoutes(deps: CloneSessionRouteDeps): Hono {
       ? `用户本轮委派了以下分身：${consults.map((c) => c.displayName).join('、')}。请调用对应的 subagent 获取其专业意见，再整合成最终回答；不要简单拼接。`
       : undefined
     const turnReminder = [roleCard, mentionReminder].filter(Boolean).join('\n\n') || undefined
-
-    // Resolve clone definition from filesystem
-    const cloneDef = resolveCloneDefFromFs(cloneName)
-    if (!cloneDef) {
-      return c.json({ error: { code: 'NOT_FOUND', message: `Clone "${cloneName}" not found` } }, 404)
-    }
 
     // "关闭不丢失" stream-resume — concurrency guard. A previous turn may
     // still be generating (e.g. the user closed the dialog and resent after

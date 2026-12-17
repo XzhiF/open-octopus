@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { PiAgentProvider, resolveSystemPrompt } from '../../pi/provider'
+import { ensureCustomProvidersRegistered } from '../../pi/pi-sdk-adapter'
 import { classifyProviderError } from '../../errors'
 import { TokenAggregator } from '../../pi/token-aggregator'
 
@@ -7,6 +11,81 @@ describe('PiAgentProvider', () => {
   it('getType returns "pi"', () => {
     const provider = new PiAgentProvider()
     expect(provider.getType()).toBe('pi')
+  })
+
+  it('keeps lazy config cache, but reloads models.yaml once when incoming model is missing from cache', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'octopus-pi-fallback-'))
+    const oldHome = process.env.HOME
+    process.env.HOME = tmp
+    try {
+      const modelsDir = path.join(tmp, '.octopus')
+      fs.mkdirSync(modelsDir, { recursive: true })
+      const file = path.join(modelsDir, 'models.yaml')
+      const writeConfig = (models: string[]) => {
+        const lines = [
+          'default: pro',
+          'providers:',
+          '  pi:',
+          '    pro: gw/' + models[0],
+          'custom_providers:',
+          '  gw:',
+          '    base_url: https://gw.example/v1',
+          '    env_key: GW_API_KEY',
+          '    models:',
+        ]
+        for (const m of models) lines.push('      - id: ' + m, '')
+        fs.writeFileSync(file, lines.join('\n'), 'utf-8')
+      }
+      const provider = new PiAgentProvider() as any
+      writeConfig(['alpha'])
+      expect(provider.resolveModelNameWithFallback('gw/alpha')).toBe('gw/alpha')
+
+      // 手改文件加 gamma，但 alpha 仍在：缓存未命中前不整份重读（保持懒缓存）
+      writeConfig(['alpha', 'gamma'])
+      expect(provider.resolveModelNameWithFallback('gw/alpha')).toBe('gw/alpha')
+      expect(provider.getCustomProviders().gw.models.map((m: any) => m.id)).toEqual(['alpha'])
+
+      // 传入缓存里读不到的 gw/gamma → 立即重读一次，拿到新模型
+      expect(provider.resolveModelNameWithFallback('gw/gamma')).toBe('gw/gamma')
+      expect(provider.getCustomProviders().gw.models.map((m: any) => m.id)).toEqual(['alpha', 'gamma'])
+    } finally {
+      if (oldHome === undefined) delete process.env.HOME
+      else process.env.HOME = oldHome
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('ensureCustomProvidersRegistered re-registers a provider when its model list gained new models', () => {
+    const registered: Record<string, any> = {}
+    const registry = {
+      getAll: () => Object.values(registered).flatMap((c) => c.models.map((m: any) => ({ provider: c.name, id: m.id }))),
+      registerProvider: (name: string, config: any) => {
+        registered[name] = config
+      },
+    }
+    registry.registerProvider('gw', {
+      name: 'gw',
+      baseUrl: 'https://gw.example/v1',
+      api: 'openai-completions',
+      apiKey: 'old',
+      models: [{ id: 'alpha', name: 'alpha', api: 'openai-completions' }],
+    })
+    ensureCustomProvidersRegistered(
+      registry,
+      { GW_API_KEY: 'secret' },
+      {
+        gw: {
+          base_url: 'https://gw.example/v1',
+          api: 'openai-completions',
+          env_key: 'GW_API_KEY',
+          models: [
+            { id: 'alpha', name: 'alpha', api: 'openai-completions' },
+            { id: 'gamma', name: 'gamma', api: 'openai-completions' },
+          ] as any,
+        },
+      } as any,
+    )
+    expect(registered.gw.models.map((m: any) => m.id)).toEqual(['alpha', 'gamma'])
   })
 
   it('API key missing yields auth_missing error (TC-019)', async () => {

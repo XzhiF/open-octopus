@@ -26,6 +26,7 @@ import { CabinDelegationService } from "../services/cabin/cabin-delegation-servi
 import { CabinItemService, CabinItemError } from "../services/cabin/cabin-item-service"
 import { archiveEntity, unarchiveEntity, CabinArchiveError } from "../services/cabin/cabin-archive"
 import { isStreamActive } from "../services/agent/agent-service"
+import type { TurnModelContext } from "../services/agent/turn-model"
 import type { CabinRow, CabinJobRow, CabinJobEventRow } from "../db/types"
 import type { SSEService } from "../services/sse"
 import { gitOps } from "../services/git-ops"
@@ -58,6 +59,17 @@ async function safeJson(c: Context): Promise<Record<string, unknown> | null> {
   } catch {
     return null
   }
+}
+
+/** init 门禁的请求级模型上下文（当前 chat 的 provider/model；不落库）。 */
+function turnModelContextFromBody(body: Record<string, unknown> | null): TurnModelContext | undefined {
+  if (!body) return undefined
+  const ctx: TurnModelContext = {}
+  if (body.provider === "claude" || body.provider === "pi") ctx.provider = body.provider
+  if (typeof body.model === "string" && body.model.trim()) ctx.model = body.model.trim()
+  if (typeof body.effort === "string" && body.effort) ctx.effort = body.effort
+  if (typeof body.maxContext === "string" && body.maxContext) ctx.maxContext = body.maxContext
+  return Object.keys(ctx).length > 0 ? ctx : undefined
 }
 
 function toDTO(row: CabinRow) {
@@ -358,9 +370,11 @@ export function createCabinRoutes(
 
   // ── init gate ──────────────────────────────────────────────────────
 
-  router.post("/:id/init", (c) => {
+  router.post("/:id/init", async (c) => {
     try {
-      return c.json({ cabin: toDTO(service.init(c.req.param("id"))) }, 202)
+      const body = await safeJson(c)
+      const modelContext = turnModelContextFromBody(body)
+      return c.json({ cabin: toDTO(service.init(c.req.param("id"), modelContext)) }, 202)
     } catch (err) {
       const { status, message } = classifyError(err)
       return c.json({ error: message }, status as 400)
@@ -377,14 +391,16 @@ export function createCabinRoutes(
     }
   })
 
-  router.post("/:id/init/retry", (c) => {
+  router.post("/:id/init/retry", async (c) => {
     const id = c.req.param("id")
     try {
+      const body = await safeJson(c)
+      const modelContext = turnModelContextFromBody(body)
       const row = service.get(id)
       if (row.status !== "initializing") {
         throw new CabinStatusConflictError(id, row.status, "initializing")
       }
-      void initService.runGate(id).catch((err) => {
+      void initService.runGate(id, modelContext).catch((err) => {
         console.error(`[cabin-routes] init retry crashed for ${id}:`, err instanceof Error ? err.message : String(err))
       })
       return c.json({ ok: true, status: "initializing" }, 202)

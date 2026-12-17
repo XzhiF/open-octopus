@@ -1,0 +1,1277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Octopus · 首次启动向导（多 Coding Agent）· 原型 v1</title>
+<style>
+  :root{
+    --bg:#080811; --ink:#F1EFFC; --ink2:#C9C4E4; --dim:#9792B6; --metal:#B9B3D9; --metal2:#7F799F;
+    --teal:#2EE6D6; --sky:#35C7F0; --violet:#7B4DFF; --pink:#FF5C8A; --gold:#F5C542;
+    --amber:#FFB020; --green:#3DDC97; --red:#FF3B5C;
+    --glass:rgba(17,14,40,.78); --glass2:rgba(23,19,52,.72);
+    --edge:rgba(46,230,214,.24); --hair:rgba(185,179,217,.16);
+    --btncut:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);
+    --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    --font-mono:"Cascadia Mono","JetBrains Mono","SF Mono",Menlo,Consolas,ui-monospace,monospace;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:#07070f; color:var(--ink); font-family:var(--font-ui); font-size:13px; line-height:1.55;
+    overflow:hidden;
+  }
+  button,input,select{font:inherit;color:inherit}
+  button{border:0;background:none;padding:0;cursor:pointer}
+  ::selection{background:rgba(46,230,214,.35);color:#fff}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(141,134,184,.35);border-radius:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+  :focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+  /* ── 星景底 ── */
+  .scene{
+    position:fixed; inset:0; overflow:hidden; isolation:isolate;
+    background:
+      radial-gradient(1100px 640px at 78% 12%, rgba(92,54,168,.34), transparent 62%),
+      radial-gradient(900px 560px at 14% 88%, rgba(18,88,112,.36), transparent 62%),
+      radial-gradient(700px 420px at 48% 58%, rgba(123,77,255,.09), transparent 66%),
+      linear-gradient(180deg,#080812 0%,#090a15 46%,#07070f 100%);
+  }
+  .scene::before{
+    content:""; position:absolute; inset:0; opacity:.5; pointer-events:none;
+    background-image:
+      radial-gradient(1px 1px at 12% 22%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 32% 68%, #cfe6ff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 55% 14%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 73% 42%, #ffe9c9 50%, transparent 51%),
+      radial-gradient(1px 1px at 86% 76%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 44% 88%, #cfe6ff 50%, transparent 51%),
+      radial-gradient(1.2px 1.2px at 64% 58%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 22% 44%, #fff 50%, transparent 51%);
+    background-size:560px 400px;
+  }
+  .scene::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(120% 95% at 50% 45%, transparent 52%, rgba(3,3,9,.72) 100%);
+  }
+
+  /* ── 原型演示控制条（仅原型用） ── */
+  .proto-ctl{
+    position:fixed; top:14px; right:18px; z-index:80;
+    display:flex; align-items:center; gap:8px; height:34px; padding:0 10px;
+    background:rgba(12,10,28,.82); border:1px solid rgba(245,197,66,.3);
+    border-radius:8px; backdrop-filter:blur(10px);
+    box-shadow:0 8px 24px rgba(0,0,0,.35);
+    font-size:10px; color:var(--gold); letter-spacing:.04em;
+  }
+  .proto-ctl label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .proto-ctl label::before{content:"⚙";font-size:11px}
+  .proto-ctl select{
+    height:24px; max-width:230px; border:1px solid rgba(185,179,217,.24); border-radius:5px;
+    background:rgba(24,20,52,.9); color:var(--ink); padding:0 22px 0 8px; font-size:10.5px;
+    appearance:none; cursor:pointer;
+    background-image:linear-gradient(45deg,transparent 50%,var(--gold) 50%),linear-gradient(135deg,var(--gold) 50%,transparent 50%);
+    background-position:calc(100% - 11px) 10px,calc(100% - 7px) 10px;
+    background-size:4px 4px,4px 4px; background-repeat:no-repeat;
+  }
+
+  /* ── 主向导窗 ── */
+  .stage{
+    position:relative; z-index:10; height:100vh; display:flex; align-items:center; justify-content:center;
+    padding:54px 24px 24px;
+  }
+  .wizard{
+    position:relative; width:min(1120px, calc(100vw - 48px)); height:min(730px, calc(100vh - 84px));
+    display:grid; grid-template-columns:272px minmax(0,1fr);
+    background:linear-gradient(155deg, rgba(19,15,46,.95) 0%, rgba(13,11,33,.96) 48%, rgba(8,7,20,.97) 100%);
+    border:1px solid rgba(46,230,214,.22); border-radius:18px; overflow:hidden;
+    box-shadow:0 34px 90px rgba(0,0,0,.62), 0 0 0 1px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05);
+    animation:wizardIn .34s cubic-bezier(.2,.8,.2,1);
+  }
+  @keyframes wizardIn{from{opacity:0;transform:translateY(10px) scale(.992)}to{opacity:1;transform:none}}
+  .wizard::before{
+    content:""; position:absolute; inset:0 0 auto; height:1px; z-index:3;
+    background:linear-gradient(90deg, transparent, rgba(46,230,214,.7) 30%, rgba(123,77,255,.55) 70%, transparent);
+  }
+
+  /* ── 左轨 ── */
+  .rail{
+    position:relative; display:flex; flex-direction:column; padding:24px 20px 18px;
+    background:linear-gradient(180deg, rgba(46,230,214,.075) 0%, rgba(123,77,255,.055) 44%, rgba(8,7,20,.12) 100%);
+    border-right:1px solid rgba(46,230,214,.13);
+  }
+  .rail::after{
+    content:""; position:absolute; top:0; right:-1px; width:1px; height:120px;
+    background:linear-gradient(180deg, rgba(46,230,214,.55), transparent);
+  }
+  .brand{display:flex; align-items:center; gap:11px; margin-bottom:30px}
+  .brand img{
+    width:46px; height:46px; flex:none; border-radius:12px; object-fit:cover;
+    border:1px solid rgba(46,230,214,.36);
+    box-shadow:0 0 20px rgba(46,230,214,.2), 0 6px 16px rgba(0,0,0,.45);
+  }
+  .brand .bt{min-width:0}
+  .brand .bn{font-family:var(--font-mono); font-size:12px; font-weight:800; letter-spacing:.16em; color:#fff}
+  .brand .bs{margin-top:2px; font-size:9.5px; color:var(--metal2); letter-spacing:.08em}
+  .rail-title{font-size:21px; line-height:1.35; font-weight:700; letter-spacing:-.01em; margin:0 0 5px}
+  .rail-title em{font-style:normal; color:var(--teal)}
+  .rail-sub{margin:0 0 24px; font-size:10.5px; color:var(--dim); line-height:1.7}
+
+  .steps{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:0; position:relative}
+  .step{
+    position:relative; display:flex; align-items:flex-start; gap:11px; padding:0 0 22px;
+  }
+  .step:last-child{padding-bottom:0}
+  .step:not(:last-child)::before{
+    content:""; position:absolute; left:12px; top:26px; bottom:0; width:1px;
+    background:linear-gradient(180deg, rgba(185,179,217,.22), rgba(185,179,217,.08));
+  }
+  .step .no{
+    position:relative; z-index:1; width:25px; height:25px; flex:none; display:grid; place-items:center;
+    border-radius:7px; border:1px solid rgba(185,179,217,.22); background:rgba(255,255,255,.03);
+    font-family:var(--font-mono); font-size:9.5px; color:var(--metal2); transition:.18s;
+  }
+  .step .st{min-width:0; padding-top:1px}
+  .step .st b{display:block; font-size:12px; font-weight:600; color:var(--dim); transition:.18s}
+  .step .st em{display:block; font-style:normal; margin-top:2px; font-size:9.5px; color:var(--metal2); line-height:1.45}
+  .step.is-active .no{
+    border-color:rgba(46,230,214,.7); color:var(--teal); background:rgba(46,230,214,.13);
+    box-shadow:0 0 14px rgba(46,230,214,.24);
+  }
+  .step.is-active .st b{color:#fff}
+  .step.is-active .st em{color:var(--metal)}
+  .step.is-done .no{border-color:rgba(61,220,151,.45); color:var(--green); background:rgba(61,220,151,.09)}
+  .step.is-done .st b{color:var(--ink2)}
+  .step.is-done:not(:last-child)::before{background:rgba(61,220,151,.24)}
+
+  .rail-foot{
+    margin-top:auto; padding-top:16px; border-top:1px solid rgba(185,179,217,.12);
+    font-size:9.5px; color:var(--metal2); line-height:1.6;
+  }
+  .rail-foot .dotline{display:flex; align-items:center; gap:6px; color:var(--metal); margin-bottom:5px}
+  .rail-foot .dotline i{width:5px; height:5px; border-radius:50%; background:var(--teal); box-shadow:0 0 8px var(--teal)}
+  .rail-foot code{font-family:var(--font-mono); color:var(--dim); font-size:9px}
+
+  /* ── 主区 ── */
+  .main{display:flex; flex-direction:column; min-width:0; min-height:0; position:relative}
+  .top{
+    height:52px; flex:none; display:flex; align-items:center; gap:10px; padding:0 24px;
+    border-bottom:1px solid rgba(46,230,214,.12);
+    background:linear-gradient(180deg, rgba(46,230,214,.045), transparent);
+  }
+  .top .crumb{font-family:var(--font-mono); font-size:9.5px; letter-spacing:.12em; color:var(--metal2)}
+  .top .crumb b{color:var(--teal); font-weight:700}
+  .top .sp{flex:1}
+  .top .skip{
+    height:26px; padding:0 10px; border-radius:0; clip-path:var(--btncut);
+    background:rgba(255,255,255,.05); border:1px solid rgba(185,179,217,.2);
+    font-size:10px; color:var(--metal); transition:.14s;
+  }
+  .top .skip:hover{border-color:rgba(46,230,214,.55); color:#fff; background:rgba(46,230,214,.1)}
+
+  .content{flex:1; min-height:0; overflow-y:auto; padding:24px 28px 18px; scrollbar-width:thin}
+  .panel{animation:panelIn .22s ease-out}
+  @keyframes panelIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+  .eyebrow{
+    display:flex; align-items:center; gap:8px; margin-bottom:8px;
+    font-family:var(--font-mono); font-size:9px; letter-spacing:.18em; color:var(--teal);
+  }
+  .eyebrow::before{content:""; width:18px; height:1px; background:var(--teal); opacity:.65}
+  h2.title{margin:0 0 6px; font-size:21px; font-weight:700; letter-spacing:-.015em; color:#fff}
+  .lead{margin:0 0 18px; font-size:11.5px; color:var(--dim); line-height:1.7; max-width:660px}
+  .lead code{font-family:var(--font-mono); font-size:10.5px; color:var(--ink2); background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px}
+
+  /* ── 扫描动画 ── */
+  .scan-box{
+    border:1px solid var(--hair); border-radius:14px; background:rgba(255,255,255,.025);
+    padding:15px 16px; display:flex; flex-direction:column; gap:12px; margin-bottom:16px;
+  }
+  .scan-row{display:flex; align-items:center; gap:10px; font-size:11px; color:var(--ink2)}
+  .scan-row .ico{width:22px; height:22px; flex:none; border-radius:6px; display:grid; place-items:center; font-family:var(--font-mono); font-size:9px; font-weight:800; background:rgba(46,230,214,.1); color:var(--teal); border:1px solid rgba(46,230,214,.25)}
+  .scan-row:nth-child(2) .ico{background:rgba(123,77,255,.14); color:#C9B8FF; border-color:rgba(123,77,255,.35)}
+  .scan-row .lbl{width:112px; flex:none}
+  .scan-row .bar{flex:1; height:4px; border-radius:2px; background:rgba(255,255,255,.06); overflow:hidden}
+  .scan-row .bar i{
+    display:block; height:100%; width:44%; border-radius:2px;
+    background:linear-gradient(90deg, rgba(46,230,214,.2), var(--teal), rgba(123,77,255,.7));
+    animation:scanSlide 1s ease-in-out infinite;
+  }
+  @keyframes scanSlide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+  .scan-row .st{width:72px; flex:none; text-align:right; font-family:var(--font-mono); font-size:9px; color:var(--metal2)}
+  .scan-box.is-done .scan-row .bar{display:none}
+  .scan-box.is-done .scan-row .st{color:var(--teal)}
+
+  /* ── Agent 卡片 ── */
+  .agent-grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; margin-bottom:15px}
+  .agent-card{
+    position:relative; text-align:left; width:100%; display:flex; flex-direction:column; gap:10px;
+    padding:15px 16px 14px; border-radius:13px;
+    border:1px solid rgba(185,179,217,.17);
+    background:linear-gradient(165deg, rgba(255,255,255,.045), rgba(255,255,255,.018));
+    transition:border-color .16s, background .16s, box-shadow .16s, transform .16s;
+  }
+  button.agent-card{cursor:pointer}
+  button.agent-card:hover{border-color:rgba(46,230,214,.42); transform:translateY(-1px)}
+  .agent-card.is-selected{
+    border-color:rgba(46,230,214,.62);
+    background:linear-gradient(165deg, rgba(46,230,214,.1), rgba(123,77,255,.055) 60%, rgba(255,255,255,.02));
+    box-shadow:0 0 0 1px rgba(46,230,214,.14), 0 10px 28px rgba(0,0,0,.25);
+  }
+  .agent-card.is-recommended::after{
+    content:"主推"; position:absolute; top:-9px; right:14px; z-index:2;
+    height:18px; padding:0 7px; display:inline-flex; align-items:center;
+    border-radius:4px; background:#241d2f; color:var(--gold);
+    border:1px solid rgba(245,197,66,.42); font-size:8.5px; letter-spacing:.08em;
+    box-shadow:0 2px 8px rgba(0,0,0,.35);
+  }
+  .agent-head{display:flex; align-items:center; gap:10px; min-width:0}
+  .agent-ico{
+    width:34px; height:34px; flex:none; border-radius:9px; display:grid; place-items:center;
+    font-family:var(--font-mono); font-size:13px; font-weight:800;
+  }
+  .agent-ico.claude{background:rgba(255,133,92,.12); color:#FF9A76; border:1px solid rgba(255,133,92,.34)}
+  .agent-ico.pi{background:rgba(123,77,255,.15); color:#C9B8FF; border:1px solid rgba(123,77,255,.38)}
+  .agent-name{min-width:0; flex:1}
+  .agent-name b{display:block; font-size:13px; font-weight:700; color:#fff; line-height:1.25}
+  .agent-name em{display:block; font-style:normal; margin-top:2px; font-family:var(--font-mono); font-size:8.5px; color:var(--metal2); letter-spacing:.04em}
+  .status{
+    display:inline-flex; align-items:center; gap:5px; flex:none;
+    height:20px; padding:0 7px; border-radius:4px;
+    font-family:var(--font-mono); font-size:8.5px; letter-spacing:.02em; white-space:nowrap;
+    border:1px solid transparent;
+  }
+  .status::before{content:""; width:5px; height:5px; border-radius:50%; background:currentColor}
+  .status.ok{color:var(--green); background:rgba(61,220,151,.09); border-color:rgba(61,220,151,.28)}
+  .status.ok::before{box-shadow:0 0 6px var(--green)}
+  .status.warn{color:var(--gold); background:rgba(245,197,66,.08); border-color:rgba(245,197,66,.28)}
+  .status.bad{color:var(--metal2); background:rgba(185,179,217,.06); border-color:rgba(185,179,217,.18)}
+  .status.err{color:#FF8FA3; background:rgba(255,59,92,.08); border-color:rgba(255,59,92,.28)}
+  .agent-desc{font-size:10.5px; color:var(--dim); line-height:1.65; margin:0}
+  .agent-meta{display:flex; flex-direction:column; gap:5px; padding-top:9px; border-top:1px dashed rgba(185,179,217,.14); font-size:10px; color:var(--metal)}
+  .agent-meta .row{display:flex; align-items:center; gap:7px; min-width:0}
+  .agent-meta .row span:first-child{width:57px; flex:none; color:var(--metal2); font-size:9px; letter-spacing:.04em}
+  .agent-meta .row code{font-family:var(--font-mono); font-size:9.5px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .agent-meta .auto{color:var(--teal)}
+  .agent-card .tick{
+    position:absolute; right:12px; bottom:12px; width:18px; height:18px; border-radius:50%;
+    display:none; place-items:center; background:rgba(46,230,214,.16); color:var(--teal);
+    border:1px solid rgba(46,230,214,.5); font-size:10px;
+  }
+  .agent-card.is-selected .tick{display:grid}
+
+  /* ── 推荐条 ── */
+  .recommend{
+    display:flex; align-items:flex-start; gap:10px; padding:11px 13px; border-radius:11px;
+    border:1px solid rgba(46,230,214,.25); background:rgba(46,230,214,.06);
+    font-size:10.5px; color:var(--ink2); line-height:1.65;
+  }
+  .recommend .ri{
+    width:20px; height:20px; flex:none; border-radius:6px; display:grid; place-items:center;
+    background:rgba(46,230,214,.14); color:var(--teal); border:1px solid rgba(46,230,214,.3);
+    font-size:11px; margin-top:1px;
+  }
+  .recommend b{color:#fff; font-weight:700}
+  .recommend.warn{border-color:rgba(245,197,66,.32); background:rgba(245,197,66,.065)}
+  .recommend.warn .ri{background:rgba(245,197,66,.14); color:var(--gold); border-color:rgba(245,197,66,.34)}
+  .recommend code{font-family:var(--font-mono); font-size:10px; color:var(--ink); background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px}
+  .recommend .sub{display:block; margin-top:3px; color:var(--metal); font-size:9.5px}
+
+  /* ── 配置区 ── */
+  .ready-panel{
+    border:1px solid rgba(61,220,151,.28); border-radius:14px; padding:18px;
+    background:linear-gradient(160deg, rgba(61,220,151,.08), rgba(255,255,255,.02) 55%);
+    display:flex; gap:14px; align-items:flex-start; margin-bottom:15px;
+  }
+  .ready-panel .big{
+    width:38px; height:38px; flex:none; border-radius:11px; display:grid; place-items:center;
+    background:rgba(61,220,151,.13); border:1px solid rgba(61,220,151,.36); color:var(--green);
+    font-size:17px;
+  }
+  .ready-panel b{display:block; font-size:13px; color:#fff; margin-bottom:3px}
+  .ready-panel p{margin:0; font-size:10.5px; color:var(--dim); line-height:1.7}
+  .ready-panel code{font-family:var(--font-mono); font-size:10px; color:var(--ink2)}
+
+  .cfg-head{display:flex; align-items:center; gap:10px; margin-bottom:10px}
+  .cfg-head .ct{font-size:12px; font-weight:700; color:#fff}
+  .cfg-head .cs{font-size:10px; color:var(--metal2); margin-left:auto}
+  .fields{display:grid; grid-template-columns:1.25fr .9fr .8fr; gap:9px; margin-bottom:8px}
+  .fields label{display:flex; flex-direction:column; gap:4px; font-size:9.5px; color:var(--metal2)}
+  .fields input{
+    height:31px; border:1px solid rgba(185,179,217,.2); border-radius:7px;
+    background:rgba(8,7,20,.55); padding:0 9px; font-family:var(--font-mono); font-size:10px; color:var(--ink);
+    transition:.14s;
+  }
+  .fields input::placeholder{color:rgba(151,146,182,.5)}
+  .fields input:focus{outline:none; border-color:rgba(46,230,214,.55); box-shadow:0 0 0 2px rgba(46,230,214,.09)}
+  .field-note{font-size:9.5px; color:var(--metal2); margin:0 0 12px; line-height:1.6}
+
+  .prompt-box{border:1px solid rgba(46,230,214,.22); border-radius:12px; overflow:hidden; background:#080713; margin-bottom:12px}
+  .prompt-head{
+    display:flex; align-items:center; gap:8px; padding:8px 10px;
+    border-bottom:1px solid rgba(185,179,217,.12); background:rgba(255,255,255,.03);
+  }
+  .prompt-tabs{display:flex; align-items:center; gap:4px; flex-wrap:wrap}
+  .ptab{
+    height:24px; padding:0 9px; border-radius:5px; border:1px solid transparent;
+    font-size:9.5px; color:var(--metal); transition:.14s;
+  }
+  .ptab:hover{color:#fff; background:rgba(255,255,255,.05)}
+  .ptab.is-on{color:var(--teal); background:rgba(46,230,214,.1); border-color:rgba(46,230,214,.3)}
+  .prompt-head .sp{flex:1}
+  .copy-btn{
+    height:25px; padding:0 10px; display:inline-flex; align-items:center; gap:5px;
+    clip-path:var(--btncut); background:rgba(46,230,214,.13); border:1px solid rgba(46,230,214,.4);
+    color:var(--teal); font-size:9.5px; font-weight:700; transition:.14s; white-space:nowrap;
+  }
+  .copy-btn:hover{background:rgba(46,230,214,.22); color:#fff}
+  .copy-btn.is-copied{background:rgba(61,220,151,.16); border-color:rgba(61,220,151,.45); color:var(--green)}
+  .prompt-code{
+    margin:0; padding:13px 14px; max-height:235px; overflow:auto;
+    font-family:var(--font-mono); font-size:10.5px; line-height:1.72; color:#D9D5F2;
+    white-space:pre-wrap; word-break:break-word; user-select:text; tab-size:2;
+  }
+  .prompt-code .hl{color:var(--teal)}
+  .prompt-foot{display:flex; align-items:center; gap:6px; padding:8px 12px; border-top:1px solid rgba(185,179,217,.1); font-size:9px; color:var(--metal2); background:rgba(255,255,255,.02)}
+  .prompt-foot::before{content:"⛨"; color:var(--teal); font-size:10px}
+
+  .inline-links{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:2px}
+  .link-btn{font-size:10px; color:var(--teal); border-bottom:1px dashed rgba(46,230,214,.4); padding-bottom:1px}
+  .link-btn:hover{color:#fff; border-color:#fff}
+  .muted-note{font-size:9.5px; color:var(--metal2)}
+
+  /* ── 完成页 ── */
+  .finish-wrap{padding:4px 0 0}
+  .finish-hero{display:flex; align-items:center; gap:16px; margin-bottom:18px}
+  .finish-orbit{
+    position:relative; width:62px; height:62px; flex:none; border-radius:50%;
+    display:grid; place-items:center; color:var(--teal); font-size:24px;
+    background:radial-gradient(circle at 50% 45%, rgba(46,230,214,.24), rgba(46,230,214,.04) 66%);
+    border:1px solid rgba(46,230,214,.45);
+    box-shadow:0 0 28px rgba(46,230,214,.18);
+  }
+  .finish-orbit::after{content:""; position:absolute; inset:-7px; border-radius:50%; border:1px dashed rgba(46,230,214,.24); animation:spin 14s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .finish-hero h2{margin:0 0 4px; font-size:23px; color:#fff; letter-spacing:-.015em}
+  .finish-hero p{margin:0; font-size:11px; color:var(--dim)}
+  .summary-grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:14px}
+  .sum-card{border:1px solid var(--hair); border-radius:11px; padding:11px 12px; background:rgba(255,255,255,.025)}
+  .sum-card .k{font-family:var(--font-mono); font-size:8.5px; letter-spacing:.1em; color:var(--metal2); margin-bottom:5px}
+  .sum-card .v{font-size:11.5px; color:#fff; font-weight:600}
+  .sum-card .s{margin-top:3px; font-size:9.5px; color:var(--metal); line-height:1.55}
+  .sum-card code{font-family:var(--font-mono); font-size:9px; color:var(--teal); word-break:break-all}
+  .checklist{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px}
+  .checklist li{display:flex; align-items:flex-start; gap:8px; font-size:10.5px; color:var(--ink2); line-height:1.65}
+  .checklist li::before{content:"✓"; color:var(--green); flex:none; font-size:10px; margin-top:1px}
+  .checklist code{font-family:var(--font-mono); font-size:9.5px; color:var(--ink); background:rgba(255,255,255,.06); padding:1px 4px; border-radius:3px}
+
+  /* ── 底栏 ── */
+  .foot{
+    flex:none; min-height:58px; display:flex; align-items:center; gap:12px; padding:10px 24px;
+    border-top:1px solid rgba(46,230,214,.13); background:rgba(7,6,18,.5);
+  }
+  .foot .hint{font-size:9.5px; color:var(--metal2); line-height:1.5; flex:1; min-width:0}
+  .foot .hint b{color:var(--metal)}
+  .foot .actions{display:flex; align-items:center; gap:8px; flex:none}
+  .btn{
+    height:34px; padding:0 15px; display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    clip-path:var(--btncut); font-size:10.5px; font-weight:700; transition:.15s; white-space:nowrap;
+    border:1px solid transparent;
+  }
+  .btn.ghost{background:rgba(255,255,255,.045); border-color:rgba(185,179,217,.22); color:var(--ink2)}
+  .btn.ghost:hover{border-color:rgba(46,230,214,.5); color:#fff; background:rgba(46,230,214,.08)}
+  .btn.primary{
+    background:linear-gradient(135deg, #43EEDF, #1FC6D9 58%, #4EA8FF);
+    color:#05201F; box-shadow:0 6px 22px rgba(46,230,214,.2);
+  }
+  .btn.primary:hover{filter:brightness(1.08); transform:translateY(-1px)}
+  .btn.primary:disabled{opacity:.4; cursor:not-allowed; transform:none}
+  .btn.small{height:29px; padding:0 11px; font-size:9.5px}
+  .btn .arr{font-family:var(--font-mono); font-size:11px}
+
+  /* ── Toast / 结束遮罩 ── */
+  .toast{
+    position:fixed; left:50%; bottom:26px; transform:translate(-50%, 16px); z-index:90;
+    padding:9px 14px; border-radius:9px; border:1px solid rgba(46,230,214,.35);
+    background:rgba(10,9,24,.95); color:var(--ink2); font-size:10.5px;
+    box-shadow:0 12px 34px rgba(0,0,0,.5); opacity:0; pointer-events:none; transition:.22s;
+    max-width:min(620px, calc(100vw - 32px));
+  }
+  .toast.is-show{opacity:1; transform:translate(-50%, 0)}
+  .toast b{color:var(--teal)}
+
+  .enter-mask{
+    position:fixed; inset:0; z-index:70; display:none; align-items:center; justify-content:center;
+    background:rgba(5,5,13,.76); backdrop-filter:blur(8px);
+  }
+  .enter-mask.is-show{display:flex; animation:panelIn .2s ease-out}
+  .enter-card{
+    width:min(420px, calc(100vw - 40px)); padding:24px; text-align:center;
+    background:linear-gradient(160deg, rgba(22,18,52,.98), rgba(11,9,28,.98));
+    border:1px solid rgba(46,230,214,.32); border-radius:16px;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);
+  }
+  .enter-card .eg{font-size:26px; color:var(--teal); margin-bottom:8px}
+  .enter-card h3{margin:0 0 6px; font-size:17px; color:#fff}
+  .enter-card p{margin:0 0 16px; font-size:11px; color:var(--dim); line-height:1.7}
+
+  /* ── 响应式 ── */
+  @media (max-width: 860px){
+    .wizard{grid-template-columns:1fr; height:auto; max-height:calc(100vh - 80px); overflow:auto}
+    .rail{border-right:0; border-bottom:1px solid rgba(46,230,214,.13); padding:18px 20px 14px}
+    .brand{margin-bottom:14px}
+    .rail-title{font-size:17px}
+    .rail-sub{margin-bottom:14px}
+    .steps{flex-direction:row; gap:8px; flex-wrap:wrap}
+    .step{padding:0; flex:1; min-width:120px}
+    .step:not(:last-child)::before{display:none}
+    .step .st em{display:none}
+    .rail-foot{display:none}
+    .content{padding:18px 18px 14px; overflow:visible}
+    .main{min-height:0}
+    .foot{padding:10px 18px}
+    .proto-ctl{top:8px; right:10px; height:28px}
+    .proto-ctl select{height:20px; max-width:170px; font-size:9.5px}
+    .stage{padding:44px 14px 14px}
+  }
+  @media (max-width: 640px){
+    .agent-grid,.summary-grid,.fields{grid-template-columns:1fr}
+    .content{padding:16px 14px 12px}
+    h2.title{font-size:18px}
+    .foot{flex-wrap:wrap}
+    .foot .actions{width:100%; justify-content:flex-end}
+    .finish-hero{align-items:flex-start}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+<div class="scene" aria-hidden="true"></div>
+
+<!-- 原型演示场景切换（仅原型，不是正式界面） -->
+<div class="proto-ctl" title="仅原型演示：切换本机检测结果">
+  <label for="scenario">原型演示 · 检测场景</label>
+  <select id="scenario">
+    <option value="no-claude">未安装 Claude · Pi 未配置</option>
+    <option value="claude">Claude 已自动检测</option>
+    <option value="pi-ready">Pi 已配置可用</option>
+    <option value="both">Claude + Pi 都可用</option>
+    <option value="pi-needs-env">Pi 配置缺少环境变量</option>
+  </select>
+</div>
+
+<div class="stage">
+  <main class="wizard" role="dialog" aria-modal="true" aria-labelledby="wizardTitle">
+    <aside class="rail">
+      <div class="brand">
+        <img src="../../packages/desktop/build/icon.png" alt="Octopus" onerror="this.style.display='none'" />
+        <div class="bt">
+          <div class="bn">OCTOPUS</div>
+          <div class="bs">FIRST-RUN SETUP · 首次启动</div>
+        </div>
+      </div>
+      <h1 class="rail-title" id="wizardTitle">先选一个<br><em>Coding Agent</em></h1>
+      <p class="rail-sub">让它帮你把本机环境配好。检测只读本机配置，不改动任何文件。</p>
+
+      <ol class="steps" id="steps">
+        <li class="step" data-step="1">
+          <span class="no">01</span>
+          <div class="st"><b>环境检测</b><em>自动识别 Claude / Pi</em></div>
+        </li>
+        <li class="step" data-step="2">
+          <span class="no">02</span>
+          <div class="st"><b>选择 Agent</b><em>决定默认执行引擎</em></div>
+        </li>
+        <li class="step" data-step="3">
+          <span class="no">03</span>
+          <div class="st"><b>配置 / 复制信息</b><em>交给你的 coding agent</em></div>
+        </li>
+        <li class="step" data-step="4">
+          <span class="no">04</span>
+          <div class="st"><b>准备就绪</b><em>进入 Octopus</em></div>
+        </li>
+      </ol>
+
+      <div class="rail-foot">
+        <div class="dotline"><i></i> 本地运行 · 数据只在本机</div>
+        <div>检测结果与密钥只留在本机；API Key 只从环境变量读取，不写入配置或上传。</div>
+        <div style="margin-top:6px"><code>prototype · desktop-setup-v1</code></div>
+      </div>
+    </aside>
+
+    <section class="main">
+      <header class="top">
+        <div class="crumb">SETUP / <b id="crumbStep">01 ENVIRONMENT</b></div>
+        <div class="sp"></div>
+        <button type="button" class="skip" id="skipBtn" title="之后再配置">稍后配置</button>
+      </header>
+
+      <div class="content" id="content" aria-live="polite"></div>
+
+      <footer class="foot">
+        <div class="hint" id="footHint"></div>
+        <div class="actions" id="footActions"></div>
+      </footer>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="enter-mask" id="enterMask">
+  <div class="enter-card">
+    <div class="eg">◈</div>
+    <h3>已进入 Octopus（原型演示）</h3>
+    <p>正式实现中，向导完成后会关闭并进入主界面；默认 Coding Agent 与配置可在「设置 → 模型管理」里随时修改。</p>
+    <button type="button" class="btn primary" id="replayBtn">重新演示向导</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── 场景数据（原型模拟；正式实现由服务端 /api/setup/status 返回） ──
+  var SCENARIOS = {
+    'no-claude': {
+      label: '未安装 Claude · Pi 未配置',
+      claude: { ready: false, status: '未检测到', detail: '未发现 Claude 登录态 / API Key', source: '无' },
+      pi: { ready: false, status: '未配置', detail: '未找到 ~/.octopus/models.yaml', models: 0, envKeyName: 'MY_GATEWAY_API_KEY', hasEnv: false, recommended: true }
+    },
+    'claude': {
+      label: 'Claude 已自动检测',
+      claude: { ready: true, status: '已自动检测', detail: '~/.claude/settings.json · 登录态正常', source: '~/.claude 登录态' },
+      pi: { ready: false, status: '未配置', detail: '未找到 ~/.octopus/models.yaml', models: 0, envKeyName: 'MY_GATEWAY_API_KEY', hasEnv: false }
+    },
+    'pi-ready': {
+      label: 'Pi 已配置可用',
+      claude: { ready: false, status: '未检测到', detail: '未发现 Claude 登录态 / API Key', source: '无' },
+      pi: { ready: true, status: '已就绪', detail: '3 个模型 · env_key 已就绪', models: 3, envKeyName: 'GZMIYUAN_API_KEY', hasEnv: true, recommended: true }
+    },
+    'both': {
+      label: 'Claude + Pi 都可用',
+      claude: { ready: true, status: '已自动检测', detail: '~/.claude/settings.json · 登录态正常', source: '~/.claude 登录态' },
+      pi: { ready: true, status: '已就绪', detail: '3 个模型 · env_key 已就绪', models: 3, envKeyName: 'GZMIYUAN_API_KEY', hasEnv: true }
+    },
+    'pi-needs-env': {
+      label: 'Pi 配置缺少环境变量',
+      claude: { ready: false, status: '未检测到', detail: '未发现 Claude 登录态 / API Key', source: '无' },
+      pi: { ready: false, status: '缺少变量', detail: '~/.octopus/models.yaml 已找到，但环境变量未设置', models: 3, envKeyName: 'MY_GATEWAY_API_KEY', hasEnv: false, recommended: true }
+    }
+  };
+
+  var CRUMBS = { 1: '01 ENVIRONMENT', 2: '02 AGENT', 3: '03 CONFIGURE', 4: '04 READY' };
+  var state = {
+    scenario: 'no-claude',
+    step: 1,
+    scanning: false,
+    selected: 'pi',
+    promptTarget: 'claude',
+    form: { baseUrl: '', modelId: '', envKey: '' },
+    copiedTimer: null,
+    toastTimer: null
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
+  var data = function () { return SCENARIOS[state.scenario]; };
+
+  function defaultSelected() {
+    // 2026-12-16 用户确认：强烈推荐 Pi、主推 Pi；Claude 作为自动检测到的备选。
+    return 'pi';
+  }
+
+  // ── 复制文本生成（不包含任何真实密钥） ──
+  function promptValues() {
+    return {
+      baseUrl: state.form.baseUrl.trim() || '<你的网关地址，例如 https://your-gateway.example/v1>',
+      modelId: state.form.modelId.trim() || '<模型 ID，例如 deepseek-v4-flash>',
+      envKey: state.form.envKey.trim() || '<环境变量名，例如 MY_GATEWAY_API_KEY>'
+    };
+  }
+
+  // 完整样例值：留空时用示例值，保证 YAML 自洽可读；表单值只用于填充文案。
+  function sampleValues() {
+    return {
+      baseUrl: state.form.baseUrl.trim() || 'https://your-gateway.example/v1',
+      modelId: state.form.modelId.trim() || 'deepseek-v4-flash',
+      envKey: state.form.envKey.trim() || 'MY_GATEWAY_API_KEY'
+    };
+  }
+
+  function buildModelsYaml() {
+    var v = sampleValues();
+    var p = v.modelId;
+    return '# ~/.octopus/models.yaml · 完整配置样例（含 MoA）\n' +
+      '# 样例值：把 my_gateway / base_url / env_key / 模型列表换成你的真实信息。\n' +
+      '# 密钥不要写进本文件，只放环境变量 ' + v.envKey + '。\n' +
+      'default: pro\n' +
+      '\n' +
+      'providers:\n' +
+      '  pi:\n' +
+      '    pro-max: my_gateway/' + p + '\n' +
+      '    pro: my_gateway/' + p + '\n' +
+      '    se: my_gateway/qwen3.8-flash\n' +
+      '  claude:\n' +
+      '    pro-max: opus\n' +
+      '    pro: sonnet\n' +
+      '    se: haiku\n' +
+      '\n' +
+      'custom_providers:\n' +
+      '  my_gateway:\n' +
+      '    base_url: ' + v.baseUrl + '\n' +
+      '    api: openai-completions\n' +
+      '    env_key: ' + v.envKey + '\n' +
+      '    models:\n' +
+      '      - id: ' + p + '\n' +
+      '        name: My Gateway Model\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        efforts: [low, high, max]\n' +
+      '      - id: qwen3.8-flash\n' +
+      '        name: Qwen3.8 Flash\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        thinking_format: qwen\n' +
+      '      - id: ZHIPU/GLM-5.3-Flash\n' +
+      '        name: GLM-5.3 Flash\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        efforts: [low, high, max]\n' +
+      '\n' +
+      '# MoA：/moa 并行拉起 2–5 个模型专家；至少配置 2 个模型。\n' +
+      'moa:\n' +
+      '  max_models: 5\n' +
+      '  default_count: 3\n' +
+      '  timeout_seconds: 900\n' +
+      '  artifact_required: true\n' +
+      '  max_summary_chars: 1200\n' +
+      '  models:\n' +
+      '    - id: my_gateway/' + p + '\n' +
+      '      label: My Gateway Model\n' +
+      '      effort: high\n' +
+      '    - id: my_gateway/qwen3.8-flash\n' +
+      '      label: Qwen3.8 Flash\n' +
+      '    - id: my_gateway/ZHIPU/GLM-5.3-Flash\n' +
+      '      label: GLM-5.3 Flash\n' +
+      '      effort: high\n' +
+      '  presets:\n' +
+      '    - label: 推荐 3 模型\n' +
+      '      models:\n' +
+      '        - my_gateway/' + p + '\n' +
+      '        - my_gateway/qwen3.8-flash\n' +
+      '        - my_gateway/ZHIPU/GLM-5.3-Flash\n' +
+      '    - label: 轻量 2 模型\n' +
+      '      models:\n' +
+      '        - my_gateway/' + p + '\n' +
+      '        - my_gateway/qwen3.8-flash';
+  }
+
+  function buildPiPrompt(target) {
+    var v = sampleValues();
+    var who = target === 'pi' ? '（由 Pi coding agent 执行）' : '（由 Claude Code 执行）';
+    var intro = target === 'pi'
+      ? '请按下面步骤帮我配置 Octopus 桌面版的 Pi 模型 ' + who + '：'
+      : '请帮我配置 Octopus 桌面版的 Pi 模型 ' + who + '：';
+    return intro + '\n\n' +
+      '注意：Octopus 的 Pi 运行时只读 ~/.octopus/models.yaml 和环境变量，\n' +
+      '不读取 ~/.pi/agent 下的登录态或模型文件。\n\n' +
+      '缺少网关地址 / 模型 / 环境变量名时先问我。下面是一份**完成配置样例（含 MoA）**，\n' +
+      '请按我的实际信息替换示例值，写入 ~/.octopus/models.yaml（已有文件先备份为 models.yaml.bak，尽量保留原有配置）：\n\n' +
+      buildModelsYaml() + '\n\n' +
+      '要求：\n' +
+      '1. 密钥只通过环境变量 ' + v.envKey + ' 注入，不要写进 models.yaml、仓库或提交历史；\n' +
+      '2. providers.pi 指向你选择的模型；MoA 至少保留 2 个可用模型；\n' +
+      '3. 修改后确认 YAML 可解析且字段符合上面的结构；\n' +
+      '4. 完成后告诉我如何重启 Octopus，并说明回向导点「重新检测」。';
+  }
+
+  function buildClaudePrompt() {
+    return '请帮我检查并配置本机的 Claude Code 登录态（供 Octopus 桌面版自动检测）：\n\n' +
+      '1. 检查 ~/.claude/settings.json 与现有 Claude Code 登录状态；\n' +
+      '2. 如果尚未登录，请指导我完成 Claude Code 登录；\n' +
+      '3. 如需使用网关，请把 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN 配到\n' +
+      '   用户环境变量或 ~/.claude/settings.json 的 env 段；\n' +
+      '4. 不要打印我的 API Key / Token；完成后告诉我重启 Octopus 并重新检测。';
+  }
+
+  function currentPrompt() {
+    if (state.promptTarget === 'yaml') return buildModelsYaml();
+    if (state.promptTarget === 'pi') return buildPiPrompt('pi');
+    return buildPiPrompt('claude');
+  }
+
+  function showToast(msg) {
+    var t = $('toast');
+    t.innerHTML = msg;
+    t.classList.add('is-show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () { t.classList.remove('is-show'); }, 2600);
+  }
+
+  function runScan(done, immediate) {
+    state.scanning = true;
+    render();
+    var delay = immediate || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 0 : 720;
+    setTimeout(function () {
+      state.scanning = false;
+      if (done) done();
+      render();
+    }, delay);
+  }
+
+  function resetForScenario(key) {
+    state.scenario = key;
+    state.step = 1;
+    state.scanning = false;
+    state.selected = defaultSelected();
+    state.promptTarget = 'claude';
+    syncScenarioSelect();
+    runScan();
+  }
+
+  function syncScenarioSelect() {
+    var sel = $('scenario');
+    if (sel && sel.value !== state.scenario) sel.value = state.scenario;
+  }
+
+  // ── 各步渲染 ──
+  function statusHtml(ok, text) {
+    return '<span class="status ' + (ok ? 'ok' : 'bad') + '">' + esc(text) + '</span>';
+  }
+
+  function renderScanRows() {
+    var d = data();
+    var rows = [
+      { ico: 'C', lbl: 'Claude Code', st: '检查登录态' },
+      { ico: 'π', lbl: 'Pi SDK', st: '检查模型配置' },
+      { ico: '◈', lbl: '本地服务', st: '127.0.0.1:47820' }
+    ];
+    return '<div class="scan-box' + (state.scanning ? '' : ' is-done') + '">' + rows.map(function (r, i) {
+      var done = !state.scanning;
+      var st = done
+        ? (i === 0 ? (d.claude.ready ? '已就绪' : '未检测到') : i === 1 ? (d.pi.ready ? '已就绪' : (d.pi.status === '缺少变量' ? '缺少变量' : '未配置')) : '运行中')
+        : r.st;
+      return '<div class="scan-row">' +
+        '<span class="ico">' + r.ico + '</span>' +
+        '<span class="lbl">' + r.lbl + '</span>' +
+        '<span class="bar"><i></i></span>' +
+        '<span class="st">' + st + '</span>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function renderStep1() {
+    var d = data();
+    var html = '' +
+      '<div class="panel">' +
+        '<div class="eyebrow">STEP 01 · ENVIRONMENT</div>' +
+        '<h2 class="title">' + (state.scanning ? '正在检查本机环境…' : '环境检测完成') + '</h2>' +
+        '<p class="lead"><b style="color:var(--ink)">主推 Pi</b>：支持自定义多模型与 MoA。向导会自动检测 Pi 的模型配置，以及 Claude Code 的登录态（作为备选）。检测只读本机文件，不会修改任何内容。</p>' +
+        renderScanRows() +
+      '</div>';
+
+    if (!state.scanning) {
+      html += '' +
+        '<div class="agent-grid">' +
+          '<div class="agent-card is-recommended">' +
+            '<div class="agent-head">' +
+              '<span class="agent-ico pi">π</span>' +
+              '<span class="agent-name"><b>Pi</b><em>Pi Coding Agent SDK · 主推</em></span>' +
+              statusHtml(d.pi.ready, d.pi.status) +
+            '</div>' +
+            '<p class="agent-desc">' + esc(d.pi.detail) + '</p>' +
+            '<div class="agent-meta">' +
+              '<div class="row"><span>配置文件</span><code>~/.octopus/models.yaml</code></div>' +
+              '<div class="row"><span>密钥来源</span><code>' + esc(d.pi.envKeyName) + (d.pi.hasEnv ? ' · 已设置' : ' · 未设置') + '</code></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="agent-card">' +
+            '<div class="agent-head">' +
+              '<span class="agent-ico claude">C</span>' +
+              '<span class="agent-name"><b>Claude Code</b><em>Claude Agent SDK · 备选</em></span>' +
+              statusHtml(d.claude.ready, d.claude.status) +
+            '</div>' +
+            '<p class="agent-desc">' + esc(d.claude.detail) + '</p>' +
+            '<div class="agent-meta">' +
+              '<div class="row"><span>检测方式</span><code class="auto">自动检测（无需手填）</code></div>' +
+              '<div class="row"><span>配置来源</span><code>' + esc(d.claude.source) + '</code></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      if (d.pi.ready) {
+        html += '<div class="recommend">' +
+          '<span class="ri">✦</span>' +
+          '<div><b>主推 Pi：Pi 已配置就绪，推荐直接开始。</b>' +
+          '<span class="sub">' + (d.claude.ready
+            ? '同时也自动检测到 Claude Code，可在下一步或之后切换；默认仍推荐 Pi。'
+            : '下一步确认默认 Coding Agent，然后完成向导。') + '</span></div>' +
+        '</div>';
+      } else if (d.claude.ready) {
+        html += '<div class="recommend">' +
+          '<span class="ri">✦</span>' +
+          '<div><b>主推 Pi：推荐先配置 Pi（自定义多模型 / MoA 更顺手）。</b>' +
+          '<span class="sub">已自动检测到 Claude Code，也可以直接使用；如果暂时不想配 Pi，下一步可改选 Claude。</span></div>' +
+        '</div>';
+      } else {
+        html += '<div class="recommend warn">' +
+          '<span class="ri">!</span>' +
+          '<div><b>主推 Pi：未检测到 Claude Code，推荐先配置 Pi（只需一份配置文件）。</b>' +
+          '<span class="sub">向导会生成可复制的信息与完整 <code>models.yaml</code> 样例（含 MoA），发给你的 coding agent，让它帮你写 <code>~/.octopus/models.yaml</code> 并设置环境变量。</span></div>' +
+        '</div>';
+      }
+    }
+    return html;
+  }
+
+  function agentCard(kind, opts) {
+    var d = data();
+    var a = d[kind];
+    var selected = state.selected === kind;
+    var recommended = kind === 'pi';
+    var ico = kind === 'pi' ? 'π' : 'C';
+    var name = kind === 'pi' ? 'Pi' : 'Claude Code';
+    var sub = kind === 'pi' ? 'Pi Coding Agent SDK · 主推' : 'Claude Agent SDK · 备选';
+    var desc = kind === 'pi'
+      ? '主推：支持自定义多模型与 MoA；使用 ~/.octopus/models.yaml + 环境变量。'
+      : '自动读取本机 Claude 登录态 / API Key，无需手动填写路径；可作为备选。';
+    var meta = kind === 'pi'
+      ? '<div class="row"><span>能力</span><code>自定义多模型 + MoA</code></div>' +
+        '<div class="row"><span>配置文件</span><code>~/.octopus/models.yaml</code></div>' +
+        '<div class="row"><span>密钥变量</span><code>' + esc(a.envKeyName) + (a.hasEnv ? ' · 已设置' : ' · 未设置') + '</code></div>'
+      : '<div class="row"><span>检测方式</span><code class="auto">自动检测（无需手填）</code></div>' +
+        '<div class="row"><span>配置来源</span><code>' + esc(a.source) + '</code></div>';
+    return '<button type="button" class="agent-card' + (selected ? ' is-selected' : '') + (recommended ? ' is-recommended' : '') + '" ' +
+      'data-agent="' + kind + '" role="radio" aria-checked="' + selected + '">' +
+      '<div class="agent-head">' +
+        '<span class="agent-ico ' + kind + '">' + ico + '</span>' +
+        '<span class="agent-name"><b>' + name + '</b><em>' + sub + '</em></span>' +
+        statusHtml(a.ready, a.status) +
+      '</div>' +
+      '<p class="agent-desc">' + desc + '</p>' +
+      '<div class="agent-meta">' + meta + '</div>' +
+      '<span class="tick">✓</span>' +
+    '</button>' + (opts && opts.dummy ? '' : '');
+  }
+
+  function renderStep2() {
+    var d = data();
+    var selectedData = state.selected === 'claude' ? d.claude : d.pi;
+    var html = '' +
+      '<div class="panel">' +
+        '<div class="eyebrow">STEP 02 · AGENT</div>' +
+        '<h2 class="title">默认用哪个 Coding Agent？</h2>' +
+        '<p class="lead">主推 Pi：支持自定义多模型与 MoA。' +
+        (d.claude.ready ? ' Claude 已自动检测，可作为备选；' : '') +
+        '之后随时可以在对话窗或设置里切换。</p>' +
+        '<div class="agent-grid" role="radiogroup" aria-label="默认 Coding Agent">' +
+          agentCard('pi') + agentCard('claude') +
+        '</div>' +
+        '<div class="recommend' + (selectedData.ready ? '' : ' warn') + '">' +
+          '<span class="ri">' + (selectedData.ready ? '✦' : '!') + '</span>' +
+          '<div>' +
+            (selectedData.ready
+              ? '<b>' + (state.selected === 'claude' ? 'Claude Code 已自动检测，下一步无需配置（备选）。' : 'Pi 已配置就绪，下一步无需配置（主推）。') + '</b>' +
+                '<span class="sub">' + (state.selected === 'claude' ? '仍推荐 Pi：支持多模型与 MoA；也可先继续用 Claude。' : '点击「下一步」确认；之后可在设置里继续添加 Claude 作为备选。') + '</span>'
+              : '<b>' + (state.selected === 'claude' ? 'Claude Code 尚未就绪。' : 'Pi 尚未配置（主推）。') + '</b>' +
+                '<span class="sub">' +
+                (state.selected === 'claude'
+                  ? '通常 Claude 会自动检测本机登录态；如果没检测到，下一步会给出可复制的修复信息。'
+                  : '下一步会生成可复制的信息与完整 <code>models.yaml</code> 样例（含 MoA），交给你的 coding agent 写文件并设置环境变量。') +
+                '</span>') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    return html;
+  }
+
+  function renderClaudeConfig() {
+    var d = data();
+    if (d.claude.ready) {
+      return '' +
+        '<div class="ready-panel">' +
+          '<div class="big">✓</div>' +
+          '<div><b>Claude Code 已自动检测，无需额外配置</b>' +
+          '<p>检测来源：<code>' + esc(d.claude.source) + '</code>。Octopus 会直接使用本机 Claude 登录态运行 Claude Agent SDK，不需要你填写路径或粘贴 Key。</p></div>' +
+        '</div>' +
+        '<div class="checklist">' +
+          '<li>默认 Agent：<b>Claude Code</b></li>' +
+          '<li>可在「设置 → 模型管理」查看和编辑 <code>models.yaml</code> 里的模型别名</li>' +
+          '<li>之后若想改用 Pi，可在对话窗右上角切换，或重新打开本向导配置 Pi</li>' +
+        '</div>';
+    }
+    return '' +
+      '<div class="recommend warn" style="margin-bottom:13px">' +
+        '<span class="ri">!</span>' +
+        '<div><b>没有自动检测到 Claude Code 登录态</b>' +
+        '<span class="sub">Claude 一般会自动检测；若你确实想用 Claude，可以把下面这段发给 Claude Code / coding agent 帮你检查登录态。</span></div>' +
+      '</div>' +
+      '<div class="prompt-box">' +
+        '<div class="prompt-head">' +
+          '<div class="prompt-tabs"><span class="ptab is-on">修复 Claude 检测</span></div>' +
+          '<span class="sp"></span>' +
+          '<button type="button" class="copy-btn" id="copyClaudeBtn">⧉ 复制文案</button>' +
+        '</div>' +
+        '<pre class="prompt-code" id="claudePromptText">' + esc(buildClaudePrompt()) + '</pre>' +
+        '<div class="prompt-foot">不含你的任何密钥；只给出检查 / 登录指引，动手前让 coding agent 先问你。</div>' +
+      '</div>' +
+      '<div class="inline-links">' +
+        '<button type="button" class="link-btn" data-action="open-models">打开模型配置页（原型）→</button>' +
+        '<span class="muted-note">也可以直接跳过，稍后在设置里再配。</span>' +
+      '</div>';
+  }
+
+  function renderPiConfig() {
+    var d = data();
+    if (d.pi.ready) {
+      return '' +
+        '<div class="ready-panel">' +
+          '<div class="big">✓</div>' +
+          '<div><b>Pi 已配置就绪，无需额外操作</b>' +
+          '<p>已从 <code>~/.octopus/models.yaml</code> 读到 ' + d.pi.models + ' 个模型，密钥环境变量 <code>' + esc(d.pi.envKeyName) + '</code> 已设置。</p></div>' +
+        '</div>' +
+        '<div class="checklist">' +
+          '<li>默认 Agent：<b>Pi</b></li>' +
+          '<li>模型列表来自 <code>~/.octopus/models.yaml</code> 的 <code>custom_providers</code> / <code>providers.pi</code></li>' +
+          '<li>想微调模型或网关地址，可直接打开模型配置页</li>' +
+        '</div>' +
+        '<div class="inline-links" style="margin-top:12px">' +
+          '<button type="button" class="link-btn" data-action="open-models">打开模型配置页（原型）→</button>' +
+          '<button type="button" class="link-btn" data-action="show-prompt">仍要查看 / 复制配置说明 →</button>' +
+        '</div>';
+    }
+    var missingEnv = d.pi.status === '缺少变量';
+    var prompt = currentPrompt();
+    var promptLabel = state.promptTarget === 'claude' ? '发给 Claude Code' : state.promptTarget === 'pi' ? '发给 Pi' : '完整 YAML 样例';
+    return '' +
+      (missingEnv
+        ? '<div class="recommend warn" style="margin-bottom:12px"><span class="ri">!</span><div><b>已找到 Pi 配置，但缺少环境变量 ' + esc(d.pi.envKeyName) + '</b>' +
+          '<span class="sub">配置文件已被读取，但桌面端需要该环境变量才能调用模型。设置后重启 Octopus 再点「重新检测」。</span></div></div>'
+        : '') +
+      '<div class="cfg-head">' +
+        '<span class="ct">把下面这段发给你的 coding agent（含完整 models.yaml 样例 + MoA）</span>' +
+        '<span class="cs">它会帮你改 ~/.octopus/models.yaml</span>' +
+      '</div>' +
+      '<div class="fields">' +
+        '<label>网关地址（可选）<input id="fBase" type="text" placeholder="https://your-gateway.example/v1" value="' + esc(state.form.baseUrl) + '" /></label>' +
+        '<label>模型 ID（可选）<input id="fModel" type="text" placeholder="deepseek-v4-flash" value="' + esc(state.form.modelId) + '" /></label>' +
+        '<label>环境变量名（可选）<input id="fEnv" type="text" placeholder="MY_GATEWAY_API_KEY" value="' + esc(state.form.envKey) + '" /></label>' +
+      '</div>' +
+      '<p class="field-note">留空也可以：文案里会保留占位符，coding agent 会在动手前问你。这里填的内容只用于生成复制文本，不会被保存或发送。</p>' +
+      '<div class="prompt-box">' +
+        '<div class="prompt-head">' +
+          '<div class="prompt-tabs" role="tablist" aria-label="复制文案格式">' +
+            '<button type="button" class="ptab' + (state.promptTarget === 'claude' ? ' is-on' : '') + '" data-target="claude">发给 Claude Code</button>' +
+            '<button type="button" class="ptab' + (state.promptTarget === 'pi' ? ' is-on' : '') + '" data-target="pi">发给 Pi</button>' +
+            '<button type="button" class="ptab' + (state.promptTarget === 'yaml' ? ' is-on' : '') + '" data-target="yaml">完整 YAML 样例</button>' +
+          '</div>' +
+          '<span class="sp"></span>' +
+          '<button type="button" class="copy-btn" id="copyPromptBtn">⧉ 复制文案</button>' +
+        '</div>' +
+        '<pre class="prompt-code" id="promptText">' + esc(prompt) + '</pre>' +
+        '<div class="prompt-foot">文案不含任何真实 API Key；样例里的网关地址 / 模型 ID / env_key 是示例值，由 coding agent 替换。</div>' +
+      '</div>' +
+      '<div class="inline-links">' +
+        '<button type="button" class="link-btn" data-action="open-models">手动编辑 models.yaml（原型）→</button>' +
+        '<span class="muted-note">配好后点右下角「我配好了，重新检测」。</span>' +
+      '</div>';
+  }
+
+  function renderStep3() {
+    var d = data();
+    var isPi = state.selected === 'pi';
+    var html = '' +
+      '<div class="panel">' +
+        '<div class="eyebrow">STEP 03 · CONFIGURE</div>' +
+        '<h2 class="title">' + (isPi ? '配置 Pi 模型（主推）' : '确认 Claude Code（备选）') + '</h2>' +
+        '<p class="lead">' + (isPi
+          ? 'Octopus 的 Pi 运行时读取 <code>~/.octopus/models.yaml</code>，API Key 通过环境变量注入——最简单的方式是把下面这段（含完整 YAML 样例与 <code>moa</code> 段）发给你的 coding agent，让它来写。'
+          : 'Claude Code 由本机登录态自动识别，通常不需要额外配置；仍推荐优先使用 Pi。') + '</p>' +
+        (isPi ? renderPiConfig() : renderClaudeConfig()) +
+      '</div>';
+    return html;
+  }
+
+  function renderStep4() {
+    var d = data();
+    var isPi = state.selected === 'pi';
+    var a = isPi ? d.pi : d.claude;
+    var skipped = state.skipped;
+    var sourceText = isPi
+      ? (a.ready ? '~/.octopus/models.yaml' : '尚未配置')
+      : (a.ready ? d.claude.source : '尚未配置');
+    return '' +
+      '<div class="panel finish-wrap">' +
+        '<div class="finish-hero">' +
+          '<div class="finish-orbit">✓</div>' +
+          '<div>' +
+            '<h2>' + (skipped ? '已跳过向导' : '准备就绪，可以开始了') + '</h2>' +
+            '<p>' + (skipped
+              ? '之后可以在「设置 → 模型管理」里重新打开向导或配置模型。'
+              : (isPi ? 'Pi 已选为默认 Coding Agent。' : 'Claude Code 已选为默认 Coding Agent。')) + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="summary-grid">' +
+          '<div class="sum-card">' +
+            '<div class="k">DEFAULT AGENT</div>' +
+            '<div class="v">' + (isPi ? 'Pi' : 'Claude Code') + '</div>' +
+            '<div class="s">' + (isPi ? 'Pi Coding Agent SDK' : 'Claude Agent SDK') + '</div>' +
+          '</div>' +
+          '<div class="sum-card">' +
+            '<div class="k">CONFIG SOURCE</div>' +
+            '<div class="v">' + (a.ready ? '已就绪' : '待配置') + '</div>' +
+            '<div class="s"><code>' + esc(sourceText) + '</code></div>' +
+          '</div>' +
+          '<div class="sum-card">' +
+            '<div class="k">DETECTION</div>' +
+            '<div class="v">' + esc(a.status) + '</div>' +
+            '<div class="s">' + (isPi && a.ready ? a.models + ' 个模型可用' : (isPi ? a.detail : esc(d.claude.detail))) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<ul class="checklist">' +
+          '<li>默认 Coding Agent：<b>' + (isPi ? 'Pi' : 'Claude Code') + '</b>，可在对话窗随时切换</li>' +
+          '<li>模型配置：<code>' + (isPi ? '~/.octopus/models.yaml' : '~/.claude/settings.json / 环境变量') + '</code></li>' +
+          '<li>之后想改配置：左侧 / 主界面「设置 → 模型管理」；也可以重新打开本向导</li>' +
+          (a.ready ? '' : '<li>当前仍是「待配置」状态：你仍可进入，但在配置完成前对话可能无法调用模型</li>') +
+        '</ul>' +
+      '</div>';
+  }
+
+  var STEP_FOOTER = {
+    1: function () {
+      return {
+        hint: '检测只读本机配置：<b>~/.claude/*</b>、<b>~/.octopus/models.yaml</b> 与环境变量。',
+        actions: '<button type="button" class="btn ghost" data-action="rescan">↻ 重新检测</button>' +
+          '<button type="button" class="btn primary" data-action="next" ' + (state.scanning ? 'disabled' : '') + '>下一步 <span class="arr">→</span></button>'
+      };
+    },
+    2: function () {
+      return {
+        hint: state.selected === 'claude'
+          ? 'Claude 会自动读取本机登录态，作为备选；Claude 无需手填路径或 Key。'
+          : '主推 Pi：<b>~/.octopus/models.yaml</b> + 环境变量；支持多模型与 MoA。',
+        actions: '<button type="button" class="btn ghost" data-action="back">← 上一步</button>' +
+          '<button type="button" class="btn primary" data-action="next">下一步 <span class="arr">→</span></button>'
+      };
+    },
+    3: function () {
+      var d = data();
+      var isPi = state.selected === 'pi';
+      var ready = isPi ? d.pi.ready : d.claude.ready;
+      var actions = '<button type="button" class="btn ghost" data-action="back">← 上一步</button>';
+      if (!ready) {
+        actions += '<button type="button" class="btn ghost" data-action="redetect">↻ 我配好了，重新检测</button>';
+      }
+      actions += '<button type="button" class="btn primary" data-action="next">' + (ready ? '下一步' : '稍后配置，继续') + ' <span class="arr">→</span></button>';
+      return {
+        hint: isPi
+          ? (ready ? '检测通过；点击下一步完成向导。' : '复制文案发给 coding agent；它完成后回到这里点「重新检测」。')
+          : (d.claude.ready ? 'Claude Code 已自动检测，无需操作。' : '若没有 Claude 登录态，可以稍后配置或改用 Pi。'),
+        actions: actions
+      };
+    },
+    4: function () {
+      var d = data();
+      var isPi = state.selected === 'pi';
+      var ready = isPi ? d.pi.ready : d.claude.ready;
+      return {
+        hint: ready ? '一切就绪。现在可以进入 Octopus 开始对话。' : '当前还有配置未完成；进入后可在设置里继续配置。',
+        actions: '<button type="button" class="btn ghost" data-action="back">← 返回检查</button>' +
+          '<button type="button" class="btn primary" data-action="enter">进入 Octopus <span class="arr">→</span></button>'
+      };
+    }
+  };
+
+  function render() {
+    state.step = Math.max(1, Math.min(4, state.step));
+    syncScenarioSelect();
+    $('crumbStep').textContent = CRUMBS[state.step];
+
+    $('steps').querySelectorAll('.step').forEach(function (el) {
+      var n = Number(el.getAttribute('data-step'));
+      el.classList.toggle('is-active', n === state.step);
+      el.classList.toggle('is-done', n < state.step);
+    });
+
+    var content = $('content');
+    if (state.step === 1) content.innerHTML = renderStep1();
+    else if (state.step === 2) content.innerHTML = renderStep2();
+    else if (state.step === 3) content.innerHTML = renderStep3();
+    else content.innerHTML = renderStep4();
+
+    var f = STEP_FOOTER[state.step]();
+    $('footHint').innerHTML = f.hint;
+    $('footActions').innerHTML = f.actions;
+    bindDynamic();
+  }
+
+  // ── 动态事件绑定 ──
+  function bindDynamic() {
+    var content = $('content');
+    content.querySelectorAll('[data-agent]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.selected = btn.getAttribute('data-agent');
+        render();
+      });
+    });
+
+    var copyBtn = $('copyPromptBtn');
+    if (copyBtn) copyBtn.addEventListener('click', function () {
+      copyText(currentPrompt(), copyBtn);
+    });
+    var copyClaudeBtn = $('copyClaudeBtn');
+    if (copyClaudeBtn) copyClaudeBtn.addEventListener('click', function () {
+      copyText(buildClaudePrompt(), copyClaudeBtn);
+    });
+
+    content.querySelectorAll('.ptab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        state.promptTarget = tab.getAttribute('data-target');
+        render();
+      });
+    });
+
+    ['fBase', 'fModel', 'fEnv'].forEach(function (id) {
+      var input = $(id);
+      if (!input) return;
+      input.addEventListener('input', function () {
+        if (id === 'fBase') state.form.baseUrl = input.value;
+        if (id === 'fModel') state.form.modelId = input.value;
+        if (id === 'fEnv') state.form.envKey = input.value;
+        var pre = $('promptText');
+        if (pre) pre.textContent = currentPrompt();
+      });
+    });
+
+    content.querySelectorAll('[data-action="open-models"]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        showToast('原型：正式实现会跳到 <b>设置 → 模型管理</b>（/system/models）');
+      });
+    });
+  }
+
+  // ── 底部 / 全局动作（事件委托） ──
+  function onAction(action) {
+    var d = data();
+    if (action === 'rescan') {
+      runScan(function () { showToast('环境检测已刷新'); });
+      return;
+    }
+    if (action === 'back') {
+      state.step -= 1;
+      render();
+      return;
+    }
+    if (action === 'next') {
+      if (state.step === 1) {
+        state.selected = defaultSelected();
+        state.step = 2;
+        render();
+        return;
+      }
+      if (state.step === 2) {
+        state.step = 3;
+        render();
+        return;
+      }
+      if (state.step === 3) {
+        var ready = state.selected === 'pi' ? d.pi.ready : d.claude.ready;
+        if (!ready) state.skipped = false;
+        state.step = 4;
+        render();
+        return;
+      }
+      return;
+    }
+    if (action === 'redetect') {
+      // 原型模拟：coding agent 已按文案配好
+      state.scenario = 'pi-ready';
+      state.selected = 'pi';
+      syncScenarioSelect();
+      state.scanning = false;
+      render();
+      showToast('检测到 <b>Pi 已配置</b> · 3 个模型可用');
+      return;
+    }
+    if (action === 'enter') {
+      $('enterMask').classList.add('is-show');
+      return;
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    var target = e.target instanceof Element ? e.target.closest('[data-action]') : null;
+    if (!target) return;
+    onAction(target.getAttribute('data-action'));
+  });
+
+  $('skipBtn').addEventListener('click', function () {
+    state.skipped = true;
+    state.step = 4;
+    render();
+    showToast('已跳过向导（原型）· 可在 <b>设置 → 模型管理</b> 重新配置');
+  });
+
+  $('scenario').addEventListener('change', function (e) {
+    resetForScenario(e.target.value);
+  });
+
+  $('replayBtn').addEventListener('click', function () {
+    $('enterMask').classList.remove('is-show');
+    state.skipped = false;
+    resetForScenario('no-claude');
+  });
+
+  // 剪贴板：file:// 下 navigator.clipboard 可能不可用，退回 execCommand
+  function copyText(text, btn) {
+    function done(ok) {
+      if (!btn) return;
+      var old = btn.getAttribute('data-label') || btn.textContent;
+      btn.setAttribute('data-label', old);
+      btn.textContent = ok ? '✓ 已复制' : '复制失败';
+      btn.classList.add('is-copied');
+      clearTimeout(state.copiedTimer);
+      state.copiedTimer = setTimeout(function () {
+        btn.textContent = old;
+        btn.classList.remove('is-copied');
+      }, 1700);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      done(!!ok);
+    } catch (err) {
+      done(false);
+    }
+  }
+
+  // 初始化
+  state.selected = defaultSelected();
+  runScan();
+})();
+</script>
+</body>
+</html>

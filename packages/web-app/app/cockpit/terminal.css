@@ -459,47 +459,6 @@
   border-radius: 4px;
 }
 
-/* ── 底部停靠条（收起态） ── */
-.ck12-termdock {
-  position: fixed;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  z-index: 171;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgba(14, 13, 32, 0.96);
-  border: 1px solid rgba(46, 230, 214, 0.38);
-  box-shadow: 0 12px 34px rgba(5, 4, 16, 0.6), 0 0 18px rgba(46, 230, 214, 0.14);
-  color: #e6e4f5;
-  font-size: 11px;
-  font-family: var(--font-ui, system-ui, sans-serif);
-  cursor: pointer;
-  transition: 0.16s;
-}
-.ck12-termdock:hover {
-  border-color: var(--ck12-teal, #2ee6d6);
-  box-shadow: 0 14px 38px rgba(5, 4, 16, 0.7), 0 0 24px rgba(46, 230, 214, 0.32);
-  transform: translateX(-50%) translateY(-1px);
-}
-.ck12-termdock .led {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ck12-teal, #2ee6d6);
-  box-shadow: 0 0 8px var(--ck12-teal, #2ee6d6);
-  animation: ck12-term-pulse 1.8s ease-in-out infinite;
-}
-.ck12-termdock .hint { color: #8b89a3; font-size: 10px; }
-@keyframes ck12-term-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
 /* 右栏「终端」按钮图标（>_ 用等宽字体） */
 .ck12-rhex.is-term .ck12-rhex-i {
   font-family: var(--font-mono, ui-monospace, monospace);

@@ -81,6 +81,14 @@ describe("CabinInitService", () => {
     expect(JSON.parse(dao.findById("cabin-1")!.init_state!).items).toHaveLength(7)
   })
 
+  it("把调用时传入的模型上下文交给 gate 7 的首轮（不落库）", async () => {
+    seed()
+    await svc.runGate("cabin-1", { provider: "pi", model: "gw/fast", effort: "high", maxContext: "1m" })
+    expect(turnRunner.mock.calls[0][3]).toEqual({
+      provider: "pi", model: "gw/fast", effort: "high", maxContext: "1m",
+    })
+  })
+
   it("舱名可选：未命名舱在门禁前按需求取名，gate 7 的提示语已经是真名", async () => {
     seed({ name: "未命名舱", requirements: "# 需求\n\n做一个电商后台，长期维护订单、库存和结算对账" })
     await svc.runGate("cabin-1")

@@ -22,3 +22,18 @@ export function writeComposerProvider(provider: ComposerProvider): void {
     /* storage unavailable */
   }
 }
+
+/**
+ * 没配置的引擎不显示；当前选中的引擎若未配置，落到已配置的引擎（Pi 优先）。
+ * configured === undefined 表示模型目录尚未加载/请求失败，保持原值不隐藏。
+ */
+export function pickConfiguredProvider(
+  current: ComposerProvider,
+  configured: readonly ComposerProvider[] | undefined,
+): ComposerProvider {
+  if (!configured) return current
+  if (configured.includes(current)) return current
+  if (configured.includes('pi')) return 'pi'
+  if (configured.includes('claude')) return 'claude'
+  return current
+}

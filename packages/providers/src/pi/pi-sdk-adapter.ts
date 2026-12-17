@@ -364,15 +364,21 @@ export function ensureCustomProvidersRegistered(
 ): void {
   if (!customProviders) return
 
-  const registered = new Set<string>(
-    (registry.getAll?.() ?? []).map((m: any) => m.provider),
-  )
+  const registeredModels = new Map<string, Set<string>>()
+  for (const m of registry.getAll?.() ?? []) {
+    const set = registeredModels.get(m.provider) ?? new Set<string>()
+    set.add(m.id)
+    registeredModels.set(m.provider, set)
+  }
 
   for (const [providerName, config] of Object.entries(customProviders)) {
     const envKey = config.env_key ?? `${providerName.toUpperCase()}_API_KEY`
     const apiKey = env[envKey]
     if (!apiKey) continue
-    if (registered.has(providerName)) continue
+    const existing = registeredModels.get(providerName)
+    // Provider 已注册且模型列表齐全 → 跳过；缓存里缺新模型（手改 models.yaml
+    // 后刚重读）时重新注册覆盖，避免 model_not_found。
+    if (existing && config.models.every((m) => existing.has(m.id))) continue
 
     try {
       const api = config.api ?? 'openai-completions'

@@ -19,11 +19,12 @@ import type { CabinDetail } from '@/lib/cabin-api'
 import { createCabinWithResult, initCabin } from '@/lib/cabin-api'
 import { ComposerModelPopover } from '@/components/agent/chat/composer-model-popover'
 import { useComposerSettings } from '@/hooks/useComposerSettings'
-import { readComposerProvider, writeComposerProvider } from '@/lib/agent/composer-provider'
+import { readComposerProvider, writeComposerProvider, pickConfiguredProvider } from '@/lib/agent/composer-provider'
 import type { ComposerProvider } from '@/lib/agent/composer-settings'
 import {
   fetchAvailableModels,
   fetchResolvedModelTiers,
+  configuredProvidersOf,
   type AvailableModels,
   type ResolvedModelTiers,
 } from '@/lib/model-config-api'
@@ -99,17 +100,34 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
   // 引擎也随创建请求交给服务端（sessions.provider 出生即定）。
   const [provider, setProvider] = useState<ComposerProvider>(readComposerProvider)
   useEffect(() => { writeComposerProvider(provider) }, [provider])
+  const catalogAliveRef = useRef(true)
   const [resolvedTiers, setResolvedTiers] = useState<ResolvedModelTiers>({})
   const [availableModels, setAvailableModels] = useState<AvailableModels>({})
-  useEffect(() => {
-    let alive = true
+  const reloadModelCatalog = useCallback(() => {
     void Promise.all([fetchResolvedModelTiers(), fetchAvailableModels()]).then(([tiers, available]) => {
-      if (!alive) return
+      if (!catalogAliveRef.current) return
       setResolvedTiers(tiers)
       setAvailableModels(available)
     })
-    return () => { alive = false }
   }, [])
+  useEffect(() => {
+    catalogAliveRef.current = true
+    reloadModelCatalog()
+    const onModelsChanged = () => reloadModelCatalog()
+    window.addEventListener('octopus:models-changed', onModelsChanged)
+    return () => {
+      catalogAliveRef.current = false
+      window.removeEventListener('octopus:models-changed', onModelsChanged)
+    }
+  }, [reloadModelCatalog])
+  const configuredProviders = useMemo(
+    () => configuredProvidersOf(availableModels),
+    [availableModels],
+  )
+  useEffect(() => {
+    if (!configuredProviders) return
+    setProvider((prev) => pickConfiguredProvider(prev, configuredProviders))
+  }, [configuredProviders])
   const modelOptions = availableModels[provider] ?? EMPTY_MODEL_OPTIONS
   const {
     model, setModel,
@@ -272,8 +290,14 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
         return
       }
       // 直接进舱；init 在后台跑 —— 门禁卡就在舱内对话里，失败可重试。
+      // 当前 chat 的模型选择随调用传入（不落库）：init 门禁 7 的首轮与主对话同模型。
       onCreated(cabin.id)
-      void initCabin(cabin.id).catch(() => {})
+      void initCabin(cabin.id, {
+        provider,
+        model,
+        ...(effort ? { effort } : {}),
+        ...(maxContext ? { maxContext } : {}),
+      }).catch(() => {})
     } catch (err) {
       busyRef.current = false
       toast.error(err instanceof Error ? err.message : '创建失败')
@@ -284,7 +308,7 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
     }
   }, [
     phase, clash, draft.name, draft.requirements, draft.path, draft.projects,
-    provider, onCreated, sparkle, closePops,
+    provider, model, effort, maxContext, onCreated, sparkle, closePops,
   ])
 
   const setProjects = useCallback(
@@ -458,6 +482,8 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
                 showProvider
                 provider={provider}
                 onProviderChange={setProvider}
+                availableProviders={configuredProviders}
+                onOpenChange={(open) => { if (open) reloadModelCatalog() }}
                 triggerLabel="模型"
                 triggerTestId="cabin-model-chip"
                 triggerClassName="inline-flex h-[27px] max-w-[260px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-pop-bd bg-white/[0.03] px-2.5 text-[11.5px] text-pop-dim transition-colors hover:bg-white/[0.06] hover:text-pop-ink data-[state=open]:border-pop-cyan data-[state=open]:bg-pop-cyan-soft data-[state=open]:text-pop-ink"

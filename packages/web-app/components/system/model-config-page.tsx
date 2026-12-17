@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { toast } from "sonner"
-import { Save, TestTube2, Loader2, CheckCircle2, XCircle, AlertTriangle } from "lucide-react"
+import { Save, TestTube2, Loader2, CheckCircle2, XCircle, AlertTriangle, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { WorkflowYamlEditor } from "@/components/workspace/workflow-yaml-editor"
@@ -14,6 +14,7 @@ import {
   type ValidationError,
   type ConnectivityResult,
 } from "@/lib/model-config-api"
+import { resetSetup } from "@/lib/setup-api"
 
 interface ProviderEntry {
   name: string
@@ -74,6 +75,7 @@ export function ModelConfigPage() {
   const [testResults, setTestResults] = useState<Map<string, ConnectivityResult>>(new Map())
   const [testingProvider, setTestingProvider] = useState<string | null>(null)
   const [testingAll, setTestingAll] = useState(false)
+  const [restartingSetup, setRestartingSetup] = useState(false)
 
   const contentRef = useRef(content)
   contentRef.current = content
@@ -109,6 +111,8 @@ export function ModelConfigPage() {
       await saveModelConfig(contentRef.current)
       setSavedContent(contentRef.current)
       toast.success("模型配置已保存，立即生效")
+      // 通知已打开的 chat 重拉实时模型目录（Pi 模型列表来自 models.yaml）。
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('octopus:models-changed'))
     } catch (err: unknown) {
       const e = err as Error & { details?: ValidationError[] }
       if (e.details && Array.isArray(e.details)) {
@@ -157,6 +161,23 @@ export function ModelConfigPage() {
     }
   }, [])
 
+  const handleRestartSetup = useCallback(async () => {
+    if (restartingSetup) return
+    setRestartingSetup(true)
+    try {
+      const result = await resetSetup()
+      if (result.active) {
+        window.location.assign("/")
+      } else {
+        toast.info("已重置启动向导状态；当前环境未启用首次启动向导（桌面端生效）")
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "重置启动向导失败")
+    } finally {
+      setRestartingSetup(false)
+    }
+  }, [restartingSetup])
+
   const providers = parseProviders(content)
 
   if (loading) {
@@ -193,6 +214,20 @@ export function ModelConfigPage() {
             <AlertTriangle className="h-3 w-3" /> 未保存
           </span>
         )}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void handleRestartSetup()}
+          disabled={restartingSetup}
+          title="重新打开桌面端首次启动向导"
+        >
+          {restartingSetup ? (
+            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+          ) : (
+            <RotateCcw className="h-4 w-4 mr-1" />
+          )}
+          启动向导
+        </Button>
         <Button
           variant="outline"
           size="sm"

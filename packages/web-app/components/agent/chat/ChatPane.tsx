@@ -13,13 +13,13 @@ import {
 import { createPortal } from 'react-dom'
 import { Folder, Menu } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAgentChat, type UseAgentChatApiOverride, type ChatSubagentRef } from '@/hooks/useAgentChat'
+import { useAgentChat, type UseAgentChatApiOverride, type ChatSubagentRef, type ChatSendOptions } from '@/hooks/useAgentChat'
 import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
 import { useComposerSettings } from '@/hooks/useComposerSettings'
-import { readComposerProvider, writeComposerProvider } from '@/lib/agent/composer-provider'
-import { fetchResolvedModelTiers, fetchAvailableModels, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
+import { readComposerProvider, writeComposerProvider, pickConfiguredProvider } from '@/lib/agent/composer-provider'
+import { fetchResolvedModelTiers, fetchAvailableModels, configuredProvidersOf, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
 import { useKcFeed } from '@/hooks/use-kc-feed'
 import { useKcFindings } from '@/hooks/use-kc-findings'
 import { useSessionIdentity } from '@/hooks/use-session-identity'
@@ -177,6 +177,8 @@ export interface ChatPaneProps {
   composerVariant?: 'full' | 'cockpit'
   /** 全域座舱：把这一栏的对话能力上报给 CockpitState（值变化才上报）。 */
   onTelemetry?: (api: CockpitChatApi | null) => void
+  /** 全域座舱独立窗：把当前会话身份（分身名 / 基础身份）上报给窗头 chip。 */
+  onIdentityChange?: (identity: { activeName: string | null; label: string | null }) => void
   /** 全域座舱：隐藏右侧竖排作业坞（浮窗里只留 transcript，坞的功能在作业面上）。 */
   hideDock?: boolean
   /** /rewind：打开回溯能力（v1 只开全舱主对话）。 */
@@ -307,6 +309,7 @@ export function ChatPane({
   composerSlot,
   composerVariant,
   onTelemetry,
+  onIdentityChange,
   hideDock,
   cabinMainSessionId,
   onBackToCabinMain,
@@ -426,6 +429,13 @@ export function ChatPane({
   // 首发消息重复触发，所以走 ref。
   const identityRefreshRef = useRef(identity.refresh)
   identityRefreshRef.current = identity.refresh
+  // 独立窗头（CockpitPopWindows）：把当前身份同步给窗头 chip ——
+  // 用户在星环面板切换分身 / 建会话后写角色卡，窗头要立刻跟着变。
+  const onIdentityChangeRef = useRef(onIdentityChange)
+  onIdentityChangeRef.current = onIdentityChange
+  useEffect(() => {
+    onIdentityChangeRef.current?.({ activeName: identity.activeName, label: identity.label })
+  }, [identity.activeName, identity.label])
   // 停靠态只在「工作区不是默认 main-agent」时显示名字；默认值整个 chip 不渲染。
   const sessionWorkspace = activeSession?.workspace_id && Array.isArray(workspaces)
     ? workspaces.find((ws) => ws.id === activeSession.workspace_id)
@@ -570,12 +580,11 @@ export function ChatPane({
   // 草稿的引擎本机记忆（2026-12-04）：不存的话每次重开都回落 claude。
   const [provider, setProvider] = useState<'claude' | 'pi'>(readComposerProvider)
   useEffect(() => { writeComposerProvider(provider) }, [provider])
+  const catalogAliveRef = useRef(true)
   const [providerOverride, setProviderOverride] = useState<'claude' | 'pi' | null>(null)
   const [pendingProvider, setPendingProvider] = useState<'claude' | 'pi' | null>(null)
   const serverProvider: 'claude' | 'pi' = activeSession?.provider === 'pi' ? 'pi' : 'claude'
   const currentProvider: 'claude' | 'pi' = sessionId ? (providerOverride ?? serverProvider) : provider
-  const providerRef = useRef(currentProvider)
-  useEffect(() => { providerRef.current = currentProvider }, [currentProvider])
   // 切会话：一次性覆盖与待生效都作废（新会话重新从服务端读）。
   useEffect(() => {
     setProviderOverride(null)
@@ -585,15 +594,34 @@ export function ChatPane({
   // 里的自定义模型。pro-max/pro/se 档位只留给 workflow-engine。
   const [resolvedTiers, setResolvedTiers] = useState<ResolvedModelTiers>({})
   const [availableModels, setAvailableModels] = useState<AvailableModels>({})
-  useEffect(() => {
-    let alive = true
+  const reloadModelCatalog = useCallback(() => {
     void Promise.all([fetchResolvedModelTiers(), fetchAvailableModels()]).then(([tiers, available]) => {
-      if (!alive) return
+      if (!catalogAliveRef.current) return
       setResolvedTiers(tiers)
       setAvailableModels(available)
     })
-    return () => { alive = false }
   }, [])
+  useEffect(() => {
+    catalogAliveRef.current = true
+    reloadModelCatalog()
+    // 设置页保存 models.yaml 后广播；Pi 模型列表实时重拉，不轮询。
+    const onModelsChanged = () => reloadModelCatalog()
+    window.addEventListener('octopus:models-changed', onModelsChanged)
+    return () => {
+      catalogAliveRef.current = false
+      window.removeEventListener('octopus:models-changed', onModelsChanged)
+    }
+  }, [reloadModelCatalog])
+  // 有配置的引擎（undefined = 模型目录尚未加载/请求失败，保持旧行为不隐藏）。
+  const configuredProviders = useMemo(
+    () => configuredProvidersOf(availableModels),
+    [availableModels],
+  )
+  // 没配置的引擎不显示；本机记住的偏好若指向未配置引擎，自动落到已配置的（Pi 优先）。
+  useEffect(() => {
+    if (!configuredProviders) return
+    setProvider((prev) => pickConfiguredProvider(prev, configuredProviders))
+  }, [configuredProviders])
   // 选择器里的「当前引擎」= 待生效优先。用户点了 Pi 但还没发送时，模型列表要
   // 立刻换成 Pi 的真实模型（否则看起来两个引擎的模型完全一样）；真正切换仍
   // 发生在下一次发送（服务端先交接再换引擎）。
@@ -718,6 +746,8 @@ export function ChatPane({
     modelDisplay: displayModel,
     modelTiers: resolvedTiers[pickerProvider],
     modelOptions,
+    availableProviders: configuredProviders,
+    reloadModels: reloadModelCatalog,
     modelSupportsEffort,
     modelContextWindow,
     modelEfforts,
@@ -759,6 +789,7 @@ export function ChatPane({
     setAutoCompactPercent: setAutoCompactPercentStable,
   }), [
     model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
+    configuredProviders, reloadModelCatalog,
     effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
     autoCompactWindow, autoCompactPercent,
     streaming, queueDepth, sessionId, contextUsage, sessionUsage,
@@ -928,7 +959,16 @@ export function ChatPane({
     : null
 
   // Pending message when auto-creating a session (carries + panel clone consult)
-  const pendingMessageRef = useRef<{ message: string; subagents?: ChatSubagentRef[]; meta?: ChatSendMeta } | null>(null)
+  const pendingMessageRef = useRef<{
+    message: string
+    subagents?: ChatSubagentRef[]
+    meta?: ChatSendMeta
+    /** 发这条首消息时使用的引擎 / 模型（调用时传入；不落库）。 */
+    provider?: 'claude' | 'pi'
+    model?: string
+    effort?: ChatSendOptions['effort']
+    maxContext?: ChatSendOptions['maxContext']
+  } | null>(null)
   // Task-thread first message (bug 2026-10-29): a task's first turn must wait
   // until the task row exists (server derives the task-author identity from
   // task state). The plain "session ready → send pending" effect would fire the
@@ -944,6 +984,10 @@ export function ChatPane({
     message: string
     subagents?: ChatSubagentRef[]
     meta?: ChatSendMeta
+    provider?: 'claude' | 'pi'
+    model?: string
+    effort?: ChatSendOptions['effort']
+    maxContext?: ChatSendOptions['maxContext']
   } | null>(null)
   // 新会话（hero）里选的身份：还没有 session 可写角色卡，先存在本地，
   // 第一条消息创建会话后立刻写入，再发消息（否则第一轮会用基础身份）。
@@ -979,7 +1023,12 @@ export function ChatPane({
     pendingIdentityRef.current = null
     setPendingIdentity(null)
     const fire = () => requestAnimationFrame(() => sendMessage(pending.message, {
-      model, effort, maxContext, subagents: pending.subagents, meta: pending.meta,
+      model: pending.model ?? model,
+      effort: pending.effort ?? effort,
+      maxContext: pending.maxContext ?? maxContext,
+      provider: pending.provider,
+      subagents: pending.subagents,
+      meta: pending.meta,
     }))
     if (!identityToApply) {
       fire()
@@ -1005,7 +1054,12 @@ export function ChatPane({
     pendingMessageRef.current = null
     setPendingTaskSend(null)
     sendMessage(pending.message, {
-      model, effort, maxContext, subagents: pending.subagents, meta: pending.meta,
+      model: pending.model ?? model,
+      effort: pending.effort ?? effort,
+      maxContext: pending.maxContext ?? maxContext,
+      provider: pending.provider,
+      subagents: pending.subagents,
+      meta: pending.meta,
     })
   }, [pendingTaskSend, sessionId, sendMessage, model, effort, maxContext])
 
@@ -1025,7 +1079,16 @@ export function ChatPane({
       } else {
         // First prompt creates the session (lazy). cwd/workspace is chosen here,
         // not when the empty "+" tab was opened.
-        pendingMessageRef.current = { message, subagents: opts?.subagents, meta: opts?.meta }
+        const providerForNew = pickerProvider
+        pendingMessageRef.current = {
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForNew,
+          model,
+          effort,
+          maxContext,
+        }
         // 没手动挑目录时把身份带下去：服务端把 cwd 落在该分身自己的工作区，
         // 而不是所有分身都挤在 Main Agent 的目录里。
         const identityClone = pendingIdentityRef.current?.name
@@ -1034,7 +1097,7 @@ export function ChatPane({
           ? identityClone ? { identity_clone: identityClone } : undefined
           : { workspace_id: mainCwd.workspaceId, cwd: mainCwd.path }
         // activate:false —— 分屏时新会话归这一栏，别把另一栏的会话顶掉。
-        void createNewSession({ ...(cwdOpts ?? {}), provider: providerRef.current }).then((created) => {
+        void createNewSession({ ...(cwdOpts ?? {}), provider: providerForNew }).then((created) => {
           if (!created) {
             pendingMessageRef.current = null
             return
@@ -1058,17 +1121,30 @@ export function ChatPane({
     if (creatingTask) return
     const session = pendingTaskSession
     setCreatingTask(true)
+    const providerForTask = pickerProvider
+    const modelForTask = model
+    const effortForTask = effort
+    const maxContextForTask = maxContext
     void (async () => {
       try {
         // Hold the plain send-effect and the transcript reload: this message
         // belongs to the task thread and needs the task row in place first.
         taskSendPendingRef.current = true
-        pendingMessageRef.current = { message, subagents: opts?.subagents, meta: opts?.meta }
-        const created = await createNewSession(
-          taskCwd.kind === 'default'
-            ? undefined
-            : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path },
-        )
+        pendingMessageRef.current = {
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForTask,
+          model: modelForTask,
+          effort: effortForTask,
+          maxContext: maxContextForTask,
+        }
+        const created = await createNewSession({
+          ...(taskCwd.kind === 'default'
+            ? {}
+            : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path }),
+          provider: providerForTask,
+        })
         const sid = created?.id ?? ''
         if (!sid) throw new Error('无法创建任务会话')
         const task = await createTask({
@@ -1108,7 +1184,16 @@ export function ChatPane({
         // Send from the render that has `sid` as the hook's session — the
         // closure captured here still holds the pre-create null id (2026-10-29
         // bug: the turn silently never started, only a refresh showed it).
-        setPendingTaskSend({ sessionId: sid, message, subagents: opts?.subagents, meta: opts?.meta })
+        setPendingTaskSend({
+          sessionId: sid,
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForTask,
+          model: modelForTask,
+          effort: effortForTask,
+          maxContext: maxContextForTask,
+        })
       } catch (err: unknown) {
         taskSendPendingRef.current = false
         pendingMessageRef.current = null
@@ -1119,7 +1204,7 @@ export function ChatPane({
     })()
   }, [
     pendingTaskSession, creatingTask, sessionId, setSessionId, sendMessage, createNewSession,
-    model, effort, maxContext, pendingProvider, currentProvider,
+    model, effort, maxContext, pendingProvider, currentProvider, pickerProvider,
     refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
     onSessionCreated,
   ])
@@ -1793,6 +1878,8 @@ export function ChatPane({
         showProvider
         provider={provider}
         onProviderChange={setProvider}
+        availableProviders={configuredProviders}
+        onOpenChange={(open) => { if (open) reloadModelCatalog() }}
       />
       <ComposerIdentityPicker
         activeName={pendingIdentity?.name ?? null}
@@ -2085,6 +2172,8 @@ export function ChatPane({
             moaSessionId={sessionId}
             provider={pendingProvider ?? currentProvider}
             onProviderChange={pickProvider}
+            availableProviders={configuredProviders}
+            onModelPopoverOpenChange={(open) => { if (open) reloadModelCatalog() }}
             contextUsage={contextUsage}
             sessionUsage={sessionUsage}
             taskUsage={activeTask ? taskUsage : undefined}

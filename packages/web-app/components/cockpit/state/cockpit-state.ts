@@ -91,6 +91,10 @@ export interface CockpitChatApi {
   modelDisplay?: string
   /** 当前 provider 的 tier→真实模型映射（模型列表里替换别名）。 */
   modelTiers?: Record<string, string>
+  /** 有配置的引擎列表（来自 /models/available）；undefined = 未加载/旧行为。 */
+  availableProviders?: Array<'claude' | 'pi'>
+  /** 重新拉实时模型目录（打开模型弹层时调用）。 */
+  reloadModels?: () => void
   /** 当前 provider 的真实可选模型（对话里不再用 pro-max/pro/se 档位）。 */
   modelOptions?: Array<{
     id: string

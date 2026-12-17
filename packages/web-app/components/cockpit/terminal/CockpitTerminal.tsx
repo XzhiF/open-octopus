@@ -2,14 +2,14 @@
 
 // 全舱终端窗（原型 docs/cabin-design/cockpit-terminal.html）
 //
-// 入口：右栏「终端」（CockpitMenuRail，紧跟「调试」下方）/ 底部停靠条 / Ctrl+`。
+// 入口：右栏「终端」（CockpitMenuRail，紧跟「调试」下方）/ Ctrl+`。
 // Header 对齐主聊天窗风格：最左 关闭（= 收起）· 标签页（多 tab）· ＋（新建并选 Shell）· 最右 最大化。
 // 窗头空白处可拖拽自由移动窗口（双击窗头复位到右下默认位置）；四边 + 四角可缩放。
 // 最大化 = 与主聊天窗同口径（顶部让 HUD，左右下贴边）；还原恢复最大化前的自由几何。
 // 单 tab 关闭 / 重命名 = 右键该标签页 → 右键菜单（后续可继续加项）。
-// 最小化 → 底部停靠条，所有 tab 会话保持运行；点停靠条或右栏「终端」原样展开。
+// 最小化 → 仅隐藏窗口（不出底部停靠条），所有 tab 会话保持运行；右栏「终端」原样展开。
 // Esc = 隐藏弹窗（等同「收起」，会话不中断）；菜单 / 重命名态下 Esc 先关菜单。
-// 最后一个 tab 关掉 → 窗口与停靠条一起消失。
+// 最后一个 tab 关掉 → 窗口消失。
 
 import {
   useEffect,
@@ -28,7 +28,6 @@ import {
   bindTerminalCabin,
   closeTerminalTab,
   createTerminalTab,
-  expandTerminal,
   minimizeTerminal,
   renameTerminalTab,
   resetTerminalOnUnmount,
@@ -385,7 +384,6 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
     }
   }
 
-  const showDock = state.minimized && !state.open && state.tabs.length > 0
   const maxRect = maxed && viewport.width > 0 ? maximizeTerminalRect(viewport) : null
   const liveRect = maxed ? maxRect : geom
 
@@ -623,19 +621,6 @@ export function CockpitTerminal({ cabinId }: { cabinId: string }) {
         )}
       </div>
 
-      {showDock && (
-        <button
-          type="button"
-          className="ck12-termdock"
-          title="展开终端（所有会话保持运行）"
-          data-testid="cockpit-terminal-dock"
-          onClick={expandTerminal}
-        >
-          <span className="led" aria-hidden="true" />
-          <span>终端 · {state.tabs.length} 个会话</span>
-          <span className="hint">运行中 · 点击展开（会话未中断）</span>
-        </button>
-      )}
     </>
   )
 }

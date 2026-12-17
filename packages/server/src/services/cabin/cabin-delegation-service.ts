@@ -20,6 +20,7 @@ import { isStreamActive } from "../agent/agent-service"
 import { SessionCacheContextDAO } from "../../db/dao/session-cache-context-dao"
 import { listConsultableClones, resolveCloneHomeDir, resolveCloneRolePack } from "../agent/clone-resolver"
 import { briefLines, normalizeBrief, type CabinBriefInput, type NormalizedBrief } from "./cabin-brief"
+import type { TurnModelContext } from "../agent/turn-model"
 
 const now = () => new Date().toISOString()
 
@@ -46,6 +47,8 @@ export interface DelegateInput {
   noWake?: boolean
   /** 缺省 xiyin；用户自开会话走 registerUserSession。 */
   origin?: CabinDelegationOrigin
+  /** 当前 chat 本轮模型上下文（调用时传入，不落库）。 */
+  modelContext?: TurnModelContext
 }
 
 export interface OpenSessionInput {
@@ -55,6 +58,8 @@ export interface OpenSessionInput {
   clone?: string | null
   /** 可选首条消息：给了就唤醒这一轮。 */
   firstMessage?: string | null
+  /** 当前 chat 本轮模型上下文（调用时传入，不落库）。 */
+  modelContext?: TurnModelContext
 }
 
 export class CabinDelegationService {
@@ -109,7 +114,11 @@ export class CabinDelegationService {
     const intent = input.intent.trim()
     if (!intent) throw new Error("intent 不能为空（用户原话是权威）")
 
-    const session = getSessionService().createSession({ cwd: cabin.path, cabin_id: cabinId })
+    const session = getSessionService().createSession({
+      cwd: cabin.path,
+      cabin_id: cabinId,
+      ...(input.modelContext?.provider ? { provider: input.modelContext.provider } : {}),
+    })
     const ts = now()
     const row: CabinDelegationRow = {
       id: randomUUID(),
@@ -137,7 +146,12 @@ export class CabinDelegationService {
     this.appendAudit(cabinId, row, "delegate", { title, autonomy })
     try { this.deps.service.notifyViewChanged(cabinId) } catch { /* view hook optional */ }
     if (!input.noWake) {
-      void this.deps.comm.wakeSessionPublic(session.id, cabin.org ?? "", this.wakeMessage(row, brief, intent))
+      void this.deps.comm.wakeSessionPublic(
+        session.id,
+        cabin.org ?? "",
+        this.wakeMessage(row, brief, intent),
+        input.modelContext,
+      )
     }
     return row
   }
@@ -221,6 +235,7 @@ export class CabinDelegationService {
       // 与前端「新会话选分身」同源：没手动挑目录时落在分身自己的工作区。
       cwd: (clone ? resolveCloneHomeDir(clone) : null) ?? cabin.path,
       cabin_id: cabinId,
+      ...(input.modelContext?.provider ? { provider: input.modelContext.provider } : {}),
     })
     if (clone) {
       new SessionCacheContextDAO(this.deps.cabin.getDb()).setActiveExpert(session.id, clone, "clone")
@@ -236,6 +251,7 @@ export class CabinDelegationService {
         session.id,
         cabin.org ?? "",
         `[汐音 · 新会话] ${firstMessage}\n\n这是用户让汐音新开的一条会话；按上面的内容开始，做完在会话里给结论。`,
+        input.modelContext,
       )
     }
     return { row, sessionId: session.id }

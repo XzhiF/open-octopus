@@ -42,14 +42,23 @@ export * from "./types/repair"
 export * from "./resource"
 export {
   ModelAliasConfigSchema,
+  DefaultModelConfigSchema,
   DEFAULT_MODEL_ALIASES,
   CustomProvidersMapSchema,
   MoaConfigSchema,
   MoaModelRefSchema,
   MoaPresetSchema,
 } from './config/model-alias'
-export type { ModelAliasConfig, CustomProviderDef, MoaConfig, MoaModelRef, MoaPreset } from './config/model-alias'
-export { resolveModelAlias, loadModelAliasConfig, collectNodeEngines } from './config/model-alias'
+export type { ModelAliasConfig, CustomProviderDef, MoaConfig, MoaModelRef, MoaPreset, AgentModelRefOptions } from './config/model-alias'
+export {
+  resolveModelAlias,
+  resolveConfiguredModelRef,
+  resolveDefaultModelFromConfig,
+  resolveAgentModelRef,
+  loadAgentDefaultModel,
+  loadModelAliasConfig,
+  collectNodeEngines,
+} from './config/model-alias'
 export { LEDGER_SQL, costSummary, cacheHitRateOf, ledgerTotals, mergeLedgerParts, mergeLlmUsageSummaries, llmUsageAggregates } from './ledger'
 export type { LedgerCost, LedgerTotals, LedgerRow, LedgerPart, LlmUsageSummary, LlmUsageAggregates, LlmUsageRow, ModelUsageBreakdown } from './ledger'
 export { resolveMoaModel } from './config/moa-model-resolver'

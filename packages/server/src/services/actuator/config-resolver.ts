@@ -78,7 +78,7 @@ export class ConfigResolver {
       const { getConfigManager } = require('../agent/config-manager')
       const config = getConfigManager().getConfig('default')
       return {
-        model: config.model ?? 'claude-sonnet-4-20250514',
+        model: config.model ?? '',
         timeout: config.timeout ?? 300,
         max_clones: config.max_clones ?? 5,
         safe_mode: config.safe_mode?.enabled ?? false,
@@ -87,7 +87,7 @@ export class ConfigResolver {
       }
     } catch {
       return {
-        model: 'claude-sonnet-4-20250514',
+        model: '',
         timeout: 300,
         max_clones: 5,
         safe_mode: false,

@@ -23,6 +23,7 @@ import { WorkspaceGit } from "../workspace-git"
 import { gitOps } from "../git-ops"
 import { getChatEventBridge } from "../activity/chat-event-bridge"
 import { getSessionService } from "../agent/session-service"
+import { turnModelBody, type TurnModelContext } from "../agent/turn-model"
 import {
   ensureRepoCloned, readCabinConfig, mergeCabinRepoEntry, repoSource, resolveCabinRepo,
   readLocalRepoInfo, isGitRepo, projectKey, type CabinRepoEntry,
@@ -51,7 +52,12 @@ export interface CabinInitDeps {
   sse: SSEService
   workspaceGit?: WorkspaceGit
   /** Injectable for tests; production default self-POSTs the chat endpoint. */
-  runOrchestratorTurn?: (sessionId: string, message: string, org: string | null) => Promise<void>
+  runOrchestratorTurn?: (
+    sessionId: string,
+    message: string,
+    org: string | null,
+    modelContext?: TurnModelContext,
+  ) => Promise<void>
 }
 
 interface GateDef {
@@ -86,7 +92,12 @@ function errMsg(err: unknown): string {
 /** Production gate-7 runner: a real agent turn through the normal chat
  *  endpoint (same auth headers as ChatEventBridge.wake). Consumes the SSE
  *  stream to completion; an `error` event fails the gate honestly. */
-async function defaultOrchestratorTurn(sessionId: string, message: string, org: string | null): Promise<void> {
+async function defaultOrchestratorTurn(
+  sessionId: string,
+  message: string,
+  org: string | null,
+  modelContext?: TurnModelContext,
+): Promise<void> {
   const port = process.env.PORT ?? "3001"
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 600_000)
@@ -98,7 +109,7 @@ async function defaultOrchestratorTurn(sessionId: string, message: string, org: 
         Authorization: "Bearer agent",
         "X-Octopus-Org": org ?? "",
       },
-      body: JSON.stringify({ message, wake: true }),
+      body: JSON.stringify({ message, wake: true, ...turnModelBody(modelContext) }),
       signal: controller.signal,
     })
     if (!res.ok) throw new Error(`chat endpoint returned ${res.status}`)
@@ -167,7 +178,7 @@ export class CabinInitService {
   /** Idempotent gate run: skips done items, resumes at the first non-done.
    *  Stops at the first failure (later gates depend on earlier ones); retry
    *  re-enters here. Concurrent calls for the same cabin are no-ops. */
-  async runGate(cabinId: string): Promise<void> {
+  async runGate(cabinId: string, modelContext?: TurnModelContext): Promise<void> {
     const row = this.deps.cabin.findById(cabinId)
     if (!row) throw new Error(`cabin not found: ${cabinId}`)
     if (row.status !== "initializing") {
@@ -189,7 +200,7 @@ export class CabinInitService {
         this.persist(row, state)
         this.emitProgress(cabinId, state)
         try {
-          await this.runItem(row, item)
+          await this.runItem(row, item, modelContext)
           item.state = "done"
           delete item.error
         } catch (err) {
@@ -249,7 +260,11 @@ export class CabinInitService {
 
   // ── gate items ─────────────────────────────────────────────────────
 
-  private async runItem(row: CabinRow, item: CabinInitState["items"][number]): Promise<void> {
+  private async runItem(
+    row: CabinRow,
+    item: CabinInitState["items"][number],
+    modelContext?: TurnModelContext,
+  ): Promise<void> {
     switch (item.key) {
       case "dir": {
         fs.mkdirSync(row.path, { recursive: true })
@@ -405,7 +420,7 @@ export class CabinInitService {
         const runner = this.deps.runOrchestratorTurn ?? defaultOrchestratorTurn
         const message = `作战舱「${row.name}」已就绪（目录/git/仓库/主线/骨架/需求门禁全部通过）。` +
           `请阅读 .cabin/requirements.md，给出首批任务建议（按优先级排列；仅建议，不派发；派发任务需用户确认）。`
-        await runner(row.main_session_id, message, row.org)
+        await runner(row.main_session_id, message, row.org, modelContext)
         item.sub = "首批任务建议已生成，待调度者细化"
         return
       }

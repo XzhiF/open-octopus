@@ -149,6 +149,42 @@ describe('通讯台 MODEL 弹层 — 自动压缩点（2026-12-11）', () => {
   })
 })
 
+describe('通讯台 MODEL 弹层 — 未配置引擎隐藏（2026-12-17）', () => {
+  it('只配置 Pi 时不显示双引擎切换，只列 Pi 模型', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'pi',
+      model: 'gw/deepseek-v4-flash',
+      modelDisplay: 'deepseek-v4-flash',
+      availableProviders: ['pi'],
+      setProvider() {},
+      modelOptions: [
+        { id: 'gw/deepseek-v4-flash', label: 'DeepSeek V4 Flash', provider: 'gw' },
+      ],
+    })
+
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    expect(screen.queryByTestId('cockpit-provider-claude')).toBeNull()
+    expect(screen.queryByTestId('cockpit-provider-pi')).toBeNull()
+    expect(screen.getByText('DeepSeek V4 Flash')).toBeTruthy()
+  })
+
+  it('两个引擎都没配置时不回落假档位，芯片显示未配置模型', () => {
+    renderTelemetry({
+      ...chatWith({ setModel() {}, setEffort() {}, setContext() {} }),
+      provider: 'claude',
+      availableProviders: [],
+      setProvider() {},
+      modelOptions: [],
+    })
+
+    expect(screen.getByTestId('cockpit-con-model')).toHaveTextContent('未配置模型')
+    fireEvent.click(screen.getByTestId('cockpit-con-model'))
+    expect(screen.getByTestId('cockpit-model-unconfigured')).toBeTruthy()
+    expect(screen.queryByTestId('cockpit-model-pro-max')).toBeNull()
+  })
+})
+
 describe('通讯台 MODEL 芯片 — pi 显示真实模型名（2026-12-03）', () => {
   it('芯片与列表都显示解析后的真实模型，别名退为小标签', () => {
     renderTelemetry({

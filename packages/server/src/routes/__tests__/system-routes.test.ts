@@ -98,7 +98,12 @@ describe('System Routes — /api/system/models', () => {
   // ── GET /models/available ──────────────────────────────────────────────
 
   describe('GET /models/available', () => {
-    it('lists real models per provider (claude tiers + custom pi models)', async () => {
+    it('lists real models per provider when Claude is configured (claude tiers + custom pi models)', async () => {
+      const claudeDir = path.join(tmpDir, '.claude')
+      fs.mkdirSync(claudeDir, { recursive: true })
+      fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({
+        env: { ANTHROPIC_AUTH_TOKEN: 'test-token' },
+      }), 'utf-8')
       fs.writeFileSync(modelsPath(), [
         'default: pro',
         'providers:',
@@ -138,6 +143,34 @@ describe('System Routes — /api/system/models', () => {
           contextWindow: 1048576,
         },
       ])
+    })
+
+    it('returns claude=[] when Claude has no config / login state', async () => {
+      const keys = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']
+      const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+      for (const key of keys) delete process.env[key]
+      try {
+        fs.writeFileSync(modelsPath(), [
+          'default: pro',
+          'providers:',
+          '  claude:',
+          '    pro: sonnet',
+          '  pi: {}',
+          'custom_providers: {}',
+          '',
+        ].join('\n'), 'utf-8')
+
+        const res = await app.request('/models/available')
+        expect(res.status).toBe(200)
+        const data = await res.json()
+        expect(data.claude).toEqual([])
+        expect(data.pi).toEqual([])
+      } finally {
+        for (const key of keys) {
+          if (saved[key] === undefined) delete process.env[key]
+          else process.env[key] = saved[key]
+        }
+      }
     })
   })
 

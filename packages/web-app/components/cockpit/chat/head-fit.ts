@@ -102,7 +102,7 @@ export function fitAttrs(
   id: FitId,
   priority: number,
   label: string,
-  opts?: { glyph?: string; hint?: string; ghost?: boolean },
+  opts?: { glyph?: string; hint?: string; ghost?: boolean; force?: boolean },
 ): Record<string, string | number> {
   const attrs: Record<string, string | number> = {
     'data-fit-id': id,
@@ -112,6 +112,8 @@ export function fitAttrs(
   if (opts?.glyph) attrs['data-fit-glyph'] = opts.glyph
   if (opts?.hint) attrs['data-fit-hint'] = opts.hint
   if (opts?.ghost) attrs['data-fit-ghost'] = '1'
+  // 无论窗多宽都收进 ⋯（与汐音窗头对齐后，分身 / 星环不再占会话窗头）。
+  if (opts?.force) attrs['data-fit-force'] = '1'
   return attrs
 }
 
@@ -180,8 +182,13 @@ export function useHeadFit(): HeadFitApi {
       el.classList.add(el.dataset.fitGhost === '1' ? 'is-fit-ghost' : 'is-fit-off')
       if (el.dataset.fitId) off.push(el.dataset.fitId)
     }
+    // 强制项先收（不看溢出）：先把它们宽度让出来，后续量得准。
+    for (const el of items) {
+      if (el.dataset.fitForce === '1') collect(el)
+    }
     for (const el of items) {
       if (!overflows()) break
+      if (el.classList.contains('is-fit-off') || el.classList.contains('is-fit-ghost')) continue
       collect(el)
     }
     // 复核：⋯ 一旦出现就要占位，再把它的宽度一起量。

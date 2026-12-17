@@ -25,6 +25,11 @@ extraResources:
   # 运行时从 process.resourcesPath/tray 读。
   - from: resources/tray
     to: tray
+  # Windows cmd 的 Clink（补全 / 语法高亮 / 行内建议）：prepare-resources 拷到
+  # resources/extras/clink，服务端打包态 cwd = resources，按 extras/clink 解析。
+  # 少了这条映射，打包版只能回退 stock cmd，Clink 特性全丢。
+  - from: resources/extras
+    to: extras
   # M4 远程拉起：安装器与控制脚本（设置页一键启用时以管理员调用）。
   - from: resources/remote
     to: remote

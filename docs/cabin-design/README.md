@@ -2,7 +2,37 @@
 
 > 每个文件都是可独立打开的自包含 HTML（直接 `open`）。立绘在 `crew/`。
 > 设计稿：`design/09-cockpit-v2.md`（驾座演进）、`design/10-workbench-and-cabin.md`（两种模式）、`design/11-global-mode.md`（全局模式）。
->
+
+## Agent 配置 model 默认与缺失自愈（2026-12-17 已实现）
+
+- `design/45-agent-model-default.md` — **Agent config.yaml 的 model：初始化选对 + 缺失自愈**。
+  存储优先 `engine/tier` 别名（`pi/pro-max`），schema 也接受 `pi/gzmiyuan/deepseek-v4-flash`
+  完整引用；初始化不再写死 `opus[1m]`；服务启动 / GET agent config / 向导完成时，
+  原值缺失或非法则按 models.yaml + 已配置引擎补值（Pi 优先），已有合法值绝不覆盖；
+  纯 Pi 无 Claude 也能工作。配置页展示优先 alias，无 alias 时展示真实模型。
+
+## 模型默认解析与调用时传参（2026-12-17 已实现）
+
+- `design/44-model-default-and-turn-context.md` — **模型不落库；用到时传 TurnModelContext**。
+  未知模型选择时依次回落：models.yaml `default_model`（新增，可写字符串或按 provider 映射）→
+  Agent 配置 `~/.octopus/agent/config.yaml` 的 `model` → 既有 `default` tier；
+  当前 chat 的 provider/model/effort/maxContext 随新建 task / 委派 / 会话 / 新舱 init 调用时传入；
+  MoA 不动；工作流执行模型与 Agent 运行时绑定后续再看。
+
+## 桌面端首次启动向导（2026-12-16 起）
+
+- `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1**（2026-12-16 原型；设计：`design/42-desktop-setup.md`；**2026-12-17 已按 A 方案落地生产**）。
+  四步：环境检测 → 选择默认 Coding Agent → 配置 / 复制信息 → 准备就绪。
+  **主推 Pi、默认选中 Pi**（支持自定义多模型 + MoA）；Claude 走自动检测（读本机登录态 / API Key，无需手填），作为备选。
+  Pi 配置 = `~/.octopus/models.yaml` + 环境变量；复制文案内嵌**完整 models.yaml 样例（含 moa）**，交给用户自己的 coding agent 去收集信息并写入。
+  原型右上角可切换检测场景（未安装 Claude / Claude 已自动检测 / Pi 已配置 / 两者可用 / Pi 缺环境变量）；
+  复制区支持「发给 Claude Code / 发给 Pi / 完整 YAML 样例」三 tab、可选网关信息只填进文案不保存、复制反馈、重新检测。
+
+## Chat 未配置 Coding Agent 隐藏规则（2026-12-17 设计 v2）
+
+- `design/43-chat-agent-readiness.md` — **简化版：启动看有没有配置，没配置的不显示在 chat 模型选择器**（**2026-12-17 已实现**）。
+  不做「能不能用」检测/状态徽标/提示条/禁用发送；`/models/available` 服务端按配置存在性过滤（Claude 无凭据/登录态返回 `claude: []`，Pi 无模型返回 `pi: []`）；前端只显示有配置的引擎，去掉 `pro-max/pro/se` 假回退；Pi 模型列表接口实时读盘，弹层打开/保存后重拉（PiProvider 保持懒缓存，设置页保存重置实例生效；传入模型缓存里读不到时重读一次 models.yaml）。
+
 > **2026-11-15 · 迭代（M1/M2 里程碑）完整退役**：`cabin_iterations` 表、`tasks.iteration_id`、`cabin_jobs.iteration_id`、cabin-tools 的 4 个 iteration 工具、REST `/iterations`、前端迭代窗与筛选均已删除。历史 HTML 原型与旧设计稿中的「迭代 / M1」仅作存档，不再实现。
 
 ## 手机端（2026-11-26 起）
