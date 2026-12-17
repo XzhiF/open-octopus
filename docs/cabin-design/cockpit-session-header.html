@@ -217,6 +217,13 @@
   .ibtn[disabled]{opacity:.3;cursor:not-allowed}
   .ibtn[disabled]:hover{border-color:transparent;background:none;color:var(--ink2)}
   .ibtn.is-on{color:#fff;border-color:color-mix(in srgb,var(--waccent) 65%,transparent);background:color-mix(in srgb,var(--waccent) 22%,transparent)}
+  /* 收起按钮：与汐音主会话 .ck12-comms-act 同形（文本 chip，不是图标） */
+  .comms-act{
+    flex:none;display:inline-flex;align-items:center;gap:4px;width:auto;height:24px;padding:0 8px;
+    border:1px solid rgba(185,179,217,.22);color:var(--ink2);
+    font-family:var(--font-ui);font-size:9.5px;white-space:nowrap;transition:.14s;
+  }
+  .comms-act:hover{color:#fff;border-color:var(--waccent);background:color-mix(in srgb,var(--waccent) 16%,transparent)}
 
   /* ── 正文 ── */
   .cwin-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;
@@ -303,7 +310,7 @@
   /* ── 收纳菜单示例（窄格 ⋯ 展开） ── */
   .narrow-wrap{position:relative}
   .more-menu{
-    display:none;position:absolute;z-index:10;left:48px;top:44px;width:196px;padding:6px;
+    display:none;position:absolute;z-index:10;right:92px;left:auto;top:44px;width:196px;padding:6px;
     border-radius:9px;border:1px solid rgba(46,230,214,.28);background:rgba(12,16,24,.98);
     box-shadow:0 16px 44px rgba(0,0,0,.55);font-family:var(--font-ui);
   }
@@ -346,7 +353,7 @@
     <div class="top-legend">
       <span><i class="dot star-dot"></i>✦ 星环 = 技能 / 分身 / MCP（放右侧，多窗并排不抢左边）</span>
       <span><i class="dot purple-dot"></i>◈ 分身 chip + 会话名 = 右侧，对齐主会话的汐音头像位</span>
-      <span><i class="dot teal-dot"></i>✎ ⛶ ⌄ = 图标动作，文字进 tooltip</span>
+      <span><i class="dot teal-dot"></i>✎ 改名 · ⛶ 最大化（仅单窗）· ⋯ 最右 · ⌄ 收起同汐音</span>
     </div>
   </div>
 
@@ -369,11 +376,11 @@
         </div>
         <div class="point">
           <span class="n">4</span>
-          <div><b>动作只留图标</b><p><code>✎</code> 改名 · <code>⛶ / ⤡</code> 最大化 · <code>⌄</code> 收起。保留 <code>title</code> 文字提示与 aria-label，不再有「✎ 改名 / ⛶ 最大化」长文。</p></div>
+          <div><b>动作：改名/最大化图标，收起同汐音</b><p><code>✎</code> 改名、<code>⛶ / ⤡</code> 最大化只留图标；<em>多窗口时（分屏 / 并排 / 多扇开着）不显示最大化</em>；<code>⋯</code> 放最右；<code>⌄ 收起</code> 与汐音主会话同形。</p></div>
         </div>
         <div class="point">
           <span class="n">5</span>
-          <div><b>只收信息，不收入口</b><p>窄格只把 MODEL / CTX / TOKEN 与 <code>≡ N 轮</code> 收进 <code>⋯</code>；星环、分身、改名、最大化、收起永远留在条上；标题只截断。</p></div>
+          <div><b>只收信息，不收入口</b><p>窄格只把 MODEL / CTX / TOKEN 与 <code>≡ N 轮</code> 收进 <code>⋯</code>；星环、分身、改名、收起永远留在条上；标题只截断。</p></div>
         </div>
       </div>
 
@@ -383,7 +390,7 @@
           <b>旧（信息挤爆 → 入口进 ⋯3）</b>
           <span class="old">✕ ✚ 遥测 ≡ … ⚡ 本人·直接对话 标题 ✎改名 ▦详情 ⛶最大化 ⋯3 ⌄收起</span>
           <b style="margin-top:8px">新（左信息 / 右身份+标题+星环+动作）</b>
-          <span class="new">✕ [遥测][≡] …… ⚡标题 ◈舱调度者 ✦ ✎ ⛶ ⌄</span>
+          <span class="new">✕ [遥测][≡] …… ⚡标题 ◈舱调度者 ✦ ✎ [⛶ 仅单窗] ⋯ ⌄收起</span>
         </div>
       </div>
 
@@ -426,7 +433,7 @@
               </button>
               <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="ibtn" id="maxA" data-max title="最大化窗口" aria-label="最大化窗口">⛶</button>
-              <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
             </header>
             <div class="cwin-body">
               <div class="transcript">
@@ -510,11 +517,10 @@
       <!-- 窄格 + 草稿 -->
       <div class="stage-row">
         <div class="win-wrap narrow-wrap">
-          <div class="win-label"><b>分屏窄格 · 430px</b><span>遥测 / 索引进 ⋯；星环 / 分身 / 动作全在</span></div>
+          <div class="win-label"><b>多窗口 / 分屏窄格 · 430px</b><span>不显示最大化；⋯ 在最右；遥测/索引进 ⋯</span></div>
           <div class="cwin is-narrow" style="--waccent:#35C7F0">
             <header class="cwin-head">
               <button type="button" class="close-btn" title="关闭（历史保留在编队）" aria-label="关闭窗口">✕</button>
-              <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
               <span class="spacer" aria-hidden="true"></span>
               <span class="state" title="作战中">⚡</span>
               <button type="button" class="title" title="点击看详情 · 修复结算页时区错位与跨天显示">修复结算页时区错位与跨天显示</button>
@@ -531,8 +537,8 @@
                 </svg>
               </button>
               <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
-              <button type="button" class="ibtn" title="最大化窗口" aria-label="最大化窗口">⛶</button>
-              <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
+              <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
             </header>
             <div class="cwin-body">
               <div class="transcript">
@@ -577,7 +583,7 @@
                 </svg>
               </button>
               <button type="button" class="ibtn" title="最大化窗口" aria-label="最大化窗口">⛶</button>
-              <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
+              <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
             </header>
             <div class="cwin-body">
               <div class="transcript">发第一条消息才创建会话 · 草稿不落库</div>
@@ -595,7 +601,7 @@
       <div class="rules-strip">
         <div class="rule fixed">
           <b><span class="k"></span>固定区 · 永不收纳（右侧）</b>
-          <p><code>标题</code> <code>◈ 分身 chip</code> <code>✦ 星环</code> <code>✎ 改名</code> <code>⛶ / ⤡ 最大化</code> <code>⌄ 收起</code> 靠右成组；窄格只截断分身名 / 标题尾部，不把入口吞进 ⋯。</p>
+          <p><code>标题</code> <code>◈ 分身 chip</code> <code>✦ 星环</code> <code>✎ 改名</code> <code>⋯</code> <code>⌄ 收起</code> 靠右成组；多窗口时不显示 <code>⛶ 最大化</code>；窄格只截断名字尾部。</p>
         </div>
         <div class="rule flex">
           <b><span class="k"></span>弹性区 · 只截断</b>

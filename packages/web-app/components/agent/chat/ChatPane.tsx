@@ -177,6 +177,8 @@ export interface ChatPaneProps {
   composerVariant?: 'full' | 'cockpit'
   /** 全域座舱：把这一栏的对话能力上报给 CockpitState（值变化才上报）。 */
   onTelemetry?: (api: CockpitChatApi | null) => void
+  /** 全域座舱独立窗：把当前会话身份（分身名 / 基础身份）上报给窗头 chip。 */
+  onIdentityChange?: (identity: { activeName: string | null; label: string | null }) => void
   /** 全域座舱：隐藏右侧竖排作业坞（浮窗里只留 transcript，坞的功能在作业面上）。 */
   hideDock?: boolean
   /** /rewind：打开回溯能力（v1 只开全舱主对话）。 */
@@ -307,6 +309,7 @@ export function ChatPane({
   composerSlot,
   composerVariant,
   onTelemetry,
+  onIdentityChange,
   hideDock,
   cabinMainSessionId,
   onBackToCabinMain,
@@ -426,6 +429,13 @@ export function ChatPane({
   // 首发消息重复触发，所以走 ref。
   const identityRefreshRef = useRef(identity.refresh)
   identityRefreshRef.current = identity.refresh
+  // 独立窗头（CockpitPopWindows）：把当前身份同步给窗头 chip ——
+  // 用户在星环面板切换分身 / 建会话后写角色卡，窗头要立刻跟着变。
+  const onIdentityChangeRef = useRef(onIdentityChange)
+  onIdentityChangeRef.current = onIdentityChange
+  useEffect(() => {
+    onIdentityChangeRef.current?.({ activeName: identity.activeName, label: identity.label })
+  }, [identity.activeName, identity.label])
   // 停靠态只在「工作区不是默认 main-agent」时显示名字；默认值整个 chip 不渲染。
   const sessionWorkspace = activeSession?.workspace_id && Array.isArray(workspaces)
     ? workspaces.find((ws) => ws.id === activeSession.workspace_id)

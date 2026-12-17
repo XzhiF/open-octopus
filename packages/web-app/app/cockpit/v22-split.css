@@ -290,6 +290,11 @@
 }
 .split-h-slim .ck12-cwin-title {
   font-size: 11.5px;
+  max-width: 38%;
+}
+.split-h-slim .ck12-cwin-idchip {
+  max-width: 96px;
+  padding: 0 5px;
 }
 
 /* ── 正文档：矮格收起与最后一条重复的抬头，输入区压一档 ─────────────── */
