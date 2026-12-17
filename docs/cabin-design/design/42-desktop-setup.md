@@ -9,14 +9,21 @@
 
 > OK。 现在我希望是打包了桌面端，给别人安装，有个向导。 可以简单，给出可以复制的信息，让别人的coding agent做。 然后出这个之前. 希望我是支持多种coding agent, 例如是cloud还有pi。如果没有安装claude 的话，我们是优先推荐他配置派的相关的配置文件的。然后的话claude的话，这个应该它是会自检测的.主要的是这一个，然后的话，我想你先帮我设计一下去html原型。我确定了，然后还有相关的细节的话，在一个相应的mD文档里面，我确定了再进行这一块的开发，做好全面的分析
 
+**2026-12-16 用户确认 / 新增要求（逐字）**：
+
+> 1-没问题。 2-Pi 配置确认就是 ~/.octopus/models.yaml + 环境变量 是的。 但是这里我希望能给出models.yaml 完成配置的样例给agent参考。 包括moa这些。 强烈建议pi优先，并且主推pi  . 3-是的，收集，给他们自己的agent自己做。 4-这个我没懂意思， 可以说一下。 5-强烈推荐pi
+
+> 解读：Q1 按原建议；Q2 确认 Pi 配置源并补充「完整 models.yaml 样例（含 MoA）」；**推荐顺序改为 Pi 优先 / 主推 Pi**；Q3 确认由用户自己的 coding agent 去收集信息并完成配置；Q4 待解释后拍板；Q5 两者都可用时也强烈推荐 Pi。
+
 ## 1. 一页结论
 
 1. **做在哪**：在 Octopus 桌面端内部做「首次启动向导」（全屏浮层 / 独立路由，在主界面之前出现），而不是只做在 OS 安装器里。这样便携 zip 与将来的安装包都能用同一套向导，且能读取本机真实环境。
 2. **向导要解决的事**：让一个新机器上的 Octopus 尽快具备可用的 Coding Agent，而不是把所有模型配置表单塞进向导。
-   - **Claude 走自动检测**：读取本机已有的 Claude 登录态 / API Key（`~/.claude/settings.json`、`~/.claude.json`、相关环境变量），检测到就直接推荐并可用，不要求用户填路径或 Key。
-   - **未检测到 Claude → 优先推荐配置 Pi**：给出一段**可复制的配置信息**，让用户的 coding agent（Claude Code / Pi / 其他）帮忙写 `~/.octopus/models.yaml` 并设置环境变量；向导不亲自收 Key、不代写敏感文件。
-   - **多种 Coding Agent**：v1 支持 `claude` 与 `pi` 两个引擎；检测、推荐、复制文案走统一 adapter 结构，后续可扩 Codex / Gemini 等。
-3. **交互最小化**：4 步 —— 环境检测 → 选择默认 Agent → 配置 / 复制信息 → 完成。Claude 已就绪时第二步之后可直接完成；Pi 未配置时第三步就是「复制给 coding agent」的主场景。
+   - **主推 Pi**：Pi 支持自定义多模型与 MoA，推荐顺序最高；默认选中 Pi，无论 Claude 是否可用都优先展示 Pi。
+   - **Claude 走自动检测**：读取本机已有的 Claude 登录态 / API Key（`~/.claude/settings.json`、`~/.claude.json`、相关环境变量），检测到就展示「已自动检测，可直接使用」；不要求用户填路径或 Key，作为**备选**。
+   - **未检测到 Claude / Pi 未配置 → 主推配置 Pi**：给出一段**可复制的配置信息 + 完整 `models.yaml` 完成样例（含 `moa` 段）**，让用户自己的 coding agent（Claude Code / Pi / 其他）去收集网关信息、写 `~/.octopus/models.yaml` 并设置环境变量；向导自己不收 Key、不代写敏感文件。
+   - **多种 Coding Agent**：v1 支持 `pi`（主推）与 `claude`（备选）两个引擎；检测、推荐、复制文案走统一 adapter 结构，后续可扩 Codex / Gemini 等。
+3. **交互最小化**：4 步 —— 环境检测 → 选择默认 Agent → 配置 / 复制信息 → 完成。Pi 已就绪时第二步之后可直接完成；Pi 未配置时第三步就是「复制给 coding agent（含完整样例）」的主场景。Claude 已就绪时可选择它直接完成。
 4. **本轮交付**：HTML 原型 + 本文档；**不动生产代码**，待麻子哥确认原型与 §11 的待确认项后再排实现。
 5. **打包提醒**：现有桌面出包是 `electron-builder target: dir` + CI 打 zip（`win-unpacked`），不是系统安装器。如果「给别人安装」还包含 NSIS / dmg 安装包，那是另一条打包线（签名、公证、CI target）；本向导可以同时被两条线复用，但本轮先确认向导本身。
 
@@ -71,7 +78,7 @@ Octopus 内部用 **provider** 表示执行引擎，聊天会话出生时可选 
 - 已有管理入口：`GET/PUT /api/system/models`（`packages/server/src/routes/system.ts`）、`packages/web-app/components/system/model-config-page.tsx`（YAML 编辑器 + 保存 + provider 连通测试）。
 - 本机样例 `~/.octopus/models.yaml` 使用自定义网关 `custom_providers.gzmiyuan`，密钥只通过 `env_key: GZMIYUAN_API_KEY` 注入，不写进 YAML。
 
-**结论**：向导里的「配置 Pi 的配置文件」主要指 **`~/.octopus/models.yaml` + 环境变量**，而不是 `~/.pi/agent`。这点需要在 §11 和麻子哥确认，因为用户口语里的「pi 配置文件」可能有歧义。
+**结论**：向导里的「配置 Pi 的配置文件」就是指 **`~/.octopus/models.yaml` + 环境变量**，而不是 `~/.pi/agent`（2026-12-16 已与麻子哥确认）；复制信息必须给出完整配置样例（含 MoA）。
 
 ### 2.3 相关限制 / 易踩的坑
 
@@ -90,11 +97,11 @@ Octopus 内部用 **provider** 表示执行引擎，聊天会话出生时可选 
   - Claude 是否已有可用登录态 / 凭据（自动检测，无需手填）；
   - Pi 是否已有可用的 `~/.octopus/models.yaml` 配置及对应环境变量。
 - 支持两种 Coding Agent：`claude` 与 `pi`，可选择默认 Agent，之后可随时在对话窗 / 设置切换。
-- 推荐策略：
-  1. Claude 可用 → 默认推荐 Claude（自动检测完成）；
-  2. Claude 不可用但 Pi 可用 → 推荐直接使用 Pi；
-  3. 两者都不可用 → **优先推荐配置 Pi**，给出可复制文案，让用户的 coding agent 代做配置。
-- 复制的信息要**足够清楚、可执行、安全**：目标文件、最小 YAML 示例、环境变量处理、不含密钥、让 agent 动手前先问。
+- 推荐策略（2026-12-16 用户确认：Pi 优先 / 主推 Pi）：
+  1. **始终主推 Pi、默认选中 Pi**；Pi 可用时直接使用 Pi 继续；Pi 未配置时给复制文案（含完整样例）配置 Pi；
+  2. Claude 可用时展示「已自动检测，可直接使用」，作为备选；用户可在 Step 2 改选 Claude；
+  3. 两者都不可用时仍主推 Pi，给出可复制文案，让用户自己的 coding agent 去收集信息并完成配置。
+- 复制的信息要**足够清楚、可执行、安全**：目标文件、完整 YAML 样例（含 MoA）、环境变量处理、不含密钥、让 agent 动手前先问。
 - 不阻塞用户：可「稍后配置」跳过，之后可在设置里重新触发向导。
 
 ### 3.2 非目标（v1）
@@ -137,7 +144,7 @@ interface SetupAgentInfo {
 interface SetupStatusResponse {
   completed: boolean
   skipped?: boolean
-  recommended: 'claude' | 'pi'
+  recommended: 'pi'        // 2026-12-16 用户确认：恒为主推 Pi（类型保留 union 便于以后扩展）
   agents: SetupAgentInfo[]
   paths: {
     modelsYaml: string
@@ -149,15 +156,16 @@ interface SetupStatusResponse {
 }
 ```
 
-### 4.3 推荐矩阵
+### 4.3 推荐矩阵（2026-12-16 用户确认：**Pi 优先 / 主推 Pi**）
+
+`recommended` **恒为 `pi`**，默认选中 **Pi**；Claude 自动检测命中只作为「备选，可直接使用」。
 
 | Claude 状态 | Pi 状态 | `recommended` | 默认选中 | 主按钮 / 下一步 |
 |---|---|---|---|---|
-| ready | ready | `claude` | Claude | 「使用 Claude 继续」/ 下一步，可切 Pi |
-| ready | 非 ready | `claude` | Claude | 「使用 Claude 继续」/ 下一步；Pi 为可选 |
-| 非 ready | ready | `pi` | Pi | 「使用 Pi 继续」；一步完成 |
-| 非 ready | 非 ready / needs_env / invalid | `pi` | Pi | **「配置 Pi（推荐）」** → 复制文案 |
-| 任意 | invalid / needs_env | 若 Claude 非 ready 则是 Pi 的修复场景 | 同上 | 显示缺失变量 / YAML 错误；给出修复文案 |
+| 任意 | ready | `pi` | Pi | 「使用 Pi 继续」/ 下一步即可完成 |
+| ready | 非 ready | `pi` | Pi | **主推配置 Pi** → 复制文案；也可在 Step 2 改选 Claude 直接完成（备选） |
+| 非 ready | 非 ready / needs_env / invalid | `pi` | Pi | **「配置 Pi（主推）」** → 复制文案（含完整样例） |
+| 任意 | needs_env / invalid | `pi` | Pi | 先显示缺失变量 / YAML 错误；给出修复文案，同时可改选 Claude（若 ready） |
 
 判定规则：
 
@@ -185,13 +193,13 @@ interface SetupStatusResponse {
                                                       └ 稍后配置，继续
 ```
 
-- **Step 1 环境检测**：扫描动画（Claude / Pi / 本地服务）后显示两张检测卡 + 推荐条。默认场景（两者都不可用）推荐 Pi。
-- **Step 2 选择 Agent**：两张单选卡；Claude 卡标明「自动检测（无需手填）」，Pi 卡标明「配置文件 `~/.octopus/models.yaml`」。未检测到 Claude 时 Pi 显示「推荐」角标。
+- **Step 1 环境检测**：扫描动画（Claude / Pi / 本地服务）后显示两张检测卡 + 推荐条。Pi 卡常驻「主推」角标；Pi 已就绪显示主推直接开始，Pi 未就绪显示主推配置 Pi（即使 Claude 已检测到也仍主推 Pi，并注明 Claude 可直接使用）。
+- **Step 2 选择 Agent**：两张单选卡，默认选中 Pi；Pi 卡标明「自定义多模型 + MoA」「`~/.octopus/models.yaml` + 环境变量」并带「主推」角标；Claude 卡标明「自动检测（无需手填）」「备选」。
 - **Step 3 配置 / 复制信息**：
-  - 选中 Pi 且未 ready：显示可选的网关信息输入（只用于填入文案，不保存） + 复制区（三个 tab：发给 Claude Code / 发给 Pi / YAML 片段） + 复制按钮 + 安全提示；
-  - 选中 Pi 且 ready：绿色就绪卡 + 可查看配置说明；
-  - 选中 Claude 且 ready：无需配置，展示检测来源；
-  - 选中 Claude 且未 ready：给出 Claude 登录 / API Key 检查的可复制文案（次级路径）。
+  - 选中 Pi 且未 ready：显示可选的网关信息输入（只用于填入文案，不保存） + 复制区（三个 tab：发给 Claude Code / 发给 Pi / 完整 YAML 样例（含 MoA）） + 复制按钮 + 安全提示；
+  - 选中 Pi 且 ready：绿色就绪卡 + 可查看配置说明 / 模型配置页；
+  - 选中 Claude 且 ready：无需配置，展示检测来源（并注明仍推荐 Pi）；
+  - 选中 Claude 且未 ready：给出 Claude 登录 / API Key 检查的可复制文案（备选路径）。
 - **Step 4 准备就绪**：展示默认 Agent、配置来源、检测状态、3 条 checklist；「进入 Octopus」完成向导。
 - **稍后配置**：任意时刻顶部入口可跳过，写入 skipped，进入主界面；Step 4 显示「已跳过」。
 
@@ -199,9 +207,10 @@ interface SetupStatusResponse {
 
 | 情况 | 处理 |
 |---|---|
-| 两者都不可用 | Step 1 推荐 Pi；Step 2 默认选 Pi；Step 3 直接给复制文案；允许「稍后配置，继续」 |
-| Claude 可用 | Step 1 显示「已自动检测」；推荐直接使用 Claude；Pi 可留空以后再配 |
-| Claude 不可用 + Pi 可用 | 推荐 Pi，一步可完成，不强制用户看复制区 |
+| 两者都不可用 | Step 1 主推 Pi；Step 2 默认选 Pi；Step 3 直接给复制文案（含样例）；允许「稍后配置，继续」 |
+| Claude 可用、Pi 未配置 | Step 1 显示 Claude「已自动检测」+ Pi「主推」；默认仍选 Pi → Step 3 配置 Pi；用户可在 Step 2 改选 Claude 直接完成（备选） |
+| Claude 不可用 + Pi 可用 | 主推 Pi，一步可完成，不强制用户看复制区 |
+| Claude + Pi 都可用 | 默认仍选 Pi（主推）；Claude 作为备选可一键切换 |
 | Pi 配置缺环境变量 | 显示 `needs_env` 与变量名；提示「设置后需重启 Octopus」；仍是推荐配置 Pi 文案的修复入口 |
 | Pi YAML 非法 | 显示 `invalid` 与错误摘要（不含敏感内容）；链接打开 `/system/models` 手动修复 |
 | 用户电脑完全没装任何 coding agent | 仍可把复制文案发给任何可用的 coding agent，或手动编辑 YAML；本向导不负责安装 agent |
@@ -261,21 +270,108 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 
 ### 7.1 设计原则
 
-- **主路径是“复制一段信息”**，不是让用户在向导里填一堆表单：
+- **主路径是“复制一段信息”**，不是让用户在向导里填一堆表单；**用户自己的 coding agent 负责收集真实信息并落盘**（2026-12-16 确认）：
   - 文案明确目标文件 `~/.octopus/models.yaml`；
-  - 给出最小可用 YAML 结构（`custom_providers` + `providers.pi`）；
+  - **必须附带一份完整的 `models.yaml` 完成配置样例，包含 `moa` 段**，让 coding agent 有结构参考（§7.2）；
   - 说明密钥只放环境变量 `env_key`，**禁止写进 YAML / 仓库 / 聊天**；
   - 建议 `env_key` 以 `_API_KEY` 结尾（兼容 macOS 登录 shell 白名单）；
-  - 要求「不确定时先问我」；
+  - 要求「缺少网关地址 / 模型 / 环境变量名时先问我」；
   - 提醒「完成后重启 Octopus，再回来点重新检测」。
 - 原型提供三个 tab：
-  1. **发给 Claude Code**：面向 Claude Code 的自然语言指令；
-  2. **发给 Pi**：面向 Pi coding agent 的同类指令（文案中强调 Octopus 不吃 `~/.pi/agent`）；
-  3. **YAML 片段**：直接可粘贴/让 agent 合并的配置片段。
-- 可选输入（网关地址 / 模型 ID / 环境变量名）：仅用于实时填充复制文案；**不保存、不发送**；留空时保留 `<...>` 占位符，让 coding agent 主动问用户。
-- 安全提示常驻：`文案不含任何真实 API Key；密钥只通过环境变量读取`。
+  1. **发给 Claude Code**：面向 Claude Code 的自然语言指令 + 内嵌完整样例；
+  2. **发给 Pi**：面向 Pi coding agent 的同类指令（强调 Octopus 不吃 `~/.pi/agent`）+ 完整样例；
+  3. **完整 YAML 样例**：直接可复制/让 agent 合并的 `models.yaml`（含 `custom_providers`、`providers.pi`、`providers.claude`、`moa.models`、`moa.presets`）。
+- 可选输入（网关地址 / 模型 ID / 环境变量名）：仅用于实时填充复制文案里的示例值；**不保存、不发送**；留空时使用自洽的示例值（`https://your-gateway.example/v1` / `deepseek-v4-flash` / `MY_GATEWAY_API_KEY`），并在文案中要求 agent 按用户真实信息替换。
+- 安全提示常驻：`文案不含任何真实 API Key；样例里的网关地址 / 模型 ID / env_key 是示例值，由 coding agent 替换`。
 
-### 7.2 Pi 复制文案示例（发给 Claude Code）
+### 7.2 完整 `models.yaml` 完成样例（含 MoA）
+
+> 这份样例同时嵌入「发给 Claude Code / 发给 Pi」的复制文案，也作为原型里的「完整 YAML 样例」tab。
+> 它通过了当前 `ModelAliasConfigSchema` 的字段结构（`packages/shared/src/config/model-alias.ts`）；实际字段按用户网关替换。
+
+```yaml
+# ~/.octopus/models.yaml · 完整配置样例（含 MoA）
+# 样例值：把 my_gateway / base_url / env_key / 模型列表换成你的真实信息。
+# 密钥不要写进本文件，只放环境变量 MY_GATEWAY_API_KEY。
+default: pro
+
+providers:
+  pi:
+    pro-max: my_gateway/deepseek-v4-flash
+    pro: my_gateway/deepseek-v4-flash
+    se: my_gateway/qwen3.8-flash
+  claude:
+    pro-max: opus
+    pro: sonnet
+    se: haiku
+
+custom_providers:
+  my_gateway:
+    base_url: https://your-gateway.example/v1
+    api: openai-completions
+    env_key: MY_GATEWAY_API_KEY
+    models:
+      - id: deepseek-v4-flash
+        name: My Gateway Model
+        context_window: 1048576
+        max_tokens: 65536
+        reasoning: true
+        efforts: [low, high, max]
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+      - id: qwen3.8-flash
+        name: Qwen3.8 Flash
+        context_window: 1048576
+        max_tokens: 65536
+        reasoning: true
+        thinking_format: qwen
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+      - id: ZHIPU/GLM-5.3-Flash
+        name: GLM-5.3 Flash
+        context_window: 1048576
+        max_tokens: 65536
+        reasoning: true
+        efforts: [low, high, max]
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+
+# MoA：/moa 并行拉起 2–5 个模型专家；至少配置 2 个模型。
+moa:
+  max_models: 5
+  default_count: 3
+  timeout_seconds: 900
+  artifact_required: true
+  max_summary_chars: 1200
+  models:
+    - id: my_gateway/deepseek-v4-flash
+      label: My Gateway Model
+      effort: high
+    - id: my_gateway/qwen3.8-flash
+      label: Qwen3.8 Flash
+    - id: my_gateway/ZHIPU/GLM-5.3-Flash
+      label: GLM-5.3 Flash
+      effort: high
+  presets:
+    - label: 推荐 3 模型
+      models:
+        - my_gateway/deepseek-v4-flash
+        - my_gateway/qwen3.8-flash
+        - my_gateway/ZHIPU/GLM-5.3-Flash
+    - label: 轻量 2 模型
+      models:
+        - my_gateway/deepseek-v4-flash
+        - my_gateway/qwen3.8-flash
+```
+
+样例说明：
+
+- `providers.pi` 把 `pro-max / pro / se` 指向自定义网关模型；`default: pro` 保持不变。
+- `providers.claude` 保留默认三档别名，方便用户之后切到 Claude。
+- `custom_providers` 里每个 provider 必须有 `base_url`、`api`、`env_key`、`models[]`；`models[]` 至少 1 个。
+- `efforts` 与 `thinking_format` 是可选能力声明（按上游模型真实能力填写，不确定可省略让 Pi 自动探测）；`cost` 四字段完整填写，无定价填 0。
+- `moa.models` 引用格式是 `provider/model`，2–5 个；`moa.presets` 每组至少 2 个模型。
+- `model_presets` 可选（批量提供默认字段），v1 样例不展开；需要时按同一 schema 添加 `id` 等字段。
+- 若用户只配置 1 个模型：去掉 `moa` 段或再补一个模型，否则 `/moa` 会提示至少需要 2 个模型。
+
+### 7.3 Pi 复制文案（发给 Claude Code / Pi，内嵌样例）
 
 ```text
 请帮我配置 Octopus 桌面版的 Pi 模型（由 Claude Code 执行）：
@@ -283,26 +379,19 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 注意：Octopus 的 Pi 运行时只读 ~/.octopus/models.yaml 和环境变量，
 不读取 ~/.pi/agent 下的登录态或模型文件。
 
-1. 检查 ~/.octopus/models.yaml；不存在则创建，已存在则先备份为 models.yaml.bak。
-2. 在 custom_providers 下添加一个网关条目（名字可调整）：
-   my_gateway:
-     base_url: <你的网关地址，例如 https://your-gateway.example/v1>
-     api: openai-completions
-     env_key: <环境变量名，例如 MY_GATEWAY_API_KEY>
-     models:
-       - id: <模型 ID，例如 deepseek-v4-flash>
-         name: My Gateway Model
-         context_window: 128000
-         max_tokens: 8192
-         reasoning: true
-         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-3. 把 providers.pi 的 pro-max / pro / se 指向 my_gateway/<模型 ID>，并保留 default: pro。
-4. 不要把 API Key 写进 models.yaml、仓库或提交历史；
-   把 Key 设置到用户环境变量 <环境变量名>（不确定时先问我）。
-5. 完成后告诉我如何重启 Octopus，并说明回向导点「重新检测」。
+缺少网关地址 / 模型 / 环境变量名时先问我。下面是一份**完成配置样例（含 MoA）**，
+请按我的实际信息替换示例值，写入 ~/.octopus/models.yaml（已有文件先备份为 models.yaml.bak，尽量保留原有配置）：
+
+<插入 §7.2 完整 YAML 样例>
+
+要求：
+1. 密钥只通过环境变量 MY_GATEWAY_API_KEY 注入，不要写进 models.yaml、仓库或提交历史；
+2. providers.pi 指向你选择的模型；MoA 至少保留 2 个可用模型；
+3. 修改后确认 YAML 可解析且字段符合上面的结构；
+4. 完成后告诉我如何重启 Octopus，并说明回向导点「重新检测」。
 ```
 
-发给 Pi 的版本结构相同，只是开头变成「（由 Pi coding agent 执行）」。YAML 片段版本省略指令与步骤，只保留可合并的 `models.yaml` 片段 + 环境变量注释。
+发给 Pi 的版本结构相同，只是开头变成「（由 Pi coding agent 执行）」。完整 YAML 样例 tab 只返回 §7.2 的 YAML 本身。
 
 ### 7.3 Claude 备用文案（仅未检测到 Claude 且用户想用 Claude 时）
 
@@ -320,7 +409,7 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 - **风格**：沿用全舱 / 全站暗色星景 + 青色发丝线 + 切角按钮；标题用 UI 字体，标签 / 代码 / 状态用等宽字体。`docs/cabin-design/desktop-setup-v1.html` 可直接打开，自包含 CSS/JS，使用 `packages/desktop/build/icon.png` 品牌图标。
 - **布局**：桌面端居中向导窗（1120×730 上限，1440×900 视口下）；左侧 272px 步骤轨 + 品牌 / 本地运行安全声明，右侧主内容区 + 固定底栏。小屏（≤860px）折为单列、步骤横排；≤640px 卡片单列。
 - **步骤轨**：4 步编号 chip（01–04），active 青色描边 + 光晕，done 绿色；底部安全说明「本地运行 · 数据只在本机」。
-- **检测卡**：Claude / Pi 两列；状态 pill 用颜色 + 圆点 + 文案（不只靠颜色）；每卡含 `检测方式` / `配置来源` / `密钥变量` 行；未检测到 Claude 时 Pi 卡带「推荐」角标。
+- **检测卡**：Pi（主推）在左 / Claude（备选）在右；状态 pill 用颜色 + 圆点 + 文案（不只靠颜色）；每卡含 `检测方式` / `配置来源` / `密钥变量` 行；Pi 卡常驻「主推」角标。
 - **复制区**：等宽代码块 + tab 切换 + 复制按钮（复制后 1.7s 显示「✓ 已复制」）；上方可选输入实时更新文案；下方常驻安全提示；文案可选中复制。
 - **底栏**：左侧上下文提示，右侧动作按钮（ghost 次按钮 + primary 主按钮）；Step 3 未 ready 时提供「我配好了，重新检测」；Step 4 主按钮「进入 Octopus」。
 - **原型演示控件**：右上角「原型演示 · 检测场景」下拉（未安装 Claude / Claude 已自动检测 / Pi 已配置可用 / 两者都可用 / Pi 缺少环境变量），仅用于评审不同分支，正式实现删除。
@@ -374,19 +463,21 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 
 - Claude：env key / `~/.claude/settings.json` env / `~/.claude.json` 登录态 / 无凭据 + 无 CLI / 仅有 CLI 无凭据 → 状态和 `source` 正确；响应 JSON 不含 key 值。
 - Pi：无文件 → `not_configured`；合法 `custom_providers` + env 存在 → `ready`；合法配置 + env 缺失 → `needs_env` + 变量名；非法 YAML / schema 失败 → `invalid`；只有 `~/.pi/agent` → 不判定 ready。
+- 推荐规则：任意组合下 `recommended` 均为 `pi`；Claude ready 只作为可选项。
+- 样例校验：§7.2 的完整 YAML 样例能被 `ModelAliasConfigSchema` 通过（含 `moa`）。
 - 落盘：`complete` 写文件、幂等；`reset` 清除；`skipped` 后被 gate 识别。
 - 所有测试 fixture 使用临时 HOME，不读真实 `~/.claude` / `~/.octopus`。
 
 ### 10.2 前端 / E2E 验收
 
-1. 新环境（无 Claude、无 Pi）：进入向导 → 自动扫描 → 推荐 Pi → Step 3 展示复制文案 → 复制成功提示 → 「我配好了，重新检测」在模拟环境下变 ready → 完成。
-2. Claude 已就绪：Step 1 显示「已自动检测」；默认选 Claude；Step 3 无需配置；完成。
-3. Pi 已就绪：Claude 缺失时推荐 Pi；选择 Pi 后可直接完成。
-4. Claude + Pi 都可用：默认 Claude，可切 Pi。
+1. 新环境（无 Claude、无 Pi）：进入向导 → 自动扫描 → 主推 Pi → Step 3 展示含完整 `models.yaml` 样例（含 MoA）的复制文案 → 复制成功提示 → 「我配好了，重新检测」在模拟环境下变 ready → 完成。
+2. Claude 已就绪、Pi 未配置：Step 1 显示 Claude「已自动检测」+ Pi「主推」；默认仍选 Pi，Step 3 给 Pi 配置文案；用户可改选 Claude 直接完成。
+3. Pi 已就绪：推荐 Pi；选择 Pi 后可直接完成。
+4. Claude + Pi 都可用：默认仍为 Pi（主推），可一键切 Claude。
 5. Pi 缺 env：显示缺失变量名、重启提示；仍可复制修复文案。
 6. 跳过：写入 skipped；刷新不自动弹出；设置里可重开。
 7. 无控制台报错、无横向溢出（1440×900 / 1024×768 / 760 宽）。
-8. 原型 HTML 验证：Playwright 走通上述交互（原型阶段已自测：步骤切换 / 场景切换 / 表单联动文案 / tabs / 复制按钮 / 重新检测 / 完成遮罩 / 窄屏无溢出，console errors = 0）。
+8. 原型 HTML 验证：Playwright 走通上述交互（含默认 Pi、Claude 场景仍选 Pi、完整样例含 moa、表单联动文案、tabs、复制按钮、重新检测、完成遮罩、窄屏无溢出，console errors = 0）。
 
 ### 10.3 手工真机验收（实现后）
 
@@ -396,15 +487,31 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 
 ## 11. 待确认问题（需要麻子哥拍板）
 
+### 11.1 已确认（2026-12-16）
+
+| # | 决定 | 状态 |
+|---|---|---|
+| Q1 | Claude 自动检测以「本机 Claude 登录态 / 凭据可用」为准，不强制 PATH 有 `claude` CLI；CLI 仅作辅助显示 | ✅ 已确认 |
+| Q2 | Pi 配置 = `~/.octopus/models.yaml` + `env_key` 环境变量；复制文案必须内嵌**完整 `models.yaml` 完成样例（含 MoA）** | ✅ 已确认（已更新原型 / 本文档） |
+| Q3 | v1 只生成可复制信息与样例；由用户自己的 coding agent 去收集/确认信息并写文件；向导不直接收 Key、不代写 | ✅ 已确认 |
+| Q5 | **强烈推荐 Pi、主推 Pi**：无论 Claude 是否可用，`recommended` 恒为 Pi、默认选中 Pi；Claude 作为自动检测到的备选 | ✅ 已确认（已更新原型 / 本文档） |
+
+### 11.2 待确认
+
 | # | 问题 | 建议默认 |
 |---|---|---|
-| Q1 | 「安装 Claude / Claude 自检测」的判定标准？是否按「Claude 登录态 / 凭据可用」为准（不强制 PATH 有 `claude` CLI）？ | **是**：Claude 登录态/凭据为准，CLI 仅作辅助显示 |
-| Q2 | 「Pi 的相关配置文件」是否就指 `~/.octopus/models.yaml` + `env_key` 环境变量（Octopus 的 Pi 运行时不读 `~/.pi/agent`）？ | **是**：只配 `~/.octopus/models.yaml` + 环境变量；`~/.pi/agent` 仅提示不采用 |
-| Q3 | 复制文案的 v1 边界：只生成 prompt / YAML 片段（可带少量可选占位字段），不自动收 Key、不自动写文件？ | **是**：只生成可复制信息，由用户的 coding agent 执行 |
-| Q4 | 本轮是否包含系统安装包（NSIS / dmg、签名）？还是先做「现有 zip 桌面端内嵌向导」，安装器另列任务？ | **先做内嵌向导**，安装器另列 |
-| Q5 | Claude 与 Pi 都可用时，默认推荐哪个？ | **默认 Claude**，可手动切 Pi |
+| Q4 | 本轮是否包含系统安装包（Windows NSIS `.exe` / macOS `.dmg`、签名）？还是先做「现有 zip 桌面端内嵌向导」，安装器另列任务？详见 §11.3 | **先做内嵌向导**，安装器另列 |
 | Q6 | 是否需要在向导里直接粘贴 API Key 并保存（系统凭据 / 环境变量 / 明文）？ | **v1 不做**：沿用环境变量，避免凭据落盘；后续再评估 |
-| Q7 | 未来要扩展哪些 Coding Agent（Codex / Gemini / 自建 CLI）？v1 UI 是否只显示 Claude + Pi、内部预留 adapter？ | **v1 只显示 Claude + Pi，预留 adapter** |
+| Q7 | 未来要扩展哪些 Coding Agent（Codex / Gemini / 自建 CLI）？v1 UI 是否只显示 Claude + Pi、内部预留 adapter？ | **v1 只显示 Pi + Claude（Pi 主推），预留 adapter** |
+
+### 11.3 Q4 解释：现有 zip 桌面端 vs 系统安装包
+
+- **现状**：`pnpm desktop:pack` / CI 产出的是解压即用的 zip（`win-unpacked`）。别人拿到后需要**解压 → 双击 `Octopus.exe`**，没有「下一步 → 选择安装目录 → 创建开始菜单/桌面快捷方式 → 控制面板卸载」。
+- **系统安装包**：Windows 上是一个 `.exe` 安装向导（electron-builder 用 NSIS 等），macOS 上是 `.dmg` / `.pkg`；用户双击安装包走安装流程。需要改 `electron-builder.yml` 的 target、CI artifact、并通常需要代码签名 / 公证（否则 SmartScreen / Gatekeeper 会拦）。
+- **两个选项**：
+  - **A（推荐）**：这一轮只做「现有 zip 桌面端内嵌首次启动向导」。用户解压后第一次打开 Octopus 就看到向导；改动集中在 app 内，不引入签名/安装器风险。
+  - **B**：这一轮同时把打包改成生成系统安装包（NSIS / dmg + 签名 / 公证 + CI 出安装程序 artifacts）。工作量和风险更大，建议单列任务。
+- 无论 A 还是 B，**向导本身都长一样**（应用内首次启动向导），不受影响。
 
 ## 12. 风险与缓解
 
@@ -423,7 +530,8 @@ POST /api/setup/reset     // 设置页“重新打开启动向导”用
 
 - 文件：`docs/cabin-design/desktop-setup-v1.html`
 - 自检（Playwright，1440×900 / 1024×768 / 760×900）：
-  - 场景 `no-claude` 默认显示「未检测到 Claude → 推荐先配置 Pi」；Step 2 默认选中 Pi；Step 3 展示复制文案且可选字段实时更新；切换 YAML / Pi 文案正常；复制按钮给出「✓ 已复制」；「我配好了，重新检测」切到 Pi ready；Step 4 正常；「进入 Octopus」显示结束遮罩；
-  - 场景 `claude` 显示「已自动检测」；
+  - 2026-12-16 更新：主推 Pi —— 所有场景默认选中 Pi、Pi 卡常驻「主推」角标；即使场景 `claude` / `both`，默认仍选 Pi，可点选 Claude 作为备选；
+  - Step 3 复制文案内嵌完整 `models.yaml` 样例（含 `custom_providers`、`providers.pi`、`providers.claude`、`moa.models`、`moa.presets`）；「完整 YAML 样例」tab 与表单输入实时联动；
+  - 场景 `no-claude` 显示主推 Pi 的推荐文案；可选字段实时更新；复制按钮给出「✓ 已复制」；「我配好了，重新检测」切到 Pi ready；Step 4 正常；「进入 Octopus」显示结束遮罩；
   - 窄屏 760px 横向溢出 `0`；全流程 console errors `[]`；
   - 所有步骤在 1440×900 与 1024×768 下向导窗不溢出、底栏按钮不被裁切。

@@ -220,10 +220,11 @@
     box-shadow:0 0 0 1px rgba(46,230,214,.14), 0 10px 28px rgba(0,0,0,.25);
   }
   .agent-card.is-recommended::after{
-    content:"推荐"; position:absolute; top:12px; right:12px;
+    content:"主推"; position:absolute; top:-9px; right:14px; z-index:2;
     height:18px; padding:0 7px; display:inline-flex; align-items:center;
-    border-radius:4px; background:rgba(245,197,66,.14); color:var(--gold);
-    border:1px solid rgba(245,197,66,.32); font-size:8.5px; letter-spacing:.08em;
+    border-radius:4px; background:#241d2f; color:var(--gold);
+    border:1px solid rgba(245,197,66,.42); font-size:8.5px; letter-spacing:.08em;
+    box-shadow:0 2px 8px rgba(0,0,0,.35);
   }
   .agent-head{display:flex; align-items:center; gap:10px; min-width:0}
   .agent-ico{
@@ -581,9 +582,7 @@
   var data = function () { return SCENARIOS[state.scenario]; };
 
   function defaultSelected() {
-    var d = data();
-    if (d.claude.ready) return 'claude';
-    if (d.pi.ready) return 'pi';
+    // 2026-12-16 用户确认：强烈推荐 Pi、主推 Pi；Claude 作为自动检测到的备选。
     return 'pi';
   }
 
@@ -596,8 +595,91 @@
     };
   }
 
+  // 完整样例值：留空时用示例值，保证 YAML 自洽可读；表单值只用于填充文案。
+  function sampleValues() {
+    return {
+      baseUrl: state.form.baseUrl.trim() || 'https://your-gateway.example/v1',
+      modelId: state.form.modelId.trim() || 'deepseek-v4-flash',
+      envKey: state.form.envKey.trim() || 'MY_GATEWAY_API_KEY'
+    };
+  }
+
+  function buildModelsYaml() {
+    var v = sampleValues();
+    var p = v.modelId;
+    return '# ~/.octopus/models.yaml · 完整配置样例（含 MoA）\n' +
+      '# 样例值：把 my_gateway / base_url / env_key / 模型列表换成你的真实信息。\n' +
+      '# 密钥不要写进本文件，只放环境变量 ' + v.envKey + '。\n' +
+      'default: pro\n' +
+      '\n' +
+      'providers:\n' +
+      '  pi:\n' +
+      '    pro-max: my_gateway/' + p + '\n' +
+      '    pro: my_gateway/' + p + '\n' +
+      '    se: my_gateway/qwen3.8-flash\n' +
+      '  claude:\n' +
+      '    pro-max: opus\n' +
+      '    pro: sonnet\n' +
+      '    se: haiku\n' +
+      '\n' +
+      'custom_providers:\n' +
+      '  my_gateway:\n' +
+      '    base_url: ' + v.baseUrl + '\n' +
+      '    api: openai-completions\n' +
+      '    env_key: ' + v.envKey + '\n' +
+      '    models:\n' +
+      '      - id: ' + p + '\n' +
+      '        name: My Gateway Model\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        efforts: [low, high, max]\n' +
+      '        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }\n' +
+      '      - id: qwen3.8-flash\n' +
+      '        name: Qwen3.8 Flash\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        thinking_format: qwen\n' +
+      '        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }\n' +
+      '      - id: ZHIPU/GLM-5.3-Flash\n' +
+      '        name: GLM-5.3 Flash\n' +
+      '        context_window: 1048576\n' +
+      '        max_tokens: 65536\n' +
+      '        reasoning: true\n' +
+      '        efforts: [low, high, max]\n' +
+      '        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }\n' +
+      '\n' +
+      '# MoA：/moa 并行拉起 2–5 个模型专家；至少配置 2 个模型。\n' +
+      'moa:\n' +
+      '  max_models: 5\n' +
+      '  default_count: 3\n' +
+      '  timeout_seconds: 900\n' +
+      '  artifact_required: true\n' +
+      '  max_summary_chars: 1200\n' +
+      '  models:\n' +
+      '    - id: my_gateway/' + p + '\n' +
+      '      label: My Gateway Model\n' +
+      '      effort: high\n' +
+      '    - id: my_gateway/qwen3.8-flash\n' +
+      '      label: Qwen3.8 Flash\n' +
+      '    - id: my_gateway/ZHIPU/GLM-5.3-Flash\n' +
+      '      label: GLM-5.3 Flash\n' +
+      '      effort: high\n' +
+      '  presets:\n' +
+      '    - label: 推荐 3 模型\n' +
+      '      models:\n' +
+      '        - my_gateway/' + p + '\n' +
+      '        - my_gateway/qwen3.8-flash\n' +
+      '        - my_gateway/ZHIPU/GLM-5.3-Flash\n' +
+      '    - label: 轻量 2 模型\n' +
+      '      models:\n' +
+      '        - my_gateway/' + p + '\n' +
+      '        - my_gateway/qwen3.8-flash';
+  }
+
   function buildPiPrompt(target) {
-    var v = promptValues();
+    var v = sampleValues();
     var who = target === 'pi' ? '（由 Pi coding agent 执行）' : '（由 Claude Code 执行）';
     var intro = target === 'pi'
       ? '请按下面步骤帮我配置 Octopus 桌面版的 Pi 模型 ' + who + '：'
@@ -605,47 +687,14 @@
     return intro + '\n\n' +
       '注意：Octopus 的 Pi 运行时只读 ~/.octopus/models.yaml 和环境变量，\n' +
       '不读取 ~/.pi/agent 下的登录态或模型文件。\n\n' +
-      '1. 检查 ~/.octopus/models.yaml；不存在则创建，已存在则先备份为 models.yaml.bak。\n' +
-      '2. 在 custom_providers 下添加一个网关条目（名字可调整）：\n' +
-      '   my_gateway:\n' +
-      '     base_url: ' + v.baseUrl + '\n' +
-      '     api: openai-completions\n' +
-      '     env_key: ' + v.envKey + '\n' +
-      '     models:\n' +
-      '       - id: ' + v.modelId + '\n' +
-      '         name: My Gateway Model\n' +
-      '         context_window: 128000\n' +
-      '         max_tokens: 8192\n' +
-      '         reasoning: true\n' +
-      '         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }\n' +
-      '3. 把 providers.pi 的 pro-max / pro / se 指向 my_gateway/' + v.modelId + '，并保留 default: pro。\n' +
-      '4. 不要把 API Key 写进 models.yaml、仓库或提交历史；\n' +
-      '   把 Key 设置到用户环境变量 ' + v.envKey + '（不确定时先问我）。\n' +
-      '5. 完成后告诉我如何重启 Octopus，并说明回向导点「重新检测」。';
-  }
-
-  function buildYamlSnippet() {
-    var v = promptValues();
-    return '# ~/.octopus/models.yaml\n' +
-      'default: pro\n' +
-      'providers:\n' +
-      '  pi:\n' +
-      '    pro-max: my_gateway/' + v.modelId + '\n' +
-      '    pro: my_gateway/' + v.modelId + '\n' +
-      '    se: my_gateway/' + v.modelId + '\n' +
-      'custom_providers:\n' +
-      '  my_gateway:\n' +
-      '    base_url: ' + v.baseUrl + '\n' +
-      '    api: openai-completions\n' +
-      '    env_key: ' + v.envKey + '\n' +
-      '    models:\n' +
-      '      - id: ' + v.modelId + '\n' +
-      '        name: My Gateway Model\n' +
-      '        context_window: 128000\n' +
-      '        max_tokens: 8192\n' +
-      '        reasoning: true\n' +
-      '        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }\n\n' +
-      '# 然后把 API Key 放进环境变量 ' + v.envKey + '（不要写进本文件）。';
+      '缺少网关地址 / 模型 / 环境变量名时先问我。下面是一份**完成配置样例（含 MoA）**，\n' +
+      '请按我的实际信息替换示例值，写入 ~/.octopus/models.yaml（已有文件先备份为 models.yaml.bak，尽量保留原有配置）：\n\n' +
+      buildModelsYaml() + '\n\n' +
+      '要求：\n' +
+      '1. 密钥只通过环境变量 ' + v.envKey + ' 注入，不要写进 models.yaml、仓库或提交历史；\n' +
+      '2. providers.pi 指向你选择的模型；MoA 至少保留 2 个可用模型；\n' +
+      '3. 修改后确认 YAML 可解析且字段符合上面的结构；\n' +
+      '4. 完成后告诉我如何重启 Octopus，并说明回向导点「重新检测」。';
   }
 
   function buildClaudePrompt() {
@@ -658,7 +707,7 @@
   }
 
   function currentPrompt() {
-    if (state.promptTarget === 'yaml') return buildYamlSnippet();
+    if (state.promptTarget === 'yaml') return buildModelsYaml();
     if (state.promptTarget === 'pi') return buildPiPrompt('pi');
     return buildPiPrompt('claude');
   }
@@ -729,30 +778,17 @@
       '<div class="panel">' +
         '<div class="eyebrow">STEP 01 · ENVIRONMENT</div>' +
         '<h2 class="title">' + (state.scanning ? '正在检查本机环境…' : '环境检测完成') + '</h2>' +
-        '<p class="lead">自动检测 <b style="color:var(--ink)">Claude Code</b> 的登录态，以及 <b style="color:var(--ink)">Pi</b> 的模型配置。检测只读本机文件，不会修改任何内容。</p>' +
+        '<p class="lead"><b style="color:var(--ink)">主推 Pi</b>：支持自定义多模型与 MoA。向导会自动检测 Pi 的模型配置，以及 Claude Code 的登录态（作为备选）。检测只读本机文件，不会修改任何内容。</p>' +
         renderScanRows() +
       '</div>';
 
     if (!state.scanning) {
       html += '' +
         '<div class="agent-grid">' +
-          '<div class="agent-card' + (d.claude.ready ? ' is-selected' : '') + '">' +
-            '<div class="agent-head">' +
-              '<span class="agent-ico claude">C</span>' +
-              '<span class="agent-name"><b>Claude Code</b><em>Claude Agent SDK</em></span>' +
-              statusHtml(d.claude.ready, d.claude.status) +
-            '</div>' +
-            '<p class="agent-desc">' + esc(d.claude.detail) + '</p>' +
-            '<div class="agent-meta">' +
-              '<div class="row"><span>检测方式</span><code class="auto">自动检测（无需手填）</code></div>' +
-              '<div class="row"><span>配置来源</span><code>' + esc(d.claude.source) + '</code></div>' +
-            '</div>' +
-            (d.claude.ready ? '<span class="tick">✓</span>' : '') +
-          '</div>' +
-          '<div class="agent-card' + (!d.claude.ready && d.pi.recommended ? ' is-recommended' : '') + '">' +
+          '<div class="agent-card is-recommended">' +
             '<div class="agent-head">' +
               '<span class="agent-ico pi">π</span>' +
-              '<span class="agent-name"><b>Pi</b><em>Pi Coding Agent SDK</em></span>' +
+              '<span class="agent-name"><b>Pi</b><em>Pi Coding Agent SDK · 主推</em></span>' +
               statusHtml(d.pi.ready, d.pi.status) +
             '</div>' +
             '<p class="agent-desc">' + esc(d.pi.detail) + '</p>' +
@@ -761,25 +797,39 @@
               '<div class="row"><span>密钥来源</span><code>' + esc(d.pi.envKeyName) + (d.pi.hasEnv ? ' · 已设置' : ' · 未设置') + '</code></div>' +
             '</div>' +
           '</div>' +
+          '<div class="agent-card">' +
+            '<div class="agent-head">' +
+              '<span class="agent-ico claude">C</span>' +
+              '<span class="agent-name"><b>Claude Code</b><em>Claude Agent SDK · 备选</em></span>' +
+              statusHtml(d.claude.ready, d.claude.status) +
+            '</div>' +
+            '<p class="agent-desc">' + esc(d.claude.detail) + '</p>' +
+            '<div class="agent-meta">' +
+              '<div class="row"><span>检测方式</span><code class="auto">自动检测（无需手填）</code></div>' +
+              '<div class="row"><span>配置来源</span><code>' + esc(d.claude.source) + '</code></div>' +
+            '</div>' +
+          '</div>' +
         '</div>';
 
-      if (d.claude.ready) {
+      if (d.pi.ready) {
         html += '<div class="recommend">' +
           '<span class="ri">✦</span>' +
-          '<div><b>Claude Code 已自动检测到，可以直接开始。</b>' +
-          '<span class="sub">不用填路径或 Key。下一步确认默认 Coding Agent；之后随时可以在对话窗切换。</span></div>' +
+          '<div><b>主推 Pi：Pi 已配置就绪，推荐直接开始。</b>' +
+          '<span class="sub">' + (d.claude.ready
+            ? '同时也自动检测到 Claude Code，可在下一步或之后切换；默认仍推荐 Pi。'
+            : '下一步确认默认 Coding Agent，然后完成向导。') + '</span></div>' +
         '</div>';
-      } else if (d.pi.ready) {
+      } else if (d.claude.ready) {
         html += '<div class="recommend">' +
           '<span class="ri">✦</span>' +
-          '<div><b>未检测到 Claude Code，但 Pi 已配置可用。</b>' +
-          '<span class="sub">推荐直接使用 Pi 进入；如果以后想用 Claude，再配置 Claude 登录态即可。</span></div>' +
+          '<div><b>主推 Pi：推荐先配置 Pi（自定义多模型 / MoA 更顺手）。</b>' +
+          '<span class="sub">已自动检测到 Claude Code，也可以直接使用；如果暂时不想配 Pi，下一步可改选 Claude。</span></div>' +
         '</div>';
       } else {
         html += '<div class="recommend warn">' +
           '<span class="ri">!</span>' +
-          '<div><b>未检测到 Claude Code → 推荐先配置 Pi（只需一份配置文件）。</b>' +
-          '<span class="sub">不需要重新安装任何软件：向导会生成一段可复制的信息，发给你的 coding agent，让它帮你写 <code>~/.octopus/models.yaml</code> 并设置环境变量。</span></div>' +
+          '<div><b>主推 Pi：未检测到 Claude Code，推荐先配置 Pi（只需一份配置文件）。</b>' +
+          '<span class="sub">向导会生成可复制的信息与完整 <code>models.yaml</code> 样例（含 MoA），发给你的 coding agent，让它帮你写 <code>~/.octopus/models.yaml</code> 并设置环境变量。</span></div>' +
         '</div>';
       }
     }
@@ -790,15 +840,16 @@
     var d = data();
     var a = d[kind];
     var selected = state.selected === kind;
-    var recommended = kind === 'pi' && !d.claude.ready && !a.ready;
+    var recommended = kind === 'pi';
     var ico = kind === 'pi' ? 'π' : 'C';
     var name = kind === 'pi' ? 'Pi' : 'Claude Code';
-    var sub = kind === 'pi' ? 'Pi Coding Agent SDK' : 'Claude Agent SDK';
+    var sub = kind === 'pi' ? 'Pi Coding Agent SDK · 主推' : 'Claude Agent SDK · 备选';
     var desc = kind === 'pi'
-      ? '使用 ~/.octopus/models.yaml + 环境变量。未检测到 Claude 时推荐先配置它。'
-      : '自动读取本机 Claude 登录态 / API Key，无需手动填写路径。';
+      ? '主推：支持自定义多模型与 MoA；使用 ~/.octopus/models.yaml + 环境变量。'
+      : '自动读取本机 Claude 登录态 / API Key，无需手动填写路径；可作为备选。';
     var meta = kind === 'pi'
-      ? '<div class="row"><span>配置文件</span><code>~/.octopus/models.yaml</code></div>' +
+      ? '<div class="row"><span>能力</span><code>自定义多模型 + MoA</code></div>' +
+        '<div class="row"><span>配置文件</span><code>~/.octopus/models.yaml</code></div>' +
         '<div class="row"><span>密钥变量</span><code>' + esc(a.envKeyName) + (a.hasEnv ? ' · 已设置' : ' · 未设置') + '</code></div>'
       : '<div class="row"><span>检测方式</span><code class="auto">自动检测（无需手填）</code></div>' +
         '<div class="row"><span>配置来源</span><code>' + esc(a.source) + '</code></div>';
@@ -822,22 +873,23 @@
       '<div class="panel">' +
         '<div class="eyebrow">STEP 02 · AGENT</div>' +
         '<h2 class="title">默认用哪个 Coding Agent？</h2>' +
-        '<p class="lead">这里只决定默认项；在对话窗或设置里，随时可以切换到另一个。' +
-        (d.claude.ready ? ' Claude 已自动检测，推荐直接用 Claude。' : ' 未检测到 Claude，推荐先用 Pi。') + '</p>' +
+        '<p class="lead">主推 Pi：支持自定义多模型与 MoA。' +
+        (d.claude.ready ? ' Claude 已自动检测，可作为备选；' : '') +
+        '之后随时可以在对话窗或设置里切换。</p>' +
         '<div class="agent-grid" role="radiogroup" aria-label="默认 Coding Agent">' +
-          agentCard('claude') + agentCard('pi') +
+          agentCard('pi') + agentCard('claude') +
         '</div>' +
         '<div class="recommend' + (selectedData.ready ? '' : ' warn') + '">' +
           '<span class="ri">' + (selectedData.ready ? '✦' : '!') + '</span>' +
           '<div>' +
             (selectedData.ready
-              ? '<b>' + (state.selected === 'claude' ? 'Claude Code 已自动检测，下一步无需配置。' : 'Pi 已配置就绪，下一步无需配置。') + '</b>' +
-                '<span class="sub">点击「下一步」确认；之后可在设置里继续添加另一个 Agent。</span>'
-              : '<b>' + (state.selected === 'claude' ? 'Claude Code 尚未就绪。' : 'Pi 尚未配置。') + '</b>' +
+              ? '<b>' + (state.selected === 'claude' ? 'Claude Code 已自动检测，下一步无需配置（备选）。' : 'Pi 已配置就绪，下一步无需配置（主推）。') + '</b>' +
+                '<span class="sub">' + (state.selected === 'claude' ? '仍推荐 Pi：支持多模型与 MoA；也可先继续用 Claude。' : '点击「下一步」确认；之后可在设置里继续添加 Claude 作为备选。') + '</span>'
+              : '<b>' + (state.selected === 'claude' ? 'Claude Code 尚未就绪。' : 'Pi 尚未配置（主推）。') + '</b>' +
                 '<span class="sub">' +
                 (state.selected === 'claude'
                   ? '通常 Claude 会自动检测本机登录态；如果没检测到，下一步会给出可复制的修复信息。'
-                  : '下一步会生成一段可复制的信息，交给你的 coding agent 写 <code>~/.octopus/models.yaml</code> 与设置环境变量。') +
+                  : '下一步会生成可复制的信息与完整 <code>models.yaml</code> 样例（含 MoA），交给你的 coding agent 写文件并设置环境变量。') +
                 '</span>') +
           '</div>' +
         '</div>' +
@@ -902,14 +954,14 @@
     }
     var missingEnv = d.pi.status === '缺少变量';
     var prompt = currentPrompt();
-    var promptLabel = state.promptTarget === 'claude' ? '发给 Claude Code' : state.promptTarget === 'pi' ? '发给 Pi' : 'YAML 片段';
+    var promptLabel = state.promptTarget === 'claude' ? '发给 Claude Code' : state.promptTarget === 'pi' ? '发给 Pi' : '完整 YAML 样例';
     return '' +
       (missingEnv
         ? '<div class="recommend warn" style="margin-bottom:12px"><span class="ri">!</span><div><b>已找到 Pi 配置，但缺少环境变量 ' + esc(d.pi.envKeyName) + '</b>' +
           '<span class="sub">配置文件已被读取，但桌面端需要该环境变量才能调用模型。设置后重启 Octopus 再点「重新检测」。</span></div></div>'
         : '') +
       '<div class="cfg-head">' +
-        '<span class="ct">把下面这段发给你的 coding agent</span>' +
+        '<span class="ct">把下面这段发给你的 coding agent（含完整 models.yaml 样例 + MoA）</span>' +
         '<span class="cs">它会帮你改 ~/.octopus/models.yaml</span>' +
       '</div>' +
       '<div class="fields">' +
@@ -923,13 +975,13 @@
           '<div class="prompt-tabs" role="tablist" aria-label="复制文案格式">' +
             '<button type="button" class="ptab' + (state.promptTarget === 'claude' ? ' is-on' : '') + '" data-target="claude">发给 Claude Code</button>' +
             '<button type="button" class="ptab' + (state.promptTarget === 'pi' ? ' is-on' : '') + '" data-target="pi">发给 Pi</button>' +
-            '<button type="button" class="ptab' + (state.promptTarget === 'yaml' ? ' is-on' : '') + '" data-target="yaml">YAML 片段</button>' +
+            '<button type="button" class="ptab' + (state.promptTarget === 'yaml' ? ' is-on' : '') + '" data-target="yaml">完整 YAML 样例</button>' +
           '</div>' +
           '<span class="sp"></span>' +
           '<button type="button" class="copy-btn" id="copyPromptBtn">⧉ 复制文案</button>' +
         '</div>' +
         '<pre class="prompt-code" id="promptText">' + esc(prompt) + '</pre>' +
-        '<div class="prompt-foot">文案不含任何真实 API Key；密钥只通过环境变量读取，不写进 models.yaml 或仓库。</div>' +
+        '<div class="prompt-foot">文案不含任何真实 API Key；样例里的网关地址 / 模型 ID / env_key 是示例值，由 coding agent 替换。</div>' +
       '</div>' +
       '<div class="inline-links">' +
         '<button type="button" class="link-btn" data-action="open-models">手动编辑 models.yaml（原型）→</button>' +
@@ -943,10 +995,10 @@
     var html = '' +
       '<div class="panel">' +
         '<div class="eyebrow">STEP 03 · CONFIGURE</div>' +
-        '<h2 class="title">' + (isPi ? '配置 Pi 模型' : '确认 Claude Code') + '</h2>' +
+        '<h2 class="title">' + (isPi ? '配置 Pi 模型（主推）' : '确认 Claude Code（备选）') + '</h2>' +
         '<p class="lead">' + (isPi
-          ? 'Octopus 的 Pi 运行时读取 <code>~/.octopus/models.yaml</code>，API Key 通过环境变量注入——最简单的方式是把下面这段发给你的 coding agent，让它来写。'
-          : 'Claude Code 由本机登录态自动识别，通常不需要额外配置。') + '</p>' +
+          ? 'Octopus 的 Pi 运行时读取 <code>~/.octopus/models.yaml</code>，API Key 通过环境变量注入——最简单的方式是把下面这段（含完整 YAML 样例与 <code>moa</code> 段）发给你的 coding agent，让它来写。'
+          : 'Claude Code 由本机登录态自动识别，通常不需要额外配置；仍推荐优先使用 Pi。') + '</p>' +
         (isPi ? renderPiConfig() : renderClaudeConfig()) +
       '</div>';
     return html;
@@ -1008,8 +1060,8 @@
     2: function () {
       return {
         hint: state.selected === 'claude'
-          ? 'Claude 会自动读取本机登录态，无需手填路径或 Key。'
-          : 'Pi 配置文件位置：<b>~/.octopus/models.yaml</b> · 密钥只通过环境变量。',
+          ? 'Claude 会自动读取本机登录态，作为备选；Claude 无需手填路径或 Key。'
+          : '主推 Pi：<b>~/.octopus/models.yaml</b> + 环境变量；支持多模型与 MoA。',
         actions: '<button type="button" class="btn ghost" data-action="back">← 上一步</button>' +
           '<button type="button" class="btn primary" data-action="next">下一步 <span class="arr">→</span></button>'
       };

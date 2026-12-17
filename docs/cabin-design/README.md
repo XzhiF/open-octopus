@@ -7,10 +7,10 @@
 
 - `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1（待确认）**（2026-12-16；设计：`design/42-desktop-setup.md`；**未实现**）。
   四步：环境检测 → 选择默认 Coding Agent → 配置 / 复制信息 → 准备就绪。
-  Claude 走自动检测（读本机登录态 / API Key，无需手填）；未检测到 Claude 时优先推荐配置 Pi
-  （`~/.octopus/models.yaml` + 环境变量），并给出一段可复制的信息，交给用户的 coding agent 代写配置。
+  **主推 Pi、默认选中 Pi**（支持自定义多模型 + MoA）；Claude 走自动检测（读本机登录态 / API Key，无需手填），作为备选。
+  Pi 配置 = `~/.octopus/models.yaml` + 环境变量；复制文案内嵌**完整 models.yaml 样例（含 moa）**，交给用户自己的 coding agent 去收集信息并写入。
   原型右上角可切换检测场景（未安装 Claude / Claude 已自动检测 / Pi 已配置 / 两者可用 / Pi 缺环境变量）；
-  复制区支持「发给 Claude Code / 发给 Pi / YAML 片段」三 tab、可选网关信息只填进文案不保存、复制反馈、重新检测。
+  复制区支持「发给 Claude Code / 发给 Pi / 完整 YAML 样例」三 tab、可选网关信息只填进文案不保存、复制反馈、重新检测。
 
 > **2026-11-15 · 迭代（M1/M2 里程碑）完整退役**：`cabin_iterations` 表、`tasks.iteration_id`、`cabin_jobs.iteration_id`、cabin-tools 的 4 个 iteration 工具、REST `/iterations`、前端迭代窗与筛选均已删除。历史 HTML 原型与旧设计稿中的「迭代 / M1」仅作存档，不再实现。
 
