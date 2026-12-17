@@ -1,0 +1,100 @@
+name: Release
+
+# 发版：打 v* tag（或 Actions → Release → Run workflow 填 tag）→ 三端出包 → 建 GitHub Release 挂安装包。
+#
+# 资产（都在同一条 Release 里，附 SHA256SUMS.txt）：
+#   Octopus-<ver>-windows-x64.zip      ← package-desktop.yml · windows-latest
+#   Octopus-<ver>-macos-arm64.zip      ← package-desktop.yml · macos-15（arm64）
+#   Octopus-<ver>-android-<abi>.apk    ← package-android.yml · release 签名（secrets）
+#
+# 发版步骤（版本号 = 根 package.json 的 version，tag 去掉 v 必须与它一致）：
+#   git tag v1.0.0 && git push https://github.com/XzhiF/open-octopus.git v1.0.0
+# 或手动：Actions → Release → Run workflow，tag 填 v1.0.0（标签建在触发时的 main HEAD）。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v1.0.0 (must equal package.json version)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    uses: ./.github/workflows/package-desktop.yml
+    secrets: inherit
+
+  android:
+    uses: ./.github/workflows/package-android.yml
+    secrets: inherit
+
+  publish:
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Collect release assets
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          pkg_version="$(node -p "require('./package.json').version")"
+          if [ "$version" != "$pkg_version" ]; then
+            echo "::error::tag ${TAG} does not match package.json version ${pkg_version}"
+            exit 1
+          fi
+          mkdir -p assets
+          cp dist/octopus-desktop-windows-x64/Octopus-desktop-windows-x64.zip "assets/Octopus-${version}-windows-x64.zip"
+          cp dist/octopus-desktop-macos-arm64/Octopus-desktop-macos-arm64.zip "assets/Octopus-${version}-macos-arm64.zip"
+          shopt -s nullglob
+          apks=(dist/octopus-android-apk/*-release.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::no signed release APK (only debug-signed?) — check Android signing secrets"
+            ls -lh dist/octopus-android-apk || true
+            exit 1
+          fi
+          for f in "${apks[@]}"; do
+            base="$(basename "$f")" # app-arm64-v8a-release.apk
+            abi="${base#app-}"
+            abi="${abi%-release.apk}"
+            cp "$f" "assets/Octopus-${version}-android-${abi}.apk"
+          done
+          (cd assets && sha256sum * > SHA256SUMS.txt)
+          cat > release-notes.md <<'NOTES'
+          ### 安装说明
+          - **Windows x64**：解压 `Octopus-*-windows-x64.zip`，运行 `Octopus.exe`。未签名，SmartScreen 提示时选「更多信息 → 仍要运行」。
+          - **macOS arm64**：解压 `Octopus-*-macos-arm64.zip` 得到 `Octopus.app`。未签名，首次打开请右键 → 打开，或终端执行 `xattr -dr com.apple.quarantine Octopus.app`。
+          - **Android**：`arm64-v8a` 适用绝大多数手机，`armeabi-v7a` 适用老 32 位机，`x86_64` 适用模拟器。
+          - 校验：`SHA256SUMS.txt`。
+          NOTES
+          ls -lh assets
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Octopus ${TAG}" \
+              --generate-notes \
+              --notes "$(cat release-notes.md)"
+          fi

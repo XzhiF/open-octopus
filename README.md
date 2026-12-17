@@ -143,10 +143,18 @@ pnpm dev --port 3101,3100   # 指定 web / server 端口
 pnpm port           # 查看当前端口分配
 ```
 
-不想本地配工具链也可以在 GitHub 上出包：Actions → **Package Desktop** / **Package Android APK**
-→ Run workflow（打 `v*` tag 也会自动跑）。产物在同一次运行的 Artifacts 里：桌面端 Windows x64
-（macOS arm64 包在本机 `pnpm desktop:pack`），安卓三个 ABI 的 split APK（默认 debug 签名，
-配好签名 secrets 即走 release）。
+发版走 GitHub Actions：推送 `v*` tag（或 Actions → **Release** → Run workflow）会出三端安装包，
+挂进 GitHub Release：
+
+```bash
+git tag v1.0.0 && git push https://github.com/XzhiF/open-octopus.git v1.0.0
+```
+
+资产：`Octopus-<ver>-windows-x64.zip`、`Octopus-<ver>-macos-arm64.zip`、
+`Octopus-<ver>-android-<abi>.apk`（三个 ABI，release 签名，密钥在 repo Secrets）和 `SHA256SUMS.txt`。
+只想看中间产物可单跑 **Package Desktop** / **Package Android APK**，产物在同一次运行的 Artifacts 里
+（14 天过期）。macOS 包未签名：首次打开右键 → 打开，或 `xattr -dr com.apple.quarantine Octopus.app`；
+Windows 包未签名，SmartScreen 提示时选「更多信息 → 仍要运行」。
 
 ## 项目结构
 
