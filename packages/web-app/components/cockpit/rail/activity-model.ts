@@ -1,8 +1,9 @@
 // v22 十四轮（2026-11-21 用户）· 右栏「活动」的纯模型。
 //
-// 活动 = 汐音主会话里的两类后台工作：
+// 活动 = 会话里的两类后台工作（主会话 + 各浮窗会话聚合，v27 2026-12-17 事项 #10）：
 //   · 子代理（作业坞「子代理」同一份数据：Agent 工具派生）
 //   · 后台作业（provider 的 `background_tasks` 电平：run_in_background 的 Bash）
+// 每条活动带 `source`（所属会话 id + 显示名），详情窗按它去对应会话拉数据。
 // 右栏「活动」浮层只取运行中（2026-11-24 用户 #2）；已结束的子代理 / 后台作业
 // 留档由「更多 → 活动日志」消费（子代理 subagent_runs，后台作业 background_runs）。
 //
@@ -26,9 +27,26 @@ export const ACTIVITY_ENDED_LIMIT = 12
 /** 已结束的后台作业最多保留多少条（运行中的不截）。 */
 export const BACKGROUND_ENDED_LIMIT = 20
 
+/** 每条活动来自哪个会话（v27 事项 #10：全舱聚合后详情窗要靠它回对会话取数）。 */
+export interface ActivitySource {
+  sessionId: string
+  /** 来源显示名：主对话 = 汐音；浮窗 = 窗头标题（缺省「会话」）。 */
+  label: string
+  isMain: boolean
+}
+
+/** 一个会话的完整活动数据（provider 按会话各管各的，轮询失败沿上一帧）。 */
+export interface ActivityScope extends ActivitySource {
+  runs: readonly SubagentRunSummary[]
+  backgrounds: readonly BackgroundTaskInfo[]
+  backgroundRuns: readonly BackgroundRunInfo[]
+}
+
+const EMPTY_SOURCE: ActivitySource = { sessionId: '', label: '', isMain: false }
+
 export type ActivityItem =
-  | { kind: 'subagent'; id: string; run: SubagentRunSummary }
-  | { kind: 'moa'; id: string; run: SubagentRunSummary }
+  | { kind: 'subagent'; id: string; run: SubagentRunSummary; source: ActivitySource }
+  | { kind: 'moa'; id: string; run: SubagentRunSummary; source: ActivitySource }
   | {
       kind: 'background'
       id: string
@@ -36,6 +54,7 @@ export type ActivityItem =
       task: BackgroundTaskInfo
       /** 服务端留档行：运行中也带（拿 started_at / output_file）。 */
       record?: BackgroundRunInfo
+      source: ActivitySource
     }
 
 export interface ActivityGroups {
@@ -103,6 +122,7 @@ export function activityItems(
   runs: readonly SubagentRunSummary[],
   backgrounds: readonly BackgroundTaskInfo[],
   records: readonly BackgroundRunInfo[] = [],
+  source: ActivitySource = EMPTY_SOURCE,
 ): ActivityItem[] {
   const subagentIds = new Set(runs.map((run) => run.id))
   const bgTasks = backgrounds.filter(
@@ -114,6 +134,7 @@ export function activityItems(
     id: `background:${task.id}`,
     task,
     ...(byTask.get(task.id) ? { record: byTask.get(task.id) } : {}),
+    source,
   }))
   // 已结束留档：不在电平里的行（电平是权威的「还在跑」）。
   const liveIds = new Set(bgTasks.map((task) => task.id))
@@ -132,14 +153,24 @@ export function activityItems(
         ...(row.run_id ? { runId: row.run_id } : {}),
       },
       record: row,
+      source,
     }))
   return [
     ...runs.map<ActivityItem>((run) => isMoaRun(run)
-      ? { kind: 'moa', id: `moa:${run.id}`, run }
-      : { kind: 'subagent', id: `subagent:${run.id}`, run }),
+      ? { kind: 'moa', id: `moa:${run.id}`, run, source }
+      : { kind: 'subagent', id: `subagent:${run.id}`, run, source }),
     ...live,
     ...ended,
   ]
+}
+
+/** 多会话聚合（v27 事项 #10）：每个 scope 的活动打上自己的 source，条目不重排（scope 顺序）。 */
+export function activityItemsFromScopes(scopes: readonly ActivityScope[]): ActivityItem[] {
+  return scopes.flatMap((scope) => activityItems(scope.runs, scope.backgrounds, scope.backgroundRuns, {
+    sessionId: scope.sessionId,
+    label: scope.label,
+    isMain: scope.isMain,
+  }))
 }
 
 function endedAtOfRun(row: BackgroundRunInfo): number {

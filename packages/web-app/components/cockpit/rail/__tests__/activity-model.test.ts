@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import type { BackgroundRunInfo, BackgroundTaskInfo, SubagentRunSummary } from '@/lib/agent/api'
 import {
   activityItems,
+  activityItemsFromScopes,
   activityIsLive,
   activityMeta,
   activityRightLabel,
@@ -205,5 +206,27 @@ describe('activity-model · 子代理不重复算后台作业（2026-11-25 用�
     )
     expect(withRun).toHaveLength(1)
     expect(withRun[0].kind).toBe('subagent')
+  })
+
+  it('v27 多会话聚合：每条活动带上自己的来源会话 / 显示名', () => {
+    const items = activityItemsFromScopes([
+      {
+        sessionId: 'sess-main', label: '汐音', isMain: true,
+        runs: [run({ id: 'sa-main' })],
+        backgrounds: [],
+        backgroundRuns: [],
+      },
+      {
+        sessionId: 'sess-win', label: '收银台对接', isMain: false,
+        runs: [run({ id: 'sa-win', session_id: 'sess-win' })],
+        backgrounds: [BG],
+        backgroundRuns: [],
+      },
+    ])
+    expect(items).toHaveLength(3)
+    const byId = new Map(items.map((item) => [item.id, item.source]))
+    expect(byId.get('subagent:sa-main')).toEqual({ sessionId: 'sess-main', label: '汐音', isMain: true })
+    expect(byId.get('subagent:sa-win')).toEqual({ sessionId: 'sess-win', label: '收银台对接', isMain: false })
+    expect(byId.get('background:bg-1')).toEqual({ sessionId: 'sess-win', label: '收银台对接', isMain: false })
   })
 })

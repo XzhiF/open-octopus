@@ -17,7 +17,7 @@ import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { SubagentWindow } from '@/components/chat-workbench/subagent-window'
 import { isSubagentLive, subagentTitle } from '@/lib/subagent-format'
 import { useCockpitActivityFeed } from './activity-feed'
-import { activityItems, activityIsLive } from './activity-model'
+import { activityItemsFromScopes, activityIsLive } from './activity-model'
 import { CockpitBackgroundDetail } from './CockpitBackgroundDetail'
 
 export function CockpitActivityWindow() {
@@ -25,12 +25,15 @@ export function CockpitActivityWindow() {
   const feed = useCockpitActivityFeed()
 
   const items = useMemo(
-    () => activityItems(feed.runs, feed.backgrounds, feed.backgroundRuns),
-    [feed.runs, feed.backgrounds, feed.backgroundRuns],
+    () => activityItemsFromScopes(feed.scopes),
+    [feed.scopes],
   )
   const item = activitySel ? items.find((entry) => entry.id === activitySel) ?? null : null
   const { z, raise } = useFloatingZ(!!item)
   if (!item) return null
+
+  // v27 事项 #10：详情按条目自己的来源会话取数（主会话 / 浮窗会话），不再写死主会话。
+  const sessionId = item.source.sessionId || feed.sessionId
 
   const isAgent = item.kind !== 'background'
   const isMoa = item.kind === 'moa'
@@ -63,13 +66,13 @@ export function CockpitActivityWindow() {
         <div className="ck12-actwin-b">
           <SubagentWindow
             key={item.run.id}
-            sessionId={feed.sessionId}
+            sessionId={sessionId}
             agentId={item.run.id}
           />
         </div>
       ) : (
         <div className="ck12-actwin-b">
-          <CockpitBackgroundDetail sessionId={feed.sessionId} item={item} />
+          <CockpitBackgroundDetail sessionId={sessionId} item={item} />
         </div>
       )}
     </section>

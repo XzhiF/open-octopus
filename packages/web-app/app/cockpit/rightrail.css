@@ -419,6 +419,21 @@
 .ck12-ip-type.is-ask { color: var(--ck12-amber); }
 .ck12-ip-type.is-rev { color: var(--ck12-green); }
 .ck12-ip-type.is-blk { color: var(--ck12-red); }
+/* v27 事项 #10：多窗口聚合时行上的来源角标（汐音 / 窗头标题）。 */
+.ck12-ip-src {
+  flex: none;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 13px;
+  padding: 0 4px;
+  color: var(--ck12-ink2);
+  border: 1px solid rgba(185, 179, 217, 0.24);
+  clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
+}
 .ck12-ip-name {
   flex: 1;
   min-width: 0;

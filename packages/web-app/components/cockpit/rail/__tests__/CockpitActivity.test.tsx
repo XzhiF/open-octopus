@@ -6,9 +6,10 @@
 //   · Esc 先收详情，再收浮层。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { useEffect, useRef } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { BackgroundRunInfo, BackgroundTaskInfo, SubagentRunSummary } from '@/lib/agent/api'
-import { CockpitStateProvider } from '../../state/CockpitStateProvider'
+import { CockpitStateProvider, useCockpitState } from '../../state/CockpitStateProvider'
 import { CockpitLayerStack } from '../../state/CockpitLayerStack'
 import { CockpitRightRail } from '../CockpitRightRail'
 import { CockpitActivityProvider } from '../activity-feed'
@@ -53,10 +54,14 @@ vi.mock('../../fleet/CockpitFleetProvider', () => ({
   }),
 }))
 
+const threadsMock = vi.hoisted(() => ({
+  byKey: new Map<string, { key: string; sessionId: string | null; short?: string }>(),
+}))
+
 vi.mock('../../chat/use-cockpit-threads', () => ({
   useCockpitThreads: () => ({
     threads: [],
-    byKey: new Map(),
+    byKey: threadsMock.byKey,
     active: { key: 'main', kind: 'main', ref: null, short: '主对话', state: 'queue' },
     visible: [],
   }),
@@ -113,6 +118,7 @@ function ui() {
 beforeEach(() => {
   vi.clearAllMocks()
   resetActivityLog()
+  threadsMock.byKey = new Map()
   api.listSessionSubagents.mockResolvedValue({ runs: [] })
   api.getSessionRunning.mockResolvedValue({ running: true, partial: false, background_tasks: [] })
   api.listSessionBackgroundRuns.mockResolvedValue({ runs: [] })
@@ -413,5 +419,84 @@ describe('more → 活动日志大窗（2026-11-24 用户 #1）', () => {
     fireEvent.click(screen.getByTestId('cockpit-actlog-filter-subagent'))
     await waitFor(() => expect(list).not.toHaveTextContent(BG.description))
     expect(list).toHaveTextContent('对账差异定位')
+  })
+})
+
+// ── v27（2026-12-17 事项 #10）：多窗口全舱聚合 ───────────────────────────────
+function OpenThreadWin({ threadKey }: { threadKey: string }) {
+  const { wins } = useCockpitState()
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    wins.openWindow(threadKey, { x: 0, y: 0, w: 420, h: 460 })
+  }, [wins, threadKey])
+  return null
+}
+
+describe('v27 多窗口 · 全舱聚合活动（事项 #10）', () => {
+  it('聚合主会话 + 浮窗会话活动，行上标出来源，详情按来源会话取数', async () => {
+    threadsMock.byKey.set('delegation:d-1', { key: 'delegation:d-1', sessionId: 'sess-win', short: '收银台对接' })
+    api.listSessionSubagents.mockImplementation(async (sid: string) => ({
+      runs: sid === 'sess-main'
+        ? [run({ id: 'sa-main', description: '主会话子代理' })]
+        : [run({ id: 'sa-win', session_id: sid, description: '浮窗子代理' })],
+    }))
+    api.getSessionSubagent.mockResolvedValue({
+      run: { ...run({ id: 'sa-win', session_id: 'sess-win' }), steps: [] },
+    })
+
+    render(
+      <CockpitStateProvider entryCabinId="c1">
+        <CockpitLayerStack>
+          <CockpitActivityProvider>
+            <OpenThreadWin threadKey="delegation:d-1" />
+            <CockpitRightRail />
+            <CockpitActivityWindow />
+          </CockpitActivityProvider>
+        </CockpitLayerStack>
+      </CockpitStateProvider>,
+    )
+
+    const count = await screen.findByTestId('cockpit-menu-activity-count')
+    await waitFor(() => expect(count).toHaveTextContent('2'))
+    expect(api.listSessionSubagents).toHaveBeenCalledWith('sess-win')
+
+    fireEvent.click(screen.getByTestId('cockpit-menu-activity'))
+    const pop = screen.getByTestId('cockpit-activity-popover')
+    await waitFor(() => expect(within(pop).getByTestId('cockpit-activity-row-subagent-sa-win')).toBeTruthy())
+    expect(within(pop).getByTestId('cockpit-activity-row-subagent-sa-main')).toBeTruthy()
+    const sources = within(pop).getAllByTestId('cockpit-activity-source').map((el) => el.textContent)
+    expect(sources).toEqual(expect.arrayContaining(['汐音', '收银台对接']))
+
+    fireEvent.click(within(pop).getByTestId('cockpit-activity-row-subagent-sa-win'))
+    await waitFor(() => expect(api.getSessionSubagent).toHaveBeenCalledWith('sess-win', 'sa-win'))
+  })
+
+  it('活动日志同样聚合多个会话并标出来源', async () => {
+    threadsMock.byKey.set('delegation:d-2', { key: 'delegation:d-2', sessionId: 'sess-win2', short: '退款链路' })
+    api.listSessionSubagents.mockImplementation(async (sid: string) => ({
+      runs: sid === 'sess-main'
+        ? [run({ id: 'sa-m', description: '主会话子代理' })]
+        : [run({ id: 'sa-w', session_id: sid, description: '浮窗子代理' })],
+    }))
+
+    setActivityLogOpen(true)
+    render(
+      <CockpitStateProvider entryCabinId="c1">
+        <CockpitLayerStack>
+          <CockpitActivityProvider>
+            <OpenThreadWin threadKey="delegation:d-2" />
+            <CockpitActivityLogWindow />
+          </CockpitActivityProvider>
+        </CockpitLayerStack>
+      </CockpitStateProvider>,
+    )
+
+    const list = await screen.findByTestId('cockpit-actlog-list')
+    await waitFor(() => expect(list).toHaveTextContent('浮窗子代理'))
+    expect(list).toHaveTextContent('主会话子代理')
+    const sources = within(list).getAllByTestId('cockpit-actlog-source').map((el) => el.textContent)
+    expect(sources).toEqual(expect.arrayContaining(['汐音', '退款链路']))
   })
 })
