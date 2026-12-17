@@ -317,4 +317,51 @@ describe('CockpitWinBar', () => {
     // 主通讯固定首位；其后第一个仍是受阻的「向量索引重建」
     expect(rows[1].querySelector('.ck12-wpop-text b')?.textContent).toBe('向量索引重建')
   })
+
+  // 2026-12-17 用户（事项回归）：主通讯的计时没有了。
+  // `visOf` 是「待看 > 运行中」——`unread.main` 一旦被累就没人清（其它线程点 chip 会清，
+  // 主线程没有），主通讯 chip 永久停在 ✔ 待你看，运行中的 ⠋ 秒表永不出现。
+  it('主通讯可见 → 自动清掉主未读（秒表不被 ✔ 盖住）', () => {
+    const cockpit = mocks.cockpit.value as { threads: { unread: Record<string, number>; clearUnread: ReturnType<typeof vi.fn> } }
+    cockpit.threads.unread = { main: 2 }
+    const { container } = render(<CockpitWinBar />)
+    expect(cockpit.threads.clearUnread).toHaveBeenCalledWith('main')
+    // 清完未读后流式运行中的主通讯 chip 必须是「转字 + 秒表」而不是 ✔
+    cockpit.threads.unread = {}
+    const running = mocks.cabins.value as { runningBySession: Map<string, number | null> }
+    running.runningBySession = new Map([['s-main', Date.now() - 5000]])
+    const again = render(<CockpitWinBar />)
+    const main = again.container.querySelector('[data-testid="cockpit-winbar-main"]')
+    expect(main?.className).toContain('is-run')
+    expect(main?.querySelector('.ck12-wbchip-clock')).not.toBeNull()
+  })
+
+  it('点主通讯 chip 也清主未读', () => {
+    const cockpit = mocks.cockpit.value as { threads: { unread: Record<string, number>; clearUnread: ReturnType<typeof vi.fn> } }
+    cockpit.threads.unread = { main: 1 }
+    const { container } = render(<CockpitWinBar />)
+    cockpit.threads.clearUnread.mockClear()
+    fireEvent.click(container.querySelector('[data-testid="cockpit-winbar-main"]')!)
+    expect(cockpit.threads.clearUnread).toHaveBeenCalledWith('main')
+    expect(mocks.openWithFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('主通讯上一轮留了 ✔ 待看，新一轮开跑 → 恢复转字 + 秒表', () => {
+    const running = mocks.cabins.value as { runningBySession: Map<string, number | null> }
+    // 不在看主通讯；主通讯跑完一轮 → 记待看（✔）
+    mocks.activeWin.value = 'w1'
+    running.runningBySession = new Map([['s-main', Date.now() - 5000]])
+    const view = render(<CockpitWinBar />)
+    expect(view.container.querySelector('[data-testid="cockpit-winbar-main"]')?.className).toContain('is-run')
+    running.runningBySession = new Map()
+    view.rerender(<CockpitWinBar />)
+    expect(view.container.querySelector('[data-testid="cockpit-winbar-main"]')?.className).toContain('is-done')
+
+    // 新一轮开跑：旧 ✔ 必须让位给转字 + 秒表
+    running.runningBySession = new Map([['s-main', Date.now() - 1000]])
+    view.rerender(<CockpitWinBar />)
+    const main = view.container.querySelector('[data-testid="cockpit-winbar-main"]')
+    expect(main?.className).toContain('is-run')
+    expect(main?.querySelector('.ck12-wbchip-clock')).not.toBeNull()
+  })
 })
