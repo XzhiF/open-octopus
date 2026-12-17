@@ -62,6 +62,7 @@ import type { EffortLevel } from '@octopus/shared'
 import { contextWindowEnv, parseAutoCompactPercent, parseAutoCompactWindow, parseComposerContext, parseComposerEffort, resolveChatModel, type ComposerContext } from './composer-options'
 import type { TaskThreadService } from '../../services/tasks/task-thread-service'
 import { commitWorkspaceEdits, quickEditMarkerFor } from '../../services/tasks/quick-edit'
+import type { TurnModelContext } from '../../services/agent/turn-model'
 
 /** 读取文件末尾 ≤ maxBytes（后台作业 output_file 的兜底；UTF-8 截断丢掉首行残片）。 */
 function readFileTail(
@@ -393,13 +394,19 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (!session || session.is_deleted) {
       return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
     }
-    // Model aliases resolve per engine: Claude maps pro→sonnet; Pi must keep the
-    // alias and resolve it itself against the models.yaml `pi` tier map (passing
-    // the Claude-resolved id into Pi caused model_not_found). `let` because an
-    // in-flight provider switch (below) re-resolves against the new engine.
-    let model = session.provider === 'pi'
-      ? (typeof body.model === 'string' && body.model ? body.model : undefined)
-      : resolveChatModel(body.model, requestedContext)
+    // Model aliases resolve per engine. When the request carries no model
+    // (wake / old client), fall back to models.yaml `default_model` → Agent
+    // config model → models.yaml default tier (see composer-options).
+    // `let` because an in-flight provider switch (below) re-resolves.
+    const requestedModel = typeof body.model === 'string' && body.model.trim()
+      ? body.model.trim()
+      : undefined
+    let model = resolveChatModel(
+      requestedModel,
+      requestedContext,
+      org,
+      session.provider === 'pi' ? 'pi' : 'claude',
+    )
     if (requestedContext) lastSessionContext.set(id, requestedContext)
     const maxContext = requestedContext ?? lastSessionContext.get(id)
 
@@ -772,7 +779,22 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           ).get(session.cabin_id) as { main_session_id?: string | null } | undefined
           isCabinMain = cabinRow?.main_session_id === id
         } catch { /* cabins 表缺失 —— 不挂调度工具 */ }
-        if (isCabinMain) toolServers['octopus-cabin'] = createCabinToolServer(session.cabin_id)
+        if (isCabinMain) {
+          // 当前 chat 这一轮的模型上下文：调用时传给汐音新建的 task / 委派 /
+          // 会话 / wake，不落库。用户本轮切了引擎时以目标引擎为准。
+          const turnProvider = requestedProvider && !body.wake && !body.ephemeral
+            ? requestedProvider
+            : currentProvider
+          const turnModel = requestedModel
+            ?? resolveChatModel(undefined, requestedContext, org, turnProvider)
+          const turnModelContext: TurnModelContext = {
+            provider: turnProvider,
+            ...(turnModel ? { model: turnModel } : {}),
+            ...(effort ? { effort } : {}),
+            ...(requestedContext ? { maxContext: requestedContext } : {}),
+          }
+          toolServers['octopus-cabin'] = createCabinToolServer(session.cabin_id, turnModelContext)
+        }
       }
     }
     const mcpServers = Object.keys(toolServers).length > 0 ? toolServers : undefined
@@ -1070,9 +1092,12 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           sessionDao.updateProvider(id, toProvider)
           session.provider = toProvider
           session.provider_session_id = null
-          model = toProvider === 'pi'
-            ? (typeof body.model === 'string' && body.model ? body.model : undefined)
-            : resolveChatModel(body.model, requestedContext)
+          model = resolveChatModel(
+            requestedModel,
+            requestedContext,
+            org,
+            toProvider === 'pi' ? 'pi' : 'claude',
+          )
           // 新引擎的转录是空的：角色卡 / task playbook 必须下一轮重发。
           // 提示词快照也一并丢弃 —— 旧引擎的 prompt（工具口径按 provider 分支）
           // 不能带进新引擎，且此时缓存本来就是冷的。

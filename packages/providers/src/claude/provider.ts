@@ -14,7 +14,7 @@ import {
   ToolActivityTracker,
   withSoftTimeout,
 } from '../idle-watchdog'
-import { getPluginSdkConfigs, loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
+import { getPluginSdkConfigs, loadModelAliasConfig, resolveModelAlias, resolveDefaultModelFromConfig } from '@octopus/shared'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
@@ -414,10 +414,11 @@ function toSubagentBlocks(content: unknown): SubagentLogBlock[] {
 export class ClaudeSDKProvider implements IAgentProvider {
   private _llmTracker = new LLMCallTracker()
 
-  /** Resolve model tier alias to SDK-recognized name (e.g. "pro-max" → "opus", "pro" → "sonnet", "se" → "haiku") */
+  /** Resolve model tier alias to SDK-recognized name (e.g. "pro-max" → "opus", "pro" → "sonnet", "se" → "haiku").
+   *  No model → models.yaml `default_model` → latest `default` tier; no config → sonnet. */
   private resolveModelName(model: string | undefined): string {
-    if (!model) return 'sonnet'
     const config = loadModelAliasConfig()
+    if (!model) return resolveDefaultModelFromConfig('claude', config) ?? 'sonnet'
     const resolved = resolveModelAlias(model, 'claude', config)
     return resolved ?? model
   }

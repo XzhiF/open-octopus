@@ -290,8 +290,14 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
         return
       }
       // 直接进舱；init 在后台跑 —— 门禁卡就在舱内对话里，失败可重试。
+      // 当前 chat 的模型选择随调用传入（不落库）：init 门禁 7 的首轮与主对话同模型。
       onCreated(cabin.id)
-      void initCabin(cabin.id).catch(() => {})
+      void initCabin(cabin.id, {
+        provider,
+        model,
+        ...(effort ? { effort } : {}),
+        ...(maxContext ? { maxContext } : {}),
+      }).catch(() => {})
     } catch (err) {
       busyRef.current = false
       toast.error(err instanceof Error ? err.message : '创建失败')
@@ -302,7 +308,7 @@ export function CabinCreateHero({ draft, cabins, onChange, onCancel, onCreated }
     }
   }, [
     phase, clash, draft.name, draft.requirements, draft.path, draft.projects,
-    provider, onCreated, sparkle, closePops,
+    provider, model, effort, maxContext, onCreated, sparkle, closePops,
   ])
 
   const setProjects = useCallback(

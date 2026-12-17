@@ -210,8 +210,19 @@ export async function deleteCabin(id: string, opts: DeleteCabinOptions = {}): Pr
 
 // ============ Init gate ============
 
-export async function initCabin(id: string): Promise<CabinDetail> {
-  const res = await fetch(url(`/${id}/init`), { method: "POST" })
+/** 当前 chat 的模型上下文（调用时传给 init 门禁的首轮；不落库）。 */
+export interface CabinInitModelContext {
+  provider?: 'claude' | 'pi'
+  model?: string
+  effort?: string
+  maxContext?: string
+}
+
+export async function initCabin(id: string, modelContext?: CabinInitModelContext): Promise<CabinDetail> {
+  const res = await fetch(url(`/${id}/init`), {
+    method: "POST",
+    ...(modelContext ? { headers: JSON_HEADERS, body: JSON.stringify(modelContext) } : {}),
+  })
   const body = await handleResponse<{ cabin: CabinDetail }>(res)
   return body.cabin
 }

@@ -3,7 +3,7 @@ import type { LLMCallRecord } from '../llm-call-tracker'
 import { LLMCallTracker } from '../llm-call-tracker'
 import { AsyncEventBridge } from './async-bridge'
 import { mapPiEventToChunks, MapperState, buildContextUsageChunk } from './event-mapper'
-import { loadModelAliasConfig, resolveModelAlias } from '@octopus/shared'
+import { loadModelAliasConfig, resolveModelAlias, resolveDefaultModelFromConfig } from '@octopus/shared'
 import type { TokenUsage, ModelUsage } from '@octopus/shared'
 import { TokenAggregator } from './token-aggregator'
 import { SessionCache } from './session-cache'
@@ -398,10 +398,11 @@ export class PiAgentProvider implements IAgentProvider {
     return cp && Object.keys(cp).length > 0 ? cp : undefined
   }
 
-  /** Resolve model tier alias to actual model ID (e.g. "pro-max" → "my-ai/glm-5.2") */
+  /** Resolve model tier alias to actual model ID (e.g. "pro-max" → "my-ai/glm-5.2").
+   *  No model → models.yaml `default_model` → latest `default` tier. */
   private resolveModelName(model: string | undefined): string | undefined {
-    if (!model) return undefined
     const config = this.loadConfig()
+    if (!model) return config ? resolveDefaultModelFromConfig('pi', config) : undefined
     if (!config) return model
     // Try resolving as a tier alias for the pi provider
     const resolved = resolveModelAlias(model, 'pi', config)

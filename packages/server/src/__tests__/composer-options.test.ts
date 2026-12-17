@@ -67,7 +67,36 @@ describe('composer options', () => {
     expect(resolveChatModel('pro-max', '1m')).toBe('E2E_TEST_max[1m]')
     expect(resolveChatModel('pro', '200k')).toBe('E2E_TEST_pro')
     expect(resolveChatModel('qwen3.8-flash', '1m')).toBe('qwen3.8-flash[1m]')
-    expect(resolveChatModel(undefined, '1m')).toBeUndefined()
+    // 未知模型选择 → models.yaml default tier（本测试未写 Agent config）
+    expect(resolveChatModel(undefined, '1m')).toBe('E2E_TEST_pro[1m]')
+  })
+
+  it('未知模型选择时优先 models.yaml default_model，其次 Agent config.yaml 的 model', () => {
+    const modelsPath = path.join(TEST_HOME, '.octopus', 'models.yaml')
+    const original = fs.readFileSync(modelsPath, 'utf-8')
+    const agentDir = path.join(TEST_HOME, '.octopus', 'agent')
+    const agentConfig = path.join(agentDir, 'config.yaml')
+    try {
+      // 1) Agent config fallback（models.yaml 没写 default_model）
+      fs.mkdirSync(agentDir, { recursive: true })
+      fs.writeFileSync(agentConfig, 'model: claude/pro-max\n')
+      expect(resolveChatModel(undefined, '200k')).toBe('E2E_TEST_max')
+
+      // 2) models.yaml default_model 优先于 Agent config
+      fs.writeFileSync(modelsPath, original.replace(
+        'default: pro',
+        'default: pro\ndefault_model:\n  claude: pro\n',
+      ))
+      expect(resolveChatModel(undefined, '200k')).toBe('E2E_TEST_pro')
+    } finally {
+      fs.writeFileSync(modelsPath, original)
+      try { fs.rmSync(agentConfig, { force: true }) } catch { /* non-fatal */ }
+    }
+  })
+
+  it('Pi 路径：默认模型按 provider=pi 解析，不拼 Claude 的 [1m] 变体', () => {
+    expect(resolveChatModel('max', undefined, undefined, 'pi')).toBe('max')
+    expect(resolveChatModel(undefined, '1m', undefined, 'pi')).toBeDefined()
   })
 
   it('上下文档钉成 SDK 有效窗口 env（200K / 1M）', () => {

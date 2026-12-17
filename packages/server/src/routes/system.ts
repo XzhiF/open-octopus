@@ -16,6 +16,8 @@ import type { BillingPricePatch, BillingReportGroupBy, BillingReportRankBy } fro
 const DEFAULT_TEMPLATE = `# Octopus 模型配置
 # 编辑后保存即可生效，无需重启
 default: pro
+# 可选：未知模型选择时的默认模型（字符串或按引擎映射）；缺省则用 Agent 配置的 model。
+# default_model: pi/gzmiyuan/deepseek-v4-flash
 
 providers:
   claude:

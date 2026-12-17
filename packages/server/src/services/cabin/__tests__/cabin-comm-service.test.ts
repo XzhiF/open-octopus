@@ -9,9 +9,12 @@ import { TaskDAO } from "../../../db/dao"
 import { CabinCommService } from "../cabin-comm-service"
 import type { TasksService } from "../../tasks/tasks-service"
 
+const mockSession = vi.hoisted(() => ({
+  createSession: vi.fn(() => ({ id: "sess-author" })),
+}))
 vi.mock("../../agent/session-service", () => ({
   getSessionService: () => ({
-    createSession: () => ({ id: "sess-author" }),
+    createSession: mockSession.createSession,
   }),
 }))
 
@@ -104,6 +107,21 @@ describe("CabinCommService", () => {
     // design 23 §1：派发授权不再等于「规格免确认」。
     expect(body.message).toContain("先澄清")
     expect(body.message).not.toContain("无需再向人确认")
+  })
+
+  it("dispatch(task) 把当前 chat 的模型上下文在调用时传给新会话与首次 wake（不落库）", async () => {
+    mockSession.createSession.mockClear()
+    comm.dispatch("c1", {
+      kind: "task",
+      title: "继承模型",
+      prompt: "P",
+      mandate: { strength: "explicit" },
+      modelContext: { provider: "pi", model: "gw/fast", effort: "high", maxContext: "1m" },
+    })
+    expect(mockSession.createSession).toHaveBeenCalledWith(expect.objectContaining({ provider: "pi" }))
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body)) as Record<string, unknown>
+    expect(body).toMatchObject({ wake: true, provider: "pi", model: "gw/fast", effort: "high", maxContext: "1m" })
   })
 
   it("dispatch(task, clarify=auto)：用户说「看着办」才允许无歧义直接入列", async () => {

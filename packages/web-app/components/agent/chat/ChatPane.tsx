@@ -13,7 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { Folder, Menu } from 'lucide-react'
 import { toast } from 'sonner'
-import { useAgentChat, type UseAgentChatApiOverride, type ChatSubagentRef } from '@/hooks/useAgentChat'
+import { useAgentChat, type UseAgentChatApiOverride, type ChatSubagentRef, type ChatSendOptions } from '@/hooks/useAgentChat'
 import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
@@ -575,8 +575,6 @@ export function ChatPane({
   const [pendingProvider, setPendingProvider] = useState<'claude' | 'pi' | null>(null)
   const serverProvider: 'claude' | 'pi' = activeSession?.provider === 'pi' ? 'pi' : 'claude'
   const currentProvider: 'claude' | 'pi' = sessionId ? (providerOverride ?? serverProvider) : provider
-  const providerRef = useRef(currentProvider)
-  useEffect(() => { providerRef.current = currentProvider }, [currentProvider])
   // 切会话：一次性覆盖与待生效都作废（新会话重新从服务端读）。
   useEffect(() => {
     setProviderOverride(null)
@@ -951,7 +949,16 @@ export function ChatPane({
     : null
 
   // Pending message when auto-creating a session (carries + panel clone consult)
-  const pendingMessageRef = useRef<{ message: string; subagents?: ChatSubagentRef[]; meta?: ChatSendMeta } | null>(null)
+  const pendingMessageRef = useRef<{
+    message: string
+    subagents?: ChatSubagentRef[]
+    meta?: ChatSendMeta
+    /** 发这条首消息时使用的引擎 / 模型（调用时传入；不落库）。 */
+    provider?: 'claude' | 'pi'
+    model?: string
+    effort?: ChatSendOptions['effort']
+    maxContext?: ChatSendOptions['maxContext']
+  } | null>(null)
   // Task-thread first message (bug 2026-10-29): a task's first turn must wait
   // until the task row exists (server derives the task-author identity from
   // task state). The plain "session ready → send pending" effect would fire the
@@ -967,6 +974,10 @@ export function ChatPane({
     message: string
     subagents?: ChatSubagentRef[]
     meta?: ChatSendMeta
+    provider?: 'claude' | 'pi'
+    model?: string
+    effort?: ChatSendOptions['effort']
+    maxContext?: ChatSendOptions['maxContext']
   } | null>(null)
   // 新会话（hero）里选的身份：还没有 session 可写角色卡，先存在本地，
   // 第一条消息创建会话后立刻写入，再发消息（否则第一轮会用基础身份）。
@@ -1002,7 +1013,12 @@ export function ChatPane({
     pendingIdentityRef.current = null
     setPendingIdentity(null)
     const fire = () => requestAnimationFrame(() => sendMessage(pending.message, {
-      model, effort, maxContext, subagents: pending.subagents, meta: pending.meta,
+      model: pending.model ?? model,
+      effort: pending.effort ?? effort,
+      maxContext: pending.maxContext ?? maxContext,
+      provider: pending.provider,
+      subagents: pending.subagents,
+      meta: pending.meta,
     }))
     if (!identityToApply) {
       fire()
@@ -1028,7 +1044,12 @@ export function ChatPane({
     pendingMessageRef.current = null
     setPendingTaskSend(null)
     sendMessage(pending.message, {
-      model, effort, maxContext, subagents: pending.subagents, meta: pending.meta,
+      model: pending.model ?? model,
+      effort: pending.effort ?? effort,
+      maxContext: pending.maxContext ?? maxContext,
+      provider: pending.provider,
+      subagents: pending.subagents,
+      meta: pending.meta,
     })
   }, [pendingTaskSend, sessionId, sendMessage, model, effort, maxContext])
 
@@ -1048,7 +1069,16 @@ export function ChatPane({
       } else {
         // First prompt creates the session (lazy). cwd/workspace is chosen here,
         // not when the empty "+" tab was opened.
-        pendingMessageRef.current = { message, subagents: opts?.subagents, meta: opts?.meta }
+        const providerForNew = pickerProvider
+        pendingMessageRef.current = {
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForNew,
+          model,
+          effort,
+          maxContext,
+        }
         // 没手动挑目录时把身份带下去：服务端把 cwd 落在该分身自己的工作区，
         // 而不是所有分身都挤在 Main Agent 的目录里。
         const identityClone = pendingIdentityRef.current?.name
@@ -1057,7 +1087,7 @@ export function ChatPane({
           ? identityClone ? { identity_clone: identityClone } : undefined
           : { workspace_id: mainCwd.workspaceId, cwd: mainCwd.path }
         // activate:false —— 分屏时新会话归这一栏，别把另一栏的会话顶掉。
-        void createNewSession({ ...(cwdOpts ?? {}), provider: providerRef.current }).then((created) => {
+        void createNewSession({ ...(cwdOpts ?? {}), provider: providerForNew }).then((created) => {
           if (!created) {
             pendingMessageRef.current = null
             return
@@ -1081,17 +1111,30 @@ export function ChatPane({
     if (creatingTask) return
     const session = pendingTaskSession
     setCreatingTask(true)
+    const providerForTask = pickerProvider
+    const modelForTask = model
+    const effortForTask = effort
+    const maxContextForTask = maxContext
     void (async () => {
       try {
         // Hold the plain send-effect and the transcript reload: this message
         // belongs to the task thread and needs the task row in place first.
         taskSendPendingRef.current = true
-        pendingMessageRef.current = { message, subagents: opts?.subagents, meta: opts?.meta }
-        const created = await createNewSession(
-          taskCwd.kind === 'default'
-            ? undefined
-            : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path },
-        )
+        pendingMessageRef.current = {
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForTask,
+          model: modelForTask,
+          effort: effortForTask,
+          maxContext: maxContextForTask,
+        }
+        const created = await createNewSession({
+          ...(taskCwd.kind === 'default'
+            ? {}
+            : { workspace_id: taskCwd.workspaceId, cwd: taskCwd.path }),
+          provider: providerForTask,
+        })
         const sid = created?.id ?? ''
         if (!sid) throw new Error('无法创建任务会话')
         const task = await createTask({
@@ -1131,7 +1174,16 @@ export function ChatPane({
         // Send from the render that has `sid` as the hook's session — the
         // closure captured here still holds the pre-create null id (2026-10-29
         // bug: the turn silently never started, only a refresh showed it).
-        setPendingTaskSend({ sessionId: sid, message, subagents: opts?.subagents, meta: opts?.meta })
+        setPendingTaskSend({
+          sessionId: sid,
+          message,
+          subagents: opts?.subagents,
+          meta: opts?.meta,
+          provider: providerForTask,
+          model: modelForTask,
+          effort: effortForTask,
+          maxContext: maxContextForTask,
+        })
       } catch (err: unknown) {
         taskSendPendingRef.current = false
         pendingMessageRef.current = null
@@ -1142,7 +1194,7 @@ export function ChatPane({
     })()
   }, [
     pendingTaskSession, creatingTask, sessionId, setSessionId, sendMessage, createNewSession,
-    model, effort, maxContext, pendingProvider, currentProvider,
+    model, effort, maxContext, pendingProvider, currentProvider, pickerProvider,
     refreshChatTasks, refreshSessions, mainCwd, taskCwd, setActiveTask, setPendingTaskSession,
     onSessionCreated,
   ])

@@ -15,6 +15,7 @@ import type { TasksService } from "../tasks/tasks-service"
 import { getSessionService } from "../agent/session-service"
 import { readCabinConfig } from "./cabin-repos"
 import { CabinNotFoundError } from "./cabin-service"
+import { turnModelBody, type TurnModelContext } from "../agent/turn-model"
 import {
   formatDispatchMessage, normalizeBrief,
   type CabinBriefInput, type NormalizedBrief,
@@ -79,6 +80,8 @@ export class CabinCommService {
     mandate?: CabinMandate | null
     /** design 25 §6.1：汐音编译的意图。可选 —— 没有就退回「只有原文」。 */
     brief?: CabinBriefInput | NormalizedBrief | null
+    /** 当前 chat 本轮使用的模型上下文（调用时传入，不落库）。 */
+    modelContext?: TurnModelContext
   }): CabinJobRow {
     const cabin = this.mustCabin(cabinId)
     this.deps.onActivity?.(cabinId)
@@ -94,7 +97,11 @@ export class CabinCommService {
       // 的 task home = `<workspace>/.task`，复用舱 ws 会让同舱所有任务共用一个
       // home（context.md / manifest.json / .scratch 互相覆盖）。让 createTask 建
       // 任务自己的 shell，worktree 也落在它自己的 projects/ 下。
-      const session = getSessionService().createSession({ cwd: cabin.path, cabin_id: cabinId })
+      const session = getSessionService().createSession({
+        cwd: cabin.path,
+        cabin_id: cabinId,
+        ...(input.modelContext?.provider ? { provider: input.modelContext.provider } : {}),
+      })
       const task = this.deps.tasksService.createTask({
         name: input.title,
         repo_group: cabin.org ?? undefined,
@@ -165,14 +172,19 @@ export class CabinCommService {
           brief, autonomy: brief.autonomy, goal: brief.goal,
         })
       }
-      void this.wakeSessionPublic(sessionId, cabin.org ?? "", message)
+      void this.wakeSessionPublic(sessionId, cabin.org ?? "", message, input.modelContext)
     }
     return row
   }
 
   /** 公开 wake 通道：决策 / 委派服务复用同一条内部 agent chat 通道。 */
-  async wakeSessionPublic(sessionId: string, org: string, message: string): Promise<void> {
-    return this.wakeSession(sessionId, org, message)
+  async wakeSessionPublic(
+    sessionId: string,
+    org: string,
+    message: string,
+    modelContext?: TurnModelContext,
+  ): Promise<void> {
+    return this.wakeSession(sessionId, org, message, modelContext)
   }
 
   /** 作业备注 / 范围变更：不授权 steer，只写审计时间线（作战详情「对接」可见）。
@@ -180,13 +192,19 @@ export class CabinCommService {
   note(cabinId: string, jobId: string, text: string, opts: {
     actor?: "orchestrator" | "human"
     notify?: boolean
+    modelContext?: TurnModelContext
   } = {}): CabinJobEventRow {
     this.mustCabin(cabinId)
     const job = this.mustJob(cabinId, jobId)
     this.deps.onActivity?.(cabinId)
     const event = this.appendEvent(jobId, cabinId, "note", opts.actor ?? "orchestrator", { summary: text })
     if (opts.notify && job.kind !== "subagent" && job.session_id) {
-      void this.wakeSession(job.session_id, this.mustCabin(cabinId).org ?? "", `[舱备注 · 不授权] ${text}`)
+      void this.wakeSession(
+        job.session_id,
+        this.mustCabin(cabinId).org ?? "",
+        `[舱备注 · 不授权] ${text}`,
+        opts.modelContext,
+      )
     }
     return event
   }
@@ -194,7 +212,7 @@ export class CabinCommService {
   /** D6 resume：task 草稿 → 入列并触发 / ready → 触发 / 运行中暂停 → 恢复；
    *  其余只留痕 + wake。动作结果（action / from_status / to_status）写进 resume
    *  事件；失败也落痕并原样抛出 —— 不允许「事件说恢复了，任务其实没动」。 */
-  async resume(cabinId: string, jobId: string): Promise<CabinJobEventRow> {
+  async resume(cabinId: string, jobId: string, modelContext?: TurnModelContext): Promise<CabinJobEventRow> {
     this.mustCabin(cabinId)
     const job = this.mustJob(cabinId, jobId)
     let action = "notify"
@@ -237,7 +255,12 @@ export class CabinCommService {
       ref_id: job.ref_id, action, from_status: fromStatus, to_status: toStatus,
     })
     if (action !== "noop" && job.kind !== "subagent" && job.session_id) {
-      void this.wakeSession(job.session_id, this.mustCabin(cabinId).org ?? "", "[舱恢复] 阻塞解除后自主恢复推进；完成后回报舱主对话。")
+      void this.wakeSession(
+        job.session_id,
+        this.mustCabin(cabinId).org ?? "",
+        "[舱恢复] 阻塞解除后自主恢复推进；完成后回报舱主对话。",
+        modelContext,
+      )
     }
     return event
   }
@@ -275,14 +298,19 @@ export class CabinCommService {
   }
 
   /** 与 bridge.wake 同一内部通道（Bearer agent chat endpoint）。 */
-  private async wakeSession(sessionId: string, org: string, message: string): Promise<void> {
+  private async wakeSession(
+    sessionId: string,
+    org: string,
+    message: string,
+    modelContext?: TurnModelContext,
+  ): Promise<void> {
     if (process.env.OCTOPUS_CHAT_AUTO_WAKE === "0") return
     const port = process.env.PORT ?? "3001"
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/agent/sessions/${sessionId}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer agent", "X-Octopus-Org": org },
-        body: JSON.stringify({ message, wake: true }),
+        body: JSON.stringify({ message, wake: true, ...turnModelBody(modelContext) }),
       })
       if (response.ok && response.body) {
         const reader = response.body.getReader()

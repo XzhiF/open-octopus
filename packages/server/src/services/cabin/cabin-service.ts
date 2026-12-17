@@ -25,6 +25,7 @@ import type { TasksService } from "../tasks/tasks-service"
 import type { RepoSyncService } from "../tasks/repo-sync-service"
 import { getSessionService } from "../agent/session-service"
 import { isStreamActive } from "../agent/agent-service"
+import type { TurnModelContext } from "../agent/turn-model"
 import { UNNAMED_CABIN_NAME } from "./cabin-naming"
 import { gitOps } from "../git-ops"
 import { WorkspaceGit, type SpecWorktreeEntry } from "../workspace-git"
@@ -609,11 +610,11 @@ export class CabinService {
   }
 
   /** draft -> initializing, then the gate runs async (202 semantics). */
-  init(id: string): CabinRow {
+  init(id: string, modelContext?: TurnModelContext): CabinRow {
     const row = this.transition(id, ["draft"], "initializing")
     const initService = this.infra?.initService
     if (initService) {
-      void initService.runGate(id).catch((err) => {
+      void initService.runGate(id, modelContext).catch((err) => {
         console.error(`[CabinService] runGate crashed for ${id}:`, errMsg(err))
       })
     }

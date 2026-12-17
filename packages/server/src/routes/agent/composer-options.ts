@@ -3,12 +3,20 @@
 // Composer 模型选项解析：Claude Agent SDK 的 effort 直接透传；1M 上下文通过
 // 模型 ID 的 `[1m]` 变体启用（官方文档：append the suffix to the model ID）。
 
-import path from 'path'
-import { loadModelAliasConfig, resolveModelAlias, type EffortLevel } from '@octopus/shared'
+import * as path from 'path'
+import {
+  loadAgentDefaultModel,
+  loadModelAliasConfig,
+  resolveModelAlias,
+  resolveDefaultModelFromConfig,
+  type EffortLevel,
+} from '@octopus/shared'
 
 const COMPOSER_EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export type ComposerContext = '200k' | '1m'
+export type ChatProvider = 'claude' | 'pi'
+
 
 export function parseComposerEffort(value: unknown): EffortLevel | undefined {
   return typeof value === 'string' && COMPOSER_EFFORTS.includes(value)
@@ -81,23 +89,28 @@ export function contextWindowEnv(
 }
 
 /**
- * UI 的 pro-max / pro / se 是别名，Claude SDK/网关只认真实模型 ID。
- * 先按 models.yaml（org 覆盖 → 全局）解析别名，再拼上下文变体。
+ * 解析本轮的运行模型。模型选择未知（undefined / 空串）时依次回落：
+ *   1. models.yaml 的 `default_model`（可写字符串或按 provider 映射）
+ *   2. Agent 配置 `~/.octopus/agent/config.yaml` 的 `model`（支持 pi/pro-max 形式）
+ *   3. models.yaml 既有 `default` tier（默认 pro → 当前 provider 的映射）
+ * Claude 会再拼上下文变体（`[1m]`）；Pi 不拼（窗口由模型自身配置决定）。
  */
 export function resolveChatModel(
   model: string | undefined,
   context: ComposerContext | undefined,
   org?: string,
+  provider: ChatProvider = 'claude',
 ): string | undefined {
-  if (!model) return model
+  const requested = typeof model === 'string' ? model.trim() : ''
   try {
     const orgDir = org
       ? path.join(process.env.HOME ?? '~', '.octopus', 'orgs', org)
       : undefined
     const cfg = loadModelAliasConfig(orgDir ? { orgDir } : undefined)
-    const resolved = resolveModelAlias(model, 'claude', cfg) ?? model
-    return applyContextVariant(resolved, context)
+    const effective = requested || resolveDefaultModelFromConfig(provider, cfg, loadAgentDefaultModel())
+    const resolved = effective ? (resolveModelAlias(effective, provider, cfg) ?? effective) : undefined
+    return provider === 'claude' ? applyContextVariant(resolved, context) : resolved
   } catch {
-    return applyContextVariant(model, context)
+    return provider === 'claude' ? applyContextVariant(requested || undefined, context) : (requested || undefined)
   }
 }

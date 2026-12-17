@@ -37,6 +37,8 @@ export function buildModelsYaml(form: SetupPromptForm = {}): string {
     '# 样例值：把 my_gateway / base_url / env_key / 模型列表换成你的真实信息。',
     `# 密钥不要写进本文件，只放环境变量 ${v.envKey}。`,
     'default: pro',
+    '# 可选默认模型（未知模型选择时使用；省略则用 Agent 配置的 model）',
+    `# default_model: pi/my_gateway/${p}`,
     '',
     'providers:',
     '  pi:',

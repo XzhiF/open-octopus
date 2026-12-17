@@ -94,7 +94,10 @@ describe('CabinCreateHero — 一屏说完，直接进初始化', () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('c9'))
     expect(screen.queryByTestId('cabin-proposal')).not.toBeInTheDocument()
     expect(screen.queryByTestId('cabin-created')).not.toBeInTheDocument()
-    await waitFor(() => expect(initCabin).toHaveBeenCalledWith('c9'))
+    await waitFor(() => expect(initCabin).toHaveBeenCalledWith(
+      'c9',
+      expect.objectContaining({ provider: 'claude' }),
+    ))
   })
 
   it('模型可选：新建页有模型控件；选 Pi 引擎时创建请求带上 provider', async () => {

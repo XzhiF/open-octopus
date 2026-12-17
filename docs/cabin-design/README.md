@@ -3,6 +3,14 @@
 > 每个文件都是可独立打开的自包含 HTML（直接 `open`）。立绘在 `crew/`。
 > 设计稿：`design/09-cockpit-v2.md`（驾座演进）、`design/10-workbench-and-cabin.md`（两种模式）、`design/11-global-mode.md`（全局模式）。
 
+## 模型默认解析与调用时传参（2026-12-17 已实现）
+
+- `design/44-model-default-and-turn-context.md` — **模型不落库；用到时传 TurnModelContext**。
+  未知模型选择时依次回落：models.yaml `default_model`（新增，可写字符串或按 provider 映射）→
+  Agent 配置 `~/.octopus/agent/config.yaml` 的 `model` → 既有 `default` tier；
+  当前 chat 的 provider/model/effort/maxContext 随新建 task / 委派 / 会话 / 新舱 init 调用时传入；
+  MoA 不动；工作流执行模型与 Agent 运行时绑定后续再看。
+
 ## 桌面端首次启动向导（2026-12-16 起）
 
 - `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1**（2026-12-16 原型；设计：`design/42-desktop-setup.md`；**2026-12-17 已按 A 方案落地生产**）。

@@ -15,6 +15,7 @@ import type { CabinDecisionService } from "../cabin/cabin-decision-service"
 import type { CabinDelegationService } from "../cabin/cabin-delegation-service"
 import type { CabinItemService } from "../cabin/cabin-item-service"
 import type { CabinBriefInput } from "../cabin/cabin-brief"
+import type { TurnModelContext } from "../agent/turn-model"
 
 export interface CabinToolsService {
   service: CabinService
@@ -153,7 +154,7 @@ const briefSchema = z.object({
   autonomy: z.enum(["approve", "checkpoint", "hands-off"]).optional(),
 })
 
-export function createCabinToolServer(cabinId: string) {
+export function createCabinToolServer(cabinId: string, modelContext?: TurnModelContext) {
   const must = (): CabinToolsService => {
     const svc = provider?.()
     if (!svc) throw new Error("cabin tools not wired")
@@ -207,6 +208,7 @@ export function createCabinToolServer(cabinId: string) {
           prompt: input.prompt,
           brief: (input.brief ?? null) as CabinBriefInput | null,
           mandate: { strength, scope: "task", basis: "orchestrator-dispatch", policyVersion: 1, clarify },
+          modelContext,
         })
         return { content: [{ type: "text" as const, text: JSON.stringify({
           job_id: job.id, task_id: job.ref_id, session_id: job.session_id,
@@ -234,6 +236,7 @@ export function createCabinToolServer(cabinId: string) {
           intent: input.intent,
           brief: (input.brief ?? null) as CabinBriefInput | null,
           autonomy: input.autonomy,
+          modelContext,
         })
         return { content: [{ type: "text" as const, text: JSON.stringify({
           delegation_id: row.id, session_id: row.doer_session_id,
@@ -260,6 +263,7 @@ export function createCabinToolServer(cabinId: string) {
             title: input.title ?? null,
             clone: input.clone ?? null,
             firstMessage: input.first_message ?? null,
+            modelContext,
           })
           return { content: [{ type: "text" as const, text: JSON.stringify({
             status: "opened",
@@ -333,6 +337,7 @@ export function createCabinToolServer(cabinId: string) {
             ...(input.choice ? { choice: input.choice } : {}),
             ...(input.subject ? { subject: input.subject } : {}),
             ...(input.framing ? { framing: input.framing } : {}),
+            modelContext,
           })
           return { content: [{ type: "text" as const, text: JSON.stringify({
             status: res.delivered ? "relayed" : "delivery_failed",
@@ -534,7 +539,10 @@ export function createCabinToolServer(cabinId: string) {
       },
       async (input) => {
         const { comm } = must()
-        const event = comm.note(cabinId, input.job_id, input.text, { notify: input.notify ?? false })
+        const event = comm.note(cabinId, input.job_id, input.text, {
+          notify: input.notify ?? false,
+          modelContext,
+        })
         return { content: [{ type: "text" as const, text: JSON.stringify({
           event_id: event.id, kind: "note", notified: input.notify ?? false,
         }) }] }
@@ -575,6 +583,7 @@ export function createCabinToolServer(cabinId: string) {
           work.session_id,
           org,
           `[汐音 · 派活] ${input.message}\n\n这是舱调度者转达的任务；做完在会话里给结论。`,
+          modelContext,
         )
         return { content: [{ type: "text" as const, text: JSON.stringify({
           status: "sent", delegation_id: work.id, session_id: work.session_id,
@@ -589,7 +598,7 @@ export function createCabinToolServer(cabinId: string) {
       async (input) => {
         const { comm } = must()
         try {
-          const event = await comm.resume(cabinId, input.job_id)
+          const event = await comm.resume(cabinId, input.job_id, modelContext)
           const payload = JSON.parse(event.payload ?? "{}") as Record<string, unknown>
           return { content: [{ type: "text" as const, text: JSON.stringify({
             event_id: event.id, kind: "resume",

@@ -19,6 +19,13 @@
 
 default: pro
 
+# 默认模型（可选增强）：模型选择未知时使用，支持字符串或按引擎映射；
+# 缺省时回落到 Agent 配置（~/.octopus/agent/config.yaml）的 model。
+#   default_model: pi/gzmiyuan/deepseek-v4-flash   # 或 claude/sonnet、pro 等
+#   default_model:
+#     claude: sonnet
+#     pi: gzmiyuan/deepseek-v4-flash
+
 providers:
   # Pi SDK — 多 provider 通用引擎
   pi:

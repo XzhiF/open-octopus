@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ModelAliasConfigSchema, DEFAULT_MODEL_ALIASES, resolveModelAlias, loadModelAliasConfig, collectNodeEngines } from '../config/model-alias'
+import { ModelAliasConfigSchema, DEFAULT_MODEL_ALIASES, resolveModelAlias, resolveDefaultModelFromConfig, loadModelAliasConfig, collectNodeEngines } from '../config/model-alias'
 import type { ModelAliasConfig } from '../config/model-alias'
 
 describe('ModelAliasConfig', () => {
@@ -60,6 +60,52 @@ describe('resolveModelAlias', () => {
     }
     const result = resolveModelAlias('a', 'test', circular)
     expect(typeof result).toBe('string')
+  })
+})
+
+describe('default model resolution (models.yaml default_model → Agent config → default tier)', () => {
+  it('accepts default_model as a string or per-provider map', () => {
+    const str = ModelAliasConfigSchema.parse({ default_model: 'pi/gw/fast' })
+    expect(str.default_model).toBe('pi/gw/fast')
+    const map = ModelAliasConfigSchema.parse({ default_model: { claude: 'sonnet', pi: 'pro' } })
+    expect(map.default_model).toEqual({ claude: 'sonnet', pi: 'pro' })
+  })
+
+  it('prefers models.yaml default_model over Agent model and default tier', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      default_model: { claude: 'pro-max', pi: 'gw/fast' },
+      providers: {
+        claude: { 'pro-max': 'opus', pro: 'sonnet' },
+        pi: { 'pro-max': 'gw/max', pro: 'gw/pro' },
+      },
+    })
+    expect(resolveDefaultModelFromConfig('claude', cfg, 'pro')).toBe('opus')
+    expect(resolveDefaultModelFromConfig('pi', cfg, 'pi/pro-max')).toBe('gw/fast')
+  })
+
+  it('falls back to Agent model when default_model is absent', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      providers: {
+        claude: { 'pro-max': 'opus', pro: 'sonnet' },
+        pi: { 'pro-max': 'gw/max', pro: 'gw/pro' },
+      },
+    })
+    expect(resolveDefaultModelFromConfig('claude', cfg, 'claude/pro-max')).toBe('opus')
+    expect(resolveDefaultModelFromConfig('pi', cfg, 'pi/pro-max')).toBe('gw/max')
+    // engine mismatch: model is a known tier alias → map it for current provider
+    expect(resolveDefaultModelFromConfig('claude', cfg, 'pi/pro-max')).toBe('opus')
+    // engine mismatch with a non-tier model id → ignore, fall back to default tier
+    expect(resolveDefaultModelFromConfig('claude', cfg, 'pi/gw/max')).toBe('sonnet')
+  })
+
+  it('falls back to the legacy default tier when neither default_model nor Agent model is usable', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      providers: { claude: { pro: 'sonnet' } },
+    })
+    expect(resolveDefaultModelFromConfig('claude', cfg, '')).toBe('sonnet')
   })
 })
 
