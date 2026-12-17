@@ -8,11 +8,14 @@ export const ALLOWED_MODELS = [
   'claude-haiku-4-5-20251001'
 ] as const
 
-// Accept both bare identifiers and engine/alias format (e.g. "claude/pro")
-const MODEL_PATTERN = /^(?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9._-]*$/i
-function isValidModel(v: string): boolean {
+// Accept bare legacy identifiers, engine/alias (claude/pro), and full Pi refs
+// (pi/gzmiyuan/deepseek-v4-flash, including custom provider + model id with `/`).
+const MODEL_SEGMENT = /^[a-z0-9][a-z0-9._-]*$/i
+export function isValidModel(v: string): boolean {
   if (ALLOWED_MODELS.includes(v as any)) return true
-  return MODEL_PATTERN.test(v) && v.includes('/')
+  if (!v.includes('/')) return false
+  const segments = v.split('/')
+  return segments.length >= 2 && segments.every((segment) => MODEL_SEGMENT.test(segment))
 }
 
 // IANA timezone validation (simplified — checks common formats)
@@ -21,9 +24,9 @@ const ianaTimezoneRegex = /^[A-Z][a-z]+\/[A-Z][a-z_]+(?:\/[A-Z][a-z_]+)?$/
 export const notificationPlatformSchema = z.enum(['telegram', 'discord', 'slack', 'signal', 'email', 'none'])
 
 export const agentConfigSchema = z.object({
-  model: z.string().refine(isValidModel, {
-    message: `model must be one of: ${ALLOWED_MODELS.join(', ')} or engine/alias format (e.g. claude/pro)`
-  }).default('pro-max'),
+  model: z.string().refine((v) => v === '' || isValidModel(v), {
+    message: `model must be one of: ${ALLOWED_MODELS.join(', ')} or engine/alias / engine/provider/model format (e.g. claude/pro, pi/gzmiyuan/deepseek-v4-flash)`
+  }).default(''),
   timeout: z.number().int().min(30).max(1800).default(300),
   max_clones: z.number().int().min(1).default(5),
   notification: z.object({

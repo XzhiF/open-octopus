@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { detectSetup } from '../services/setup/detection'
+import { getConfigManager } from '../services/agent/config-manager'
 import {
   readDesktopSetupState,
   resetDesktopSetupState,
@@ -75,6 +76,7 @@ export function createSetupRoutes(): Hono {
 
     const current = readDesktopSetupState()
     const action = parsed.data.action ?? 'completed'
+
     const preferredAgent = parsed.data.preferredAgent ?? current.preferredAgent ?? 'pi'
     const state = writeDesktopSetupState({
       completed: true,
@@ -83,6 +85,11 @@ export function createSetupRoutes(): Hono {
       completedAt: new Date().toISOString(),
       wizardVersion: current.wizardVersion,
     })
+    // 首次向导完成后：Agent config 的 model 若缺失/非法，按当前 models.yaml
+    // 与用户选中的引擎补一个默认值（已有合法值绝不覆盖）。
+    try {
+      getConfigManager().ensureModel('', { preferredProvider: preferredAgent })
+    } catch { /* 补值失败不阻塞向导完成 */ }
     return c.json({
       ok: true,
       active: isSetupWizardActive(),

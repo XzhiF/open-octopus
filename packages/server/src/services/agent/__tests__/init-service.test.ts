@@ -31,6 +31,11 @@ vi.mock('../paths', async () => {
   }
 })
 
+const mockDefaultModel = vi.hoisted(() => ({ value: 'pi/pro-max' as string | undefined }))
+vi.mock('../default-model', () => ({
+  resolveAgentDefaultModel: () => mockDefaultModel.value,
+}))
+
 import { InitService } from '../init-service'
 import { getAgentDir } from '../paths'
 import fs from 'fs'
@@ -42,6 +47,7 @@ describe('InitService', () => {
 
   beforeEach(() => {
     service = new InitService()
+    mockDefaultModel.value = 'pi/pro-max'
   })
 
   afterEach(() => {
@@ -73,8 +79,15 @@ describe('InitService', () => {
     expect(persona).toContain('Octopus Agent')
 
     const config = fs.readFileSync(path.join(agentDir, 'config.yaml'), 'utf-8')
-    expect(config).toContain('model:')
-    expect(config).toContain('opus[1m]')
+    expect(config).toContain('model: pi/pro-max')
+    expect(config).not.toContain('opus[1m]')
+  })
+
+  it('writes no model field when no provider/model is configured yet', () => {
+    mockDefaultModel.value = undefined
+    service.initAgent(testOrg)
+    const config = fs.readFileSync(path.join(agentDir, 'config.yaml'), 'utf-8')
+    expect(config).not.toContain('model:')
   })
 
   it('reports dbInitialized (unified DB handled at server startup)', () => {

@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { createSetupRoutes } from '../setup'
+import { getConfigManager } from '../../services/agent/config-manager'
 
 const AUTH_ENV_KEYS = [
   'ANTHROPIC_API_KEY',
@@ -20,15 +21,19 @@ describe('Setup Routes — /api/setup', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'octopus-setup-routes-'))
     savedEnv = {}
-    for (const key of ['OCTOPUS_SETUP_HOME', 'OCTOPUS_DESKTOP_SETUP', 'OCTOPUS_BRANCH', ...AUTH_ENV_KEYS]) {
+    for (const key of ['OCTOPUS_SETUP_HOME', 'OCTOPUS_DESKTOP_SETUP', 'OCTOPUS_BRANCH', 'HOME', 'OCTOPUS_HOME', ...AUTH_ENV_KEYS]) {
       savedEnv[key] = process.env[key]
       delete process.env[key]
     }
     process.env.OCTOPUS_SETUP_HOME = tmpDir
+    process.env.OCTOPUS_HOME = path.join(tmpDir, '.octopus')
+    process.env.HOME = tmpDir
     process.env.OCTOPUS_BRANCH = 'desktop'
+    getConfigManager().clearCache()
   })
 
   afterEach(() => {
+    getConfigManager().clearCache()
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
@@ -105,6 +110,48 @@ describe('Setup Routes — /api/setup', () => {
     const stateRes = await app.request('/state')
     const state = await stateRes.json()
     expect(state).toMatchObject({ active: true, completed: true, skipped: true, preferredAgent: 'claude' })
+  })
+
+  it('POST /complete backfills agent config model when missing (pure Pi)', async () => {
+    const modelsDir = path.join(tmpDir, '.octopus')
+    fs.mkdirSync(modelsDir, { recursive: true })
+    fs.writeFileSync(path.join(modelsDir, 'models.yaml'), [
+      'default: pro',
+      'default_model: pi/gw/fast',
+      'providers:',
+      '  pi:',
+      '    pro-max: gw/fast',
+      'custom_providers:',
+      '  gw:',
+      '    base_url: https://gateway.example/v1',
+      '    env_key: TEST_SETUP_ROUTE_KEY',
+      '    models:',
+      '      - id: fast',
+      '',
+    ].join('\n'))
+    const agentDir = path.join(modelsDir, 'agent')
+    fs.mkdirSync(agentDir, { recursive: true })
+    const configPath = path.join(agentDir, 'config.yaml')
+    fs.writeFileSync(configPath, 'timeout: 123\n')
+
+    const res = await app.request('/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'completed', preferredAgent: 'pi' }),
+    })
+    expect(res.status).toBe(200)
+    const content = fs.readFileSync(configPath, 'utf-8')
+    expect(content).toContain('model: pi/pro-max')
+    expect(content).toContain('timeout: 123')
+
+    // 已有合法值不再被覆盖
+    const before = fs.readFileSync(configPath, 'utf-8')
+    await app.request('/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'completed', preferredAgent: 'claude' }),
+    })
+    expect(fs.readFileSync(configPath, 'utf-8')).toBe(before)
   })
 
   it('POST /complete rejects invalid body', async () => {

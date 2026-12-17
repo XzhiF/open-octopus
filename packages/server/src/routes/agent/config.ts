@@ -13,6 +13,8 @@ export function createConfigRoutes(): Hono {
       const org = c.req.header('X-Octopus-Org') || (c.get('org') as string) || ''
 
       const manager = getConfigManager()
+      // 读取配置页时若 model 缺失/非法，先补齐再返回（已有合法值不动）。
+      try { manager.ensureModel(org) } catch { /* 自愈失败不阻塞读取 */ }
       const result = manager.loadConfig(org)
       return c.json({
         ...result.config,

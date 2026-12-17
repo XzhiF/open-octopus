@@ -336,6 +336,96 @@ export function resolveDefaultModelFromConfig(
   return resolveModelAlias(undefined, providerType, config)
 }
 
+export interface AgentModelRefOptions {
+  /** 当前机器的 Pi 是否已配置（models.yaml 有可用 Pi 模型）。 */
+  piConfigured?: boolean
+  /** 当前机器是否检测到 Claude 登录态 / API Key。 */
+  claudeConfigured?: boolean
+  /** 初始化向导等场景明确选择的引擎；仅在已配置时优先。 */
+  preferredProvider?: 'pi' | 'claude'
+}
+
+function hasTierInProviders(config: ModelAliasConfig, provider: string, tier: string): boolean {
+  const tiers = config.providers?.[provider]
+  return Boolean(tiers && tier in tiers)
+}
+
+/**
+ * 把一个可解析出的真实模型反查成 Agent 配置里的存储形态：
+ *   - 优先 `engine/<tier alias>`（如 pi/pro-max，可读且随 models.yaml 改映射）；
+ *   - 找不到对应 alias 时退回 `engine/<真实模型引用>`（如 pi/gzmiyuan/deepseek-v4-flash）。
+ */
+function toAgentModelRef(
+  provider: 'pi' | 'claude',
+  rawRef: string,
+  resolved: string,
+  config: ModelAliasConfig,
+): string {
+  let rawModel = rawRef.trim()
+  const slash = rawModel.indexOf('/')
+  if (slash > 0) {
+    const head = rawModel.slice(0, slash)
+    if (head === 'claude' || head === 'pi') rawModel = rawModel.slice(slash + 1)
+  }
+  if (rawModel && hasTierInProviders(config, provider, rawModel)) {
+    return `${provider}/${rawModel}`
+  }
+  const tiers = config.providers?.[provider] ?? {}
+  for (const alias of Object.keys(tiers)) {
+    if (resolveModelAlias(alias, provider, config) === resolved) {
+      return `${provider}/${alias}`
+    }
+  }
+  return `${provider}/${resolved}`
+}
+
+/**
+ * 给 `~/.octopus/agent/config.yaml` 选一个默认 model（初始化 / 缺失自愈用）。
+ * 优先级：
+ *   1. models.yaml `default_model`（字符串或按 provider 映射）
+ *   2. models.yaml 既有 `default` tier
+ * 候选 provider 只取「当前已配置」的引擎；未显式 preferred 时 Pi 优先（纯 Pi 环境不会落到 Claude）。
+ * 返回值优先 `engine/tier` 别名；没有对应 alias 时才返回 `engine/provider/model` 完整引用。
+ */
+export function resolveAgentModelRef(
+  config: ModelAliasConfig,
+  opts: AgentModelRefOptions = {},
+): string | undefined {
+  const hasTiers = (provider: string) => Object.keys(config.providers?.[provider] ?? {}).length > 0
+  const configured: Record<'pi' | 'claude', boolean> = {
+    pi: opts.piConfigured ?? hasTiers('pi'),
+    claude: opts.claudeConfigured ?? hasTiers('claude'),
+  }
+  const order: Array<'pi' | 'claude'> = []
+  if (opts.preferredProvider && configured[opts.preferredProvider]) order.push(opts.preferredProvider)
+  for (const provider of ['pi', 'claude'] as const) {
+    if (configured[provider] && !order.includes(provider)) order.push(provider)
+  }
+  if (order.length === 0) return undefined
+
+  const dm = config.default_model
+  if (typeof dm === 'string' && dm.trim()) {
+    for (const provider of order) {
+      const resolved = resolveConfiguredModelRef(dm, provider, config)
+      if (resolved) return toAgentModelRef(provider, dm, resolved, config)
+    }
+  } else if (dm && typeof dm === 'object' && !Array.isArray(dm)) {
+    for (const provider of order) {
+      const ref = (dm as Record<string, string>)[provider]
+      if (typeof ref !== 'string' || !ref.trim()) continue
+      const resolved = resolveConfiguredModelRef(ref, provider, config)
+      if (resolved) return toAgentModelRef(provider, ref, resolved, config)
+    }
+  }
+
+  for (const provider of order) {
+    const ref = config.default || 'pro'
+    const resolved = resolveConfiguredModelRef(ref, provider, config)
+    if (resolved) return toAgentModelRef(provider, ref, resolved, config)
+  }
+  return undefined
+}
+
 export function loadModelAliasConfig(opts?: {
   orgDir?: string
   globalDir?: string

@@ -3,6 +3,7 @@ import path from 'path'
 import yaml from 'js-yaml'
 import { getAgentDir, getPersonaPath, getLongTermMemoryPath, getAgentConfigPath, getAgentSkillsDir } from './paths'
 import { OCTOPUS_DEFAULT_PERSONA } from './main-agent-preset'
+import { resolveAgentDefaultModel } from './default-model'
 
 /**
  * Directory tree to create during agent initialization.
@@ -53,7 +54,6 @@ const DEFAULT_LONG_TERM_MEMORY = `# 长期记忆
  * Default config.yaml content.
  */
 const DEFAULT_CONFIG = {
-  model: 'opus[1m]',
   timeout: 300,
   max_clones: 5,
   notification: {
@@ -129,9 +129,15 @@ export class InitService {
     }
 
     // 4. Generate default config.yaml (skip if exists)
+    // 默认 model 从当前 models.yaml / 可用引擎解析（优先 pi/<tier>）；
+    // 尚无可解析模型时不写 model 字段，后续 ensureModel 在调用时补齐。
     const configPath = getAgentConfigPath()
     if (!fs.existsSync(configPath)) {
-      fs.writeFileSync(configPath, yaml.dump(DEFAULT_CONFIG, { indent: 2, lineWidth: 120 }), 'utf-8')
+      const defaultModel = resolveAgentDefaultModel()
+      const initialConfig = defaultModel
+        ? { model: defaultModel, ...DEFAULT_CONFIG }
+        : DEFAULT_CONFIG
+      fs.writeFileSync(configPath, yaml.dump(initialConfig, { indent: 2, lineWidth: 120 }), 'utf-8')
       result.filesCreated.push('config.yaml')
     } else {
       result.filesSkipped.push('config.yaml')

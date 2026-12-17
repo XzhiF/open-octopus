@@ -10,9 +10,9 @@ import {
   History,
 } from 'lucide-react'
 import type { AgentConfig } from '@/lib/agent/types'
-import { load as loadYaml } from 'js-yaml'
 import { testNotification } from '@/lib/agent/api'
 import { fetchModelConfig } from '@/lib/model-config-api'
+import { parseAgentModelCatalog, canonicalAgentModel, type AgentModelCatalog } from '@/lib/agent/agent-model-catalog'
 import { CloneVersionsTab } from '../clone/CloneVersionsTab'
 import { Card, Field, PaneHead, inputCls, selectCls } from '../shared/agent-ui'
 
@@ -37,10 +37,10 @@ interface ConfigPaneProps {
 }
 
 export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProps) {
-  const [model, setModel] = useState(config?.model ?? 'claude/pro')
+  const [model, setModel] = useState(config?.model ?? '')
   const [timeoutSec, setTimeoutSec] = useState(config?.timeout ?? 300)
   const [maxClones, setMaxClones] = useState(config?.max_clones ?? 5)
-  const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [modelCatalog, setModelCatalog] = useState<AgentModelCatalog>({ options: [], aliasIndex: {} })
   const [retentionDays, setRetentionDays] = useState(config?.memory?.session_retention_days ?? 90)
   const [refineDays, setRefineDays] = useState(config?.memory?.long_term_refine_trigger_days ?? 7)
   const [compressThreshold, setCompressThreshold] = useState(
@@ -54,7 +54,7 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
   // ── Load config once it arrives ──────────────────────────────────
   useEffect(() => {
     if (!config) return
-    setModel(config.model ?? 'claude/pro')
+    setModel(canonicalAgentModel(config.model ?? '', modelCatalog))
     setTimeoutSec(config.timeout ?? 300)
     setMaxClones(config.max_clones ?? 5)
     setRetentionDays(config.memory?.session_retention_days ?? 90)
@@ -63,33 +63,31 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
     setPlatform(config.notification?.platform ?? 'telegram')
     setTarget(config.notification?.target ?? '')
     setTimezone(config.notification?.timezone ?? 'Asia/Shanghai')
-  }, [config])
+  }, [config, modelCatalog])
 
   // ── Model options (models.yaml) ──────────────────────────────────
   useEffect(() => {
     let cancelled = false
     fetchModelConfig()
       .then((res) => {
-        const parsed = loadYaml(res.content) as { providers?: Record<string, Record<string, unknown>> } | null
-        const providers = parsed?.providers ?? {}
-        const options = Object.entries(providers).flatMap(([engine, aliases]) =>
-          Object.keys(aliases ?? {}).map((alias) => `${engine}/${alias}`),
-        )
-        if (!cancelled) setModelOptions(options)
+        if (!cancelled) setModelCatalog(parseAgentModelCatalog(res.content))
       })
       .catch(() => {
-        if (!cancelled) setModelOptions([])
+        if (!cancelled) setModelCatalog({ options: [], aliasIndex: {} })
       })
     return () => {
       cancelled = true
     }
   }, [])
 
+  const savedModel = canonicalAgentModel(config?.model ?? '', modelCatalog)
+  const modelOptions = modelCatalog.options
+
   // ── Dirty state ──────────────────────────────────────────────────
   const dirty = useMemo(() => {
     if (!config) return false
     return (
-      model !== (config.model ?? '')
+      model !== savedModel
       || timeoutSec !== (config.timeout ?? 300)
       || maxClones !== (config.max_clones ?? 5)
       || retentionDays !== (config.memory?.session_retention_days ?? 90)
@@ -100,13 +98,13 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
       || timezone !== (config.notification?.timezone ?? '')
     )
   }, [
-    config, model, timeoutSec, maxClones, retentionDays, refineDays, compressThreshold,
+    config, model, savedModel, timeoutSec, maxClones, retentionDays, refineDays, compressThreshold,
     platform, target, timezone,
   ])
 
   const handleReset = useCallback(() => {
     if (!config) return
-    setModel(config.model ?? 'claude/pro')
+    setModel(canonicalAgentModel(config.model ?? '', modelCatalog))
     setTimeoutSec(config.timeout ?? 300)
     setMaxClones(config.max_clones ?? 5)
     setRetentionDays(config.memory?.session_retention_days ?? 90)
@@ -116,7 +114,7 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
     setTarget(config.notification?.target ?? '')
     setTimezone(config.notification?.timezone ?? 'Asia/Shanghai')
     toast('已还原到上次保存的值')
-  }, [config])
+  }, [config, modelCatalog])
 
   const handleSave = useCallback(async () => {
     if (timeoutSec < 30 || timeoutSec > 1800) {
@@ -128,7 +126,7 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
       return
     }
     const ok = await saveConfig({
-      model,
+      model: canonicalAgentModel(model, modelCatalog),
       timeout: timeoutSec,
       max_clones: maxClones,
       memory: {
@@ -144,7 +142,7 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
     }
     toast.success('主 Agent 配置已保存')
   }, [
-    model, timeoutSec, maxClones, retentionDays, refineDays, compressThreshold,
+    model, modelCatalog, timeoutSec, maxClones, retentionDays, refineDays, compressThreshold,
     platform, target, timezone, saveConfig,
   ])
 
@@ -187,12 +185,12 @@ export function ConfigPane({ config, saveConfig, saving, error }: ConfigPaneProp
                 onChange={(e) => setModel(e.target.value)}
                 className={selectCls}
               >
+                {!model && <option value="" className="bg-pop-paper">未配置模型</option>}
                 {(modelOptions.includes(model) || !model ? modelOptions : [model, ...modelOptions]).map((option) => (
                   <option key={option} value={option} className="bg-pop-paper">
                     {option}
                   </option>
                 ))}
-                {modelOptions.length === 0 && !model && <option value="">未配置模型</option>}
               </select>
             </Field>
             <div className="grid grid-cols-2 gap-3">

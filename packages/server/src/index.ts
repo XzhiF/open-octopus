@@ -315,6 +315,9 @@ if (db) {
     const { getInitService } = require('./services/agent/init-service')
     const initService = getInitService()
     initService.initAgent()
+    // 旧 config.yaml 若缺 model（或仍是旧版 opus[1m]），启动初始化时补一个可用默认值。
+    const { getConfigManager } = require('./services/agent/config-manager')
+    getConfigManager().ensureModel('default')
     // Reports keep their markdown files on disk; the DB holds the index.
     const { syncReportsFromFiles } = require('./services/reports/report-registry')
     syncReportsFromFiles()

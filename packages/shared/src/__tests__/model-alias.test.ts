@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ModelAliasConfigSchema, DEFAULT_MODEL_ALIASES, resolveModelAlias, resolveDefaultModelFromConfig, loadModelAliasConfig, collectNodeEngines } from '../config/model-alias'
+import { ModelAliasConfigSchema, DEFAULT_MODEL_ALIASES, resolveModelAlias, resolveDefaultModelFromConfig, resolveAgentModelRef, loadModelAliasConfig, collectNodeEngines } from '../config/model-alias'
 import type { ModelAliasConfig } from '../config/model-alias'
 
 describe('ModelAliasConfig', () => {
@@ -106,6 +106,68 @@ describe('default model resolution (models.yaml default_model → Agent config �
       providers: { claude: { pro: 'sonnet' } },
     })
     expect(resolveDefaultModelFromConfig('claude', cfg, '')).toBe('sonnet')
+  })
+})
+
+describe('resolveAgentModelRef (Agent config.yaml 默认 model)', () => {
+  const base = ModelAliasConfigSchema.parse({
+    default: 'pro',
+    default_model: 'pi/gw/fast',
+    providers: {
+      claude: { 'pro-max': 'opus', pro: 'sonnet', se: 'haiku' },
+      pi: { 'pro-max': 'gw/fast', pro: 'gw/pro', se: 'gw/small' },
+    },
+  })
+
+  it('prefers the matching engine/tier alias over a full model ref', () => {
+    expect(resolveAgentModelRef(base, { piConfigured: true, claudeConfigured: true })).toBe('pi/pro-max')
+  })
+
+  it('maps a per-provider default_model map through the alias of the chosen provider', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      default_model: { claude: 'sonnet', pi: 'gw/fast' },
+      providers: {
+        claude: { 'pro-max': 'opus', pro: 'sonnet' },
+        pi: { 'pro-max': 'gw/fast', pro: 'gw/pro' },
+      },
+    })
+    expect(resolveAgentModelRef(cfg, { piConfigured: true, claudeConfigured: true })).toBe('pi/pro-max')
+    expect(resolveAgentModelRef(cfg, {
+      piConfigured: true, claudeConfigured: true, preferredProvider: 'claude',
+    })).toBe('claude/pro')
+  })
+
+  it('falls back to the default tier when default_model is absent', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      providers: {
+        claude: { 'pro-max': 'opus', pro: 'sonnet' },
+        pi: { 'pro-max': 'gw/fast', pro: 'gw/pro' },
+      },
+    })
+    expect(resolveAgentModelRef(cfg, { piConfigured: true, claudeConfigured: true })).toBe('pi/pro')
+    expect(resolveAgentModelRef(cfg, { piConfigured: false, claudeConfigured: true })).toBe('claude/pro')
+    expect(resolveAgentModelRef(cfg, { piConfigured: false, claudeConfigured: false })).toBeUndefined()
+  })
+
+  it('keeps a full Pi ref when no tier alias resolves to it', () => {
+    const cfg = ModelAliasConfigSchema.parse({
+      default: 'pro',
+      default_model: 'pi/gzmiyuan/deepseek-v4-flash',
+      providers: {
+        claude: { 'pro-max': 'opus', pro: 'sonnet' },
+        pi: { 'pro-max': 'gzmiyuan/other' },
+      },
+    })
+    expect(resolveAgentModelRef(cfg, { piConfigured: true, claudeConfigured: false }))
+      .toBe('pi/gzmiyuan/deepseek-v4-flash')
+  })
+
+  it('does not pick an unconfigured provider because of a preferredProvider hint', () => {
+    expect(resolveAgentModelRef(base, {
+      piConfigured: true, claudeConfigured: false, preferredProvider: 'claude',
+    })).toBe('pi/pro-max')
   })
 })
 

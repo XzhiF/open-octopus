@@ -3,6 +3,14 @@
 > 每个文件都是可独立打开的自包含 HTML（直接 `open`）。立绘在 `crew/`。
 > 设计稿：`design/09-cockpit-v2.md`（驾座演进）、`design/10-workbench-and-cabin.md`（两种模式）、`design/11-global-mode.md`（全局模式）。
 
+## Agent 配置 model 默认与缺失自愈（2026-12-17 已实现）
+
+- `design/45-agent-model-default.md` — **Agent config.yaml 的 model：初始化选对 + 缺失自愈**。
+  存储优先 `engine/tier` 别名（`pi/pro-max`），schema 也接受 `pi/gzmiyuan/deepseek-v4-flash`
+  完整引用；初始化不再写死 `opus[1m]`；服务启动 / GET agent config / 向导完成时，
+  原值缺失或非法则按 models.yaml + 已配置引擎补值（Pi 优先），已有合法值绝不覆盖；
+  纯 Pi 无 Claude 也能工作。配置页展示优先 alias，无 alias 时展示真实模型。
+
 ## 模型默认解析与调用时传参（2026-12-17 已实现）
 
 - `design/44-model-default-and-turn-context.md` — **模型不落库；用到时传 TurnModelContext**。

@@ -49,11 +49,12 @@ export {
   MoaModelRefSchema,
   MoaPresetSchema,
 } from './config/model-alias'
-export type { ModelAliasConfig, CustomProviderDef, MoaConfig, MoaModelRef, MoaPreset } from './config/model-alias'
+export type { ModelAliasConfig, CustomProviderDef, MoaConfig, MoaModelRef, MoaPreset, AgentModelRefOptions } from './config/model-alias'
 export {
   resolveModelAlias,
   resolveConfiguredModelRef,
   resolveDefaultModelFromConfig,
+  resolveAgentModelRef,
   loadAgentDefaultModel,
   loadModelAliasConfig,
   collectNodeEngines,

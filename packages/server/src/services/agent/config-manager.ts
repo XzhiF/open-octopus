@@ -2,8 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import yaml from 'js-yaml'
-import { agentConfigSchema, type AgentConfigYaml } from './config-schema'
+import { agentConfigSchema, isValidModel, type AgentConfigYaml } from './config-schema'
 import { getAgentConfigPath } from './paths'
+import { resolveAgentDefaultModel, type AgentModelProvider } from './default-model'
 
 export interface ConfigLoadResult {
   config: AgentConfigYaml
@@ -147,6 +148,73 @@ export class ConfigManager {
     // Invalidate cache
     this.cache.delete(org)
     return this.loadConfig(org)
+  }
+
+  /**
+   * 缺失自愈：config.yaml 原文件没有 model / model 为空 / 非法（如旧版 opus[1m]）时，
+   * 按当前 models.yaml 与可用引擎补一个默认值；已有合法 model 绝不覆盖。
+   * 只改动 `model:` 这一行（保留其余字段与注释），原子落盘并清缓存。
+   */
+  ensureModel(org: string, opts: {
+    preferredProvider?: AgentModelProvider
+    /** 测试注入；默认走 models.yaml + 本机可用引擎检测。 */
+    resolveDefaultModel?: () => string | undefined
+  } = {}): boolean {
+    const configPath = this.getConfigPath(org)
+    if (!fs.existsSync(configPath)) return false
+
+    let rawContent: string
+    try {
+      rawContent = fs.readFileSync(configPath, 'utf-8')
+    } catch {
+      return false
+    }
+
+    let parsed: unknown
+    try {
+      parsed = yaml.load(rawContent, { schema: yaml.JSON_SCHEMA })
+    } catch {
+      // 损坏的 YAML 不强行覆盖：保留现场，由用户/设置页修。
+      return false
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
+
+    const record = parsed as Record<string, unknown>
+    const current = typeof record.model === 'string' ? record.model.trim() : ''
+    if (current && isValidModel(current)) return false
+
+    let resolved: string | undefined
+    try {
+      resolved = (opts.resolveDefaultModel ?? (() => resolveAgentDefaultModel({
+        preferredProvider: opts.preferredProvider,
+      })))()
+    } catch {
+      return false
+    }
+    if (!resolved || !isValidModel(resolved.trim())) return false
+
+    const value = resolved.trim()
+    const yamlScalar = yaml.dump(value, { lineWidth: -1 }).trim()
+    const modelLine = `model: ${yamlScalar}`
+    const existingModelLine = /^model\s*:.*$/m
+    const nextContent = existingModelLine.test(rawContent)
+      ? rawContent.replace(existingModelLine, modelLine)
+      : `${rawContent}${rawContent.endsWith('\n') ? '' : '\n'}${modelLine}\n`
+
+    const dir = path.dirname(configPath)
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+    const tmpPath = `${configPath}.${process.pid}.tmp`
+    try {
+      fs.writeFileSync(tmpPath, nextContent, 'utf-8')
+      fs.renameSync(tmpPath, configPath)
+    } catch {
+      try { fs.rmSync(tmpPath, { force: true }) } catch { /* ignore */ }
+      return false
+    }
+
+    // config.yaml 是所有 org 共用的同一份文件。
+    this.cache.clear()
+    return true
   }
 
   /**
