@@ -14,6 +14,13 @@
 > 1-没问题。 2-Pi 配置确认就是 ~/.octopus/models.yaml + 环境变量 是的。 但是这里我希望能给出models.yaml 完成配置的样例给agent参考。 包括moa这些。 强烈建议pi优先，并且主推pi  . 3-是的，收集，给他们自己的agent自己做。 4-这个我没懂意思， 可以说一下。 5-强烈推荐pi
 
 > 解读：Q1 按原建议；Q2 确认 Pi 配置源并补充「完整 models.yaml 样例（含 MoA）」；**推荐顺序改为 Pi 优先 / 主推 Pi**；Q3 确认由用户自己的 coding agent 去收集信息并完成配置；Q4 待解释后拍板；Q5 两者都可用时也强烈推荐 Pi。
+>
+> **2026-12-17 追加确认（逐字）**：
+> 1. cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } 。 这个如果没需要的了的话，不用题词在prompt里的。因为我们使用的是设置里定价。
+> 2. 那安装包做完a先。
+> 3. Codex / Gemini 这些没有sdk， 不考虑先。
+>
+> 解读：**样例 / prompt 去掉 `cost` 字段**（模型计价走 Octopus 设置里的定价，不靠 models.yaml）；Q4 选 **A**（先做现有 zip 桌面端内嵌首次启动向导，系统安装包另列）；Q7 确认 v1 只做 Pi（主推）+ Claude（备选），Codex / Gemini 等暂无 SDK 的 agent 暂不考虑。
 
 ## 1. 一页结论
 
@@ -22,10 +29,10 @@
    - **主推 Pi**：Pi 支持自定义多模型与 MoA，推荐顺序最高；默认选中 Pi，无论 Claude 是否可用都优先展示 Pi。
    - **Claude 走自动检测**：读取本机已有的 Claude 登录态 / API Key（`~/.claude/settings.json`、`~/.claude.json`、相关环境变量），检测到就展示「已自动检测，可直接使用」；不要求用户填路径或 Key，作为**备选**。
    - **未检测到 Claude / Pi 未配置 → 主推配置 Pi**：给出一段**可复制的配置信息 + 完整 `models.yaml` 完成样例（含 `moa` 段）**，让用户自己的 coding agent（Claude Code / Pi / 其他）去收集网关信息、写 `~/.octopus/models.yaml` 并设置环境变量；向导自己不收 Key、不代写敏感文件。
-   - **多种 Coding Agent**：v1 支持 `pi`（主推）与 `claude`（备选）两个引擎；检测、推荐、复制文案走统一 adapter 结构，后续可扩 Codex / Gemini 等。
+   - **多种 Coding Agent**：v1 支持 `pi`（主推）与 `claude`（备选）两个引擎；检测、推荐、复制文案走统一 adapter 结构。Codex / Gemini 等暂无 SDK 的 agent 暂不考虑。
 3. **交互最小化**：4 步 —— 环境检测 → 选择默认 Agent → 配置 / 复制信息 → 完成。Pi 已就绪时第二步之后可直接完成；Pi 未配置时第三步就是「复制给 coding agent（含完整样例）」的主场景。Claude 已就绪时可选择它直接完成。
 4. **本轮交付**：HTML 原型 + 本文档；**不动生产代码**，待麻子哥确认原型与 §11 的待确认项后再排实现。
-5. **打包提醒**：现有桌面出包是 `electron-builder target: dir` + CI 打 zip（`win-unpacked`），不是系统安装器。如果「给别人安装」还包含 NSIS / dmg 安装包，那是另一条打包线（签名、公证、CI target）；本向导可以同时被两条线复用，但本轮先确认向导本身。
+5. **打包范围（2026-12-17 已确认 A）**：本轮只做「现有 zip 桌面端内嵌首次启动向导」（`electron-builder target: dir` + CI zip 保持不变）；NSIS / dmg 系统安装包与签名/公证另列打包任务。向导本身与打包形态解耦，以后加安装器可复用。
 
 ## 2. 现状盘点（代码证据）
 
@@ -111,7 +118,7 @@ Octopus 内部用 **provider** 表示执行引擎，聊天会话出生时可选 
 - 不做代理/网关连通性自动探活（现有 `/api/system/models/test` 已有能力，可在完成后由设置页提供，向导不把它作为主流程门槛）。
 - 不迁移 / 修改用户已有的 Claude 配置。
 - 不重做 `/system/models` 模型配置页；复用并链接过去。
-- 不在 v1 实现 Codex / Gemini 等其他 agent；只预留 adapter 接口。
+- 不在 v1 实现 Codex / Gemini 等其他 agent（没有对应 SDK，暂不考虑）；只支持 Pi（主推）+ Claude（备选），内部结构保持清晰便于以后再加。
 
 ## 4. 概念与推荐规则
 
@@ -317,21 +324,18 @@ custom_providers:
         max_tokens: 65536
         reasoning: true
         efforts: [low, high, max]
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
       - id: qwen3.8-flash
         name: Qwen3.8 Flash
         context_window: 1048576
         max_tokens: 65536
         reasoning: true
         thinking_format: qwen
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
       - id: ZHIPU/GLM-5.3-Flash
         name: GLM-5.3 Flash
         context_window: 1048576
         max_tokens: 65536
         reasoning: true
         efforts: [low, high, max]
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 # MoA：/moa 并行拉起 2–5 个模型专家；至少配置 2 个模型。
 moa:
@@ -366,7 +370,8 @@ moa:
 - `providers.pi` 把 `pro-max / pro / se` 指向自定义网关模型；`default: pro` 保持不变。
 - `providers.claude` 保留默认三档别名，方便用户之后切到 Claude。
 - `custom_providers` 里每个 provider 必须有 `base_url`、`api`、`env_key`、`models[]`；`models[]` 至少 1 个。
-- `efforts` 与 `thinking_format` 是可选能力声明（按上游模型真实能力填写，不确定可省略让 Pi 自动探测）；`cost` 四字段完整填写，无定价填 0。
+- `efforts` 与 `thinking_format` 是可选能力声明（按上游模型真实能力填写，不确定可省略让 Pi 自动探测）。
+- **不写 `cost`**（2026-12-17 确认）：Octopus 的模型计价走设置里的定价（计费价目表），`models.yaml` 的 `cost` 字段可不填；schema 有默认值，省略不影响加载。
 - `moa.models` 引用格式是 `provider/model`，2–5 个；`moa.presets` 每组至少 2 个模型。
 - `model_presets` 可选（批量提供默认字段），v1 样例不展开；需要时按同一 schema 添加 `id` 等字段。
 - 若用户只配置 1 个模型：去掉 `moa` 段或再补一个模型，否则 `/moa` 会提示至少需要 2 个模型。
@@ -455,7 +460,8 @@ moa:
 
 - `packages/desktop/src/main.ts` 无需改端口或 sidecar 协议；向导在 Web 层完成。
 - 如需强制/禁用首次向导（测试），可通过 server env 或 `desktop-setup` 文件控制。
-- **安装器另列**：`electron-builder.yml` 增加 `win.target: nsis`（或 portable + nsis）、`mac.target: dmg`（需 Developer ID 签名 / notarization），CI artifact 改为安装包；与向导独立。可作为下一个任务。
+- **打包形态（Q4 已选 A）**：本轮保持现有 `electron-builder target: dir` + CI zip；**不做** NSIS / dmg / 签名 / 公证，安装器另列后续任务。
+- 后续安装器（不在本轮）：`electron-builder.yml` 增加 `win.target: nsis`（或 portable + nsis）、`mac.target: dmg`（需 Developer ID 签名 / notarization），CI artifact 改为安装包；与向导独立。
 
 ## 10. 测试与验收标准
 
@@ -464,7 +470,7 @@ moa:
 - Claude：env key / `~/.claude/settings.json` env / `~/.claude.json` 登录态 / 无凭据 + 无 CLI / 仅有 CLI 无凭据 → 状态和 `source` 正确；响应 JSON 不含 key 值。
 - Pi：无文件 → `not_configured`；合法 `custom_providers` + env 存在 → `ready`；合法配置 + env 缺失 → `needs_env` + 变量名；非法 YAML / schema 失败 → `invalid`；只有 `~/.pi/agent` → 不判定 ready。
 - 推荐规则：任意组合下 `recommended` 均为 `pi`；Claude ready 只作为可选项。
-- 样例校验：§7.2 的完整 YAML 样例能被 `ModelAliasConfigSchema` 通过（含 `moa`）。
+- 样例校验：§7.2 的完整 YAML 样例能被 `ModelAliasConfigSchema` 通过（含 `moa`），且不包含 `cost` 字段。
 - 落盘：`complete` 写文件、幂等；`reset` 清除；`skipped` 后被 gate 识别。
 - 所有测试 fixture 使用临时 HOME，不读真实 `~/.claude` / `~/.octopus`。
 
@@ -487,29 +493,28 @@ moa:
 
 ## 11. 待确认问题（需要麻子哥拍板）
 
-### 11.1 已确认（2026-12-16）
+### 11.1 已确认
 
 | # | 决定 | 状态 |
 |---|---|---|
-| Q1 | Claude 自动检测以「本机 Claude 登录态 / 凭据可用」为准，不强制 PATH 有 `claude` CLI；CLI 仅作辅助显示 | ✅ 已确认 |
-| Q2 | Pi 配置 = `~/.octopus/models.yaml` + `env_key` 环境变量；复制文案必须内嵌**完整 `models.yaml` 完成样例（含 MoA）** | ✅ 已确认（已更新原型 / 本文档） |
+| Q1 | Claude 自动检测以「本机 Claude 登录态 / 凭据可用」为准，不强制 PATH 有 `claude` CLI；CLI 仅作辅助显示 | ✅ 已确认（2026-12-16） |
+| Q2 | Pi 配置 = `~/.octopus/models.yaml` + `env_key` 环境变量；复制文案必须内嵌**完整 `models.yaml` 完成样例（含 MoA）**；样例 / prompt **不写 `cost`**（计价在设置里） | ✅ 已确认（2026-12-16 / 2026-12-17） |
 | Q3 | v1 只生成可复制信息与样例；由用户自己的 coding agent 去收集/确认信息并写文件；向导不直接收 Key、不代写 | ✅ 已确认 |
+| Q4 | 本轮选 **A**：先做现有 zip 桌面端内嵌首次启动向导；NSIS / dmg 系统安装包另列后续任务 | ✅ 已确认（2026-12-17） |
 | Q5 | **强烈推荐 Pi、主推 Pi**：无论 Claude 是否可用，`recommended` 恒为 Pi、默认选中 Pi；Claude 作为自动检测到的备选 | ✅ 已确认（已更新原型 / 本文档） |
+| Q6 | v1 不在向导里直接粘贴 / 保存 API Key；沿用环境变量，由用户自己的 coding agent 收集并写入（与 Q3 一致） | ✅ 按 Q3 口径落文档；如另有需要再调整 |
+| Q7 | v1 只支持 **Pi（主推）+ Claude（备选）**；Codex / Gemini 等没有 SDK，暂不考虑 | ✅ 已确认（2026-12-17） |
 
 ### 11.2 待确认
 
-| # | 问题 | 建议默认 |
-|---|---|---|
-| Q4 | 本轮是否包含系统安装包（Windows NSIS `.exe` / macOS `.dmg`、签名）？还是先做「现有 zip 桌面端内嵌向导」，安装器另列任务？详见 §11.3 | **先做内嵌向导**，安装器另列 |
-| Q6 | 是否需要在向导里直接粘贴 API Key 并保存（系统凭据 / 环境变量 / 明文）？ | **v1 不做**：沿用环境变量，避免凭据落盘；后续再评估 |
-| Q7 | 未来要扩展哪些 Coding Agent（Codex / Gemini / 自建 CLI）？v1 UI 是否只显示 Claude + Pi、内部预留 adapter？ | **v1 只显示 Pi + Claude（Pi 主推），预留 adapter** |
+目前无阻塞项；如对原型视觉、文案或实现顺序有调整，随时提出。
 
-### 11.3 Q4 解释：现有 zip 桌面端 vs 系统安装包
+### 11.3 Q4 解释：现有 zip 桌面端 vs 系统安装包（已选 A）
 
 - **现状**：`pnpm desktop:pack` / CI 产出的是解压即用的 zip（`win-unpacked`）。别人拿到后需要**解压 → 双击 `Octopus.exe`**，没有「下一步 → 选择安装目录 → 创建开始菜单/桌面快捷方式 → 控制面板卸载」。
 - **系统安装包**：Windows 上是一个 `.exe` 安装向导（electron-builder 用 NSIS 等），macOS 上是 `.dmg` / `.pkg`；用户双击安装包走安装流程。需要改 `electron-builder.yml` 的 target、CI artifact、并通常需要代码签名 / 公证（否则 SmartScreen / Gatekeeper 会拦）。
 - **两个选项**：
-  - **A（推荐）**：这一轮只做「现有 zip 桌面端内嵌首次启动向导」。用户解压后第一次打开 Octopus 就看到向导；改动集中在 app 内，不引入签名/安装器风险。
+  - **A（✅ 2026-12-17 已选）**：这一轮只做「现有 zip 桌面端内嵌首次启动向导」。用户解压后第一次打开 Octopus 就看到向导；改动集中在 app 内，不引入签名/安装器风险。
   - **B**：这一轮同时把打包改成生成系统安装包（NSIS / dmg + 签名 / 公证 + CI 出安装程序 artifacts）。工作量和风险更大，建议单列任务。
 - 无论 A 还是 B，**向导本身都长一样**（应用内首次启动向导），不受影响。
 
@@ -531,6 +536,7 @@ moa:
 - 文件：`docs/cabin-design/desktop-setup-v1.html`
 - 自检（Playwright，1440×900 / 1024×768 / 760×900）：
   - 2026-12-16 更新：主推 Pi —— 所有场景默认选中 Pi、Pi 卡常驻「主推」角标；即使场景 `claude` / `both`，默认仍选 Pi，可点选 Claude 作为备选；
+  - 2026-12-17 更新：样例 / prompt 去掉 `cost` 字段（计价走设置）；样例仍通过 `ModelAliasConfigSchema` 校验；
   - Step 3 复制文案内嵌完整 `models.yaml` 样例（含 `custom_providers`、`providers.pi`、`providers.claude`、`moa.models`、`moa.presets`）；「完整 YAML 样例」tab 与表单输入实时联动；
   - 场景 `no-claude` 显示主推 Pi 的推荐文案；可选字段实时更新；复制按钮给出「✓ 已复制」；「我配好了，重新检测」切到 Pi ready；Step 4 正常；「进入 Octopus」显示结束遮罩；
   - 窄屏 760px 横向溢出 `0`；全流程 console errors `[]`；
