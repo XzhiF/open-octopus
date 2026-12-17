@@ -41,7 +41,7 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 **核对结果 / 本次只补一个前端小缺口**：
 1. **前端只拉一次（本次修）**：`ChatPane.tsx` / `CabinCreateHero.tsx` 的 `fetchAvailableModels()` 在挂载时 `useEffect([])` 只执行一次；页面开着时改 `models.yaml`（或保存后）模型列表不会自动刷新。
    - 修正：打开模型弹层时重拉一次，并监听保存成功事件 `octopus:models-changed` 刷新；不轮询。
-2. **PiProvider 实例缓存（保持原行为）**：`PiAgentProvider.loadConfig()` 用 `configLoaded` 缓存一次 `loadModelAliasConfig()`；通过设置页保存会 `resetProviderInstances()` → 立即生效；直接手改文件则保持原行为（重启或设置页保存后生效）。**本次不改 provider 缓存。**
+2. **PiProvider 实例缓存（保持原行为 + 缺失模型时重读一次）**：`PiAgentProvider.loadConfig()` 仍用 `configLoaded` 缓存一次 `loadModelAliasConfig()`；通过设置页保存会 `resetProviderInstances()` → 立即生效。另按用户口径：如果传进来的模型在缓存配置里读不到（新 custom provider / 已有 provider 下新增 model），`sendQuery` 会立即重读一次 `~/.octopus/models.yaml` 再解析 + 刷新注册表（`ensureCustomProvidersRegistered` 发现模型缺失时重新注册 provider）。平时仍只读一次懒缓存。
 
 ## 4. UI 规则（极简）
 
@@ -78,7 +78,8 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 
 - `packages/server/src/services/setup/detection.ts`：新增 `isClaudeConfigured()`（只看 env / settings.json / .claude.json，`hasCli: () => false` 不 spawn）。
 - `packages/server/src/routes/system.ts`：`GET /models/available` 中 Claude 未配置时返回 `claude: []`；Pi 保持从 `models.yaml` 实时读取。
-- `packages/providers/src/pi/provider.ts`：**未改**（保持原有 `configLoaded` 懒缓存；设置页保存 `resetProviderInstances()` 立即生效）。
+- `packages/providers/src/pi/provider.ts`：保持原有 `configLoaded` 懒缓存（设置页保存 `resetProviderInstances()` 立即生效）；新增 `resolveModelNameWithFallback()`：传入模型在缓存里读不到时 `reloadConfig()` 重读一次 models.yaml 再解析。
+- `packages/providers/src/pi/pi-sdk-adapter.ts`：`ensureCustomProvidersRegistered()` 改为模型列表不齐时重新注册 provider（缓存会话才能拿到新模型）。
 - `packages/web-app/lib/model-config-api.ts`：`configuredProvidersOf()`（成功响应看 key；请求失败返回 `undefined` 保持旧行为不隐藏）。
 - `packages/web-app/lib/agent/composer-provider.ts`：`pickConfiguredProvider()`（没配置的引擎不选；回退 Pi 优先）。
 - `packages/web-app/components/agent/chat/composer-model-popover.tsx`：新增 `availableProviders` / `onOpenChange`；只渲染有配置的引擎；单引擎不显示切换（当前会话引擎未配置时除外）；catalog 已加载且无模型时不再回退 `pro-max/pro/se`，显示「未配置模型 / 还没有配置模型」占位；`onOpenChange` 打开时触发重拉。
@@ -89,7 +90,7 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 
 ### 6.2 验证
 
-- 单测：server `system-routes`（17）+ `setup-detection`（14）+ `setup-routes`（7）= 38 passed；providers `pi/provider` 6 passed；web 相关 26 个测试文件 193 passed（含新增 `composer-popover` 未配置/单引擎用例、`telemetry-model-drop`、`composer-provider`）。
+- 单测：server `system-routes`（17）+ `setup-detection`（14）+ `setup-routes`（7）= 38 passed；providers `pi/provider` **8 passed**（含懒缓存保持、缺失模型触发重读一次、provider 模型扩容重注册）；web 相关 26 个测试文件 193 passed（含新增 `composer-popover` 未配置/单引擎用例、`telemetry-model-drop`、`composer-provider`）。
 - 真机 Playwright（隔离 HOME）四场景：
   - 都没配置：触发噘 `未配置模型`，弹层占位，无 `pro-max`；
   - 仅 Pi：不显示引擎切换/Claude SDK，列 Alpha/Beta，无假档位；手改 `models.yaml` 加 Gamma 后重开弹层出现 Gamma（实时）；

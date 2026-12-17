@@ -15,7 +15,7 @@
 ## Chat 未配置 Coding Agent 隐藏规则（2026-12-17 设计 v2）
 
 - `design/43-chat-agent-readiness.md` — **简化版：启动看有没有配置，没配置的不显示在 chat 模型选择器**（**2026-12-17 已实现**）。
-  不做「能不能用」检测/状态徽标/提示条/禁用发送；`/models/available` 服务端按配置存在性过滤（Claude 无凭据/登录态返回 `claude: []`，Pi 无模型返回 `pi: []`）；前端只显示有配置的引擎，去掉 `pro-max/pro/se` 假回退；Pi 模型列表接口实时读盘，弹层打开/保存后重拉（PiProvider 保持原缓存：设置页保存重置实例生效）。
+  不做「能不能用」检测/状态徽标/提示条/禁用发送；`/models/available` 服务端按配置存在性过滤（Claude 无凭据/登录态返回 `claude: []`，Pi 无模型返回 `pi: []`）；前端只显示有配置的引擎，去掉 `pro-max/pro/se` 假回退；Pi 模型列表接口实时读盘，弹层打开/保存后重拉（PiProvider 保持懒缓存，设置页保存重置实例生效；传入模型缓存里读不到时重读一次 models.yaml）。
 
 > **2026-11-15 · 迭代（M1/M2 里程碑）完整退役**：`cabin_iterations` 表、`tasks.iteration_id`、`cabin_jobs.iteration_id`、cabin-tools 的 4 个 iteration 工具、REST `/iterations`、前端迭代窗与筛选均已删除。历史 HTML 原型与旧设计稿中的「迭代 / M1」仅作存档，不再实现。
 
