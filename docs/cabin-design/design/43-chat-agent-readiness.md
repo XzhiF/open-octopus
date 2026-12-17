@@ -38,11 +38,10 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 - `loadModelAliasConfig()` 没有跨请求缓存：`GET /api/system/models/available`、`GET /api/system/models/resolved` 每次调用都重新读取磁盘上的 `~/.octopus/models.yaml`（`packages/shared/src/config/model-alias.ts`）。
 - 通过设置页保存模型配置（`PUT /api/system/models`）成功后会调用 `resetProviderInstances()`，Pi provider 会重新加载配置，保存即生效。
 
-**现有两个小缺口（本次一并补上）**：
-1. **前端只拉一次**：`ChatPane.tsx` / `CabinCreateHero.tsx` 的 `fetchAvailableModels()` 在挂载时 `useEffect([])` 只执行一次；页面开着时改 `models.yaml`（或保存后）模型列表不会自动刷新。
-   - 修正：打开模型弹层时重拉一次（或监听保存成功事件 `models-changed` 刷新）；不轮询。
-2. **PiProvider 实例缓存**：`PiAgentProvider.loadConfig()` 用 `configLoaded` 缓存了一次 `loadModelAliasConfig()`；通过设置页保存会 reset 实例，但用户**直接手改** `~/.octopus/models.yaml` 时，服务端 Pi provider 在重启前仍用旧配置。
-   - 修正：`loadConfig()` 按 `models.yaml` 的 mtime/size 变化自动重载（或不缓存直接读盘；文件很小）；这样手改文件后下一次发送也能生效。
+**核对结果 / 本次只补一个前端小缺口**：
+1. **前端只拉一次（本次修）**：`ChatPane.tsx` / `CabinCreateHero.tsx` 的 `fetchAvailableModels()` 在挂载时 `useEffect([])` 只执行一次；页面开着时改 `models.yaml`（或保存后）模型列表不会自动刷新。
+   - 修正：打开模型弹层时重拉一次，并监听保存成功事件 `octopus:models-changed` 刷新；不轮询。
+2. **PiProvider 实例缓存（保持原行为）**：`PiAgentProvider.loadConfig()` 用 `configLoaded` 缓存一次 `loadModelAliasConfig()`；通过设置页保存会 `resetProviderInstances()` → 立即生效；直接手改文件则保持原行为（重启或设置页保存后生效）。**本次不改 provider 缓存。**
 
 ## 4. UI 规则（极简）
 
@@ -62,7 +61,7 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 ## 5. 实施落点（确认后）
 
 - `packages/server/src/routes/system.ts` ✓ `GET /models/available`：Claude 未配置返回 `[]`；Pi 保持现有实时读 `models.yaml` 的逻辑；复用 `detection.ts` 里的 Claude 凭据存在性判断，但传入 `hasCli: () => false`（不 spawn CLI）。
-- `packages/providers/src/pi/provider.ts` ✓ `loadConfig` 按 `models.yaml` 指纹/mtime 重载（外部手改实时生效）。
+- `packages/providers/src/pi/provider.ts` ✓ 保持原有 `configLoaded` 懒缓存（设置页保存会 reset provider 实例，立即生效）。
 - `packages/web-app/components/agent/chat/composer-model-popover.tsx` ✓ 接收 `availableProviders`（或从非空 `modelOptions` 推导）+ `providers` 可选列表；只渲染有配置的引擎；空列表不回落 `MODELS`。
 - `packages/web-app/components/agent/chat/ChatPane.tsx` ✓ 根据 `availableModels` 非空过滤引擎、默认引擎选择、挂载/弹层打开时重拉。
 - `packages/web-app/components/cabin/CabinCreateHero.tsx` ✓ 同样过滤与默认选择。
@@ -73,13 +72,13 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 
 1. **Claude「有配置」** = 凭据/登录态环境变量或 `~/.claude/settings.json` / `~/.claude.json` 字段存在（不测连通性、不跑 CLI）。
 2. **两个都没配置时**：模型触发器显示 `未配置模型` + 弹层占位「还没有配置模型 · 去模型设置」。
-3. **Pi 实时性**：模型弹层打开重拉 + PiProvider 文件变更重载。
+3. **Pi 实时性**：模型列表接口实时读盘 + 前端弹层打开/保存后重拉；**PiProvider 保持原缓存行为**（设置页保存重置实例立即生效，手改文件重启后生效）。
 
 ### 6.1 实现落点
 
 - `packages/server/src/services/setup/detection.ts`：新增 `isClaudeConfigured()`（只看 env / settings.json / .claude.json，`hasCli: () => false` 不 spawn）。
 - `packages/server/src/routes/system.ts`：`GET /models/available` 中 Claude 未配置时返回 `claude: []`；Pi 保持从 `models.yaml` 实时读取。
-- `packages/providers/src/pi/provider.ts`：移除 `loadConfig()` 的一次性缓存，每次读取 `loadModelAliasConfig()`（手改 `models.yaml` 下一轮即生效）。
+- `packages/providers/src/pi/provider.ts`：**未改**（保持原有 `configLoaded` 懒缓存；设置页保存 `resetProviderInstances()` 立即生效）。
 - `packages/web-app/lib/model-config-api.ts`：`configuredProvidersOf()`（成功响应看 key；请求失败返回 `undefined` 保持旧行为不隐藏）。
 - `packages/web-app/lib/agent/composer-provider.ts`：`pickConfiguredProvider()`（没配置的引擎不选；回退 Pi 优先）。
 - `packages/web-app/components/agent/chat/composer-model-popover.tsx`：新增 `availableProviders` / `onOpenChange`；只渲染有配置的引擎；单引擎不显示切换（当前会话引擎未配置时除外）；catalog 已加载且无模型时不再回退 `pro-max/pro/se`，显示「未配置模型 / 还没有配置模型」占位；`onOpenChange` 打开时触发重拉。
@@ -90,7 +89,7 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 
 ### 6.2 验证
 
-- 单测：server `system-routes`（17）+ `setup-detection`（14）+ `setup-routes`（7）= 38 passed；providers `pi/provider` 7 passed；web 相关 26 个测试文件 193 passed（含新增 `composer-popover` 未配置/单引擎用例、`telemetry-model-drop`、`composer-provider`）。
+- 单测：server `system-routes`（17）+ `setup-detection`（14）+ `setup-routes`（7）= 38 passed；providers `pi/provider` 6 passed；web 相关 26 个测试文件 193 passed（含新增 `composer-popover` 未配置/单引擎用例、`telemetry-model-drop`、`composer-provider`）。
 - 真机 Playwright（隔离 HOME）四场景：
   - 都没配置：触发噘 `未配置模型`，弹层占位，无 `pro-max`；
   - 仅 Pi：不显示引擎切换/Claude SDK，列 Alpha/Beta，无假档位；手改 `models.yaml` 加 Gamma 后重开弹层出现 Gamma（实时）；

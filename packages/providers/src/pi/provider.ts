@@ -205,6 +205,8 @@ interface SessionRuntimeHooks {
 export class PiAgentProvider implements IAgentProvider {
   private sessionCache: SessionCache
   private llmTracker = new LLMCallTracker()
+  private cachedConfig: any = undefined
+  private configLoaded = false
   /** Background shell tasks started by this provider's sessions (bg_run). */
   private bgTasks = new BackgroundTaskManager()
   /** Session ids with a prompt in flight — the cache must not evict them mid-turn. */
@@ -365,17 +367,17 @@ export class PiAgentProvider implements IAgentProvider {
     )
   }
 
-  /**
-   * 每次读取 models.yaml（loadModelAliasConfig 本身无缓存）：
-   * 用户直接改文件后，下一次发送/解析别名即生效，不必重启或等 provider 重置。
-   */
+  /** Lazy-load models config from models.yaml on first use */
   private loadConfig(): any {
-    try {
-      return loadModelAliasConfig()
-    } catch {
-      // Config load may fail — skip silently
-      return undefined
+    if (!this.configLoaded) {
+      this.configLoaded = true
+      try {
+        this.cachedConfig = loadModelAliasConfig()
+      } catch {
+        // Config load may fail — skip silently
+      }
     }
+    return this.cachedConfig
   }
 
   /** Get custom providers for adapter */
