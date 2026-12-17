@@ -1,7 +1,8 @@
 name: Package Android APK
 
 # 安卓出包：arm64-v8a / armeabi-v7a / x86_64 三个 split APK。
-# 手动跑：Actions → Package Android APK → Run workflow；打 v* tag 也会自动出包。
+# 手动跑：Actions → Package Android APK → Run workflow（产物在 Artifacts，14 天过期）。
+# 发版时由 release.yml 用 workflow_call 调用，产物由它挂到 GitHub Release。
 #
 # 签名：
 # - 默认用 debug keystore 签（和本机没有 android/key.properties 时的行为一致），产物可直接安装。
@@ -15,8 +16,7 @@ name: Package Android APK
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+  workflow_call:
 
 concurrency:
   group: package-android-${{ github.ref }}

@@ -181,10 +181,19 @@ pnpm dev --port 3101,3100   # explicit web / server ports
 pnpm port           # show port allocation
 ```
 
-No local toolchain? Build on GitHub instead: Actions → **Package Desktop** / **Package Android APK**
-→ Run workflow (pushing a `v*` tag does it too). Artifacts land under the run: desktop for Windows x64
-(macOS arm64 is built locally with `pnpm desktop:pack`), plus split APKs for three Android ABIs
-(debug-signed by default; configure the signing secrets to get release-signed builds).
+Releases run on GitHub Actions: pushing a `v*` tag (or Actions → **Release** → Run workflow)
+builds all three installers and attaches them to the GitHub Release:
+
+```bash
+git tag v1.0.0 && git push https://github.com/XzhiF/open-octopus.git v1.0.0
+```
+
+Assets: `Octopus-<ver>-windows-x64.zip`, `Octopus-<ver>-macos-arm64.zip`,
+`Octopus-<ver>-android-<abi>.apk` (three ABIs, release-signed via repo Secrets) and `SHA256SUMS.txt`.
+To inspect intermediate outputs, run **Package Desktop** / **Package Android APK** on their own —
+artifacts stay under the workflow run for 14 days. The macOS and Windows builds are unsigned: on macOS
+right-click → Open (or `xattr -dr com.apple.quarantine Octopus.app`); on Windows pick
+"More info → Run anyway" if SmartScreen warns.
 
 ## Project layout
 
