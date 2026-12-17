@@ -148,6 +148,37 @@ describe("TerminalManager（node-pty 会话托管）", () => {
     }
   })
 
+  it("cmd 打包兜底：extras 缺失时仍能从 resources/server/resources/clink 找到 Clink", () => {
+    if (process.platform !== "win32") return
+    const arch =
+      process.arch === "x64" ? "x64"
+        : process.arch === "arm64" ? "arm64"
+          : process.arch === "ia32" ? "x86"
+            : ""
+    if (!arch) return
+    const clinkDir = path.join(tmpDir, "server", "resources", "clink")
+    fs.mkdirSync(clinkDir, { recursive: true })
+    for (const file of ["run-clink.cmd", `clink_${arch}.exe`, `clink_dll_${arch}.dll`]) {
+      fs.writeFileSync(path.join(clinkDir, file), "")
+    }
+    const prevCwd = process.cwd()
+    const prevNoClink = process.env.OCTOPUS_TERMINAL_NO_CLINK
+    const prevClinkDir = process.env.OCTOPUS_CLINK_DIR
+    try {
+      delete process.env.OCTOPUS_TERMINAL_NO_CLINK
+      delete process.env.OCTOPUS_CLINK_DIR
+      process.chdir(tmpDir)
+      const launcher = resolveClinkLauncher()
+      expect(launcher?.wrapper).toBe(path.join(clinkDir, "run-clink.cmd"))
+    } finally {
+      process.chdir(prevCwd)
+      if (prevNoClink === undefined) delete process.env.OCTOPUS_TERMINAL_NO_CLINK
+      else process.env.OCTOPUS_TERMINAL_NO_CLINK = prevNoClink
+      if (prevClinkDir === undefined) delete process.env.OCTOPUS_CLINK_DIR
+      else process.env.OCTOPUS_CLINK_DIR = prevClinkDir
+    }
+  })
+
   it("显式 shell：Windows powershell 带 UTF-8 预置参数，macOS/Linux 走 bash --login", async () => {
     const manager = new TerminalManager()
     if (process.platform === "win32") {

@@ -281,6 +281,9 @@ export function resolveClinkLauncher(): ClinkLauncher | null {
     (process.env.OCTOPUS_CLINK_DIR ?? "").trim(),
     // 桌面端打包后 cwd = resources，prepare-resources 把 clink 放到 resources/extras/clink
     path.join(process.cwd(), "extras", "clink"),
+    // 打包兜底：pnpm deploy 会把 packages/server/resources 一起带进
+    // resources/server/resources/clink，旧安装包即使没 extras 也能命中。
+    path.join(process.cwd(), "server", "resources", "clink"),
     // dev / 单测：cwd 是 packages/server，或仓库根
     path.join(process.cwd(), "resources", "clink"),
     path.join(process.cwd(), "packages", "server", "resources", "clink"),
