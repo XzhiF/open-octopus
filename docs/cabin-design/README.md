@@ -12,11 +12,10 @@
   原型右上角可切换检测场景（未安装 Claude / Claude 已自动检测 / Pi 已配置 / 两者可用 / Pi 缺环境变量）；
   复制区支持「发给 Claude Code / 发给 Pi / 完整 YAML 样例」三 tab、可选网关信息只填进文案不保存、复制反馈、重新检测。
 
-## Chat Coding Agent 未配置态（2026-12-17 设计）
+## Chat 未配置 Coding Agent 隐藏规则（2026-12-17 设计 v2）
 
-- `design/43-chat-agent-readiness.md` — **可用性缓存 + 未配置 UI**（**待确认 · 未实现**）。
-  解决 chat 里 Pi/Claude 未配置时的展示与性能：`AgentAvailabilityService` 分层缓存（CLI 结果进程缓存 + 配置按文件指纹缓存 + 写入口失效，`?refresh=1` 强制刷新）；前端单一 Provider 共享状态不轮询；
-  UI：引擎行状态副文案、未配置时模型区改配置引导卡（不再回退假模型）、输入区提示条 + 禁用发送（保留草稿）、双引擎未配置的新会话空态卡、失败错误中文兜底。
+- `design/43-chat-agent-readiness.md` — **简化版：启动看有没有配置，没配置的不显示在 chat 模型选择器**（**待确认 · 未实现**）。
+  不做「能不能用」检测/状态徽标/提示条/禁用发送；`/models/available` 服务端按配置存在性过滤（Claude 无凭据/登录态返回 `claude: []`，Pi 无模型返回 `pi: []`）；前端只显示有配置的引擎，去掉 `pro-max/pro/se` 假回退；补 Pi 实时性（弹层打开重拉 + PiProvider 文件变化重载）。
 
 > **2026-11-15 · 迭代（M1/M2 里程碑）完整退役**：`cabin_iterations` 表、`tasks.iteration_id`、`cabin_jobs.iteration_id`、cabin-tools 的 4 个 iteration 工具、REST `/iterations`、前端迭代窗与筛选均已删除。历史 HTML 原型与旧设计稿中的「迭代 / M1」仅作存档，不再实现。
 
