@@ -111,6 +111,8 @@ export function ModelConfigPage() {
       await saveModelConfig(contentRef.current)
       setSavedContent(contentRef.current)
       toast.success("模型配置已保存，立即生效")
+      // 通知已打开的 chat 重拉实时模型目录（Pi 模型列表来自 models.yaml）。
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('octopus:models-changed'))
     } catch (err: unknown) {
       const e = err as Error & { details?: ValidationError[] }
       if (e.details && Array.isArray(e.details)) {

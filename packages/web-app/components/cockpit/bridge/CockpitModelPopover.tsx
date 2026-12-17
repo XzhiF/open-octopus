@@ -24,6 +24,7 @@ export function CockpitModelPopover({ chat }: { chat: CockpitChatApi }) {
   const { layer } = useCockpitState()
   const hostRef = useRef<HTMLSpanElement | null>(null)
   const [open, setOpen] = useState(false)
+  const reloadModels = chat.reloadModels
 
   useEffect(() => {
     const trigger = hostRef.current?.querySelector<HTMLElement>('[data-slot="popover-trigger"]')
@@ -41,8 +42,9 @@ export function CockpitModelPopover({ chat }: { chat: CockpitChatApi }) {
 
   useEffect(() => {
     if (!open) return
+    reloadModels?.()
     return layer.register('bridge-pop', BRIDGE_POP_LAYER_PRIORITY, close)
-  }, [open, layer, close])
+  }, [open, layer, close, reloadModels])
 
   return (
     <span ref={hostRef} className="ck12-rig-model" data-testid="ck12-rig-model" title="⌘⇧M 循环模型">
@@ -66,6 +68,7 @@ export function CockpitModelPopover({ chat }: { chat: CockpitChatApi }) {
         showProvider={!!chat.setProvider}
         provider={chat.pendingProvider ?? chat.provider ?? 'claude'}
         onProviderChange={chat.setProvider}
+        availableProviders={chat.availableProviders}
       />
     </span>
   )

@@ -195,6 +195,10 @@ interface ChatAreaProps {
   /** 新会话（heroEmpty）时可选的运行引擎；挂上后模型弹层里出现「运行引擎」分组。 */
   provider?: 'claude' | 'pi'
   onProviderChange?: (provider: 'claude' | 'pi') => void
+  /** 有配置的引擎列表（undefined = 未加载/旧行为，不隐藏）。 */
+  availableProviders?: Array<'claude' | 'pi'>
+  /** 模型弹层打开时重拉实时模型列表。 */
+  onModelPopoverOpenChange?: (open: boolean) => void
   /** 输入行左端的动作槽（草稿工作台把「专家咨询」小贴纸挂这里，替代独立辅助条）。 */
   composerLeading?: ReactNode
   /** 非流式时的输入框 placeholder（草稿工作台把「/ 调用技能」计数提示收编于此）。 */
@@ -365,7 +369,7 @@ export function ChatArea({
   showUsagePlaceholders, showComposerAttach,
   effort, onEffortChange, maxContext, onMaxContextChange, modelPresets,
   autoCompactWindow, autoCompactPercent, onAutoCompactWindowChange, onAutoCompactPercentChange,
-  provider, onProviderChange,
+  provider, onProviderChange, availableProviders, onModelPopoverOpenChange,
   composerLeading, composerPlaceholder, heroEmpty, composerHeroFooter, identity, identityDisplay, workspaceContext,
   tui, onSteer, steerActiveRef, resumeTailing,
   messageExtras, transcriptTail, composerSeed, timelineClearDock, dockGutter,
@@ -1880,6 +1884,8 @@ export function ChatArea({
                     showProvider={!!onProviderChange}
                     provider={provider}
                     onProviderChange={onProviderChange}
+                    availableProviders={availableProviders}
+                    onOpenChange={onModelPopoverOpenChange}
                   />
                 ) : (
                   <span className="flex h-[22px] shrink-0 items-center gap-1 px-1.5">

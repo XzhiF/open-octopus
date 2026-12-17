@@ -65,6 +65,22 @@ export interface AvailableModel {
 /** 按 provider 列出可选真实模型（pi 用；claude 仍走 pro-max/pro/se 档位）。 */
 export type AvailableModels = Record<string, AvailableModel[]>
 
+export type ModelCatalogProvider = 'claude' | 'pi'
+
+/**
+ * 从 /models/available 响应推导「有配置的引擎」。
+ * - 成功响应始终带 claude / pi 两个 key（没配置的那边是空数组）；
+ * - 请求失败时 fetchAvailableModels 返回 {}，没有这两个 key → 返回 undefined，
+ *   调用方按「未加载 / 状态未知」保持原行为，不做隐藏。
+ */
+export function configuredProvidersOf(
+  models: AvailableModels | null | undefined,
+): ModelCatalogProvider[] | undefined {
+  if (!models || typeof models !== 'object') return undefined
+  if (!('claude' in models) && !('pi' in models)) return undefined
+  return (['claude', 'pi'] as const).filter((provider) => (models[provider]?.length ?? 0) > 0)
+}
+
 export async function fetchAvailableModels(): Promise<AvailableModels> {
   try {
     const res = await apiFetch(`${base()}/models/available`)

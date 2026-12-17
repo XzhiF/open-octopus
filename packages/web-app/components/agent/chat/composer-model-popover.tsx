@@ -26,6 +26,11 @@ const MODELS = [
   { id: 'se', name: 'se', desc: '轻量 · 快，走查与轻任务', tag: '' },
 ]
 
+const PROVIDER_OPTIONS = [
+  { id: 'claude' as const, label: 'Claude SDK', hint: '完整' },
+  { id: 'pi' as const, label: 'Pi SDK', hint: '实验' },
+]
+
 interface ModelRow {
   id: string
   name: string
@@ -70,6 +75,10 @@ interface ComposerModelPopoverProps {
   showProvider?: boolean
   provider?: 'claude' | 'pi'
   onProviderChange?: (provider: 'claude' | 'pi') => void
+  /** 有配置的引擎列表（来自 /models/available）。undefined = 未加载/旧行为，不隐藏。 */
+  availableProviders?: Array<'claude' | 'pi'>
+  /** 弹层开合回调（打开时重拉实时模型列表用）。 */
+  onOpenChange?: (open: boolean) => void
   /** Claude：自动压缩点绝对值；null = 跟随默认。 */
   autoCompactWindow?: number | null
   /** Pi：自动压缩点窗口百分比；null = 跟随默认。 */
@@ -101,6 +110,8 @@ export function ComposerModelPopover({
   showProvider,
   provider,
   onProviderChange,
+  availableProviders,
+  onOpenChange,
   autoCompactWindow,
   autoCompactPercent,
   onAutoCompactWindowChange,
@@ -116,6 +127,9 @@ export function ComposerModelPopover({
     : undefined
   const shortId = (id: string) => id.slice(id.lastIndexOf('/') + 1)
   // 有真实模型列表时（claude / pi 都是），不再展示 pro-max/pro/se 档位别名。
+  const catalogFiltered = availableProviders !== undefined
+  // catalog 已加载但当前引擎没有模型 → 不回落假档位，显示「未配置模型」。
+  const noModels = catalogFiltered && (!modelOptions || modelOptions.length === 0)
   const modelRows: ModelRow[] = modelOptions && modelOptions.length > 0
     ? modelOptions.map((o) => ({
         id: o.id,
@@ -126,14 +140,27 @@ export function ComposerModelPopover({
         efforts: o.efforts,
         contextWindow: o.contextWindow,
       }))
-    : MODELS
+    : (catalogFiltered ? [] : MODELS)
+  const providerOptions = availableProviders === undefined
+    ? PROVIDER_OPTIONS
+    : PROVIDER_OPTIONS.filter((opt) => availableProviders.includes(opt.id))
+  // 已配置引擎只有一个时不显示切换；但当前会话引擎已不在配置里时仍显示可切目标。
+  const showProviderSection = showProvider && !!provider && (
+    availableProviders === undefined
+      || providerOptions.length > 1
+      || (providerOptions.length === 1 && !providerOptions.some((opt) => opt.id === provider))
+  )
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   // 模型只支持部分档位时（DeepSeek = low/high/max），只给这几档按钮。
   const effortOptions = efforts && efforts.length > 0
     ? COMPOSER_EFFORT_OPTIONS.filter((option) => efforts.includes(option.id))
     : COMPOSER_EFFORT_OPTIONS
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -146,8 +173,8 @@ export function ComposerModelPopover({
           )}
         >
           <span>{triggerLabel}</span>
-          <span className="font-mono text-pop-green">{shownModel}</span>
-          {context === '1m' && <span className="text-[9px] font-bold text-pop-cyan">1M</span>}
+          <span className="font-mono text-pop-green">{noModels ? '未配置模型' : shownModel}</span>
+          {!noModels && context === '1m' && <span className="text-[9px] font-bold text-pop-cyan">1M</span>}
           <span aria-hidden className="text-[8px] text-pop-dim">▾</span>
         </button>
       </PopoverTrigger>
@@ -167,17 +194,14 @@ export function ComposerModelPopover({
           )}
         </div>
 
-        {showProvider && provider && (
+        {showProviderSection && (
           <div className="border-b border-pop-bd/60 px-3 py-2.5">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-bold tracking-[0.12em] text-pop-dim">运行引擎</span>
               <span className="font-mono text-[9px] text-pop-dim">发送后生效</span>
             </div>
-            <div className="grid grid-cols-2 gap-1">
-              {([
-                { id: 'claude', label: 'Claude SDK', hint: '完整' },
-                { id: 'pi', label: 'Pi SDK', hint: '实验' },
-              ] as const).map((opt) => {
+            <div className={cn('grid gap-1', providerOptions.length > 1 ? 'grid-cols-2' : 'grid-cols-1')}>
+              {providerOptions.map((opt) => {
                 const active = opt.id === provider
                 return (
                   <button
@@ -201,6 +225,22 @@ export function ComposerModelPopover({
           </div>
         )}
 
+        {noModels ? (
+          <div className="px-3 py-4 text-center" data-testid="composer-model-unconfigured">
+            <p className="text-[11px] text-pop-ink">还没有配置模型</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-pop-dim">
+              在模型设置里配置 Pi 或 Claude 后，这里会自动出现。
+            </p>
+            <button
+              type="button"
+              onClick={() => { window.location.assign('/system/models') }}
+              className="mt-2.5 rounded-md border border-pop-bd px-2.5 py-1 text-[10px] text-pop-ink transition-colors hover:border-pop-cyan hover:text-pop-cyan"
+            >
+              去模型设置
+            </button>
+          </div>
+        ) : (
+        <>
         <div className="p-1.5">
           {modelRows.map((m) => {
             const active = m.id === currentModel || shortId(m.id) === shownModel
@@ -373,6 +413,8 @@ export function ComposerModelPopover({
             完成
           </button>
         </div>
+        </>
+        )}
       </PopoverContent>
     </Popover>
   )

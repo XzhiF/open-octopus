@@ -224,7 +224,9 @@ export function CockpitConsoleTelemetry({
       : effortLabelOf(chat.effort)
     : ''
   const modelLabel = chat
-    ? `${chat.pendingProvider ?? chat.provider ?? 'claude'} · ${chat.modelDisplay ?? chat.model} · ${effortOrWindow}`
+    ? (chat.availableProviders && chat.availableProviders.length === 0
+        ? '未配置模型'
+        : `${chat.pendingProvider ?? chat.provider ?? 'claude'} · ${chat.modelDisplay ?? chat.model} · ${effortOrWindow}`)
     : '未就绪'
   const pendingProvider = chat?.pendingProvider ?? null
 
@@ -371,6 +373,8 @@ function DropHead({
 }
 
 function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: () => void }) {
+  const reloadModels = chat?.reloadModels
+  useEffect(() => { reloadModels?.() }, [reloadModels])
   if (!chat) {
     return (
       <>
@@ -389,22 +393,35 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
     : EFFORTS
   // 自动压缩点（2026-12-11）：与 classic 弹层同一份设置、同一个控件。
   // 只影响对话、设备级记忆，不是会话本地状态。
-  const dropProvider: 'claude' | 'pi' = (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi'
+  const activeProvider: 'claude' | 'pi' = (chat.pendingProvider ?? chat.provider ?? 'claude') === 'pi'
     ? 'pi'
     : 'claude'
+  const catalogFiltered = chat.availableProviders !== undefined
+  const providerOptions = catalogFiltered
+    ? PROVIDERS.filter((p) => chat.availableProviders!.includes(p.id))
+    : PROVIDERS
+  const showProviderSection = !!chat.setProvider && (
+    !catalogFiltered
+    || providerOptions.length > 1
+    || (providerOptions.length === 1 && !providerOptions.some((p) => p.id === activeProvider))
+  )
+  const modelRows = chat.modelOptions?.length
+    ? chat.modelOptions.map((o) => ({ id: o.id, label: o.label, desc: o.id, tag: '' }))
+    : (catalogFiltered ? [] : MODELS.map((m) => ({ id: m.id, label: m.id, desc: m.desc, tag: m.tag })))
+  const noModels = catalogFiltered && modelRows.length === 0
 
   return (
     <>
       <DropHead title="模型设置" note="每个模型独立预设" onClose={onClose} />
-      {chat.setProvider && (
+      {showProviderSection && (
         <>
           <div className="ck12-mp-sect">
             <span>运行引擎</span>
             <small>{chat.pendingProvider ? '发送后生效' : '本会话'}</small>
           </div>
-          <div className="ck12-mp-seg is-two">
-            {PROVIDERS.map((p) => {
-              const active = (chat.pendingProvider ?? chat.provider ?? 'claude') === p.id
+          <div className={`ck12-mp-seg${providerOptions.length > 1 ? ' is-two' : ''}`}>
+            {providerOptions.map((p) => {
+              const active = activeProvider === p.id
               return (
                 <button
                   key={p.id}
@@ -421,11 +438,14 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
           </div>
         </>
       )}
+      {noModels ? (
+        <div className="ck12-tp-empty" data-testid="cockpit-model-unconfigured" style={{ padding: '14px 10px' }}>
+          还没有配置模型 · 去模型设置
+        </div>
+      ) : (
+      <>
       <div className="ck12-mp-list">
-        {(chat.modelOptions?.length
-          ? chat.modelOptions.map((o) => ({ id: o.id, label: o.label, desc: o.id, tag: '' }))
-          : MODELS.map((m) => ({ id: m.id, label: m.id, desc: m.desc, tag: m.tag }))
-        ).map((model) => {
+        {modelRows.map((model) => {
           const preset = presetOf(model.id)
           const short = model.id.slice(model.id.lastIndexOf('/') + 1)
           const active = chat.model === model.id
@@ -495,17 +515,17 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
 
       <div className="ck12-mp-sect">
         <span>自动压缩点</span>
-        <small>{dropProvider === 'pi' ? '钩子' : '原生'}</small>
+        <small>{activeProvider === 'pi' ? '钩子' : '原生'}</small>
       </div>
       <div style={{ padding: '2px 10px 8px' }} data-section="auto-compact">
         <AutoCompactControl
-          provider={dropProvider}
+          provider={activeProvider}
           claudeWindow={chat.autoCompactWindow ?? null}
           piPercent={chat.autoCompactPercent ?? null}
           context={chat.contextWindow}
           modelWindow={chat.modelContextWindow}
-          disabled={dropProvider === 'pi' ? !chat.modelContextWindow : chat.contextWindow !== '1m'}
-          disabledHint={dropProvider === 'pi'
+          disabled={activeProvider === 'pi' ? !chat.modelContextWindow : chat.contextWindow !== '1m'}
+          disabledHint={activeProvider === 'pi'
             ? '该模型没有可用的 context_window，无法按百分比设置压缩点。'
             : '该档位窗口 200K，没有可调空间。切到 1M 后可设 200K–800K。'}
           onClaudeWindowChange={(value) => chat.setAutoCompactWindow?.(value)}
@@ -537,8 +557,9 @@ function ModelDrop({ chat, onClose }: { chat: CockpitChatApi | null; onClose: ()
           ))}
         </div>
       )}
-
       <div className="ck12-tp-f">仅影响对话 · 切换模型将重建会话缓存</div>
+      </>
+      )}
     </>
   )
 }

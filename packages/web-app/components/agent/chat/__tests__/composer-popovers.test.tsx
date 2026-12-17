@@ -138,6 +138,62 @@ describe("composer model / ctx 弹层", () => {
     expect(slider.closest('[data-auto-compact]')).toBeTruthy()
   })
 
+  it("只有 Pi 有配置时：不显示双引擎切换和假档位，只列 Pi 模型", () => {
+    render(
+      <ChatArea
+        {...baseProps}
+        currentModel="pro"
+        displayModel="deepseek-v4-flash"
+        provider="pi"
+        onProviderChange={vi.fn()}
+        availableProviders={['pi']}
+        modelOptions={[
+          { id: 'gw/deepseek-v4-flash', label: 'DeepSeek V4 Flash', provider: 'gw' },
+        ]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    expect(screen.queryByText("运行引擎")).not.toBeInTheDocument()
+    expect(screen.getByText("DeepSeek V4 Flash")).toBeInTheDocument()
+    expect(screen.queryByText("pro-max")).not.toBeInTheDocument()
+    expect(screen.queryByText("se")).not.toBeInTheDocument()
+  })
+
+  it("两个引擎都没配置时：不回落假档位，显示未配置占位 + 去模型设置", () => {
+    render(
+      <ChatArea
+        {...baseProps}
+        provider="claude"
+        onProviderChange={vi.fn()}
+        availableProviders={[]}
+        modelOptions={[]}
+      />,
+    )
+
+    expect(screen.getByText("未配置模型")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    expect(screen.getByTestId("composer-model-unconfigured")).toBeInTheDocument()
+    expect(screen.queryByText("pro-max")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "去模型设置" })).toBeInTheDocument()
+  })
+
+  it("已有会话当前引擎未配置但还有另一个已配置引擎：仍可切过去", () => {
+    render(
+      <ChatArea
+        {...baseProps}
+        provider="pi"
+        onProviderChange={vi.fn()}
+        availableProviders={['claude']}
+        modelOptions={[]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "模型" }))
+    expect(screen.getByText("Claude SDK")).toBeInTheDocument()
+    expect(screen.queryByText("Pi SDK")).not.toBeInTheDocument()
+  })
+
   it("ctx 角标分母跟随自动压缩点", () => {
     render(
       <ChatArea

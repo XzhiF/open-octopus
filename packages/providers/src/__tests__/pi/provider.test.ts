@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { PiAgentProvider, resolveSystemPrompt } from '../../pi/provider'
 import { classifyProviderError } from '../../errors'
 import { TokenAggregator } from '../../pi/token-aggregator'
@@ -7,6 +10,39 @@ describe('PiAgentProvider', () => {
   it('getType returns "pi"', () => {
     const provider = new PiAgentProvider()
     expect(provider.getType()).toBe('pi')
+  })
+
+  it('reloads models.yaml on every config read (manual edit takes effect without restart)', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'octopus-pi-realtime-'))
+    const oldHome = process.env.HOME
+    process.env.HOME = tmp
+    try {
+      const modelsDir = path.join(tmp, '.octopus')
+      fs.mkdirSync(modelsDir, { recursive: true })
+      const file = path.join(modelsDir, 'models.yaml')
+      const writeConfig = (model: string) => fs.writeFileSync(file, [
+        'default: pro',
+        'providers:',
+        '  pi:',
+        '    pro: gw/' + model,
+        'custom_providers:',
+        '  gw:',
+        '    base_url: https://gw.example/v1',
+        '    env_key: GW_API_KEY',
+        '    models:',
+        '      - id: ' + model,
+        '',
+      ].join('\n'), 'utf-8')
+      const provider = new PiAgentProvider()
+      writeConfig('model-a')
+      expect((provider as any).resolveModelName('pro')).toBe('gw/model-a')
+      writeConfig('model-b')
+      expect((provider as any).resolveModelName('pro')).toBe('gw/model-b')
+    } finally {
+      if (oldHome === undefined) delete process.env.HOME
+      else process.env.HOME = oldHome
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   it('API key missing yields auth_missing error (TC-019)', async () => {

@@ -5,6 +5,7 @@ import * as path from 'path'
 import * as yaml from 'js-yaml'
 import { z } from 'zod'
 import { ModelAliasConfigSchema, loadModelAliasConfig, resolveModelAlias, LLM_CALL_SOURCE_PATHS } from '@octopus/shared'
+import { isClaudeConfigured } from '../services/setup/detection'
 import type { CustomProviderDef } from '@octopus/shared'
 import { testConnectivity, resetProviderInstances, listProviders } from '@octopus/providers'
 import type { ConnectivityResult } from '@octopus/providers'
@@ -119,13 +120,18 @@ export function createSystemRoutes(): Hono {
           contextWindow: m.context_window,
         })),
       )
+      // 2026-12-17：没配置 Claude 时不把它的别名模型返回给 chat（模型选择器直接隐藏）；
+      // 只看本地有没有配置 / 登录态，不判断能不能用、不 spawn CLI。
+      const modelsHomeDir = path.dirname(path.dirname(getModelsYamlPath()))
       const claudeTiers = ((config.providers ?? {}) as Record<string, Record<string, string>>).claude ?? {}
       const claudeIds = Array.from(new Set(Object.values(claudeTiers)))
-      const claude = claudeIds.map((id) => ({
-        id,
-        label: id.charAt(0).toUpperCase() + id.slice(1),
-        provider: 'claude',
-      }))
+      const claude = isClaudeConfigured({ homeDir: modelsHomeDir })
+        ? claudeIds.map((id) => ({
+            id,
+            label: id.charAt(0).toUpperCase() + id.slice(1),
+            provider: 'claude',
+          }))
+        : []
       return c.json({ claude, pi })
     } catch {
       return c.json({ claude: [], pi: [] })

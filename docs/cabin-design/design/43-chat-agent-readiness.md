@@ -1,6 +1,6 @@
 # 43 · Chat 里未配置 Coding Agent 的隐藏规则（简化版 v2）· 设计稿
 
-> 状态：**待确认**（2026-12-17 v2；按用户反馈收敛，取代 v1 的「可用性检测/状态/引导」方案）
+> 状态：**已实现**（2026-12-17 v2；按用户反馈收敛，取代 v1 的「可用性检测/状态/引导」方案）
 > 前置：`docs/cabin-design/design/42-desktop-setup.md`（首次启动向导已实现）
 > 关联：`packages/server/src/routes/system.ts` · `packages/web-app/components/agent/chat/` · `packages/web-app/components/cabin/` · `packages/web-app/components/cockpit/` · `packages/providers/src/pi/provider.ts`
 
@@ -69,8 +69,30 @@ v1 的 `AgentAvailabilityService`、`/api/agents/availability`、文件指纹缓
 - `packages/web-app/components/cockpit/bridge/CockpitModelPopover.tsx` / `CockpitConsoleTelemetry.tsx` ✓ 透传同一可用引擎列表（只显示已配置）。
 - 测试：`system-routes` 补「Claude 未配置 → `claude: []`」「有配置 → 正常返回」；前端补「未配置引擎不显示 / 默认选已配置 / 无配置不显示假模型」；模型配置保存后弹层重拉能看到新模型。
 
-## 6. 需要你确认的口径
+## 6. 已确认口径 / 实现记录（2026-12-17）
 
 1. **Claude「有配置」** = 凭据/登录态环境变量或 `~/.claude/settings.json` / `~/.claude.json` 字段存在（不测连通性、不跑 CLI）。
-2. **两个都没配置时**：模型触发器显示 `未配置模型` + 弹层一行去设置/向导入口（不伪造列表）。还是你希望这种情况下模型触发器整个不出现？
-3. **Pi 实时性**：按上面把「模型弹层打开重拉 + PiProvider 文件变更重载」一起补上，可以吧？
+2. **两个都没配置时**：模型触发器显示 `未配置模型` + 弹层占位「还没有配置模型 · 去模型设置」。
+3. **Pi 实时性**：模型弹层打开重拉 + PiProvider 文件变更重载。
+
+### 6.1 实现落点
+
+- `packages/server/src/services/setup/detection.ts`：新增 `isClaudeConfigured()`（只看 env / settings.json / .claude.json，`hasCli: () => false` 不 spawn）。
+- `packages/server/src/routes/system.ts`：`GET /models/available` 中 Claude 未配置时返回 `claude: []`；Pi 保持从 `models.yaml` 实时读取。
+- `packages/providers/src/pi/provider.ts`：移除 `loadConfig()` 的一次性缓存，每次读取 `loadModelAliasConfig()`（手改 `models.yaml` 下一轮即生效）。
+- `packages/web-app/lib/model-config-api.ts`：`configuredProvidersOf()`（成功响应看 key；请求失败返回 `undefined` 保持旧行为不隐藏）。
+- `packages/web-app/lib/agent/composer-provider.ts`：`pickConfiguredProvider()`（没配置的引擎不选；回退 Pi 优先）。
+- `packages/web-app/components/agent/chat/composer-model-popover.tsx`：新增 `availableProviders` / `onOpenChange`；只渲染有配置的引擎；单引擎不显示切换（当前会话引擎未配置时除外）；catalog 已加载且无模型时不再回退 `pro-max/pro/se`，显示「未配置模型 / 还没有配置模型」占位；`onOpenChange` 打开时触发重拉。
+- `packages/web-app/components/agent/chat/ChatPane.tsx`、`ChatArea.tsx`：模型目录重拉（挂载/弹层打开/`octopus:models-changed` 事件）、配置过滤、默认引擎回退；telemetry 透传 `availableProviders` / `reloadModels`。
+- `packages/web-app/components/cabin/CabinCreateHero.tsx`：同过滤 + 默认引擎回退 + 弹层打开重拉。
+- `packages/web-app/components/cockpit/state/cockpit-state.ts`、`cockpit/bridge/CockpitModelPopover.tsx`、`cockpit/chat/CockpitConsoleTelemetry.tsx`：引擎切换只列有配置的；未配置时不回退假档位；芯片显示 `未配置模型`；打开模型弹层时重拉。
+- `packages/web-app/components/system/model-config-page.tsx`：保存成功后广播 `octopus:models-changed`。
+
+### 6.2 验证
+
+- 单测：server `system-routes`（17）+ `setup-detection`（14）+ `setup-routes`（7）= 38 passed；providers `pi/provider` 7 passed；web 相关 26 个测试文件 193 passed（含新增 `composer-popover` 未配置/单引擎用例、`telemetry-model-drop`、`composer-provider`）。
+- 真机 Playwright（隔离 HOME）四场景：
+  - 都没配置：触发噘 `未配置模型`，弹层占位，无 `pro-max`；
+  - 仅 Pi：不显示引擎切换/Claude SDK，列 Alpha/Beta，无假档位；手改 `models.yaml` 加 Gamma 后重开弹层出现 Gamma（实时）；
+  - 仅 Claude：不显示引擎切换/Pi SDK，列 Sonnet/Haiku；
+  - 都配置：显示双引擎切换（Claude SDK + Pi SDK）；console errors = 0。

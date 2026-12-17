@@ -18,8 +18,8 @@ import { buildSlashCommands } from './SlashCommandAutocomplete'
 import { useSessionLedger } from '@/hooks/useSessionLedger'
 import { useTaskUsage } from '@/hooks/useTaskUsage'
 import { useComposerSettings } from '@/hooks/useComposerSettings'
-import { readComposerProvider, writeComposerProvider } from '@/lib/agent/composer-provider'
-import { fetchResolvedModelTiers, fetchAvailableModels, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
+import { readComposerProvider, writeComposerProvider, pickConfiguredProvider } from '@/lib/agent/composer-provider'
+import { fetchResolvedModelTiers, fetchAvailableModels, configuredProvidersOf, type ResolvedModelTiers, type AvailableModels } from '@/lib/model-config-api'
 import { useKcFeed } from '@/hooks/use-kc-feed'
 import { useKcFindings } from '@/hooks/use-kc-findings'
 import { useSessionIdentity } from '@/hooks/use-session-identity'
@@ -570,6 +570,7 @@ export function ChatPane({
   // 草稿的引擎本机记忆（2026-12-04）：不存的话每次重开都回落 claude。
   const [provider, setProvider] = useState<'claude' | 'pi'>(readComposerProvider)
   useEffect(() => { writeComposerProvider(provider) }, [provider])
+  const catalogAliveRef = useRef(true)
   const [providerOverride, setProviderOverride] = useState<'claude' | 'pi' | null>(null)
   const [pendingProvider, setPendingProvider] = useState<'claude' | 'pi' | null>(null)
   const serverProvider: 'claude' | 'pi' = activeSession?.provider === 'pi' ? 'pi' : 'claude'
@@ -585,15 +586,34 @@ export function ChatPane({
   // 里的自定义模型。pro-max/pro/se 档位只留给 workflow-engine。
   const [resolvedTiers, setResolvedTiers] = useState<ResolvedModelTiers>({})
   const [availableModels, setAvailableModels] = useState<AvailableModels>({})
-  useEffect(() => {
-    let alive = true
+  const reloadModelCatalog = useCallback(() => {
     void Promise.all([fetchResolvedModelTiers(), fetchAvailableModels()]).then(([tiers, available]) => {
-      if (!alive) return
+      if (!catalogAliveRef.current) return
       setResolvedTiers(tiers)
       setAvailableModels(available)
     })
-    return () => { alive = false }
   }, [])
+  useEffect(() => {
+    catalogAliveRef.current = true
+    reloadModelCatalog()
+    // 设置页保存 models.yaml 后广播；Pi 模型列表实时重拉，不轮询。
+    const onModelsChanged = () => reloadModelCatalog()
+    window.addEventListener('octopus:models-changed', onModelsChanged)
+    return () => {
+      catalogAliveRef.current = false
+      window.removeEventListener('octopus:models-changed', onModelsChanged)
+    }
+  }, [reloadModelCatalog])
+  // 有配置的引擎（undefined = 模型目录尚未加载/请求失败，保持旧行为不隐藏）。
+  const configuredProviders = useMemo(
+    () => configuredProvidersOf(availableModels),
+    [availableModels],
+  )
+  // 没配置的引擎不显示；本机记住的偏好若指向未配置引擎，自动落到已配置的（Pi 优先）。
+  useEffect(() => {
+    if (!configuredProviders) return
+    setProvider((prev) => pickConfiguredProvider(prev, configuredProviders))
+  }, [configuredProviders])
   // 选择器里的「当前引擎」= 待生效优先。用户点了 Pi 但还没发送时，模型列表要
   // 立刻换成 Pi 的真实模型（否则看起来两个引擎的模型完全一样）；真正切换仍
   // 发生在下一次发送（服务端先交接再换引擎）。
@@ -718,6 +738,8 @@ export function ChatPane({
     modelDisplay: displayModel,
     modelTiers: resolvedTiers[pickerProvider],
     modelOptions,
+    availableProviders: configuredProviders,
+    reloadModels: reloadModelCatalog,
     modelSupportsEffort,
     modelContextWindow,
     modelEfforts,
@@ -759,6 +781,7 @@ export function ChatPane({
     setAutoCompactPercent: setAutoCompactPercentStable,
   }), [
     model, displayModel, resolvedTiers, modelOptions, modelSupportsEffort, modelContextWindow, modelEfforts,
+    configuredProviders, reloadModelCatalog,
     effort, maxContext, modelPresets, currentProvider, pickerProvider, pendingProvider, pickProvider,
     autoCompactWindow, autoCompactPercent,
     streaming, queueDepth, sessionId, contextUsage, sessionUsage,
@@ -1793,6 +1816,8 @@ export function ChatPane({
         showProvider
         provider={provider}
         onProviderChange={setProvider}
+        availableProviders={configuredProviders}
+        onOpenChange={(open) => { if (open) reloadModelCatalog() }}
       />
       <ComposerIdentityPicker
         activeName={pendingIdentity?.name ?? null}
@@ -2085,6 +2110,8 @@ export function ChatPane({
             moaSessionId={sessionId}
             provider={pendingProvider ?? currentProvider}
             onProviderChange={pickProvider}
+            availableProviders={configuredProviders}
+            onModelPopoverOpenChange={(open) => { if (open) reloadModelCatalog() }}
             contextUsage={contextUsage}
             sessionUsage={sessionUsage}
             taskUsage={activeTask ? taskUsage : undefined}

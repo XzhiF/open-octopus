@@ -356,6 +356,18 @@ function detectPi(paths: SetupPaths, env: NodeJS.ProcessEnv): SetupAgentInfo {
   }
 }
 
+/**
+ * 只判断 Claude 是否有本地配置 / 登录态（不测连通性、不探测 CLI）。
+ * Chat 的模型列表按这个「有没有配置」过滤，而不是判断「能不能用」。
+ */
+export function isClaudeConfigured(opts: SetupDetectionOptions = {}): boolean {
+  const env = opts.env ?? process.env
+  const platform = opts.platform ?? process.platform
+  const homeDir = resolveSetupHomeDir(env, opts.homeDir)
+  const paths = buildSetupPaths(homeDir)
+  return detectClaude(paths, env, { hasCli: () => false }).status === 'ready'
+}
+
 export function detectSetup(opts: SetupDetectionOptions = {}): SetupDetectionResult {
   const env = opts.env ?? process.env
   const platform = opts.platform ?? process.platform
