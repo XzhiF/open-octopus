@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -6,6 +7,9 @@ vi.mock('@/components/shell/desktop', () => ({
   Desktop: () => <div data-testid="desktop-shell" />,
 }))
 vi.mock('@/components/ui/sonner', () => ({ Toaster: () => null }))
+vi.mock('@/components/setup/DesktopSetupGate', () => ({
+  DesktopSetupGate: ({ children }: { children: ReactNode }) => <>{children}</>,
+}))
 vi.mock('@/hooks/use-server-health', () => ({
   useServerHealth: () => ({
     status: 'online',

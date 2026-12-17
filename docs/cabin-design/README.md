@@ -5,7 +5,7 @@
 
 ## 桌面端首次启动向导（2026-12-16 起）
 
-- `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1（待确认）**（2026-12-16；设计：`design/42-desktop-setup.md`；**未实现**）。
+- `desktop-setup-v1.html` — **首次启动向导 · 多 Coding Agent · 原型 v1**（2026-12-16 原型；设计：`design/42-desktop-setup.md`；**2026-12-17 已按 A 方案落地生产**）。
   四步：环境检测 → 选择默认 Coding Agent → 配置 / 复制信息 → 准备就绪。
   **主推 Pi、默认选中 Pi**（支持自定义多模型 + MoA）；Claude 走自动检测（读本机登录态 / API Key，无需手填），作为备选。
   Pi 配置 = `~/.octopus/models.yaml` + 环境变量；复制文案内嵌**完整 models.yaml 样例（含 moa）**，交给用户自己的 coding agent 去收集信息并写入。

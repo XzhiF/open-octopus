@@ -1,7 +1,8 @@
 # 42 · 桌面端首次启动向导（多 Coding Agent 支持）· 设计稿 v1
 
-> 状态：**原型待确认**（2026-12-16）· 尚未实现
+> 状态：**已实现**（2026-12-17；原型与待确认项已确认，按 A 方案落成生产代码）
 > 原型：`docs/cabin-design/desktop-setup-v1.html`（自包含 HTML，直接打开）
+> 实现：`packages/server/src/routes/setup.ts` · `packages/server/src/services/setup/` · `packages/web-app/components/setup/` · `packages/web-app/lib/setup-api.ts`
 > 关联：`packages/desktop` · `packages/providers` · `packages/server/src/routes/system.ts` · `packages/web-app/components/system/model-config-page.tsx`
 > 说明：用户原话里的「cloud」按上下文理解为 **Claude（Claude Code）**；「派」理解为 **pi**。
 
@@ -421,7 +422,7 @@ moa:
 - **无障碍**：按钮可聚焦、`aria-live` 通知步骤变化、`role="radiogroup"` + `aria-checked`；`prefers-reduced-motion` 关闭动画。
 - **键盘**：Tab 可遍历全部按钮/输入；Esc 是否关闭向导可在实现时定为「等同稍后配置」或禁用（首次启动建议不响应 Esc 直接进入，防止误触；原型未绑定 Esc）。
 
-## 9. 文件落点与实现计划（待确认后）
+## 9. 文件落点与实现（2026-12-17 已落地）
 
 ### 9.1 后端（server）
 
@@ -462,6 +463,24 @@ moa:
 - 如需强制/禁用首次向导（测试），可通过 server env 或 `desktop-setup` 文件控制。
 - **打包形态（Q4 已选 A）**：本轮保持现有 `electron-builder target: dir` + CI zip；**不做** NSIS / dmg / 签名 / 公证，安装器另列后续任务。
 - 后续安装器（不在本轮）：`electron-builder.yml` 增加 `win.target: nsis`（或 portable + nsis）、`mac.target: dmg`（需 Developer ID 签名 / notarization），CI artifact 改为安装包；与向导独立。
+
+### 9.4 实现记录（2026-12-17）
+
+- **后端**：
+  - `packages/server/src/services/setup/detection.ts`：`detectSetup()` 检测 Pi / Claude（只读、不返回密钥值）；`resolveSetupHomeDir` 支持 `OCTOPUS_SETUP_HOME` 联调隔离。
+  - `packages/server/src/services/setup/store.ts`：`~/.octopus/desktop-setup.json` 原子读写 / reset。
+  - `packages/server/src/routes/setup.ts`：`GET /api/setup/status`、`GET /api/setup/state`、`POST /api/setup/complete`、`POST /api/setup/reset`；路由已在 `packages/server/src/index.ts` 挂到 `/api/setup`。
+  - 启用开关：`OCTOPUS_BRANCH=desktop`（桌面 sidecar 自动设置）或联调 `OCTOPUS_DESKTOP_SETUP=1`。
+- **前端**：
+  - `packages/web-app/components/setup/DesktopSetupGate.tsx`：在 `AppShell` 内包裹主壳；`active && !completed` 时用向导替换主界面；完成/跳过写状态后进入主界面；完成时同步 `writeComposerProvider(preferredAgent)` 让新会话默认引擎跟随选择（跳过不覆盖）。
+  - `packages/web-app/components/setup/DesktopSetupWizard.tsx` + `desktop-setup.css`：四步生产界面（无原型演示场景切换）；检测动画、主推 Pi 卡片、复制 tabs（发给 Claude Code / 发给 Pi / 完整 YAML 样例）、可选输入实时更新文案、复制反馈、重新检测、打开文件位置（`octopusDesktop.revealPath`）、手动编辑跳 `/system/models`（记 skipped）。
+  - `packages/web-app/components/setup/setup-prompts.ts`：纯函数生成完整 `models.yaml` 样例（含 `moa`、无 `cost`）与 prompt。
+  - `packages/web-app/lib/setup-api.ts`：`/api/setup/*` 客户端。
+  - `packages/web-app/components/system/model-config-page.tsx`：工具栏新增「启动向导」按钮（`POST /api/setup/reset`，桌面端回到 `/` 自动弹出）。
+- **测试**：
+  - `packages/server/src/services/__tests__/setup-detection.test.ts`（14 项）+ `packages/server/src/routes/__tests__/setup-routes.test.ts`（7 项）。
+  - `packages/web-app/components/setup/__tests__/{setup-prompts.test.ts,DesktopSetupWizard.test.tsx,DesktopSetupGate.test.tsx}` + `components/providers/__tests__/app-shell.test.tsx`（16 项）。
+  - 真机 Playwright E2E（`OCTOPUS_DESKTOP_SETUP=1` + 隔离 `OCTOPUS_SETUP_HOME`）：新机 → 主推 Pi → 复制含 MoA 样例 → 写 `models.yaml` → 重新检测 ready → 完成 → 写 `desktop-setup.json` + localStorage provider=pi → 刷新不再弹 → `/system/models`「启动向导」可重开；console errors = 0。
 
 ## 10. 测试与验收标准
 
