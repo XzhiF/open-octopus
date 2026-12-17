@@ -73,6 +73,19 @@ export function CabinItems({ chat, focusComposer }: {
 
   const titleRef = useRef<HTMLInputElement | null>(null)
   const draftRef = useRef(draft)
+  /**
+   * 草稿是否被用户真正改过（v27 2026-12-17 修数据丢失 bug）。
+   * 旧实现：选中项就把 {title, body} 快照塞进 draft，切项 / 切页签 / 关窗无条件
+   * PATCH 回去 —— 哪怕一个字没改。没重载的旧窗（或另一个标签页）会把别处（MCP /
+   * 另一个窗口）刚写进去的正文覆盖回旧版。现在：没 dirty 就绝不回写。
+   */
+  const dirtyRef = useRef(false)
+  /** 载入一份新草稿（从真源项快照）—— 重置脏标记。 */
+  const loadDraft = useCallback((next: { id: string; title: string; body: string } | null) => {
+    dirtyRef.current = false
+    draftRef.current = next
+    setDraft(next)
+  }, [])
   const activeIdRef = useRef<string | null>(null)
   const commitTimerRef = useRef<number | null>(null)
   const pendingRef = useRef<{ item: CabinItemDTO; index: number; timer: number } | null>(null)
@@ -107,23 +120,28 @@ export function CabinItems({ chat, focusComposer }: {
   const busy = chat?.streaming ?? false
 
   // ── 编辑落盘（600ms 防抖；切项 / 关窗 / 卸载先 flush）────────────────
+  const commitDraft = useCallback(() => {
+    const d = draftRef.current
+    if (!d || !dirtyRef.current) return
+    dirtyRef.current = false
+    void commitItem(cabinId, d.id, { title: d.title, body: d.body })
+  }, [cabinId])
+
   const flushCommit = useCallback(() => {
     if (commitTimerRef.current !== null) {
       window.clearTimeout(commitTimerRef.current)
       commitTimerRef.current = null
     }
-    const d = draftRef.current
-    if (d) void commitItem(cabinId, d.id, { title: d.title, body: d.body })
-  }, [cabinId])
+    commitDraft()
+  }, [commitDraft])
 
   const scheduleCommit = useCallback(() => {
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current)
     commitTimerRef.current = window.setTimeout(() => {
       commitTimerRef.current = null
-      const d = draftRef.current
-      if (d) void commitItem(cabinId, d.id, { title: d.title, body: d.body })
+      commitDraft()
     }, COMMIT_DELAY)
-  }, [cabinId])
+  }, [commitDraft])
 
   const flushPendingDelete = useCallback(() => {
     const p = pendingRef.current
@@ -142,9 +160,8 @@ export function CabinItems({ chat, focusComposer }: {
       window.clearTimeout(commitTimerRef.current)
       commitTimerRef.current = null
     }
-    const d = draftRef.current
-    if (d) void commitItem(cabinId, d.id, { title: d.title, body: d.body })
-  }, [cabinId])
+    commitDraft()
+  }, [commitDraft])
 
   // 选中项跟随页签 / 列表。
   useEffect(() => {
@@ -156,8 +173,20 @@ export function CabinItems({ chat, focusComposer }: {
     activeIdRef.current = visibleId
     if (visibleId !== activeId) setActiveId(visibleId)
     const item = items.find((x) => x.id === visibleId) ?? null
-    setDraft(item ? { id: item.id, title: item.title, body: item.body } : null)
-  }, [activeId, filtered, items, flushCommit])
+    loadDraft(item ? { id: item.id, title: item.title, body: item.body } : null)
+  }, [activeId, filtered, items, flushCommit, loadDraft])
+
+  // 外部写入（MCP / 另一个窗口）刷到面板：草稿没被改过就跟着真源走。
+  useEffect(() => {
+    if (dirtyRef.current) return
+    const cur = draftRef.current
+    if (!cur) return
+    const fresh = items.find((x) => x.id === cur.id)
+    if (!fresh || (fresh.title === cur.title && fresh.body === cur.body)) return
+    const next = { id: fresh.id, title: fresh.title, body: fresh.body }
+    draftRef.current = next
+    setDraft(next)
+  }, [items])
 
   const create = useCallback(async () => {
     flushCommit()
@@ -178,12 +207,13 @@ export function CabinItems({ chat, focusComposer }: {
     activeIdRef.current = id
     setActiveId(id)
     const item = items.find((x) => x.id === id)
-    setDraft(item ? { id: item.id, title: item.title, body: item.body } : null)
-  }, [flushCommit, items])
+    loadDraft(item ? { id: item.id, title: item.title, body: item.body } : null)
+  }, [flushCommit, items, loadDraft])
 
   const onTitle = useCallback((value: string) => {
     const d = draftRef.current
     if (!d) return
+    dirtyRef.current = true
     const next = { ...d, title: value }
     draftRef.current = next
     setDraft(next)
@@ -194,6 +224,7 @@ export function CabinItems({ chat, focusComposer }: {
   const onBody = useCallback((value: string) => {
     const d = draftRef.current
     if (!d) return
+    dirtyRef.current = true
     const next = { ...d, body: value }
     draftRef.current = next
     setDraft(next)
@@ -234,8 +265,8 @@ export function CabinItems({ chat, focusComposer }: {
     restoreItemLocal(cabinId, p.item, p.index)
     activeIdRef.current = p.item.id
     setActiveId(p.item.id)
-    setDraft({ id: p.item.id, title: p.item.title, body: p.item.body })
-  }, [cabinId])
+    loadDraft({ id: p.item.id, title: p.item.title, body: p.item.body })
+  }, [cabinId, loadDraft])
 
   const closeItem = useCallback(async (outcome: 'done' | 'dropped') => {
     const d = draftRef.current

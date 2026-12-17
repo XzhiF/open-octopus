@@ -259,4 +259,55 @@ describe('CockpitItemsWindow — 舱内事项', () => {
     expect(screen.getByTestId('queue-probe')).toHaveTextContent('1')
     expect(screen.queryByTestId('cockpit-itemswin')).toBeNull()
   })
+
+  // v27（2026-12-17 数据丢失 bug）：草稿只是打开选中项时的快照，没改过就不能回写 ——
+  // 否则开着的旧窗一切项 / 一关窗，就把别处（MCP append / 另一个窗口）刚写的正文覆盖回去。
+  it('未改一字就切项 / 关窗 → 不回写服务端', async () => {
+    renderWindow()
+    await screen.findByText('时间列太窄')
+
+    // 切到第二条再切回来（旧实现：每次切项 flush 上一条的旧正文）。
+    fireEvent.click(screen.getByTestId('cockpit-item-row-ci-3'))
+    fireEvent.click(screen.getByTestId('cockpit-item-row-ci-2'))
+    // 关窗也会 flush 一次。
+    act(() => setCabinItemsOpen(false))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)) })
+
+    expect(updateItemApi).not.toHaveBeenCalled()
+  })
+
+  it('真改了正文才回写；提交一次后不再重复回写', async () => {
+    renderWindow()
+    await screen.findByText('时间列太窄')
+
+    fireEvent.change(screen.getByLabelText('事项标题'), { target: { value: '时间列太窄（改）' } })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)) })
+    expect(updateItemApi).toHaveBeenCalledTimes(1)
+    expect(updateItemApi).toHaveBeenCalledWith('c1', 'ci-2', expect.objectContaining({
+      title: '时间列太窄（改）',
+    }))
+
+    fireEvent.click(screen.getByTestId('cockpit-item-row-ci-3'))
+    act(() => setCabinItemsOpen(false))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)) })
+    expect(updateItemApi).toHaveBeenCalledTimes(1)
+  })
+
+  it('外部写入（MCP 等）刷新真源后，未改动的草稿跟着更新展示', async () => {
+    renderWindow()
+    await screen.findByText('时间列太窄')
+    expect(screen.getByLabelText('事项正文')).toHaveValue('长提交时间被截成「2026-11-23 ...」；按原型给时间列固定宽度。')
+
+    // 模拟别处 append：DB 正文变了 + 强制重拉缓存。
+    dbItems = dbItems.map((row) => (row.id === 'ci-2'
+      ? { ...row, body: `${row.body}\n【追加方案】窗口绑定船员` }
+      : row))
+    await act(async () => {
+      const mod = await import('../items-store')
+      await mod.loadCabinItems('c1', true)
+    })
+    await waitFor(() => expect((screen.getByLabelText('事项正文') as HTMLTextAreaElement).value)
+      .toContain('【追加方案】窗口绑定船员'))
+    expect(updateItemApi).not.toHaveBeenCalled()
+  })
 })
