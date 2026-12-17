@@ -376,7 +376,7 @@
         </div>
         <div class="point">
           <span class="n">4</span>
-          <div><b>动作：改名/最大化图标，收起同汐音</b><p><code>✎</code> 改名、<code>⛶ / ⤡</code> 最大化只留图标；<em>多窗口时（分屏 / 并排 / 多扇开着）不显示最大化</em>；<code>⋯</code> 放最右；<code>⌄ 收起</code> 与汐音主会话同形。</p></div>
+          <div><b>动作：改名紧贴会话名，收起同汐音</b><p><code>✎</code> 改名紧贴会话名（不能改名的窗口不显示按钮）；<code>⛶ / ⤡</code> 最大化只留图标；<em>多窗口时（分屏 / 并排 / 多扇开着）不显示最大化</em>；<code>⋯</code> 放最右；<code>⌄ 收起</code> 与汐音主会话同形。</p></div>
         </div>
         <div class="point">
           <span class="n">5</span>
@@ -390,7 +390,7 @@
           <b>旧（信息挤爆 → 入口进 ⋯3）</b>
           <span class="old">✕ ✚ 遥测 ≡ … ⚡ 本人·直接对话 标题 ✎改名 ▦详情 ⛶最大化 ⋯3 ⌄收起</span>
           <b style="margin-top:8px">新（左信息 / 右身份+标题+星环+动作）</b>
-          <span class="new">✕ [遥测][≡] …… ⚡标题 ◈舱调度者 ✦ ✎ [⛶ 仅单窗] ⋯ ⌄收起</span>
+          <span class="new">✕ [遥测][≡] …… ⚡标题 ✎ ◈舱调度者 ✦ [⛶ 仅单窗] ⋯ ⌄收起</span>
         </div>
       </div>
 
@@ -418,6 +418,7 @@
               <span class="spacer" aria-hidden="true"></span>
               <span class="state" title="作战中">⚡</span>
               <button type="button" class="title" title="点击看详情 · 把登录错误提示改成行内校验">把登录错误提示改成行内校验</button>
+              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <span class="unread" title="未读 2 条">2</span>
               <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
                 <span class="glyph">◈</span><span class="name">舱调度者</span>
@@ -431,7 +432,6 @@
                   <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
                 </svg>
               </button>
-              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="ibtn" id="maxA" data-max title="最大化窗口" aria-label="最大化窗口">⛶</button>
               <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
             </header>
@@ -524,6 +524,7 @@
               <span class="spacer" aria-hidden="true"></span>
               <span class="state" title="作战中">⚡</span>
               <button type="button" class="title" title="点击看详情 · 修复结算页时区错位与跨天显示">修复结算页时区错位与跨天显示</button>
+              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
                 <span class="glyph">◈</span><span class="name">康家铭</span>
               </button>
@@ -536,7 +537,6 @@
                   <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
                 </svg>
               </button>
-              <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
               <button type="button" class="comms-act" title="⌄ 收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄ 收起</button>
             </header>

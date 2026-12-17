@@ -373,6 +373,19 @@ function CockpitPopWinView({
         ) : (
           <span className="ck12-cwin-title">{thread.title}</span>
         )}
+        {/* 2026-12-17 用户：改名按钮紧贴会话名；不能改名的窗口不显示按钮。 */}
+        {renameable && !renamingThis && (
+          <button
+            type="button"
+            className="ck12-cwin-act"
+            aria-label="改名"
+            title="改名 · 重命名这条会话"
+            data-testid={`cockpit-win-rename-${win.id}`}
+            onClick={() => wins.beginRename(thread.sessionId!)}
+          >
+            ✎
+          </button>
+        )}
         {unread > 0 && (
           <i
             className="ck12-cwin-unread"
@@ -398,21 +411,6 @@ function CockpitPopWinView({
           className="ck12-cwin-attach"
           data-testid={`cockpit-win-attach-${win.id}`}
         />
-        {!renamingThis && (
-          <button
-            type="button"
-            className="ck12-cwin-act"
-            aria-label={renameable ? '改名' : '不可改名'}
-            title={renameable
-              ? '改名 · 重命名这条会话'
-              : '任务线程名由任务决定，不能在这里改名'}
-            disabled={!renameable}
-            data-testid={`cockpit-win-rename-${win.id}`}
-            onClick={() => { if (renameable) wins.beginRename(thread.sessionId!) }}
-          >
-            ✎
-          </button>
-        )}
         {/* 2026-12-17 用户：多窗口时不提供最大化；⋯ 放到右侧（同主会话），收起与汐音同形。 */}
         {slot.inDock ? (
           <>
@@ -885,6 +883,19 @@ function CockpitSessionWinView({
             新会话
           </span>
         )}
+        {/* 2026-12-17 用户：改名按钮紧贴会话名；草稿（还没发第一条消息）没有改名。 */}
+        {sessionId && !renamingThis && (
+          <button
+            type="button"
+            className="ck12-cwin-act"
+            aria-label="改名"
+            title="改名 · 重命名这条会话"
+            data-testid={`cockpit-win-rename-${win.id}`}
+            onClick={() => wins.beginRename(sessionId)}
+          >
+            ✎
+          </button>
+        )}
         {/* 当前分身 chip（固定右侧，永不进 ⋯）：只显示分身名 / 基础身份。 */}
         <span
           className={`ck12-cwin-idchip${identityIsBase ? ' is-base' : ''}`}
@@ -900,18 +911,6 @@ function CockpitSessionWinView({
           className="ck12-cwin-attach"
           data-testid={`cockpit-win-attach-${win.id}`}
         />
-        {sessionId && !renamingThis && (
-          <button
-            type="button"
-            className="ck12-cwin-act"
-            aria-label="改名"
-            title="改名 · 重命名这条会话"
-            data-testid={`cockpit-win-rename-${win.id}`}
-            onClick={() => wins.beginRename(sessionId)}
-          >
-            ✎
-          </button>
-        )}
         {/* 2026-12-17 用户：多窗口时不提供最大化；⋯ 放到右侧（同主会话），收起与汐音同形。 */}
         {slot.inDock ? (
           <>
