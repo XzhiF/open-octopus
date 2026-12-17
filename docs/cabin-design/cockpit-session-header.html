@@ -170,7 +170,7 @@
 
   /* 标题：只截断，绝不消失 */
   .title{
-    flex:1 1 auto;min-width:0;max-width:none;padding:0;border:0;background:none;
+    flex:0 1 auto;min-width:0;max-width:42%;padding:0;border:0;background:none;
     color:color-mix(in srgb,var(--waccent) 30%,#fff);
     font-family:var(--font-ui);font-size:12.5px;font-weight:800;text-align:left;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
@@ -182,7 +182,7 @@
 
   .unread{flex:none;min-width:15px;padding:1px 4px;border-radius:999px;background:#ff6b81;color:#14060a;
     font-family:var(--font-mono);font-size:8.5px;font-weight:800;text-align:center;line-height:1.35}
-  .spacer{flex:0 0 2px;min-width:2px}
+  .spacer{flex:1 1 auto;min-width:4px}
 
   /* 遥测：正常宽度在；窄格进 ⋯ */
   .telem{display:inline-flex;align-items:center;gap:4px;flex:none}
@@ -303,7 +303,7 @@
   /* ── 收纳菜单示例（窄格 ⋯ 展开） ── */
   .narrow-wrap{position:relative}
   .more-menu{
-    display:none;position:absolute;z-index:10;right:54px;top:44px;width:196px;padding:6px;
+    display:none;position:absolute;z-index:10;left:48px;top:44px;width:196px;padding:6px;
     border-radius:9px;border:1px solid rgba(46,230,214,.28);background:rgba(12,16,24,.98);
     box-shadow:0 16px 44px rgba(0,0,0,.55);font-family:var(--font-ui);
   }
@@ -344,8 +344,8 @@
       <p>只改 <b>非主会话窗</b>：编队线程窗 · 人自开会话窗（正常 / 分屏窄格 / 草稿）<b>　汐音主通讯台保持原样，不改</b></p>
     </div>
     <div class="top-legend">
-      <span><i class="dot star-dot"></i>✦ 星环 = 技能 / 分身 / MCP（切换 · 委派）</span>
-      <span><i class="dot purple-dot"></i>◈ 分身 chip = 当前是谁（常显）</span>
+      <span><i class="dot star-dot"></i>✦ 星环 = 技能 / 分身 / MCP（放右侧，多窗并排不抢左边）</span>
+      <span><i class="dot purple-dot"></i>◈ 分身 chip + 会话名 = 右侧，对齐主会话的汐音头像位</span>
       <span><i class="dot teal-dot"></i>✎ ⛶ ⌄ = 图标动作，文字进 tooltip</span>
     </div>
   </div>
@@ -357,11 +357,11 @@
         <h2>改版要点</h2>
         <div class="point">
           <span class="n">1</span>
-          <div><b>星环进左侧固定区</b><p>紧贴 <code>✕</code> 右边，<em>永不进 ⋯</em>。与主会话同一颗星环、同一套面板：技能 / 分身 / MCP；分身行里直接「委派」「切换」。</p></div>
+          <div><b>星环放右侧固定区</b><p>和分身 chip、会话名一起靠右，<em>永不进 ⋯</em>；多个窗口左右并排时也不抢左边。与主会话同一颗星环、同一套面板：技能 / 分身 / MCP；分身行里直接「委派」「切换」。</p></div>
         </div>
         <div class="point">
           <span class="n">2</span>
-          <div><b>当前分身常显</b><p><code>◈ 舱调度者</code> 紫色 chip 固定在星环右侧；窄格只省略名字尾部，chip 不消失。不再出现「本人 · 直接对话」「执行者 · task-doer」这类角色话术。</p></div>
+          <div><b>会话名 + 身份放右边</b><p>对齐主会话逻辑（汐音头像在右）：<code>会话名 → ◈ 舱调度者 → ✦</code> 全都靠右。窄格只省略名字尾部，身份 chip 不消失。不再出现「本人 · 直接对话」「执行者 · task-doer」这类角色话术。</p></div>
         </div>
         <div class="point">
           <span class="n">3</span>
@@ -382,8 +382,8 @@
         <div class="oldnew">
           <b>旧（信息挤爆 → 入口进 ⋯3）</b>
           <span class="old">✕ ✚ 遥测 ≡ … ⚡ 本人·直接对话 标题 ✎改名 ▦详情 ⛶最大化 ⋯3 ⌄收起</span>
-          <b style="margin-top:8px">新（左身份 / 中标题 / 右信息+动作）</b>
-          <span class="new">✕ ✦ ◈舱调度者 ⚡ 标题 … [遥测][≡]　✎ ⛶ ⌄</span>
+          <b style="margin-top:8px">新（左信息 / 右身份+标题+星环+动作）</b>
+          <span class="new">✕ [遥测][≡] …… ⚡标题 ◈舱调度者 ✦ ✎ ⛶ ⌄</span>
         </div>
       </div>
 
@@ -402,6 +402,19 @@
           <div class="cwin" id="winA" style="--waccent:#D2A8FF">
             <header class="cwin-head">
               <button type="button" class="close-btn" title="关闭（历史保留在编队）" aria-label="关闭窗口">✕</button>
+              <div class="telem" aria-label="遥测">
+                <span class="tc"><i>MODEL</i><b>deepseek-v4-flash</b></span>
+                <span class="tc"><i>CTX</i><b>42%</b></span>
+                <span class="tc"><i>TOK</i><b>1.8k</b></span>
+              </div>
+              <button type="button" class="idx" title="对话索引 · 跳到某一轮">≡ 12 轮</button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="作战中">⚡</span>
+              <button type="button" class="title" title="点击看详情 · 把登录错误提示改成行内校验">把登录错误提示改成行内校验</button>
+              <span class="unread" title="未读 2 条">2</span>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
+                <span class="glyph">◈</span><span class="name">舱调度者</span>
+              </button>
               <button type="button" class="star-btn on" id="starA" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
@@ -411,19 +424,6 @@
                   <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
                 </svg>
               </button>
-              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
-                <span class="glyph">◈</span><span class="name">舱调度者</span>
-              </button>
-              <span class="state" title="作战中">⚡</span>
-              <button type="button" class="title" title="点击看详情 · 把登录错误提示改成行内校验">把登录错误提示改成行内校验</button>
-              <span class="unread" title="未读 2 条">2</span>
-              <span class="spacer" aria-hidden="true"></span>
-              <div class="telem" aria-label="遥测">
-                <span class="tc"><i>MODEL</i><b>deepseek-v4-flash</b></span>
-                <span class="tc"><i>CTX</i><b>42%</b></span>
-                <span class="tc"><i>TOK</i><b>1.8k</b></span>
-              </div>
-              <button type="button" class="idx" title="对话索引 · 跳到某一轮">≡ 12 轮</button>
               <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="ibtn" id="maxA" data-max title="最大化窗口" aria-label="最大化窗口">⛶</button>
               <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
@@ -514,6 +514,13 @@
           <div class="cwin is-narrow" style="--waccent:#35C7F0">
             <header class="cwin-head">
               <button type="button" class="close-btn" title="关闭（历史保留在编队）" aria-label="关闭窗口">✕</button>
+              <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="作战中">⚡</span>
+              <button type="button" class="title" title="点击看详情 · 修复结算页时区错位与跨天显示">修复结算页时区错位与跨天显示</button>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
+                <span class="glyph">◈</span><span class="name">康家铭</span>
+              </button>
               <button type="button" class="star-btn" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
@@ -523,12 +530,6 @@
                   <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
                 </svg>
               </button>
-              <button type="button" class="idchip" data-star title="当前分身 · 点击切换 / 委派">
-                <span class="glyph">◈</span><span class="name">康家铭</span>
-              </button>
-              <span class="state" title="作战中">⚡</span>
-              <button type="button" class="title" title="点击看详情 · 修复结算页时区错位与跨天显示">修复结算页时区错位与跨天显示</button>
-              <button type="button" class="more-btn" id="moreBtn" title="放不下的信息项（遥测 / 对话索引）">⋯<b>4</b></button>
               <button type="button" class="ibtn" title="改名 · 重命名这条会话" aria-label="改名">✎</button>
               <button type="button" class="ibtn" title="最大化窗口" aria-label="最大化窗口">⛶</button>
               <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
@@ -560,6 +561,12 @@
           <div class="cwin is-draft" style="--waccent:#2EE6D6">
             <header class="cwin-head">
               <button type="button" class="close-btn" title="关闭（没发消息就不会创建会话）" aria-label="关闭窗口">✕</button>
+              <span class="spacer" aria-hidden="true"></span>
+              <span class="state" title="草稿 · 还没发第一条">✚</span>
+              <span class="title">新会话</span>
+              <button type="button" class="idchip" data-star title="当前分身 · 点击选择分身">
+                <span class="glyph">◈</span><span class="name">基础身份</span>
+              </button>
               <button type="button" class="star-btn" data-star title="添加：技能 / 分身 / MCP（⌥A）" aria-label="添加：技能 / 分身 / MCP">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path class="pulse" d="M12 3.4l1.75 5.6 5.6 1.75-5.6 1.75L12 18.1l-1.75-5.6-5.6-1.75 5.6-1.75z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
@@ -569,12 +576,6 @@
                   <circle class="core" cx="20.2" cy="7.6" r="1" fill="currentColor"/>
                 </svg>
               </button>
-              <button type="button" class="idchip" data-star title="当前分身 · 点击选择分身">
-                <span class="glyph">◈</span><span class="name">基础身份</span>
-              </button>
-              <span class="state" title="草稿 · 还没发第一条">✚</span>
-              <span class="title">新会话</span>
-              <span class="spacer" aria-hidden="true"></span>
               <button type="button" class="ibtn" title="最大化窗口" aria-label="最大化窗口">⛶</button>
               <button type="button" class="ibtn" title="收起 · WINDOWS 条可恢复" aria-label="收起窗口">⌄</button>
             </header>
@@ -593,8 +594,8 @@
       <!-- 收纳规则 -->
       <div class="rules-strip">
         <div class="rule fixed">
-          <b><span class="k"></span>固定区 · 永不收纳</b>
-          <p><code>✕</code> <code>✦ 星环</code> <code>◈ 分身 chip</code> <code>✎ 改名</code> <code>⛶ / ⤡ 最大化</code> <code>⌄ 收起</code>。窄格只截断分身名 / 标题尾部，不把入口吞进 ⋯。</p>
+          <b><span class="k"></span>固定区 · 永不收纳（右侧）</b>
+          <p><code>标题</code> <code>◈ 分身 chip</code> <code>✦ 星环</code> <code>✎ 改名</code> <code>⛶ / ⤡ 最大化</code> <code>⌄ 收起</code> 靠右成组；窄格只截断分身名 / 标题尾部，不把入口吞进 ⋯。</p>
         </div>
         <div class="rule flex">
           <b><span class="k"></span>弹性区 · 只截断</b>
