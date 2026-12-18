@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ChevronDown,
@@ -293,6 +293,34 @@ function TaskKindIcon({ kind }: { kind: TaskKind }) {
 
 /** Chat sidebar: one row with the solid "开启新对话" menu (new chat / new
  *  task) + search + collapse, then the unified cabin tree（作战舱 + 舱外 · 全局）. */
+const SIDEBAR_OPEN_CABINS_KEY = 'octopus.sidebar.cabins-open.v1'
+
+function readStoredOpenCabins(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_OPEN_CABINS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, boolean> = {}
+    for (const [id, open] of Object.entries(parsed)) {
+      if (typeof open === 'boolean') out[id] = open
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeStoredOpenCabins(next: Record<string, boolean>): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(SIDEBAR_OPEN_CABINS_KEY, JSON.stringify(next))
+  } catch {
+    /* storage unavailable → keep in-memory state only */
+  }
+}
+
 export function ChatSidebar({
   tasks,
   activeTaskId,
@@ -809,7 +837,24 @@ const renderSessionRow = (session: AgentSession) => {
   // ── 左栏父子树（classic-v8 原型「左栏父子树」，全应用统一）────────────
   // 舱行可展开，展开后：主对话 + 会话子组 + 任务子组；最后一段是「舱外 · 全局」。
   // 桌面 / 分屏 / 舱内 / 新建作战舱页共用同一份树形菜单。
-  const [openCabins, setOpenCabins] = useState<Record<string, boolean>>({})
+  //
+  // 展开态落 localStorage（2026-12-18 用户）：classic 里点另一间舱的主对话会
+  // 跳 /cabin/:id 整舱重挂（桌面壳里 key=activeCabinId 同理），组件内 state 会
+  // 被清零 —— 其他已经展开的舱全被收起来。用户展开哪几间就保持哪几间。
+  const [openCabins, setOpenCabins] = useState<Record<string, boolean>>(readStoredOpenCabins)
+  const commitOpenCabins = useCallback((updater: (prev: Record<string, boolean>) => Record<string, boolean>) => {
+    setOpenCabins((prev) => {
+      const next = updater(prev)
+      if (next !== prev) writeStoredOpenCabins(next)
+      return next
+    })
+  }, [])
+  // 活动舱默认展开态也要落盘：否则从 A 舱跳到 B 舱后，A 舱因为只有默认展开
+  // （openCabins 里没有显式条目）就被新挂载的侧栏收起来了。
+  useEffect(() => {
+    if (!activeCabinId) return
+    commitOpenCabins((prev) => (prev[activeCabinId] !== undefined ? prev : { ...prev, [activeCabinId]: true }))
+  }, [activeCabinId, commitOpenCabins])
   /** 子组展开态：会话 / 任务 各自可收（用户 2026-12-09：这些 label 也要有小手、点了就收）。 */
   const [openSubs, setOpenSubs] = useState<Record<string, boolean>>({})
   const subOpen = (cabinId: string, key: 'sessions' | 'tasks') => openSubs[`${cabinId}:${key}`] ?? true
@@ -860,8 +905,10 @@ const renderSessionRow = (session: AgentSession) => {
 
   const treeMatch = (title: string) => !needle || title.toLowerCase().includes(needle)
   const isCabinOpen = (id: string) => (needle ? true : (openCabins[id] ?? activeCabinId === id))
-  const toggleCabin = (id: string) =>
-    setOpenCabins((prev) => ({ ...prev, [id]: !isCabinOpen(id) }))
+  const toggleCabin = (id: string) => commitOpenCabins((prev) => ({
+    ...prev,
+    [id]: !(needle ? true : (prev[id] ?? activeCabinId === id)),
+  }))
 
   /** 舱主对话行：服务端 listSessions 不返回它，所以自己拼一行。
    *  文案按 classic-v8 原型 / 用户口径叫「汐音舰长」（原型 leafRow 的 badge-main「主」）。
@@ -1025,7 +1072,7 @@ const renderSessionRow = (session: AgentSession) => {
     const allCabinsOpen = treeCabins.length > 0 && treeCabins.every((c) => isCabinOpen(c.id))
     const toggleAllCabins = () => {
       const next = !allCabinsOpen
-      setOpenCabins((prev) => {
+      commitOpenCabins((prev) => {
         const out: Record<string, boolean> = { ...prev }
         for (const c of treeCabins) out[c.id] = next
         return out

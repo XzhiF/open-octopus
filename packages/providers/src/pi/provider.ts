@@ -166,7 +166,11 @@ async function compactSession(
  * 共用一套语义，单点维护不漂移。`getActive` 是**惰性求值**的 —— session 复用时
  * 工具定义是旧的，必须在每次调用时去查当前轮的工具集，不能在建 tool 时捕获。
  */
-function withTurnGuard(tool: any, getActive: () => Set<string> | undefined): any {
+function withTurnGuard(
+  tool: any,
+  getActive: () => Set<string> | undefined,
+  getLive?: () => Map<string, any> | undefined,
+): any {
   const exec = tool?.execute
   const name = tool?.name
   if (typeof exec !== 'function' || typeof name !== 'string') return tool
@@ -186,6 +190,13 @@ function withTurnGuard(tool: any, getActive: () => Set<string> | undefined): any
           isError: true,
         }
       }
+      // session 复用时 pi 里留的是建会话那一轮的工具对象；执行前换成**本轮**
+      // 新建的同名工具，否则 handler 闭包还绑着上一轮的桥 / 流 / 选项
+      // （例如 moa_run 会写进已关闭的 SSE）。
+      const live = (() => {
+        try { return getLive?.()?.get(name) } catch { return undefined }
+      })()
+      if (live && live !== tool && typeof live.execute === 'function') return live.execute(...args)
       return exec(...args)
     },
   }
@@ -199,6 +210,8 @@ interface SessionRuntimeHooks {
   subagentSink?: (event: SubagentEvent) => void
   subagentLevelCb?: () => void
   activeToolNames?: Set<string>
+  /** 本轮新建的工具（按名）：session 复用时守卫把调用转给这里，见 withTurnGuard。 */
+  toolExecByName?: Map<string, any>
   bgSubagents?: Map<string, BackgroundSubagentHandle>
 }
 
@@ -753,8 +766,12 @@ export class PiAgentProvider implements IAgentProvider {
     const activeToolNames = new Set(
       subAgentTools.map((t) => t?.name).filter((n): n is string => typeof n === 'string'),
     )
+    const toolExecByName = new Map<string, any>()
+    for (const t of subAgentTools) {
+      if (typeof t?.name === 'string') toolExecByName.set(t.name, t)
+    }
     const guardedTools = subAgentTools.map((t) =>
-      withTurnGuard(t, () => hooks.activeToolNames),
+      withTurnGuard(t, () => hooks.activeToolNames, () => hooks.toolExecByName),
     )
 
     options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
@@ -789,6 +806,7 @@ export class PiAgentProvider implements IAgentProvider {
       }
       hooks.subagentSink = subagentSink
       hooks.activeToolNames = activeToolNames
+      hooks.toolExecByName = toolExecByName
 
       // Context-window usage (composer ctx chip) — Pi exposes it directly.
       mapperState.getContextUsage = () => PiSdk.getContextUsageRaw(sr.session)

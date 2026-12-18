@@ -1,6 +1,6 @@
 {
   "name": "@octopus/core-pack",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Octopus core data resources (skills, agents, scripts, templates, presets)",
   "private": true,
   "main": "index.js",

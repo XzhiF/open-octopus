@@ -591,8 +591,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     let activeMoa: PendingMoa | null = null
     let moaActive = false
     // 续轮只认真实用户消息：服务端唤醒 / 事件卡不是人对模型选择的回答，
-    // 不能推进确认闸门，也不该在多挂一轮 MoA 工具。
-    const existingMoa = !moaCmd && !body.wake && !body.ephemeral ? moaState.get(id) : null
+    // 不能推进确认闸门，也不该再多挂一轮 MoA 工具。
+    // 例外：作战舱里的决策回答走 wake+ephemeral（消息已由 cabin-decision-service
+    // 落库，这一轮只是让作者会话立刻看见）。`[决策 · ` 开头的唤醒轮是用户对
+    // AskUserQuestion 的真实作答 —— 不算它，/moa 问完模型选择就丢掉 moa 工具，
+    // 模型只能拿 Task 冒充专家（2026-12-17 实机 D4 接口治理）。
+    const isUserDecisionWake = body.wake === true && body.ephemeral === true && /^\s*\[决策 · /.test(userContent)
+    const existingMoa = !moaCmd && ((!body.wake && !body.ephemeral) || isUserDecisionWake)
+      ? moaState.get(id)
+      : null
     if (moaCmd?.topic || existingMoa) {
       moaModelConfig = loadModelAliasConfig()
       moaConfig = moaModelConfig.moa

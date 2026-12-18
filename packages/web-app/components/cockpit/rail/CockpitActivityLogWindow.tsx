@@ -16,7 +16,7 @@ import { CockpitFaceHead } from '../face/CockpitFaceHead'
 import { SubagentWindow } from '@/components/chat-workbench/subagent-window'
 import {
   activityIsLive,
-  activityItems,
+  activityItemsFromScopes,
   activityMeta,
   activityRightLabel,
   activityTitle,
@@ -67,8 +67,8 @@ export function CockpitActivityLogWindow() {
   }, [open, hasTimer])
 
   const items = useMemo(
-    () => activityItems(feed.runs, feed.backgrounds, feed.backgroundRuns),
-    [feed.runs, feed.backgrounds, feed.backgroundRuns],
+    () => activityItemsFromScopes(feed.scopes),
+    [feed.scopes],
   )
 
   const counts = useMemo(() => {
@@ -97,6 +97,7 @@ export function CockpitActivityLogWindow() {
         const hay = [
           activityTitle(item),
           activityMeta(item),
+          item.source.label,
           item.kind === 'background' ? item.task.id : item.run.id,
           item.kind === 'background' ? item.record?.summary ?? '' : item.run.summary ?? '',
           item.kind === 'background' ? '' : (item.run.artifacts ?? []).map((a) => a.path).join(' '),
@@ -115,6 +116,8 @@ export function CockpitActivityLogWindow() {
   if (!open) return null
 
   const selected = current
+  // v27 事项 #10：详情按条目自己的来源会话取数（主会话 / 浮窗会话）。
+  const selectedSessionId = selected ? (selected.source.sessionId || feed.sessionId) : feed.sessionId
 
   return (
     <section
@@ -171,7 +174,7 @@ export function CockpitActivityLogWindow() {
           {filtered.length === 0 ? (
             <div className="ck12-al-empty">
               <b>◌</b>
-              {items.length === 0 ? '这个会话还没有后台活动' : '没有匹配的活动'}
+              {items.length === 0 ? '还没有后台活动' : '没有匹配的活动'}
             </div>
           ) : (
             filtered.map((item) => {
@@ -188,6 +191,11 @@ export function CockpitActivityLogWindow() {
                     <span className={`tone ${item.kind === 'background' ? 'is-bg' : item.kind === 'moa' ? 'is-moa' : 'is-sub'}`}>
                       {kindLabel(item)}
                     </span>
+                    {item.source.label && (
+                      <span className="ck12-al-src" data-testid="cockpit-actlog-source">
+                        {item.source.label}
+                      </span>
+                    )}
                     <span className="name">{activityTitle(item)}</span>
                     <span className={`go${live ? ' is-live' : ''}`}>
                       {activityRightLabel(item, now)}
@@ -210,11 +218,11 @@ export function CockpitActivityLogWindow() {
               {selected.kind !== 'background' ? (
                 <SubagentWindow
                   key={selected.run.id}
-                  sessionId={feed.sessionId}
+                  sessionId={selectedSessionId}
                   agentId={selected.run.id}
                 />
               ) : (
-                <CockpitBackgroundDetail sessionId={feed.sessionId} item={selected} />
+                <CockpitBackgroundDetail sessionId={selectedSessionId} item={selected} />
               )}
             </div>
           )}

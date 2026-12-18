@@ -251,6 +251,7 @@ export function CockpitWinBar() {
       finished: finished.has('main'),
       open: () => {
         // 坞开着时点主通讯 = 回台面（坞条上也有「✦ 主通讯」，两处同一语义）。
+        api.clearUnread('main')
         if (split.on) split.exit()
         chatWindow.openWithFocus()
       },
@@ -383,6 +384,9 @@ export function CockpitWinBar() {
       for (const item of all) {
         // 打开 / 聚焦即视为看过。
         if (item.watching && next.delete(item.id)) changed = true
+        // 新一轮开跑 = 不再等你看：旧 ✔ 会把转字 + 秒表盖住（2026-12-17 用户：
+        // 主通讯的计时没有了）。
+        if (item.running && next.delete(item.id)) changed = true
         if (prev?.get(item.id) === true && !item.running && !item.watching && !next.has(item.id)) {
           next.add(item.id)
           changed = true
@@ -398,6 +402,17 @@ export function CockpitWinBar() {
       return changed ? next : prevFinished
     })
   }, [items])
+
+  /**
+   * 主通讯可见就把主未读消掉（2026-12-17 用户：主通讯的计时没有了）。
+   * 旧实现只给其它线程清未读（点 chip 时），`unread.main` 一旦被累（主台收起时
+   * 答了作者提问 / 到达）就再也没人清 —— `visOf` 是「待看 > 运行中」，于是主通讯
+   * chip 永久停在 ✔ 待你看，运行中的 ⠋ 秒表永远不出现。
+   */
+  useEffect(() => {
+    const mainVisible = chatWindow.open && !chatWindow.mini && !chatWindow.docked
+    if (mainVisible && (api.unread.main ?? 0) > 0) api.clearUnread('main')
+  }, [chatWindow.open, chatWindow.mini, chatWindow.docked, api])
 
   const closePop = useCallback(() => setPop(false), [])
 

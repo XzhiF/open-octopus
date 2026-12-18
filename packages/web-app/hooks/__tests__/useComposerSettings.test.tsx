@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it } from "vitest"
-import { useComposerSettings } from "../useComposerSettings"
+import { rememberComposerSessionModel, useComposerSettings } from "../useComposerSettings"
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -119,5 +119,72 @@ describe("useComposerSettings", () => {
     expect(result.current.autoCompactPercent).toBe(20)
     act(() => result.current.setAutoCompactPercent(120))
     expect(result.current.autoCompactPercent).toBe(80)
+  })
+})
+
+describe("useComposerSettings · 会话级模型记忆", () => {
+  it("不同会话各记各的模型，切回原会话恢复原模型", async () => {
+    const { result, rerender } = renderHook(
+      ({ sid }: { sid: string }) => useComposerSettings("pi", sid),
+      { initialProps: { sid: "sess-a" } },
+    )
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+
+    act(() => result.current.setModel("miyuanai/qwen3.8-flash"))
+    expect(result.current.model).toBe("miyuanai/qwen3.8-flash")
+
+    rerender({ sid: "sess-b" })
+    // 新会话回落到默认，不继承 A 的模型
+    expect(result.current.model).toBe("pro")
+    act(() => result.current.setModel("miyuanai/deepseek-v4-flash"))
+    expect(result.current.model).toBe("miyuanai/deepseek-v4-flash")
+
+    rerender({ sid: "sess-a" })
+    expect(result.current.model).toBe("miyuanai/qwen3.8-flash")
+  })
+
+  it("同时挂载的两个会话互不串模型（指挥舱多窗）", async () => {
+    const a = renderHook(() => useComposerSettings("pi", "win-a"))
+    const b = renderHook(() => useComposerSettings("pi", "win-b"))
+    await waitFor(() => expect(a.result.current.model).toBe("pro"))
+    expect(b.result.current.model).toBe("pro")
+
+    act(() => a.result.current.setModel("miyuanai/qwen3.8-flash"))
+    await waitFor(() => expect(a.result.current.model).toBe("miyuanai/qwen3.8-flash"))
+    expect(b.result.current.model).toBe("pro")
+
+    act(() => b.result.current.setModel("miyuanai/deepseek-v4-flash"))
+    await waitFor(() => expect(b.result.current.model).toBe("miyuanai/deepseek-v4-flash"))
+    expect(a.result.current.model).toBe("miyuanai/qwen3.8-flash")
+  })
+
+  it("会话内改思考强度作用于本会话模型，不被别的会话的全局最近选择带偏", async () => {
+    const { result, rerender } = renderHook(
+      ({ sid }: { sid: string }) => useComposerSettings("pi", sid),
+      { initialProps: { sid: "sess-a" } },
+    )
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+    act(() => result.current.setModel("miyuanai/qwen3.8-flash"))
+
+    rerender({ sid: "sess-b" })
+    act(() => result.current.setModel("miyuanai/deepseek-v4-flash"))
+
+    rerender({ sid: "sess-a" })
+    act(() => result.current.setEffort("max"))
+    expect(result.current.presets["miyuanai/qwen3.8-flash"]?.effort).toBe("max")
+  })
+
+  it("新建会话时用 rememberComposerSessionModel 接住草稿选择", async () => {
+    const { result, rerender } = renderHook(
+      ({ sid }: { sid: string | null }) => useComposerSettings("pi", sid),
+      { initialProps: { sid: null as string | null } },
+    )
+    await waitFor(() => expect(result.current.model).toBe("pro"))
+    act(() => result.current.setModel("miyuanai/qwen3.8-flash"))
+
+    // 草稿发送 → 新会话建好：先把草稿模型钉到新会话，再切 sessionId。
+    act(() => rememberComposerSessionModel("new-sess", "pi", "miyuanai/qwen3.8-flash"))
+    rerender({ sid: "new-sess" })
+    expect(result.current.model).toBe("miyuanai/qwen3.8-flash")
   })
 })

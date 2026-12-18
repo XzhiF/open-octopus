@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { CabinDetail } from '@/lib/cabin-api'
 import type { AgentSession } from '@/lib/agent/types'
@@ -75,6 +75,10 @@ function renderTree(extra: Record<string, unknown> = {}) {
 }
 
 const kids = (id: string) => document.querySelector(`[data-cabin-kids="${id}"]`)
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
 
 describe('ChatSidebar — 左栏父子树（classic-v8）', () => {
   it('舱行可展开：展开后挂 汐音舰长 + 会话组 + 任务组', () => {
@@ -228,6 +232,20 @@ describe('ChatSidebar — 左栏父子树（classic-v8）', () => {
 
     // 再点：全部展开
     fireEvent.click(head())
+    expect(kids('c1')).toBeTruthy()
+    expect(kids('c2')).toBeTruthy()
+  })
+
+  it('点另一间舱的主对话（整舱重挂）后，已展开的舱保持展开', () => {
+    const first = renderTree()
+    // c1 是活动舱默认展开，c2 用户手动展开。
+    expect(kids('c1')).toBeTruthy()
+    fireEvent.click(document.querySelector('[data-cabin-row="c2"]') as HTMLElement)
+    expect(kids('c2')).toBeTruthy()
+    first.unmount()
+
+    // 切到 c2：侧栏重挂（activeCabinId 变了），c1 / c2 都不该被收起。
+    renderTree({ activeCabinId: 'c2' })
     expect(kids('c1')).toBeTruthy()
     expect(kids('c2')).toBeTruthy()
   })

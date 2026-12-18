@@ -16,7 +16,7 @@ import { isSubagentLive, moaRunIdOf } from '@/lib/subagent-format'
 import { useCockpitState } from '../state/CockpitStateProvider'
 import { useCockpitActivityFeed } from './activity-feed'
 import {
-  activityItems,
+  activityItemsFromScopes,
   activityIsLive,
   activityMeta,
   activityRawId,
@@ -37,29 +37,39 @@ function ActivityRow({
   item,
   active,
   now,
+  showSource,
   onPick,
 }: {
   item: ActivityItem
   active: boolean
   now: number
+  /** 多会话聚合时（主会话 + 浮窗）在行上标出来源（v27 事项 #10）。 */
+  showSource?: boolean
   onPick: () => void
 }) {
   const live = activityIsLive(item)
   const kindLabel = item.kind === 'moa' ? '◈ MoA' : item.kind === 'subagent' ? '◈ 子代理' : '⌁ 后台'
   const kindClass = item.kind === 'moa' ? ' is-moa' : item.kind === 'subagent' ? ' is-sub' : ' is-bg'
+  const sourceLabel = item.source.label
   return (
     <button
       type="button"
       className={`ck12-ip-row${active ? ' is-on' : ''}`}
       data-testid={`cockpit-activity-row-${item.kind}-${activityRawId(item)}`}
       data-kind={item.kind}
-      title={`${activityTitle(item)} · ${live ? '运行中' : '已结束'}`}
+      data-session-id={item.source.sessionId || undefined}
+      title={`${activityTitle(item)} · ${live ? '运行中' : '已结束'}${sourceLabel ? ` · 来自 ${sourceLabel}` : ''}`}
       onClick={onPick}
     >
       <span className="ck12-ip-r1">
         <span className={`ck12-ip-type${kindClass}`}>
           {kindLabel}
         </span>
+        {showSource && sourceLabel && (
+          <span className="ck12-ip-src" data-testid="cockpit-activity-source">
+            {sourceLabel}
+          </span>
+        )}
         <span className="ck12-ip-name">{activityTitle(item)}</span>
         <span className={`ck12-ip-go${live ? ' is-live' : ''}`}>
           {activityRightLabel(item, now)}
@@ -81,9 +91,10 @@ export function CockpitActivityPopover() {
   // 唯一例外是 MoA（2026-12-06 用户）：同一 run 是一位专家一行，只要这批次里
   // 还有专家在跑，已完成的同批专家也留在浮层 —— 整批跑完才一起离场。
   const all = useMemo(
-    () => activityItems(feed.runs, feed.backgrounds, feed.backgroundRuns),
-    [feed.runs, feed.backgrounds, feed.backgroundRuns],
+    () => activityItemsFromScopes(feed.scopes),
+    [feed.scopes],
   )
+  const showSource = feed.scopes.length > 1
   const liveMoaBatches = useMemo(() => {
     const batches = new Set<string>()
     for (const item of all) {
@@ -196,6 +207,7 @@ export function CockpitActivityPopover() {
                       item={item}
                       active={activitySel === item.id}
                       now={now}
+                      showSource={showSource}
                       onPick={() => selectActivity(item.id)}
                     />
                   ))}
@@ -214,6 +226,7 @@ export function CockpitActivityPopover() {
                       item={item}
                       active={activitySel === item.id}
                       now={now}
+                      showSource={showSource}
                       onPick={() => selectActivity(item.id)}
                     />
                   ))}
@@ -232,6 +245,7 @@ export function CockpitActivityPopover() {
                       item={item}
                       active={activitySel === item.id}
                       now={now}
+                      showSource={showSource}
                       onPick={() => selectActivity(item.id)}
                     />
                   ))}

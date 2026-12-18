@@ -1,6 +1,6 @@
 {
   "name": "octopus-monorepo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Loop Engineering platform — AI workflow orchestration, multi-project isolation, and agent/skill asset management",
   "author": "XzhiF",
