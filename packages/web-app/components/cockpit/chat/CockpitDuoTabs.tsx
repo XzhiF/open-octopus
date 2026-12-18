@@ -63,7 +63,10 @@ export function CockpitDuoTabs() {
   }, [duo.on, duo.panes, duo.withWin, split.on, duo.order.length])
 
   const tabs = useMemo<TabItem[]>(() => {
-    return duoTabOrder(duo.order).map((id) => {
+    // 主对话收起时左栏本身就被一扇非主对话占着（panes.left），它不该再占右栏的 tab；
+    // 右栏只剩一扇时（比如总共两扇，左一右一）就不出 tab 条。
+    const leftWin = duo.mainVisible ? null : duo.panes.left
+    return duoTabOrder(duo.order).filter((id) => id !== leftWin).map((id) => {
       // ── 隧道窗 ──
       if (id.startsWith(GATE_SLOT_PREFIX)) {
         const gateId = id.slice(GATE_SLOT_PREFIX.length)
@@ -84,7 +87,7 @@ export function CockpitDuoTabs() {
         accent: thread?.accent ?? 'var(--ck12-sky)',
       }
     })
-  }, [duo.order, wins.windows, byKey, gates, cabins])
+  }, [duo.order, duo.mainVisible, duo.panes.left, wins.windows, byKey, gates, cabins])
 
   // 只有一扇窗时没什么可切 —— 不出现。
   if (!duo.on || split.on || !rect || tabs.length < 2) return null
