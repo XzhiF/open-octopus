@@ -135,6 +135,25 @@ describe('ChatArea · design 38 计划卡', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
+  it('同一计划的重复收口回执只画一张（旧服务端每轮重写 compact_plan_done）', () => {
+    const doneRow = (id: string): AgentMessage => ({
+      id,
+      session_id: 's1',
+      role: 'system',
+      content: '✦ 步骤计划 · 3 步 · 每步收轮后 ⛁ 压缩一次',
+      created_at: '2026-12-19T03:57:00',
+      is_summary: false,
+      is_compressed: false,
+      is_edited: false,
+      displayType: 'compact_plan_done',
+      plan: { runId: 'r1', steps: planMsg.plan!.steps },
+    })
+    const { container } = render(
+      <ChatArea {...baseProps} messages={[planMsg, ckptMsg, doneRow('d1'), doneRow('d2'), doneRow('d3')]} />,
+    )
+    expect(container.querySelectorAll('[data-tui-msg="compact-plan"]')).toHaveLength(1)
+  })
+
   it('取消行出现后计划卡消失（由 Agent 取消，不是用户关闭）', () => {
     const cancel: AgentMessage = {
       id: 'x1',

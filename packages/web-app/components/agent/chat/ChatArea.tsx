@@ -511,8 +511,18 @@ export function ChatArea({
   // 会出现两张一模一样的「本轮执行失败 / 执行中」运行卡。
   const renderMessages = useMemo(() => {
     const seenExec = new Set<string>()
+    // 同一份计划只画一张收口回执卡（2026-12-19）：旧版服务端会在每轮对话末尾
+    // 重新写一条 compact_plan_done（同一 runId），历史转录里已有多张重复卡。
+    const seenPlanDone = new Set<string>()
     return Array.from(new Map(messages.map((m) => [m.id, m])).values())
       .filter((m) => !liveInjectIds.has(m.id))
+      .filter((m) => {
+        if (m.displayType !== 'compact_plan_done') return true
+        const key = m.plan?.runId ?? m.id
+        if (seenPlanDone.has(key)) return false
+        seenPlanDone.add(key)
+        return true
+      })
       .map((msg) => {
       const a = msg.activity
       const payload = a?.payload as { workflowRun?: boolean; acceptanceCheck?: boolean } | undefined

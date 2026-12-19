@@ -208,7 +208,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
 
   const cancelOpenCompactPlan = (sessionId: string): CompactPlanSummary | null => {
     const reg = compactPlanRegistry.get(sessionId)
-    if (reg && !reg.cancelled && doneSteps(reg) < reg.steps.length) {
+    if (reg && !reg.cancelled && !reg.finished && doneSteps(reg) < reg.steps.length) {
       const cancelled = compactPlanRegistry.cancel(sessionId)
       return cancelled ? summaryOf(cancelled) : null
     }
@@ -1385,7 +1385,8 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           let compactFailures = 0
           while (!aborted && !llmResult.failed) {
             const run = compactPlanRegistry.get(id)
-            if (!run || run.cancelled || run.halted) break
+            // finished = 已发过收口回执；不再重发（否则每轮对话末尾都会多一张计划卡）。
+            if (!run || run.cancelled || run.halted || run.finished) break
             // 最后一步的检查点会把 running 置 false —— 必须先判「是否已走完」，
             // 否则收口回执永远发不出来。
             if (doneSteps(run) >= run.steps.length) {

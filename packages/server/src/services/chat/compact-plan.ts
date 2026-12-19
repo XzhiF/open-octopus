@@ -38,6 +38,8 @@ export interface CompactPlanState {
   running: boolean
   halted: boolean
   cancelled: boolean
+  /** 已发过收口回执：之后任何一轮都不能再写 `compact_plan_done`（2026-12-19）。 */
+  finished: boolean
   /** 最近一次检查点留下的锚点（续跑消息逐字带上）。 */
   lastNote?: string
   startedAt: number
@@ -213,6 +215,7 @@ export class CompactPlanRegistry {
       running: true,
       halted: false,
       cancelled: false,
+      finished: false,
       startedAt: Date.now(),
       contextTokens: 0,
       compactedAtTokens: 0,
@@ -280,6 +283,7 @@ export class CompactPlanRegistry {
     const run = this.runs.get(sessionId)
     if (!run) return null
     run.running = false
+    run.finished = true
     return run
   }
 

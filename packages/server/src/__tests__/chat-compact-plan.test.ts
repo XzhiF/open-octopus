@@ -232,6 +232,32 @@ describe('design 38 · 轮末压缩 → 续跑循环', () => {
     expect((text.match(/event: done/g) ?? []).length).toBe(1)
   })
 
+  it('收口回执只写一次：计划完成后下一轮对话不再重复写 compact_plan_done', async () => {
+    const res = await chat('帮我按顺序完成 3 个任务：1. 登录页超时优化 2. 舱籍列表时间列加宽 3. 归档报告附录排序。每完成一个任务 compact 一次。')
+    expect(res.status).toBe(200)
+    await res.text()
+    const doneRows = () => systemRows().filter((r) => r.metadata?.includes('"displayType":"compact_plan_done"'))
+    expect(doneRows()).toHaveLength(1)
+
+    // 完成后新一轮普通对话：不能又冒出一条收口回执（2026-12-19 用户 bug）
+    const next = await chat('接着做点别的')
+    expect(next.status).toBe(200)
+    await next.text()
+    expect(doneRows()).toHaveLength(1)
+  })
+
+  it('已收口的计划（finished）在新一轮里不再触发续跑循环', async () => {
+    compactPlanRegistry.begin(SESSION, 'run-finished', STEPS)
+    compactPlanRegistry.checkpoint(SESSION, { step: 'S3 完成', remaining: 0 })
+    compactPlanRegistry.finish(SESSION)
+    expect(compactPlanRegistry.get(SESSION)!.finished).toBe(true)
+
+    const res = await chat('随便聊一句')
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(systemRows().some((r) => r.metadata?.includes('compact_plan_done'))).toBe(false)
+  })
+
   it('取消：停止后说「取消这个多任务」→ 账本清空 + 系统回执落库 + 模型收到取消提示', async () => {
     compactPlanRegistry.begin(SESSION, 'run-cancel', STEPS)
     compactPlanRegistry.checkpoint(SESSION, { step: 'S1 完成', remaining: 2 })
