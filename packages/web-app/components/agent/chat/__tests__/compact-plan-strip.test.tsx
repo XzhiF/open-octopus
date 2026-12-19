@@ -1,6 +1,6 @@
-// design 38 · 输入框上方计划卡：收缩/展开、右侧折叠钮、无用户侧关闭钮。
+// design 38 · 输入框上方计划卡：收缩/展开、右侧折叠钮；停止态有手动关闭 ✕。
 import { render, fireEvent } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { CompactPlanStrip } from '../CompactPlanStrip'
 import type { CompactPlanRun } from '@/lib/agent/compact-plan'
 
@@ -46,10 +46,25 @@ describe('CompactPlanStrip', () => {
     expect(head.lastElementChild!.hasAttribute('data-plan-fold')).toBe(true)
   })
 
-  it('停止态：标题显示「已停止」，当前步骤标 ⏹', () => {
-    const { container } = render(<CompactPlanStrip plan={{ ...run, running: false, halted: true }} />)
+  it('停止态：标题显示「已停止」，当前步骤标 ⏹；有 onDismiss 时出现 ✕ 并可点击', () => {
+    const onDismiss = vi.fn()
+    const { container } = render(
+      <CompactPlanStrip plan={{ ...run, running: false, halted: true }} onDismiss={onDismiss} />,
+    )
     expect(container.textContent).toContain('已停止 · 2/3')
     expect(container.textContent).toContain('⏹ 已停止')
+    const dismiss = container.querySelector('[data-plan-dismiss]')!
+    expect(dismiss).toBeTruthy()
+    // 折叠钮仍在最右
+    const head = container.querySelector('[data-plan-fold]')!.parentElement!
+    expect(head.lastElementChild!.hasAttribute('data-plan-fold')).toBe(true)
+    fireEvent.click(dismiss)
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('进行中不出现关闭钮（只能停止后再关）', () => {
+    const { container } = render(<CompactPlanStrip plan={run} onDismiss={vi.fn()} />)
+    expect(container.querySelector('[data-plan-dismiss]')).toBeNull()
   })
 
   it('取消态：整卡不渲染（由 Agent 取消后移除）', () => {

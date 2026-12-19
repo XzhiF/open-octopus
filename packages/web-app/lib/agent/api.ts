@@ -402,6 +402,16 @@ export function stopChat(id: string) {
   return request<void>(`/sessions/${id}/stop`, { method: 'POST' })
 }
 
+/** design 38 · 手动关闭输入框上方的计划卡（只对已停止/未收口的计划有意义）。
+ *  服务端按转录兜底落一行 `compact_plan_cancel`，返回该行供前端即时追加；
+ *  下一轮聊天会据此提醒模型「计划已取消」。 */
+export function cancelCompactPlan(id: string) {
+  return request<{ cancelled: boolean; message: AgentMessage | null }>(
+    `/sessions/${id}/compact-plan/cancel`,
+    { method: 'POST' },
+  )
+}
+
 // Session identity (role switch). The role card is delivered on the next chat
 // turn; system prompt/tools stay frozen. v59: identities are clones — `expert`
 // only resolves for legacy rows (agency era).

@@ -58,6 +58,29 @@ export interface CompactPlanSnapshot {
   cancelled: boolean
 }
 
+/** 取消/提醒只需要的最小信息：账本（进程内）与转录重算（重启后）共用同一形状。 */
+export interface CompactPlanSummary {
+  runId: string
+  steps: CompactPlanStep[]
+  done: number
+}
+
+/** 从数据库转录行重新算出的最后一份计划状态（服务重启 / 账本丢失时兜底）。 */
+export interface CompactPlanTranscriptState {
+  runId: string
+  steps: CompactPlanStep[]
+  done: number
+  cancelled: boolean
+  finished: boolean
+}
+
+export function summaryOf(
+  run: Pick<CompactPlanState, 'runId' | 'steps' | 'checkpoints'> | CompactPlanTranscriptState,
+): CompactPlanSummary {
+  const done = 'done' in run ? run.done : doneSteps(run)
+  return { runId: run.runId, steps: run.steps.map((s) => ({ ...s })), done }
+}
+
 /** 默认最小增量（design 38 §7）：本步上下文增量低于它就跳过压缩。 */
 export const DEFAULT_COMPACT_MIN_DELTA = 20_000
 /** 单次计划最多自动驱动轮数（design 38 §4）。 */
@@ -82,7 +105,7 @@ export function snapshotOf(run: CompactPlanState): CompactPlanSnapshot {
   }
 }
 
-/** 用户一句话里的「取消这个多任务」意图。只在会话已有计划时判定。 */
+/** 旧的显式取消关键词（保留为工具函数/单测；路由现在对任何新用户轮都会自动收口未收口计划）。 */
 export function isCompactPlanCancelPrompt(text: string): boolean {
   return /(取消|撤销|终止|停掉|不做了|别做了|不跑了)/.test(text)
     && /(计划|多任务|任务|步骤|compact|压缩)/i.test(text)
@@ -103,8 +126,78 @@ export function compactPlanHaltText(run: CompactPlanState, reason?: string): str
   return `⏹ 多任务计划已停止 · 停在 ${done}/${run.steps.length} 步${cur ? `（S${cur.n}「${cur.title}」）` : ''}${reason ? ` · ${reason}` : ''}`
 }
 
-export function compactPlanCancelText(run: CompactPlanState): string {
-  return `✕ 多任务计划已取消 · 停在 ${doneSteps(run)}/${run.steps.length} 步 · 未完成步骤不再续跑`
+export function compactPlanCancelText(
+  run: Pick<CompactPlanState, 'steps' | 'checkpoints'> | CompactPlanSummary,
+): string {
+  const done = 'done' in run ? run.done : doneSteps(run)
+  return `✕ 多任务计划已取消 · 停在 ${done}/${run.steps.length} 步 · 未完成步骤不再续跑`
+}
+
+function parseRowMeta(metadata: string | null | undefined): Record<string, any> | null {
+  if (!metadata) return null
+  try {
+    const parsed = JSON.parse(metadata)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 从转录行（messages 表）重建最后一份计划的状态。
+ *
+ * 账本只在进程内存里：服务重启 / 热重载后 `compactPlanRegistry.get()` 为空，
+ * 但转录里的 `compact_plan` / `compact_checkpoint` / `halt` / `cancel` / `done`
+ * 行还在。取消与「已停止后转做别的」都必须以转录为准，否则卡片永远关不掉。
+ * 规则与前端 `lib/agent/compact-plan.ts` 的 `deriveCompactPlanRun` 保持一致。
+ */
+export function deriveCompactPlanFromTranscript(
+  rows: Array<{ content?: string | null; metadata?: string | null }>,
+): CompactPlanTranscriptState | null {
+  let run: CompactPlanTranscriptState | null = null
+  for (const row of rows) {
+    const meta = parseRowMeta(row.metadata)
+    if (!meta) continue
+    const displayType = typeof meta.displayType === 'string' ? meta.displayType : undefined
+    if (displayType === 'compact_plan' && meta.plan && Array.isArray(meta.plan.steps) && meta.plan.steps.length > 0) {
+      run = {
+        runId: typeof meta.plan.runId === 'string' ? meta.plan.runId : '',
+        steps: meta.plan.steps.map((s: any, i: number) => ({
+          n: Number.isFinite(Number(s?.n)) && Number(s?.n) > 0 ? Number(s.n) : i + 1,
+          title: String(s?.title ?? ''),
+        })),
+        done: 0,
+        cancelled: false,
+        finished: false,
+      }
+      continue
+    }
+    if (!run) continue
+    if (displayType === 'compact_checkpoint') {
+      const cp = meta.checkpoint && typeof meta.checkpoint === 'object'
+        ? meta.checkpoint
+        : meta.planCheckpoint && typeof meta.planCheckpoint === 'object'
+          ? meta.planCheckpoint
+          : null
+      if (cp) {
+        const done = Number.isFinite(Number(cp.done))
+          ? Number(cp.done)
+          : Math.max(0, run.steps.length - Number(cp.remaining ?? 0))
+        run.done = Math.max(run.done, Math.min(run.steps.length, done))
+      }
+      continue
+    }
+    if (displayType === 'compact_plan_cancel') { run.cancelled = true; continue }
+    if (displayType === 'compact_plan_done') { run.done = run.steps.length; run.finished = true; continue }
+  }
+  return run
+}
+
+/** 计划还没取消、没收口、也没走完 → 可以被取消（含「已停止」态）。 */
+export function isOpenCompactPlan(
+  run: CompactPlanTranscriptState | null,
+): run is CompactPlanTranscriptState {
+  return !!run && !run.cancelled && !run.finished && run.done < run.steps.length
 }
 
 /** 会话级计划账本（进程内；服务重启后计划自然停止，历史行仍在转录里）。 */
@@ -134,7 +227,9 @@ export class CompactPlanRegistry {
 
   checkpoint(sessionId: string, cp: Omit<CompactPlanCheckpoint, 'done' | 'at'>): CompactPlanState | null {
     const run = this.runs.get(sessionId)
-    if (!run || run.cancelled) return null
+    // halted / cancelled 的计划已不再续跑：模型若在停止后仍调 compact_checkpoint，
+    // 不能返回「已记录」误导它。
+    if (!run || run.cancelled || run.halted) return null
     const fromRemaining = Math.max(0, Math.min(run.steps.length, run.steps.length - cp.remaining))
     const prev = doneSteps(run)
     // 模型口误不倒退：done 只增不减，先信 remaining 但夹在 [prev, N]。
@@ -215,7 +310,7 @@ const PLAN_INSTRUCTIONS =
   '的要求时，先调用 compact_plan 举出步骤清单，再开始第一步。一次只做一步；做完→汇报（做了什么/证据）' +
   '→调用 compact_checkpoint（note 写清改了哪些文件、下一步入口）→立即结束本轮，不要在同一轮开始下一步。' +
   '系统会压缩上下文并自动让你继续。只说「compact 一下」是普通手动压缩，不要进计划模式。' +
-  '用户要求取消多任务时，确认后停止调用这两个工具。'
+  '计划被取消后（用户在卡片上点 ✕、或停止后转而交代别的事），系统会在下一轮告知你；收到后不要再续跑未完成步骤，也不要再调用这两个工具。'
 
 /** 原始工具定义（测试可直接调用 handler；生产由 createCompactPlanToolServer 包一层）。 */
 export function buildCompactPlanTools(opts: {

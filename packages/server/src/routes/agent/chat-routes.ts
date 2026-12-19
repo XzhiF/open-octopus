@@ -46,7 +46,7 @@ import { getChatEventBridge } from '../../services/activity/chat-event-bridge'
 import { createMemoryToolServer, resolveLongTermConsent } from '../../services/chat/memory-tools'
 import { createWikiCurationToolServer } from '../../services/chat/wiki-tools'
 import { createCabinToolServer, createCabinDelegationToolServer, getCabinToolsProvider, buildCabinSummaryReminder } from '../../services/chat/cabin-tools'
-import { compactPlanRegistry, createCompactPlanToolServer, doneSteps, compactContinuePrompt, compactPlanCancelText, compactPlanHaltText, isCompactPlanCancelPrompt, DEFAULT_COMPACT_MAX_TURNS } from '../../services/chat/compact-plan'
+import { compactPlanRegistry, createCompactPlanToolServer, doneSteps, compactContinuePrompt, compactPlanCancelText, compactPlanHaltText, deriveCompactPlanFromTranscript, isOpenCompactPlan, summaryOf, type CompactPlanSummary, DEFAULT_COMPACT_MAX_TURNS } from '../../services/chat/compact-plan'
 import { parseDecisionEnvelope } from '../../services/cabin/cabin-brief'
 import { CabinItemService } from '../../services/cabin/cabin-item-service'
 import { expandItemDelivery } from '../../services/cabin/cabin-item-delivery'
@@ -195,6 +195,68 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
   let backgroundRuns: BackgroundRunService | null = null
   const getBackgroundRuns = () => (backgroundRuns ??= new BackgroundRunService(sessionDao.getDb()))
 
+  // ── design 38 · 计划取消（唯一服务端动作）────────────────────────────
+  // 三条触发共用：显式说「取消这个多任务」、卡片上的 ✕、已停止后用户发新指令。
+  // 账本只在进程内存里；重启/热重载后从转录重建，保证「没记状态」也能取消。
+  // 只取计划相关的少数几行（metadata 里 displayType 以 compact_ 开头）——
+  // 不去整表拉一份长会话的全部消息。
+  const loadPlanTranscriptRows = (sessionId: string) => sessionDao.getDb().prepare(
+    `SELECT content, metadata FROM messages
+      WHERE session_id = ? AND metadata LIKE '%"displayType":"compact_%'
+      ORDER BY created_at ASC, rowid ASC`,
+  ).all(sessionId) as Array<{ content: string; metadata: string | null }>
+
+  const cancelOpenCompactPlan = (sessionId: string): CompactPlanSummary | null => {
+    const reg = compactPlanRegistry.get(sessionId)
+    if (reg && !reg.cancelled && doneSteps(reg) < reg.steps.length) {
+      const cancelled = compactPlanRegistry.cancel(sessionId)
+      return cancelled ? summaryOf(cancelled) : null
+    }
+    if (reg) compactPlanRegistry.clear(sessionId)
+    const state = deriveCompactPlanFromTranscript(loadPlanTranscriptRows(sessionId))
+    return isOpenCompactPlan(state) ? summaryOf(state) : null
+  }
+
+  const insertPlanSystemRow = (
+    sessionId: string,
+    content: string,
+    meta: Record<string, unknown>,
+  ): Record<string, unknown> => {
+    const rid = crypto.randomUUID()
+    const at = new Date().toISOString()
+    sessionDao.insertMessage({
+      id: rid, session_id: sessionId, role: 'system', content, created_at: at,
+      metadata: JSON.stringify(meta),
+    })
+    sessionDao.updateLastMessageAt(sessionId, at)
+    return {
+      id: rid, session_id: sessionId, role: 'system', content, created_at: at,
+      is_summary: false, is_compressed: false, is_edited: false,
+      ...meta,
+    }
+  }
+
+  // 卡片 ✕ 取消后模型还没被告知（没有对应的用户轮）：下一轮聊天取走这条待办，
+  // 在 turnReminder 里告诉模型计划已取消、不要再续跑。只取一次。
+  const takePendingPlanCancelAck = (sessionId: string): { done: number; total: number } | null => {
+    try {
+      const row = sessionDao.getDb().prepare(
+        `SELECT id, metadata FROM messages
+          WHERE session_id = ? AND metadata LIKE '%"displayType":"compact_plan_cancel"%'
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      ).get(sessionId) as { id: string; metadata: string | null } | undefined
+      if (!row?.metadata) return null
+      const meta = JSON.parse(row.metadata) as {
+        ackPending?: boolean; plan?: { done?: number; total?: number }
+      }
+      if (!meta.ackPending) return null
+      sessionDao.updateMessage(row.id, { metadata: JSON.stringify({ ...meta, ackPending: false }) })
+      return { done: Number(meta.plan?.done ?? 0), total: Number(meta.plan?.total ?? 0) }
+    } catch {
+      return null
+    }
+  }
+
   // ── Session running state（"关闭不丢失"）──────────────────────────
   // running = 内存里仍有该会话的生成流；partial = DB 里还有 streaming partial。
   // 刷新/重开页面时前端先探测这里，再轮询 messages 续看上一条回复。
@@ -256,6 +318,27 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
       return c.json(createAgentError('NOT_FOUND', `Subagent ${agentId} not found`), 404)
     }
     return c.json({ run })
+  })
+
+  // ── 手动结束多任务计划（输入框上方计划卡的 ✕）──────────────────────────
+  // 2026-12-19 用户：已停止的计划不该一直赖在输入框上方等人说关键词。点 ✕ 与
+  // 说「取消这个多任务」走同一个取消动作；服务端按转录兜底（账本丢了也能取）。
+  // 落一条 cancel 行，并留 ackPending —— 下一轮聊天把「计划已取消」告诉模型。
+  app.post('/sessions/:id/compact-plan/cancel', (c) => {
+    const id = c.req.param('id')
+    const session = sessionDao.findSessionById(id)
+    if (!session || session.is_deleted) {
+      return c.json(createAgentError('NOT_FOUND', `Session ${id} not found`), 404)
+    }
+    const plan = cancelOpenCompactPlan(id)
+    if (!plan) return c.json({ cancelled: false, message: null })
+    const meta = {
+      displayType: 'compact_plan_cancel',
+      plan: { runId: plan.runId, cancelled: true, done: plan.done, total: plan.steps.length },
+      ackPending: true,
+    }
+    const message = insertPlanSystemRow(id, compactPlanCancelText(plan), meta)
+    return c.json({ cancelled: true, message })
   })
 
   // ── MoA 后台运行：只停本次 MoA ─────────────────────────────────────
@@ -473,13 +556,6 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     // 命令正文不进模型：首次 /moa 只把 topic 送进 provider；续轮是用户原话。
     const providerContent = moaCmd?.topic ? moaCmd.topic : userContent
 
-    // design 38（2026-12-05 用户决策）：计划卡没有用户侧关闭钮。结束多任务 =
-    // 停止钮先停本轮，再由指挥官说「取消这个多任务」—— 这里收掉账本，并在
-    // 本轮落一行系统回执 + 告诉模型「确认即可，不要再续跑」。
-    const planCancelRun = !body.wake && !body.ephemeral && isCompactPlanCancelPrompt(userContent)
-      ? compactPlanRegistry.cancel(id)
-      : null
-
     // Store user message. Ephemeral wakes (task-thread event cards) reach the
     // model but are NOT persisted — the bridge already wrote the card.
     const userMsgId = crypto.randomUUID()
@@ -582,6 +658,15 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
     if (thread && session.provider_session_id && path.resolve(sessionCwd) !== path.resolve(effectiveCwd)) {
       migrateProviderTranscript(sessionCwd, effectiveCwd, session.provider_session_id)
     }
+
+    // 计划已停止后：转录里已经没有能再续跑它的路径（轮末循环 halted 即 break），
+    // 用户再发一句真实指令（去做别的活 / 或显式说取消）就统一自动收掉，不只认
+    // 关键词。账本丢了（重启/热重载）时从转录重建，不再出现「说取消也没反应」。
+    const planCancelRun: CompactPlanSummary | null = !body.wake && !body.ephemeral && !thread
+      ? cancelOpenCompactPlan(id)
+      : null
+    // 卡片 ✕ 取消留下的「待告知模型」标记：取走并在本轮提醒里带上（只一次）。
+    const planCancelAck = !body.wake && !body.ephemeral ? takePendingPlanCancelAck(id) : null
 
     // ── /moa pending 状态 ─────────────────────────────────────────────
     // 首次 /moa：解析发起空间 + 判断是否已经由用户点名模型（系统级确认闸门）。
@@ -708,8 +793,10 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         + `正文回写（贴「待确认方案：」「已做：」）也用它，mode=append 按行去重，只写库、不唤醒会话。`
       : null
     const planCancelReminder = planCancelRun
-      ? `用户这条消息在取消之前的多任务计划（已停在 ${doneSteps(planCancelRun)}/${planCancelRun.steps.length} 步）。计划卡已移除，未完成步骤不要再续跑；请回话确认停在哪一步、已经落地的证据保留。`
-      : null
+      ? `用户这条消息在取消之前的多任务计划（已停在 ${planCancelRun.done}/${planCancelRun.steps.length} 步）。计划卡已移除，未完成步骤不要再续跑；请回话确认停在哪一步、已经落地的证据保留。`
+      : planCancelAck
+        ? `之前的多任务计划已取消（停在 ${planCancelAck.done}/${planCancelAck.total} 步，计划卡已移除）。未完成步骤不要再续跑；用户本轮若交代了新工作，直接按新工作处理。`
+        : null
     // design 38：Pi 的自定义工具没有 server instructions，这条约定随消息常驻，
     // 保证两个 provider 都能识别「多步骤 + 每完成一步压缩一次」。
     const planModeReminder = !thread
@@ -999,7 +1086,13 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
           await emitPlanRow(insertPlanRow(
             'system',
             compactPlanCancelText(planCancelRun),
-            { displayType: 'compact_plan_cancel', plan: { runId: planCancelRun.runId, cancelled: true } },
+            {
+              displayType: 'compact_plan_cancel',
+              plan: {
+                runId: planCancelRun.runId, cancelled: true,
+                done: planCancelRun.done, total: planCancelRun.steps.length,
+              },
+            },
           ))
         } catch { /* 展示行落库失败不挡本轮 */ }
       }
@@ -1269,7 +1362,7 @@ export function createChatRoutes(deps: ChatRouteDeps): Hono {
         // ── design 38 · 轮末「压缩 → 续跑」循环 ──────────────────────────
         // 检查点存在且 remaining>0：注入 /compact（provider 本地命令）→ 代发
         // 「继续下一步」user 轮 → 再跑一步。停止钮 / 连续失败 / 上限都会把计划
-        // 停在原地（卡不消失，等指挥官说「取消这个多任务」由 Agent 移除）。
+        // 停在原地（已停止态）；此后用户点卡片 ✕ 或发下一句新指令即自动取消。
         if (!thread && !body.wake && !body.ephemeral && !planCancelRun) {
           const currentResume = () => {
             const row = sessionDao.findSessionById(id)

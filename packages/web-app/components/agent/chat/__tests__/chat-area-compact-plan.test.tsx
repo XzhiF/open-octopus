@@ -112,6 +112,29 @@ describe('ChatArea · design 38 计划卡', () => {
     expect(mini.querySelector('[data-plan-progress]')!.textContent).toBe('2/3')
   })
 
+  it('已停止态：✕ 关闭钮可见并回调 onDismissCompactPlan', () => {
+    const halt: AgentMessage = {
+      id: 'h1',
+      session_id: 's1',
+      role: 'system',
+      content: '⏹ 多任务计划已停止 · 停在 1/3 步',
+      created_at: '2026-12-05T09:03:00',
+      is_summary: false,
+      is_compressed: false,
+      is_edited: false,
+      displayType: 'compact_plan_halt',
+      plan: { runId: 'r1', halted: true },
+    }
+    const onDismiss = vi.fn()
+    const { container } = render(
+      <ChatArea {...baseProps} messages={[planMsg, ckptMsg, halt]} onDismissCompactPlan={onDismiss} />,
+    )
+    const dismiss = container.querySelector('[data-compact-plan] [data-plan-dismiss]')!
+    expect(dismiss).toBeTruthy()
+    fireEvent.click(dismiss)
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   it('取消行出现后计划卡消失（由 Agent 取消，不是用户关闭）', () => {
     const cancel: AgentMessage = {
       id: 'x1',

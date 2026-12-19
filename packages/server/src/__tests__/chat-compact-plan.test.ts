@@ -119,6 +119,30 @@ function assistantRows() {
   ).all(SESSION) as Array<{ content: string }>
 }
 
+function seedPlanRow(role: 'system' | 'user', content: string, meta: Record<string, unknown>) {
+  const now = new Date().toISOString()
+  sessionDAO.insertMessage({
+    id: `seed-${Math.random().toString(36).slice(2)}`,
+    session_id: SESSION, role, content, created_at: now, metadata: JSON.stringify(meta),
+  })
+}
+
+/** 种一份「开始 + 检查点 S1 + 已停止」的转录（服务重启/账本丢失后的现场）。 */
+function seedHaltedPlanTranscript() {
+  seedPlanRow('system', '✦ 步骤计划 · 3 步', {
+    displayType: 'compact_plan',
+    plan: { runId: 'run-1', steps: [{ n: 1, title: STEPS[0]!.title }, { n: 2, title: STEPS[1]!.title }, { n: 3, title: STEPS[2]!.title }] },
+  })
+  seedPlanRow('system', '◆ 检查点 · S1 完成 · 剩余 2 步', {
+    displayType: 'compact_checkpoint',
+    checkpoint: { step: 'S1 完成', remaining: 2, done: 1 },
+    plan: { runId: 'run-1' },
+  })
+  seedPlanRow('system', '⏹ 多任务计划已停止 · 停在 1/3 步', {
+    displayType: 'compact_plan_halt', plan: { runId: 'run-1', halted: true },
+  })
+}
+
 beforeAll(() => {
   db = new Database(':memory:')
   applySchema(db)
@@ -226,5 +250,72 @@ describe('design 38 · 轮末压缩 → 续跑循环', () => {
     // 模型本轮收到「计划已移除、不要续跑」的提示
     expect(prompts[0]).toContain('取消之前的多任务计划')
     expect(prompts[0]).toContain('1/3 步')
+  })
+
+  it('已停止后发新指令（不是取消关键词）→ 自动取消 + 本轮提醒模型不要再续跑', async () => {
+    compactPlanRegistry.begin(SESSION, 'run-halt', STEPS)
+    compactPlanRegistry.checkpoint(SESSION, { step: 'S1 完成', remaining: 2 })
+    compactPlanRegistry.halt(SESSION)
+
+    const res = await chat('先帮我去做别的活')
+    expect(res.status).toBe(200)
+    await res.text()
+
+    expect(compactPlanRegistry.get(SESSION)).toBeNull()
+    const sys = systemRows().filter((r) => r.metadata?.includes('compact_plan_cancel'))
+    expect(sys).toHaveLength(1)
+    expect(sys[0]!.content).toContain('停在 1/3 步')
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('取消之前的多任务计划')
+    expect(prompts[0]).toContain('1/3 步')
+  })
+
+  it('账本丢失（服务重启）后仍能从转录取消并提醒模型', async () => {
+    seedHaltedPlanTranscript()
+    expect(compactPlanRegistry.get(SESSION)).toBeNull()
+
+    const res = await chat('取消这个多任务')
+    expect(res.status).toBe(200)
+    const text = await res.text()
+
+    const sys = systemRows().filter((r) => r.metadata?.includes('compact_plan_cancel'))
+    expect(sys).toHaveLength(1)
+    expect(sys[0]!.content).toContain('停在 1/3 步')
+    expect(text).toContain('compact_plan_cancel')
+    expect(prompts[0]).toContain('取消之前的多任务计划')
+    expect(prompts[0]).toContain('1/3 步')
+  })
+
+  it('卡片 ✕ 关闭：POST cancel 端点从转录兜底落 cancel 行，下一轮告诉模型且只说一次', async () => {
+    seedHaltedPlanTranscript()
+
+    const cancelRes = await app().request(`/api/agent/sessions/${SESSION}/compact-plan/cancel`, {
+      method: 'POST', headers: HEADERS,
+    })
+    expect(cancelRes.status).toBe(200)
+    const cancelBody = await cancelRes.json() as {
+      cancelled: boolean; message: { displayType: string; content: string; plan: { done: number; total: number } }
+    }
+    expect(cancelBody.cancelled).toBe(true)
+    expect(cancelBody.message.displayType).toBe('compact_plan_cancel')
+    expect(cancelBody.message.content).toContain('停在 1/3 步')
+    expect(cancelBody.message.plan).toMatchObject({ done: 1, total: 3 })
+
+    // 幂等：已取消后再点一次不重复落行
+    const again = await app().request(`/api/agent/sessions/${SESSION}/compact-plan/cancel`, {
+      method: 'POST', headers: HEADERS,
+    })
+    expect((await again.json() as { cancelled: boolean }).cancelled).toBe(false)
+
+    // 下一轮聊天带上「计划已取消」提醒
+    const res = await chat('帮我看看这个日志')
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(prompts[0]).toContain('之前的多任务计划已取消')
+    expect(prompts[0]).toContain('1/3 步')
+
+    // 再下一轮不再重复提醒
+    await (await chat('再看一个')).text()
+    expect(prompts[1]).not.toContain('之前的多任务计划已取消')
   })
 })

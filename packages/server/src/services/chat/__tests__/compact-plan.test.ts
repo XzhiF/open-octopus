@@ -6,6 +6,8 @@ import {
   compactPlanCancelText,
   compactPlanHaltText,
   buildCompactPlanTools,
+  deriveCompactPlanFromTranscript,
+  isOpenCompactPlan,
   doneSteps,
   isCompactPlanCancelPrompt,
   snapshotOf,
@@ -125,6 +127,55 @@ describe('计划工具（compact_plan / compact_checkpoint）', () => {
     registry.cancel('s1')
     const res = await toolHandler(tools, 'compact_checkpoint')({ step: 'A', remaining: 1 })
     expect((res as { content: Array<{ text: string }> }).content[0]!.text).toContain('没有活动中的计划')
+  })
+
+  it('计划已停止（halted）后 compact_checkpoint 返回 ignored，不再误导模型', async () => {
+    const registry = new CompactPlanRegistry()
+    const tools = buildCompactPlanTools({ sessionId: 's1', runId: 'run-y', registry })
+    await toolHandler(tools, 'compact_plan')({ steps: ['A', 'B'] })
+    registry.halt('s1')
+    const res = await toolHandler(tools, 'compact_checkpoint')({ step: 'A', remaining: 1 })
+    expect((res as { content: Array<{ text: string }> }).content[0]!.text).toContain('没有活动中的计划')
+  })
+})
+
+describe('转录重建计划状态（账本丢失兜底）', () => {
+  const row = (displayType: string, meta: Record<string, unknown> = {}) => ({
+    content: '',
+    metadata: JSON.stringify({ displayType, ...meta }),
+  })
+  const planRow = row('compact_plan', {
+    plan: { runId: 'r1', steps: [{ n: 1, title: 'A' }, { n: 2, title: 'B' }, { n: 3, title: 'C' }] },
+  })
+
+  it('计划 + 检查点 → 未收口且 done 正确', () => {
+    const state = deriveCompactPlanFromTranscript([
+      planRow,
+      row('compact_checkpoint', { checkpoint: { step: 'A', remaining: 2, done: 1 } }),
+      row('compact_plan_halt', { plan: { runId: 'r1', halted: true } }),
+    ])!
+    expect(state.done).toBe(1)
+    expect(isOpenCompactPlan(state)).toBe(true)
+  })
+
+  it('收口回执 / 取消行 → 不再是未收口', () => {
+    const done = deriveCompactPlanFromTranscript([
+      planRow,
+      row('compact_checkpoint', { checkpoint: { step: 'A', remaining: 2, done: 1 } }),
+      row('compact_plan_done', { plan: { runId: 'r1', steps: [] } }),
+    ])!
+    expect(done.finished).toBe(true)
+    expect(isOpenCompactPlan(done)).toBe(false)
+    const cancelled = deriveCompactPlanFromTranscript([
+      planRow,
+      row('compact_plan_cancel', { plan: { runId: 'r1', cancelled: true } }),
+    ])!
+    expect(cancelled.cancelled).toBe(true)
+    expect(isOpenCompactPlan(cancelled)).toBe(false)
+  })
+
+  it('没有计划行 → null', () => {
+    expect(deriveCompactPlanFromTranscript([{ content: 'hi', metadata: null }])).toBeNull()
   })
 })
 

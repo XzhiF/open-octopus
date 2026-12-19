@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import type { AgentMessage, ToolCallRecord, ContextUsageData, ChatSendMeta, MessageTimelineEntry, HandoffLive } from '@/lib/agent/types'
 import type { ComposerContext, ComposerEffort } from '@/lib/agent/composer-settings'
 import * as api from '@/lib/agent/api'
+import { normalizePlanMessage } from '@/lib/agent/compact-plan'
 import { useSSEConnection, type SSEHandlers } from '@/lib/agent/sse'
 
 /** Ordered stream timeline (2026-08-19 UX fix): thinking / text / tool items
@@ -150,6 +151,11 @@ export interface UseAgentChatApiOverride {
   }) => import('@/lib/agent/api').AgentSSEConnection
   /** Stop an in-progress chat stream */
   stopChat?: (id: string) => Promise<unknown>
+  /** design 38：手动关闭已停止的计划卡（缺省走 api.cancelCompactPlan）。 */
+  cancelCompactPlan?: (id: string) => Promise<{
+    cancelled: boolean
+    message: import('@/lib/agent/types').AgentMessage | null
+  }>
   /** 后台等待期追加发送（2026-11-23 用户 #8）：注进服务端同一条 provider
    *  查询。缺省走 api.injectChat。 */
   injectChat?: (id: string, message: string, meta?: ChatSendMeta) => Promise<{ injected: boolean; session_id: string }>
@@ -1079,7 +1085,10 @@ export function useAgentChat(sessionId: string | null, options?: {
       onPlanMessage: (message) => {
         // design 38：服务端在工具调用 / 检查点 / 自动续跑时落库并同推这一行；
         // 轮末 loadMessages 会用同 id 的行替换，不重复。计划卡从 messages 派生。
-        setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]))
+        // SSE 行里检查点字段叫 `checkpoint`（与落库 metadata 同名），而 AgentMessage
+        // 读的是 `planCheckpoint` —— 不归一化的话流式期间进度不前进（2026-12-19）。
+        const normalized = normalizePlanMessage(message as AgentMessage & { checkpoint?: unknown })
+        setMessages((prev) => (prev.some((m) => m.id === normalized.id) ? prev : [...prev, normalized]))
       },
       onStatus: (data) => {
         setStatusMessage(data.message)
@@ -1460,6 +1469,23 @@ export function useAgentChat(sessionId: string | null, options?: {
     }
   }, [sessionId, stopGenerate, awaitTurnSettled, sendMessage])
 
+  /** design 38：手动关闭已停止的计划卡。服务端按转录兜底落 `compact_plan_cancel`
+   *  行并返回，前端即时追加（derive 立刻隐藏卡片）；下一轮聊天服务端会把
+   *  「计划已取消」告诉模型。 */
+  const dismissCompactPlan = useCallback(async () => {
+    if (!sessionId) return
+    const cancelFn = apiOverrideRef.current?.cancelCompactPlan ?? api.cancelCompactPlan
+    try {
+      const res = await cancelFn(sessionId)
+      const row = res?.message ? api.parseMessageMetadata(res.message) : null
+      if (row) {
+        setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]))
+      }
+    } catch {
+      // 网络失败时卡片保留，用户可以重试；不假装已取消（否则模型也不会被告知）。
+    }
+  }, [sessionId])
+
   return {
     messages,
     /** 首屏只载最近 MESSAGE_PAGE_SIZE 条；这两个状态驱动转录顶部「上翻加载」。 */
@@ -1504,6 +1530,8 @@ export function useAgentChat(sessionId: string | null, options?: {
     sendMessage,
     stopGenerate,
     steer,
+    /** 已停止计划卡的手动关闭（design 38 · 2026-12-19）。 */
+    dismissCompactPlan,
     /** 后台等待期追加发送（#8）：不打断后台、不开新回合。 */
     interject,
     /** true 期间（stop→重发谷）UI 不应 flush 排队消息。 */

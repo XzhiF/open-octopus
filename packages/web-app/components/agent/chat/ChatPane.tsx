@@ -467,7 +467,7 @@ export function ChatPane({
     messages, streaming, streamContent, streamThinking, streamTimeline, isThinking, toolCalls, pendingConfirm,
     error: chatError, statusMessage, backgroundTasks, waitPhase, interject, contextUsage, slashCommands,
     handoffLive,
-    sendMessage: rawSendMessage, stopGenerate, handleConfirm, loadMessages,
+    sendMessage: rawSendMessage, stopGenerate, handleConfirm, loadMessages, dismissCompactPlan,
     hasMoreMessages, loadingOlderMessages, loadOlderMessages,
     hasNewerMessages, backToLatest, loadAround, turnTotal,
     steer, steeringRef, resumeStreaming, checkAndResume, streamingSessionId, turnStartedAt,
@@ -2173,6 +2173,7 @@ export function ChatPane({
             onStop={stopGenerate}
             onConfirm={handleConfirm}
             hasSession={!!sessionId}
+            onDismissCompactPlan={dismissCompactPlan}
             moaSessionId={sessionId}
             provider={pendingProvider ?? currentProvider}
             onProviderChange={pickProvider}

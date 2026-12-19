@@ -120,6 +120,8 @@ interface ChatAreaProps {
   onStop: () => void
   onConfirm: (eventId: string, decision: 'accept' | 'reject') => void
   hasSession: boolean
+  /** design 38：已停止计划卡的手动关闭（走服务端取消并落回执行）。 */
+  onDismissCompactPlan?: () => void | Promise<void>
   /** 会话 id：MoA 实时运行卡（异步专家）轮询 `/subagents` 用。 */
   moaSessionId?: string | null
   /** Current clone name for self-reference detection in @@mention */
@@ -361,7 +363,7 @@ export function ChatArea({
   messages, streaming, streamContent, streamThinking, isThinking, toolCalls, streamTimeline, handoffLive, turnStartedAt, pendingConfirm,
   hasMoreMessages, loadingOlderMessages, onLoadOlder,
   hasNewerMessages, onBackToLatest, totalTurns, fetchTurns, turnsKey, onLoadAround,
-  error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, moaSessionId, currentCloneName,
+  error, statusMessage, backgroundTasks, canInterject = false, onInterject, onSend, onStop, onConfirm, hasSession, onDismissCompactPlan, moaSessionId, currentCloneName,
   reviewItems, onReviewAction,
   emptyStateTitle, emptyStateDescription, hideEmptyState,
   commands, contextUsage, sessionUsage, taskUsage, currentModel, displayModel, modelTiers, modelOptions,
@@ -1639,7 +1641,7 @@ export function ChatArea({
                 onClose={() => setRewindOpen(false)}
               />
             )}
-            <CompactPlanStrip plan={compactPlan} />
+            <CompactPlanStrip plan={compactPlan} onDismiss={onDismissCompactPlan} />
             <MoaLiveStrip sessionId={moaSessionId ?? null} enabled={moaWatch} watchKey={moaWatchKey} />
             {queue.length > 0 && (
               <div className="mb-1.5 space-y-0.5" data-tui-queue>                {queue.map((q, i) => (
@@ -1998,7 +2000,7 @@ export function ChatArea({
               onClose={() => setRewindOpen(false)}
             />
           )}
-          <CompactPlanStrip plan={compactPlan} />
+          <CompactPlanStrip plan={compactPlan} onDismiss={onDismissCompactPlan} />
           <MoaLiveStrip sessionId={moaSessionId ?? null} enabled={moaWatch} watchKey={moaWatchKey} />
           {/* 方案 2（2026-09-12 拍板）：输入 + 工具 = 一个整体贴纸块。
               上格打字；框内虚线底行左侧挂工具 chip（composerLeading 槽 = 专家

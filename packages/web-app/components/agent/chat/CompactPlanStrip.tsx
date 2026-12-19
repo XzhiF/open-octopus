@@ -1,8 +1,9 @@
 'use client'
 
 // design 38 · 输入框上方的常驻计划卡（整框圆角矩形、紫/青调）。
-// 2026-12-05 用户决策：折叠/展开钮在最右侧；没有用户侧关闭钮 —— 计划只能由
-// Agent 在收到「取消这个多任务」后移除（取消行由服务端落库）。
+// 折叠/展开钮在最右侧。2026-12-05 曾决策「没有用户侧关闭钮」；2026-12-19 用户
+// 调整：已停止（不再运行）的计划卡会一直赖在输入框上方，因此停止态给一个 ✕
+// （`onDismiss`），点击走服务端取消并落 `compact_plan_cancel` 行。
 
 import { useState } from 'react'
 import type { CompactPlanRun } from '@/lib/agent/compact-plan'
@@ -15,8 +16,16 @@ function Chevron() {
   )
 }
 
-export function CompactPlanStrip({ plan }: { plan: CompactPlanRun | null }) {
+export function CompactPlanStrip({
+  plan,
+  onDismiss,
+}: {
+  plan: CompactPlanRun | null
+  /** 停止态的手动关闭（服务端落 cancel 行并告知模型）。 */
+  onDismiss?: () => void | Promise<void>
+}) {
   const [folded, setFolded] = useState(false)
+  const [dismissing, setDismissing] = useState(false)
   if (!plan || plan.cancelled) return null
   const total = plan.steps.length
   if (total === 0) return null
@@ -77,6 +86,22 @@ export function CompactPlanStrip({ plan }: { plan: CompactPlanRun | null }) {
             </span>
             <span className="shrink-0 font-mono text-[8.5px] text-[#2EE6D6]">⛁ 已压缩 {plan.compacts} 次</span>
           </>
+        )}
+        {plan.halted && onDismiss && (
+          <button
+            type="button"
+            data-plan-dismiss
+            aria-label="关闭计划"
+            title="关闭计划（不再续跑）"
+            disabled={dismissing}
+            onClick={() => {
+              setDismissing(true)
+              void Promise.resolve(onDismiss()).finally(() => setDismissing(false))
+            }}
+            className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-[rgba(255,176,32,.14)] text-[10px] leading-none text-[#FFB020] transition-colors hover:bg-[rgba(255,176,32,.35)] hover:text-white disabled:opacity-50"
+          >
+            ✕
+          </button>
         )}
         <button
           type="button"

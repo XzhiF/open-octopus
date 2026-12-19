@@ -248,8 +248,9 @@ test.describe('design 38 · 计划检查点 UI 高保真', () => {
     await expect(strip.locator('[data-plan-row="1"]')).toContainText('✓ 完成')
     await expect(strip.locator('[data-plan-row="2"]')).toContainText('⏹ 已停止')
     await expect(strip.locator('[data-plan-row="3"]')).toContainText('· 等待')
-    // 仍然没有关闭钮；开始时那条计划卡不渲染（计划只在输入框上方看）
-    await expect(strip.locator('button')).toHaveCount(1)
+    // 停止态有手动关闭 ✕（+ 折叠钮）；开始时那条计划卡不渲染（计划只在输入框上方看）
+    await expect(strip.locator('button')).toHaveCount(2)
+    await expect(strip.locator('[data-plan-dismiss]')).toBeVisible()
     await expect(page.locator('[data-tui-msg="compact_plan_halt"]')).toBeVisible()
     await expect(page.locator('[data-tui-msg="compact-plan"]')).toHaveCount(0)
 

@@ -28,11 +28,31 @@ export interface CompactPlanRun {
   cancelled: boolean
 }
 
+/**
+ * 归一化 `plan_message` SSE 行：落库 metadata 里检查点字段叫 `checkpoint`，
+ * 服务端 SSE 行原样摊平后也带着 `checkpoint`（对象），而 AgentMessage 读的是
+ * `planCheckpoint`。不转换的话实时流里 progress 永远停在 0（S1 进行中、其余
+ * 等待）—— 只有刷新后走 GET（parseMessageMetadata 会映射）才对。
+ */
+export function normalizePlanMessage(
+  message: AgentMessage & { checkpoint?: unknown },
+): AgentMessage {
+  if (message.planCheckpoint) return message
+  const cp = message.checkpoint
+  if (!cp || typeof cp !== 'object') return message
+  const { checkpoint: _rewindFlag, ...rest } = message
+  return { ...rest, planCheckpoint: cp as NonNullable<AgentMessage['planCheckpoint']> }
+}
+
 export function deriveCompactPlanRun(
   messages: AgentMessage[],
   streaming: boolean,
 ): CompactPlanRun | null {
   let run: CompactPlanRun | null = null
+  // 计划开始之后出现「非 auto-continue 的用户消息」= 用户已经转去做别的活。
+  // 此时全局 streaming 即使为 true 也是新那一轮的流，不能把旧计划算成「进行中」
+  // （2026-12-19 用户：停掉后交代别的活，旧计划卡不该诈尸）。
+  let realUserAfterPlan = false
   for (const m of messages) {
     if (m.displayType === 'compact_plan' && m.plan?.steps?.length) {
       run = {
@@ -44,9 +64,17 @@ export function deriveCompactPlanRun(
         halted: false,
         cancelled: false,
       }
+      realUserAfterPlan = false
       continue
     }
     if (!run) continue
+    if (m.role === 'user') {
+      // 服务端代发的续跑轮（via='auto-continue'）仍属于这份计划；其余用户消息
+      // 都意味着人已经开口说了别的事。
+      if (m.via === 'auto-continue') realUserAfterPlan = false
+      else realUserAfterPlan = true
+      continue
+    }
     if (m.displayType === 'compact_checkpoint' && m.planCheckpoint) {
       const done = Number.isFinite(m.planCheckpoint.done)
         ? m.planCheckpoint.done
@@ -65,9 +93,9 @@ export function deriveCompactPlanRun(
     if (m.role === 'assistant' && m.content.includes('上下文已压缩：')) run.compacts += 1
   }
   if (!run || run.cancelled) return run
-  run.running = streaming && !run.halted && run.done < run.steps.length
-  // 刷新 / 服务重启后不再有流：没走完、没被取消、也没有 halt 行时按「已停止」呈现，
-  // 不再假装还在跑。
-  if (!streaming && !run.halted && run.done < run.steps.length) run.halted = true
+  run.running = streaming && !run.halted && !realUserAfterPlan && run.done < run.steps.length
+  // 刷新 / 服务重启后不再有流，或用户已经转去做别的活：没走完、没被取消、
+  // 也没有 halt 行时按「已停止」呈现（不假装还在跑），并允许用户手动关闭。
+  if ((!streaming || realUserAfterPlan) && !run.halted && run.done < run.steps.length) run.halted = true
   return run
 }
